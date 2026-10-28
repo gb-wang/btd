@@ -6,6 +6,8 @@ test('updates detect new releases and rollbacks without reloading the current bu
   expect(needsUpdate(build, build)).toBe(false);
   expect(needsUpdate(build, { ...build, buildNumber: 3, buildId: 'synthetic-three' })).toBe(true);
   expect(needsUpdate(build, { ...build, buildNumber: 1, buildId: 'synthetic-one' })).toBe(true);
+  expect(needsUpdate(build, { ...build, revision: '2'.repeat(40) })).toBe(true);
+  expect(needsUpdate(build, { ...build, buildNumber: 99 })).toBe(false);
   expect(needsUpdate({ ...build, buildId: 'development' }, build)).toBe(false);
 });
 test('unavailable or malformed metadata never becomes an update instruction', () => {

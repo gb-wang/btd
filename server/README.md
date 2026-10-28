@@ -1,4 +1,8 @@
-# btd local server
+# btd server
+
+Production runs at https://btd.gbwang.me with Nginx HTTPS and a dedicated
+systemd service. Read ../docs/PRODUCTION.md for configuration, deployment,
+verified transfer and recovery. The example below is for synthetic development.
 
 Active implementation: src/index.ts, src/app.ts, src/store.ts, src/screenTime.ts
 and src/terms.ts. Bun serves authenticated REST/SSE over loopback and SQLite keeps
@@ -29,6 +33,6 @@ Run bun run server:test for isolated synthetic handler/store tests. Run
 BTD_TEST_KEYCHAIN=1 bun run test:local for actual native HTTP integration with a
 fresh temporary server/database. See ../docs/LOCAL-DEVELOPMENT.md.
 
-This implementation is for local development. Production deployment, data transfer,
-backup restoration and release remain separate approval and verification gates.
+Production deployment, the approved snapshot transfer and backup restoration
+were separately authorized and verified on October 28, 2026.
 The archival reference server is not imported and no legacy migration is run.

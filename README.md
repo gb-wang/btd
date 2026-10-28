@@ -2,6 +2,10 @@
 
 A fresh home for the native task and screen time rebuild.
 
+Production: https://btd.gbwang.me. Sign in with the imported owner's existing
+bkemo name and password. Deployment, Git build comparison, automatic browser
+updates and recovery are documented in [PRODUCTION.md](docs/PRODUCTION.md).
+
 The existing bkemo project remains at `/Users/hax429/Developer/bkemo` as a source
 reference. This project has its own package names and dependencies. It does not
 import code through symlinks or start the old server.
@@ -39,8 +43,9 @@ The native and server core pass actual localhost HTTP tests, including two clien
 sync, timestamps, SSE, history, offline attachments and synthetic screen time.
 The Mac source builds; full UI/OS acceptance belongs to the owner. Recording is
 off by default. Read [local development](docs/LOCAL-DEVELOPMENT.md) for credentials,
-build commands and the reproducible integration test. Production transfer/release,
-external integrations and the iPhone app remain incomplete.
+build commands and the reproducible integration test. The authorized snapshot
+transfer and server deployment are verified. Native distribution, external
+integrations and the iPhone app remain incomplete.
 
 Derived code retains bkemo and Blinko upstream credit under [GPLv3](LICENSE).
 Upstream: https://github.com/blinkospace/blinko

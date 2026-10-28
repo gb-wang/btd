@@ -6,6 +6,13 @@ The dedicated service runs at https://btd.gbwang.me on gbwang, with its root at
 Certbot's existing timer renews certificates and its existing deploy hook reloads
 Nginx. The btd login routes have a separate rate limit.
 
+Verified live: public and origin HTTPS return the same clean Git build; HTML and
+metadata are uncached, unauthenticated task access returns 401, HTTP redirects
+to HTTPS, the service survives a deployment restart, and the systemd backup
+finishes successfully. The certificate expires January 26, 2027; renewal is
+managed by the enabled Certbot timer. Use `/etc/ssl/certs/ca-certificates.crt`
+explicitly for curl checks on this host if its default trust lookup is stale.
+
 ## Runtime and data
 
 `btd.service` uses `NODE_ENV=production`, `PORT=3030`,

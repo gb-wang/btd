@@ -10,7 +10,9 @@ The new server lives in server/src. TaskDatabase owns SQLite task transactions,
 revision/operation handling, changes, tombstones, history, files and credentials.
 The HTTP adapter owns parsing, scope checks, route selection and SSE cleanup.
 Screen time and ranked Words use the shared pure rules and account scoped storage.
-The process binds only to loopback. This is not an approved production topology.
+The process binds only to loopback. The authorized production deployment uses
+Nginx HTTPS in front of that listener; see PRODUCTION.md for service, backup,
+transfer verification and Git based build details.
 
 BtdKit owns native task snapshots, history/events, metadata, queued edits and file
 bytes. SyncEngine first reads changes, uploads pending files, flushes task writes,
@@ -44,7 +46,9 @@ Upstream Blinko credit is retained. See REFERENCE.md.
 ## Current limits
 
 The missing browser screens, iPhone target, external AI reports, Google Calendar,
-production restore/cutover and signed distribution gates remain open in BTD.md.
+legacy writer retirement and signed distribution gates remain open in BTD.md.
+The supplied snapshot's production import and backup restoration are verified;
+this does not establish retirement of the old applications or later legacy edits.
 Final Accessibility remains a failed/open runtime check despite selecting the
 exact local app in System Settings. Physical hotkey, status menu, actual OS login,
 controlled sleep/wake/idle and full UI/design acceptance remain unverified.

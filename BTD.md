@@ -4,7 +4,11 @@ Status checked October 28, 2026. The fresh project now has a running local serve
 a native task core, Mac client source and a thin browser client. The Mac app is
 also built and installed at /Applications/btd.app with a selectable server
 address. The local functional milestone is verified at the scopes below.
-Production conversion and release are not complete. An authorized Mac UI round
+The owner approved the production snapshot transfer and HTTPS deployment on
+October 28, 2026. The server now runs at https://btd.gbwang.me with production
+data, Git build comparison and automatic browser updates. See
+[PRODUCTION.md](docs/PRODUCTION.md) for recovery and release details.
+Native distribution and full client acceptance remain open. An authorized Mac UI round
 now has observed passes and fixes in
 [MACOS-TEST-ROUND.md](docs/MACOS-TEST-ROUND.md); full acceptance remains open.
 
@@ -43,8 +47,9 @@ Run instructions: [local development](docs/LOCAL-DEVELOPMENT.md).
 - [x] Task events/history synchronization and ranked Words with per owner rules.
 - [x] Screen time day uploads, replacement semantics, day/range readback, devices,
   icons, settings, categories, time blocks, windows and deterministic insights.
-- [ ] Production topology, restore/cutover tooling and operational readiness.
-  The local server is not an approved production deployment.
+- [x] Authorized production service, HTTPS/Nginx, private data permissions,
+  consistent daily backups and verified restore of the transferred snapshot.
+  Legacy writer retirement and long term operational acceptance remain open.
 - [ ] External daily AI report integration and its spending cap. Reports are explicitly
   unavailable; deterministic local insights do not masquerade as AI output.
 
@@ -132,6 +137,9 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
   atomic capture, update, health, delete, restore and logout.
 - [x] Browser navigation/loading/conflict fixes from the earlier audit remain in place.
 - [x] Browser capture uses atomic server links and accepts a server repeat successor.
+- [x] Web/server Git revision and build display, uncached assets and metadata,
+  automatic update detection, draft/write protection and reload loop guard.
+  Desktop/mobile synthetic browser checks pass with no console/runtime errors.
 - [ ] Complete browser Calendar, Archive/restore UI, task editor, attachments, search,
   recorded date filter, analytics/Words, Pomodoro and advanced Board/Matrix behavior.
 - [ ] Complete browser merge/retry UX, live session expiry, two factor login and SSE/polling.
@@ -139,10 +147,14 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
 
 ## T5: data transfer and production cutover
 
-- [ ] Approved classification report from a restored local dump.
-- [ ] Owner confirmed encrypted vault export and verified restorable full backups.
+- [x] Approved exact classification report from the supplied encrypted export:
+  34 tasks retained and 130 other notes omitted from active btd.
+- [x] Encrypted export and recovery key copied to protected production storage,
+  all manifest checksums verified, imported values independently compared and
+  a restored SQLite backup verified. This export contained zero vault entries.
 - [ ] Empty legacy client outboxes and accepted native/browser readiness.
-- [ ] Explicit authorization for production connection, conversion, deployment and DNS.
+- [x] Explicit authorization for production connection, conversion, deployment,
+  export folder deletion, private GitHub repository creation and v0.1.0 publication.
 
 ## T6 and T7: retirement and Google Calendar
 
@@ -171,5 +183,7 @@ the later authorized recorder round also captured actual Mac activity:
 
 See docs/LOCAL-DEVELOPMENT.md for exact commands and evidence paths. Real activity
 stays in local runtime storage; raw telemetry is not copied into the report/source.
-Production data was not used. No commit, push, production connection,
-conversion or deployment was performed. Updates remain in this btd project.
+Those earlier local checks did not use production data. The later authorized
+production transfer and deployment are recorded in docs/PRODUCTION.md.
+The current synthetic TypeScript suite has 240 passing tests; typecheck and the
+clean Git browser build pass on the production ARM64 host as well.
