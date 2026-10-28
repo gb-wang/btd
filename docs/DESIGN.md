@@ -1,0 +1,345 @@
+<!-- Copied from the bkemo reference project. Paths describing shipping clients belong to bkemo until ported here. -->
+
+---
+name: btd
+description: A calm native control panel for one person's tasks and screen time, floating as Liquid Glass over a quiet drifting gradient.
+colors:
+  ground-dusk: "#1b2340"
+  ground-ink: "#12152a"
+  ground-plum: "#231c30"
+  ground-teal: "#0f1c22"
+  ground-floor: "#0d101c"
+  ground-lift: "#8c98e6"
+  glass-shade: "rgba(0, 0, 0, 0.07)"
+  glass-shade-airy: "rgba(0, 0, 0, 0.06)"
+  glass-button-tint: "rgba(255, 255, 255, 0.10)"
+  fallback-panel: "#191a1b"
+  fallback-edge: "rgba(255, 255, 255, 0.12)"
+  hairline-header: "rgba(255, 255, 255, 0.09)"
+  hairline-row: "rgba(255, 255, 255, 0.06)"
+  column-wash: "rgba(255, 255, 255, 0.02)"
+  column-wash-target: "rgba(255, 255, 255, 0.06)"
+  nav-active: "rgba(94, 106, 210, 0.22)"
+  ink: "#f7f8f8"
+  ink-silver: "#d0d6e0"
+  ink-quiet: "#8a8f98"
+  indigo: "#5e6ad2"
+  violet-text: "#7170ff"
+  status-doing: "#27a644"
+  urgency-soon: "#f2c94c"
+  urgency-today: "#f2994a"
+  urgency-overdue: "#eb5757"
+  importance-1: "#9aa1f5"
+  importance-2: "#7170ff"
+  importance-3: "#c084fc"
+  tag-1: "#6474d4"
+  tag-2: "#4f9d8f"
+  tag-3: "#8d7ccc"
+  tag-4: "#b8659a"
+  tag-5: "#3f9fc4"
+  tag-6: "#5aa36a"
+  tag-7: "#a35fb8"
+  category-code: "#3987e5"
+  category-research: "#c98500"
+  category-communication: "#d55181"
+  category-browsing: "#1f9a3f"
+  category-leisure: "#9085e9"
+typography:
+  dial:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "32px"
+    fontWeight: 510
+    lineHeight: 1
+    fontFeature: "\"tnum\""
+  figure:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "24px"
+    fontWeight: 590
+    lineHeight: 1
+    fontFeature: "\"tnum\""
+  wordmark:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 590
+    lineHeight: 1.2
+  title:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 590
+    lineHeight: 1.3
+  card-title:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "13.5px"
+    fontWeight: 510
+    lineHeight: 1.3
+  body:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.4
+  label:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "12px"
+    fontWeight: 510
+    lineHeight: 1.3
+  chip:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "12.5px"
+    fontWeight: 510
+    lineHeight: 1.2
+  meta:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "11.5px"
+    fontWeight: 400
+    lineHeight: 1.3
+  caption:
+    fontFamily: "SN Pro, system-ui, sans-serif"
+    fontSize: "11px"
+    fontWeight: 400
+    lineHeight: 1.3
+rounded:
+  bar: "2px"
+  nav-item: "7px"
+  day-cell: "10px"
+  card: "14px"
+  header: "16px"
+  note-card: "18px"
+  panel: "20px"
+  pill: "9999px"
+spacing:
+  chip-gap: "6px"
+  sm: "8px"
+  md: "12px"
+  board-gap: "14px"
+  panel-inset: "16px"
+  section: "18px"
+  page: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.indigo}"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+  button-glass:
+    backgroundColor: "{colors.glass-button-tint}"
+    textColor: "{colors.ink}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+  chip-tag:
+    textColor: "{colors.ink}"
+    typography: "{typography.chip}"
+    rounded: "{rounded.pill}"
+    padding: "0 10px"
+    height: "28px"
+  chip-tag-selected:
+    backgroundColor: "{colors.indigo}"
+    textColor: "{colors.ink}"
+  panel:
+    backgroundColor: "{colors.glass-shade}"
+    rounded: "{rounded.panel}"
+  panel-header:
+    textColor: "{colors.ink}"
+    typography: "{typography.title}"
+    padding: "0 16px"
+    height: "42px"
+  window-header:
+    backgroundColor: "{colors.glass-shade}"
+    textColor: "{colors.ink}"
+    typography: "{typography.title}"
+    rounded: "{rounded.header}"
+    padding: "0 18px"
+    height: "48px"
+  capture:
+    backgroundColor: "{colors.glass-shade}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.header}"
+    padding: "12px"
+  task-row:
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    padding: "0 14px 0 0"
+    height: "40px"
+  board-card:
+    backgroundColor: "{colors.glass-shade}"
+    textColor: "{colors.ink}"
+    typography: "{typography.card-title}"
+    rounded: "{rounded.card}"
+    padding: "12px"
+  board-column:
+    backgroundColor: "{colors.column-wash}"
+    rounded: "{rounded.panel}"
+    padding: "10px"
+  figure:
+    backgroundColor: "{colors.glass-shade}"
+    textColor: "{colors.ink}"
+    typography: "{typography.figure}"
+    rounded: "{rounded.panel}"
+    padding: "16px"
+  nav-item:
+    textColor: "{colors.ink-silver}"
+    typography: "{typography.body}"
+    rounded: "{rounded.nav-item}"
+    padding: "0 10px"
+    height: "34px"
+  nav-item-active:
+    backgroundColor: "{colors.nav-active}"
+    textColor: "{colors.ink}"
+  day-cell:
+    backgroundColor: "{colors.column-wash}"
+    rounded: "{rounded.day-cell}"
+    padding: "6px"
+---
+
+# Design System: btd
+
+## Overview
+
+**Creative North Star: "The Glass Control Panel"**
+
+btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies a quiet, low-saturation mesh gradient (ink blue, dusk plum, a trace of teal) that drifts over minutes and holds still under Reduce Motion. Every working surface (sidebar card, header, figures, capture box, panels, board cards) is a separate piece of Apple's Liquid Glass hovering over that ground, so the gradient shows through the gaps and the screen reads as a set of instruments, not a slab. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
+
+The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
+
+macOS comes first; iOS follows with the same tokens and the system glass tab bar.
+
+**Key Characteristics:**
+- A drifting, near-still mesh gradient is the only ground; nothing is painted on it directly except tag chips and section labels.
+- Panels float as regular glass with a whisper of black shade and one soft shadow; small pieces use clearer glass.
+- Inside a panel, structure is hairlines and washes, never more glass.
+- Colour carries meaning only: indigo for action and done, warm for urgency, cool for importance, green for doing, roster colours for tags.
+- Reduce Transparency turns every glass surface into a solid elevated panel with a 12% hairline.
+
+## Colors
+
+A dim blue-plum ground under neutral glass, with the same small, strictly separated meaning colours as before.
+
+### Primary
+- **Linear Indigo** (indigo): carried over. The one glass-prominent action per surface (the capture send arrow, Pomodoro Start), the done ring, the timer progress arc and running dot, the selected tag chip tint (55%), and the active nav item at 22% (nav-active).
+- **Interactive Violet** (violet-text): indigo as a stroke or text where it must read on glass; the selected calendar day's outline at 60%.
+
+### Secondary
+- **Doing Green** (status-doing): the half-filled doing ring. In progress, nothing else.
+
+### Tertiary: priority, tags, categories
+- **Urgency, warm, automatic** (urgency-soon, urgency-today, urgency-overdue): open rings, due dates, the Overdue figure, the 6px dot on a tag chip showing its most pressing task, and the List group headings. Never on done tasks.
+- **Importance, cool, chosen** (importance-1, -2, -3): only as three rising bars.
+- **Tag roster** (tag-1 to tag-7): a 3px capsule ribbon beside a tag name, and the tint of that tag's clear-glass chip (26%, 35% in the header filter chip).
+- **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else.
+
+### Neutral
+- **Ground** (ground-dusk top-left, ground-plum top-right, ground-ink centre, ground-teal bottom-left, ground-floor bottom): the nine-point mesh; a 7% radial lift of ground-lift sits behind the figure row and a 22% black falloff darkens the floor.
+- **Glass shade** (glass-shade on panels, glass-shade-airy on clear pieces): the only tint a surface glass gets. Glass buttons tint white instead (glass-button-tint).
+- **Hairlines**: hairline-header under a panel header, hairline-row between task rows.
+- **Washes**: column-wash for board columns and calendar day cells (8% when a day is selected), column-wash-target while a card is dragged over a column.
+- **Ink**: ink for text and figures, ink-silver for labels, counts, details and dates without urgency, ink-quiet for done tasks and inactive marks.
+- **Fallback** (fallback-panel, fallback-edge): the solid panel and edge that replace glass under Reduce Transparency.
+
+### Named Rules
+**The Two Families Rule.** Warm means urgent and is never chosen by hand; cool means important and is always chosen. Neither stands in for the other, and neither decorates.
+
+**The One Prominent Rule.** Each surface has at most one glass-prominent indigo button; every other button is neutral glass tinted white 10%.
+
+**The Quiet Ground Rule.** The gradient stays dark and low in saturation (all stops below 15% lightness) and moves at a period of minutes. If you notice it move, it is too fast; if a hue names itself, it is too saturated.
+
+## Typography
+
+**Display Font:** SN Pro (bundled Regular / Medium / Semibold; system-ui fallback)
+**Body Font:** SN Pro
+
+**Character:** Carried over unchanged: one family at a working size, 510 for labels and 590 for titles and figures, nothing bolder. Numbers are tabular wherever they change.
+
+### Hierarchy
+- **Dial** (510, 32px, tabular): the Pomodoro timer's face, inside its ring. The only type above 24px.
+- **Figure** (590, 24px, tabular): figure values and the screen-time total; the compact sidebar timer uses 24 at 510.
+- **Wordmark** (590, 18px): the name at the top of the sidebar card.
+- **Title** (590, 13px): window header, panel headers, board column names.
+- **Card title** (510, 13.5px): board card titles, up to two lines.
+- **Body** (400, 13px): task rows, nav items, the capture field, panel text.
+- **Label** (510, 12px): figure labels, the Tags heading, header filter chip.
+- **Chip** (510, 12.5px): tag chip names; the count beside them is 12/510 silver.
+- **Meta** (400, 11.5px): figure details, tags and due dates on rows and cards.
+- **Caption** (400, 11px): timer status, chart axes, side counts. 11px is the floor.
+
+### Named Rules
+**The Small Type Rule.** Working type tops out at 24px; the timer dial (32px) is the single exception. Hierarchy comes from weight, ink and hairlines, not size.
+
+## Layout
+
+An edge-to-edge window. A 218px sidebar column (12px side insets, 40px top to clear the traffic lights) holds three floating pieces stacked with 16px gaps: the nav card, the free-floating tag chips (6px gaps, wrapping), and the compact timer pinned to the bottom. Beside it, a floating 48px header (24px side inset, 40px from the top) sits over a scrolling page with a 24px gutter and a soft top scroll edge.
+
+Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then the task panel beside a side column (Pomodoro, screen time). Figure grids adapt at a 150px minimum per figure.
+
+## Elevation & Depth
+
+Depth is material, not tone. Every surface piece is Liquid Glass on the gradient, separated from it by refraction and one ambient shadow; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
+
+### Shadow Vocabulary
+- **Float** (`box-shadow: 0 12px 24px rgba(0,0,0,0.22)`): every floating glass surface, panels to timer. The only shadow in the system.
+
+### Named Rules
+**The One Layer Rule.** Glass surfaces never nest. A panel's contents (rows, columns, day cells) use hairlines and white washes; only controls (glass buttons, the search field, a filter chip) may be glass inside glass. Board cards are glass because their column is a wash, not glass.
+
+**The Fallback Rule.** Every glass surface must read correctly as fallback-panel with fallback-edge. If it depends on the gradient showing through, it is decoration.
+
+## Shapes
+
+Generous continuous corners that step down with size: panels and figures 20px, note-style cards 18px, the header and capture box 16px, board cards 14px, calendar day cells 10px, nav items 7px. Chips, buttons, the search field and the toast are full capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
+
+## Components
+
+### Buttons
+Native glass, quiet by default.
+- **Primary:** system glass-prominent tinted indigo; one per surface (send arrow in capture, Start in Pomodoro).
+- **Neutral:** system glass tinted white 10% (search, reset, play in the compact timer, Today in Calendar).
+- **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion.
+
+### Chips
+- **Tag chip:** a 28px capsule of clear, interactive glass tinted with the tag's roster colour at 26%; name in ink, open count in silver, an optional 6px urgency dot leading. Chips sit straight on the gradient with no card behind them.
+- **Selected:** the tint becomes indigo at 55%.
+- **Header filter chip:** 24px clear-glass capsule at 35% roster tint with `#tag` and a clear button.
+
+### Cards / Containers
+- **Panel:** regular glass, 20px, Float shadow; a 42px header (title, silver count, trailing control) over a 9% hairline.
+- **Figure:** a glass panel holding label, 24px value and one detail line, 16px inset; clickable figures filter the panel below.
+- **Board column:** 2% wash at 20px, 6% while targeted; holds 14px glass cards with 12px inset. An empty column shows a dashed 10% outline.
+
+### Inputs / Fields
+- **Capture box:** 16px glass bar: a dashed backlog ring, the plain field ("Add a task to Backlog"), a ⌘N hint, the prominent send button (disabled when empty).
+- **Search:** a 220px, 28px clear-glass capsule that slides into the header.
+
+### Navigation
+- **Sidebar card:** a 20px glass card with the wordmark and date, then 34px items (18px SF Symbol, title); active gets the 22% indigo wash and full ink, inactive is silver.
+- **Switchers:** native segmented controls (Due · Doing · All · Done, List · Matrix · Board · Calendar, Day · Week · Month).
+- **Toast:** a 40px capsule of regular glass at 20% black with Undo, bottom centre, gone after 5s.
+- **iOS:** the system glass tab bar.
+
+### Stage Ring
+Carried over: a 14px ring with a 1.5px edge. Backlog dashed (2/2), To do open (urgency colour when urgent), Doing green with the right half filled, Done a filled indigo disc with a white check. One click advances it; the context menu "Move to…" sets any stage.
+
+### Importance Bars
+Carried over: three rising bars (31%, 53%, 75% of the box), `level` lit in its violet, the rest at 22%.
+
+### Task Row
+The shared line: a 40×40 hit area around the ring, title (strikethrough and quiet when done), importance bars, tag ribbon and name, due date in its urgency colour right-aligned. 40px, separated by 6% hairlines.
+
+### Pomodoro
+A panel with a mode switcher, a 112px ring (4px track at 9% white, indigo progress arc) around the dial, prominent Start, neutral reset. Its compact form is the clear-glass sidebar timer.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** float every surface piece as its own glass over the gradient, with the Float shadow and its size's corner (20 / 18 / 16 / 14).
+- **Do** keep the gradient dark, desaturated and slow, and still under Reduce Motion.
+- **Do** give every glass surface a solid fallback (fallback-panel, 12% edge) under Reduce Transparency.
+- **Do** use neutral glass buttons tinted white 10% everywhere except the one primary action.
+- **Do** colour urgency only from the due date and importance only from `!` marks, as before.
+- **Do** open overview screens with a row of glass figures.
+
+### Don't:
+- **Don't** nest glass surfaces; inside a panel use hairlines and washes.
+- **Don't** tint panel glass with colour; only chips take roster or indigo tints.
+- **Don't** add glows, coloured shadows, or a second shadow; Float is the only one.
+- **Don't** put more than one glass-prominent indigo button on a surface.
+- **Don't** set working type above 24px except the timer dial, or heavier than 590.
+- **Don't** return to the flat Linear slab: no opaque near-black canvas with hairline panels as the primary look.

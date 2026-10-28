@@ -1,0 +1,27 @@
+[Unit]
+Description=btd task and screen time server
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/services/btd/current
+EnvironmentFile=/home/ubuntu/services/btd/config/server.env
+ExecStart=/home/ubuntu/services/btd/bin/bun run server/src/index.ts
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/services/btd/data
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

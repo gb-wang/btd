@@ -1,0 +1,38 @@
+{
+  "name": "btd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "shared",
+    "web",
+    "server"
+  ],
+  "scripts": {
+    "test": "bun test ./shared/lib ./web/src ./server/src",
+    "typecheck": "tsc --noEmit",
+    "classify": "bun scripts/btd-classify.ts",
+    "web:dev": "bun run --cwd web dev",
+    "web:build": "bun scripts/build-web.ts",
+    "web:test": "bun run --cwd web test",
+    "server:dev": "bun run --cwd server dev",
+    "server:test": "bun run --cwd server test",
+    "test:local": "bun scripts/test-local.ts",
+    "test:swift": "swift test --package-path BtdKit --disable-automatic-resolution --disable-sandbox",
+    "test:macos-permissions": "sh scripts/test-macos-permissions.sh",
+    "test:macos-recorder-safety": "sh scripts/test-macos-recorder-safety.sh",
+    "build:macos": "sh scripts/build-macos.sh --local",
+    "build:macos:preview": "sh scripts/build-macos.sh --preview",
+    "build:macos:release": "sh scripts/build-macos.sh --release",
+    "install:macos": "sh scripts/install-macos.sh"
+  },
+  "devDependencies": {
+    "bun-types": "1.3.14",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.3.14"
+  }
+}

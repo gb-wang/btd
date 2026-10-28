@@ -1,0 +1,71 @@
+# Production
+
+The dedicated service runs at https://btd.gbwang.me on gbwang, with its root at
+`/home/ubuntu/services/btd`. Nginx terminates HTTPS with the certificate in
+`/etc/letsencrypt/live/btd.gbwang.me`. Bun binds to `127.0.0.1:3030` only.
+Certbot's existing timer renews certificates and its existing deploy hook reloads
+Nginx. The btd login routes have a separate rate limit.
+
+## Runtime and data
+
+`btd.service` uses `NODE_ENV=production`, `PORT=3030`,
+`BTD_DATABASE=/home/ubuntu/services/btd/data/server.sqlite` and the imported owner
+name, from `config/server.env` (mode 600). No plaintext owner password is needed
+after import. Production refuses demo mode, an absent database path and a build
+without a clean Git revision. Existing bkemo password hashes are verified and
+upgraded to Argon2 on the first successful sign in. Legacy access tokens and
+recorder credentials are not enabled; new clients sign in separately.
+
+`current` points to a release's `app` folder. Runtime data, configuration, backups
+and encrypted recovery files are outside release folders and outside Git.
+The daily backup timer runs around 04:30 UTC, makes a consistent SQLite snapshot,
+checks its integrity and retains fourteen days. Encrypted original recovery
+archives are retained separately under `data/recovery` without automatic expiry.
+
+## Deployment
+
+Run `sh scripts/deploy-server.sh` after committing source changes. It transfers a
+Git bundle through SSH, creates a new release, installs the locked dependencies,
+runs synthetic tests and typecheck, and builds from the clean revision. It takes
+a backup before changing `current`, restarts systemd, and checks the actual Git
+revision returned by health. Failed startup restores the previous release link.
+The first deployment requires the service units and environment file to exist.
+
+The remote host needs no GitHub token. `BTD_DEPLOY_HOST` and `BTD_DEPLOY_KEY` can
+override the default gbwang SSH alias and `~/.ssh/gbwang` key. This script deploys
+only when the owner explicitly asks; its presence does not authorize future runs.
+
+`/api/version` and `/healthz` publish version, build number, full Git revision,
+artifact identity and build time. The build number defaults to the Git commit
+count. The browser checks both Git revision and artifact identity every minute,
+on focus and after reconnecting. HTML, metadata and browser assets use no store.
+A new version refreshes only while visible and idle, without a draft or pending
+write. A per target guard prevents stale proxies from causing a reload loop.
+The browser retains its session. This mechanism does not install Mac binaries.
+
+## Transfer receipt, October 28, 2026
+
+The owner approved the exact classifier selection from the encrypted export:
+34 tasks retained, including 15 converted Done tasks archived, and 130 other
+notes omitted from the active task database. The original encrypted export and
+recovery key retain all source notes. No legacy bkemo records were deleted.
+
+The transactional import retained one attachment, 49 nonestimated canonical task
+events, 33 historical revisions, 22 recorder days containing 22,476 spans,
+117 app icons and 20 historical reports. Two legacy overlapping samples were
+preserved, together with the source durations; fresh uploads retain stricter
+validation. Existing reports are available through the authenticated
+`/api/v1/screen-time/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` route.
+No new AI report generation or paid integration is configured.
+
+An independent verifier compared all task fields, attachment and icon hashes,
+every recorder span and historical report against the encrypted source, checked
+SQLite integrity and foreign keys, then repeated verification on a restored
+backup. The local `export` folder was deleted only after these checks passed.
+Private conversion evidence stays in ignored `.btd-evidence` storage; real
+content, exports, keys and runtime data never enter the source repository.
+
+This is a transfer from the supplied export snapshot. Legacy writers have not
+been retired or frozen, and later edits to bkemo are not automatically imported.
+Browser feature gaps, iPhone support, native distribution and long term daily
+acceptance remain tracked in BTD.md. A working deployment does not close them.

@@ -1,0 +1,156 @@
+<!-- Copied from the bkemo reference project. Paths describing shipping clients belong to bkemo until ported here. -->
+
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+adaptive
+
+btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared
+package (`BtdKit`), each keeping a full local copy of the owner's tasks and
+syncing through the owner's server at `btd.gbwang.me`. The Mac is the main
+device. The thin online browser management client lives in `web/`. Native implementation
+lives in top level `BtdKit/` and `Mac/`; the iPhone app is still planned. The rebuild
+is tracked in [`BTD.md`](../BTD.md), with source evidence in
+[`IMPLEMENTATION.md`](IMPLEMENTATION.md). This document describes intended product
+behavior; a listed capability is not an implementation or deployment claim. Existing
+bkemo clients belong to the sibling reference checkout.
+
+## Users
+
+- **The owner, and only the owner.** btd is single-tenant: one person runs
+  their own server and checks btd many times a day, mostly on the Mac (main
+  window, menu bar, ⌃W capture) and on the iPhone. Jobs, in order:
+  1. Know what to do next: what's overdue, due today, important, in progress.
+  2. Get a task down in one line and sort it later.
+  3. Move work along: triage on the matrix, push cards across the board, break
+     work into subtasks.
+  4. Focus on one thing with a Pomodoro timer.
+  5. See where the day's screen time went, and how well tasks are getting done.
+
+## Product Purpose
+
+A personal control panel for **tasks** and **screen time**. Open it and the
+state of things is visible at a glance: what's due, what's moving, how the day
+is going. Success is that nothing due is missed, a new task takes one line,
+and the dashboard can be read in five seconds.
+
+## Name
+
+**btd** stands for **b**acklog · **t**odo · **d**one, the stages every task
+moves through. Always lowercase, in the UI, the icon and prose.
+
+## Positioning
+
+**One small dashboard instead of two apps.** A task manager and a screen-time
+app, cut down to what one person actually uses and shown together on one
+screen. It is not a notes app, a journal, a password manager or a knowledge
+graph.
+
+## Surfaces
+
+| Surface | What it is |
+| --- | --- |
+| **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the task panel (Due · Doing · All · Done), the Pomodoro timer and today's screen time. |
+| **Tasks** | The all-data view. One switcher: **List** (Overdue / Today / Upcoming / No date), **Matrix** (Eisenhower 2×2), **Board** (Backlog · To do · Doing · Done), **Calendar**, **Archive** (Done · Deleted, searchable). Tag chips act as projects; a recorded-date filter shows what was written when (the old Stream). |
+| **Calendar** | Month grid with each day's tasks, the selected day beside it. Google Calendar events join later, read-only. |
+| **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
+| **Analytics** | About tasks only: created vs done, completion and on-time rates, time to done, overdue age, by tag and by quadrant, completion heatmap, Words. |
+| **Menu bar (Mac)** | Today's screen time and the timer; btd keeps running there when the window closes, so recording continues. |
+| **⌃W capture (Mac)** | A floating capture panel from anywhere, same grammar as the capture box. |
+
+Removed in btd: Stream (now a Tasks filter), Trash (now Archive › Deleted),
+the vault, iPhone Screen Time, the Obsidian plugin and its API, share-as-image
+and public share links.
+
+## Capabilities and Constraints
+
+- **A task is the only record.** Fields: title, notes (light markdown: bold,
+  italic, strikethrough, inline code, links, bullets, code blocks), stage,
+  importance, due date (with repeat), tags, attachments, recorded at and
+  finished at (both to the second), archived at, and optionally a calendar
+  event.
+- **Four stages.** Backlog, To do, Doing, Done (`[?]`, `[ ]`, `[/]`, `[x]`).
+  Each row starts with one stage ring (dashed, empty, half-filled, filled);
+  one click moves it forward, Done reopens to To do. New captures default to
+  Backlog.
+- **Task grammar** is shared by every client and must stay consistent:
+  `due:today|fri|3d|9/27|…`, `every:` repeats, `!` / `!!` / `!!!` importance
+  (standing alone or glued to a word), `#back` `#todo` `#doing` `#done` stage
+  tags, `#tag` tags. Editors show the grammar, not the tokens.
+- **Subtasks.** While writing a new task, `A -> B` makes the new task A a
+  subtask of existing task B; `C <- D` makes the new task C the parent of
+  existing task D. The new task is always on the left. After the arrow,
+  autocomplete picks an existing task and the link is stored by id. A task may
+  have any number of parents and subtasks; cycles are refused. A parent shows
+  its progress ("2/5") and indents open subtasks in List. Marking a parent
+  done asks before finishing its open subtasks.
+- **Archive and delete.** Done tasks archive themselves 3 days after they are
+  finished. Delete moves a task to Archive › Deleted for 30 days, then it is
+  purged. Nothing else is ever silently removed.
+- **Two priority layers, two colour families.** Urgency is automatic and warm:
+  3 overdue (red), 2 due today (orange), 1 due within two days (yellow).
+  Importance is chosen and cool: `!` light violet, `!!` violet, `!!!` purple,
+  drawn as one, two or three bars. Lists sort by urgency, then importance. The
+  matrix treats urgency ≥ 1 as urgent and importance ≥ 1 as important.
+- **Local first, server required.** Each app keeps every task locally and works
+  fully offline after sign-in; edits queue and sync. The server is required
+  for sync, the daily screen-time report and Google Calendar. Conflicting
+  offline edits merge field by field; when both sides changed the same field,
+  the newer edit wins and the older one is kept in history.
+- **Screen time is the Mac's.** btd records the frontmost app and window on
+  the Mac (in-process, while btd runs) and uploads whole days. The iPhone app
+  shows the Mac's screen time; it does not record the phone.
+- Task analytics need history the task doesn't hold, so stage changes are
+  recorded as task events.
+- The only AI feature is the daily screen-time report, with its spending cap.
+- Single-tenant. No multi-user provisioning, public signup or marketing site.
+- Derived from Blinko under GPLv3; credit stays with upstream.
+
+## Brand Commitments
+
+- The name is **btd**, always lowercase.
+- Voice: short and plain, written to one person. Labels over sentences:
+  "Due today", "Doing", "Add a task". No greetings, no "What's on your mind?".
+- It should feel like a **dashboard**: panels, numbers, status at a glance.
+  Calm and dense, not decorative. Every panel answers a question and links to
+  the place that acts on it.
+- **Native, glass, calm.** The owner chose Apple's Liquid Glass over the
+  earlier Linear-dark web look (2026-10-27): floating glass panels over a
+  quiet, slowly drifting gradient, the stage rings and the two priority
+  families unchanged. Native controls and SF Symbols; SN Pro for type.
+- The icon is the three stage rings.
+
+## Evidence on Hand
+
+- The owner's real tasks and screen-time data live on their server; never copy
+  them into mocks. Use the design lab's synthetic demo data
+  (`out/macos/design-lab`) or local seed data. Never put a real-looking key or
+  token in a mock: use `sk-demo-…` style placeholders.
+- There are no testimonials, user counts or public metrics, and nothing like
+  that should be invented.
+
+## Product Principles
+
+1. **Glanceable first.** The dashboard answers "what now?" without a click.
+   Any new panel must earn its space with a number or a list that changes
+   what the owner does next.
+2. **Two things, done well.** Tasks and screen time. Supporting pieces
+   (analytics, calendar, the timer) exist to serve those. Anything else is
+   left out, not hidden behind a menu.
+3. **One task, many views.** List, matrix, board, calendar, archive and
+   analytics re-slice the same tasks; none of them owns a separate copy.
+4. **Local first.** Every view reads the local store, so it is instant and
+   works offline; the server is for sync, not for drawing the screen.
+5. **Nothing lost.** Offline edits and conflicts are kept and shown honestly,
+   never dropped silently.
+
+## Accessibility & Inclusion
+
+No formal standard has been set. Existing commitments: the Mac app is
+keyboard-driven (⌘N, ⌃W, ⌘F, ⌘K, Esc, `1`–`4` on a focused row). The board is
+usable without drag: every card has a "Move to…" action. Glass falls back to
+solid panels under Reduce Transparency, and the background holds still under
+Reduce Motion.

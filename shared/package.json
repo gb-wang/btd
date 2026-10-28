@@ -1,0 +1,25 @@
+{
+  "name": "@btd/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./protocol": "./lib/btdProtocol.ts",
+    "./types": "./lib/btdTypes.ts",
+    "./arrows": "./lib/btdArrows.ts",
+    "./task": "./lib/btdTask.ts",
+    "./capture": "./lib/btdCapture.ts",
+    "./classifier": "./lib/btdClassifier.ts",
+    "./grammar": "./lib/lineTasks.ts",
+    "./schedule": "./lib/taskSchedule.ts",
+    "./screen-time": "./lib/screenTime.ts",
+    "./terms": "./lib/termMap.ts"
+  },
+  "scripts": {
+    "test": "bun test ./lib"
+  },
+  "dependencies": {
+    "zod": "4.1.12"
+  }
+}

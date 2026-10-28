@@ -1,0 +1,139 @@
+import { z } from 'zod';
+import { join, resolve } from 'node:path';
+import { HttpError } from './contract';
+import { Words } from './terms';
+import { ScreenTimeDatabase } from './screenTime';
+import { TaskDatabase, TOKEN_SCOPES } from './store';
+import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
+
+const page = z.coerce.number().int().min(0).default(0);
+const limitOf = z.coerce.number().int().min(1).max(500).default(500);
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo } = {}) {
+  const build = options.build ?? DEVELOPMENT_BUILD;
+  const screen = new ScreenTimeDatabase(store);
+  const words = new Words(store);
+  const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+  const body = async (request: Request) => {
+    if (Number(request.headers.get('content-length') ?? 0) > 2_000_000) throw new HttpError(413, 'Request too large');
+    try { return await request.json(); } catch { throw new HttpError(400, 'Expected JSON'); }
+  };
+  return async (request: Request): Promise<Response> => {
+    try {
+      const url = new URL(request.url), path = url.pathname;
+      if (path === '/api/version' && request.method === 'GET') return json(build);
+      if (path === '/healthz' && request.method === 'GET') {
+        store.db.query('SELECT 1').get();
+        return json({ ok: true, protocol: 1, epoch: store.epoch, build });
+      }
+      if ((path === '/api/auth/login' || path === '/api/v1/user/login') && request.method === 'POST') {
+        const input = z.object({ name: z.string().optional(), username: z.string().optional(), password: z.string().min(1) }).parse(await body(request));
+        return json(await store.login(input.username ?? input.name ?? '', input.password));
+      }
+      if (!path.startsWith('/api/')) {
+        if (options.webRoot && request.method === 'GET') {
+          const relative = path === '/' ? 'index.html' : path.slice(1);
+          const filename = resolve(options.webRoot, relative);
+          if (!filename.startsWith(resolve(options.webRoot) + '/')) throw new HttpError(404, 'Not found');
+          const file = Bun.file(filename);
+          if (relative.split('/').some((part) => part.startsWith('.'))) throw new HttpError(404, 'Not found');
+          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+          if (!path.includes('.')) return new Response(Bun.file(join(options.webRoot, 'index.html')), { headers: { 'Cache-Control': 'no-store' } });
+        }
+        throw new HttpError(404, 'Not found');
+      }
+      const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+      const account = store.authenticate(token), owner = account.id;
+      let scope: string | null = null;
+      if (path.startsWith('/api/v1/btd/tokens')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/btd/files')) scope = request.method === 'GET' ? 'files:read' : 'files:write';
+      else if (path.startsWith('/api/v1/btd/') || path === '/api/v1/note/events') scope = request.method === 'GET' || path.endsWith('/changes') ? 'tasks:read' : 'tasks:write';
+      else if (path.startsWith('/api/v1/analytics/')) scope = request.method === 'GET' ? 'analytics:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
+      if (scope && !account.scopes.includes(scope)) throw new HttpError(403,'This token lacks ' + scope);
+
+      if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
+      if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
+      if (path === '/api/v1/user/detail' && request.method === 'GET') return json({ id: owner, name: account.name });
+      if (path === '/api/v1/btd/tokens' && request.method === 'GET') return json(store.tokens(owner,token));
+      if (path === '/api/v1/btd/tokens/create' && request.method === 'POST') {
+        const input = z.object({scopes:z.array(z.enum(TOKEN_SCOPES)).optional()}).parse(await body(request));
+        const scopes = input.scopes ?? account.scopes;
+        if (scopes.some((s) => !account.scopes.includes(s))) throw new HttpError(403,'Cannot grant a scope this token does not hold');
+        return json(store.createToken(owner,scopes));
+      }
+      if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
+        const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
+      }
+      if (path === '/api/v1/analytics/terms' && request.method === 'GET') return json(words.get(owner,url.searchParams));
+      if (path === '/api/v1/analytics/term-settings' && request.method === 'POST') return json(words.update(owner,await body(request)));
+      if (path === '/api/v1/note/events' && request.method === 'GET') {
+        let unsubscribe = () => {}, timer: ReturnType<typeof setInterval>;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const encoder = new TextEncoder();
+            const send = (text: string) => { try { controller.enqueue(encoder.encode(text)); } catch { cleanup(); } };
+            const cleanup = () => { unsubscribe(); clearInterval(timer); };
+            send('event: ready\ndata: {}\n\n');
+            unsubscribe = store.subscribe(owner, () => {
+              try { store.authenticate(token); send('event: dirty\ndata: {"kind":"note"}\n\n'); }
+              catch { cleanup(); try { controller.close(); } catch {} }
+            });
+            timer = setInterval(() => {
+              try { store.authenticate(token); send(': keepalive\n\n'); }
+              catch { cleanup(); try { controller.close(); } catch {} }
+            }, 15000);
+            request.signal.addEventListener('abort', cleanup, { once: true });
+          },
+          cancel() { unsubscribe(); clearInterval(timer); },
+        });
+        return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' } });
+      }
+      if (path === '/api/v1/btd/tasks' && request.method === 'GET') return json(store.bootstrap(owner, page.parse(url.searchParams.get('afterId') ?? undefined), limitOf.parse(url.searchParams.get('limit') ?? undefined)));
+      if (path === '/api/v1/btd/changes' && request.method === 'POST') {
+        const input = z.object({ cursor: page, limit: limitOf }).parse(await body(request));
+        return json(store.changes(owner, input.cursor, input.limit));
+      }
+      if (path === '/api/v1/btd/task' && request.method === 'GET') return json({ protocol: 1, task: store.task(owner, z.string().uuid().parse(url.searchParams.get('portableId'))) });
+      if (request.method === 'POST') {
+        if (path === '/api/v1/btd/task/create') return json(store.create(owner, await body(request)));
+        if (path === '/api/v1/btd/task/update') return json(store.update(owner, await body(request)));
+        if (path === '/api/v1/btd/task/delete') return json(store.remove(owner, await body(request)));
+        if (path === '/api/v1/btd/task/restore') return json(store.remove(owner, await body(request), true));
+        if (path === '/api/v1/btd/task/link') return json(store.link(owner, await body(request)));
+        if (path === '/api/v1/btd/task/unlink') return json(store.link(owner, await body(request), true));
+        if (path === '/api/v1/btd/history') return json(store.pushAudit(owner, await body(request)));
+        if (path === '/api/v1/btd/files') {
+          const name = z.string().min(1).max(500).parse(url.searchParams.get('name'));
+          const bytes = new Uint8Array(await request.arrayBuffer());
+          return json(store.upload(owner, name, request.headers.get('Content-Type') ?? 'application/octet-stream', bytes, url.searchParams.get('operationId') ?? undefined));
+        }
+      }
+      if (path === '/api/v1/btd/history' && request.method === 'GET') return json(store.audit(owner, page.parse(url.searchParams.get('cursor') ?? undefined)));
+      if (/^\/api\/v1\/btd\/files\/\d+$/.test(path) && request.method === 'GET') {
+        const file = store.file(owner, Number(path.split('/').at(-1)));
+        return new Response(new Uint8Array(file.bytes).buffer, { headers: { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` } });
+      }
+      if (path === '/api/v1/screen-time/devices' && request.method === 'GET') return json(screen.devices(owner));
+      if (path === '/api/v1/screen-time/day' && request.method === 'GET') return json(screen.day(owner, url.searchParams.get('date') ?? ''));
+      if (path === '/api/v1/screen-time/settings' && request.method === 'GET') return json(screen.settings(owner));
+      if (path === '/api/v1/screen-time/settings' && request.method === 'POST') return json(screen.updateSettings(owner, await body(request)));
+      if (path === '/api/v1/screen-time/days' && request.method === 'POST') return json(screen.upload(owner, await body(request)));
+      if (path === '/api/v1/screen-time/overview' && request.method === 'GET') return json(screen.overview(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
+      if (path === '/api/v1/screen-time/reports' && request.method === 'GET') return json(screen.reports(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
+      if (path === '/api/v1/screen-time/icons/known' && request.method === 'GET') return json(screen.knownIcons(owner));
+      if (path === '/api/v1/screen-time/icons' && request.method === 'POST') return json(screen.putIcons(owner, await body(request)));
+      if (path === '/api/v1/screen-time/icons/get' && request.method === 'POST') {
+        const input = z.object({ bundleIds: z.array(z.string()).max(100) }).parse(await body(request));
+        return json(Object.fromEntries(input.bundleIds.flatMap((id) => { const bytes = screen.icon(owner,id); return bytes ? [[id,Buffer.from(bytes).toString('base64')]] : []; })));
+      }
+      throw new HttpError(404, 'Route not found');
+    } catch (error) {
+      if (error instanceof z.ZodError) return json({ error: 'Invalid request', issues: error.issues.map((i) => ({ path: i.path, message: i.message })) }, 400);
+      if (error instanceof HttpError) return json({ error: error.message }, error.status);
+      // Never log credentials, request bodies or task contents.
+      console.error('btd request failed');
+      return json({ error: 'Internal server error' }, 500);
+    }
+  };
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Consistent btd SQLite backup with integrity check
+After=btd.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/services/btd/current
+ExecStart=/home/ubuntu/services/btd/bin/bun run deploy/backup.ts
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/services/btd/data

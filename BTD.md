@@ -1,0 +1,175 @@
+# btd rebuild
+
+Status checked October 28, 2026. The fresh project now has a running local server,
+a native task core, Mac client source and a thin browser client. The Mac app is
+also built and installed at /Applications/btd.app with a selectable server
+address. The local functional milestone is verified at the scopes below.
+Production conversion and release are not complete. An authorized Mac UI round
+now has observed passes and fixes in
+[MACOS-TEST-ROUND.md](docs/MACOS-TEST-ROUND.md); full acceptance remains open.
+
+Checked means implemented and verified at the stated scope. Source inspection,
+local unit checks, actual localhost HTTP tests, UI acceptance and production
+verification remain separate. Historical checkboxes under `reference/` describe
+bkemo and are not current btd progress.
+
+Current evidence: [macOS functionality](docs/MACOS-FUNCTIONALITY.md).
+Run instructions: [local development](docs/LOCAL-DEVELOPMENT.md).
+
+## T0: shared contract
+
+- [x] Task schema, stages, lifecycle helpers, arrows, cycle rules, classifier and fixtures.
+- [x] Shared task and repeat fixtures run in Swift.
+- [x] Metadata and original offline timestamps are accepted by the active server.
+- [x] Native JSON timestamps do not drift across repeated encoding.
+- [x] Server repeat completion creates one successor; native queued successors use
+  repeatHandled to avoid duplication. Retry dedupe is tested.
+- [ ] Finish browser/native natural language capture parity. Explicit grammar works;
+  the browser does not yet consume every native plain English scheduling phrase.
+
+## T1: active server
+
+- [x] Fresh Bun/SQLite runtime in server/, loopback binding and persistent database.
+  This is an intentional local schema, not the archived Prisma implementation.
+- [x] Password login, hashed expiring bearer sessions, logout, token creation/revocation
+  and scoped authorization. Account isolation and denied writes are tested.
+- [x] Task create/update/delete/restore, metadata, conditional revisions and operation
+  dedupe. A reused operation id with different input is rejected.
+- [x] Atomic capture plus parent/child links, cycle refusal and relationship changes.
+- [x] Bootstrap, paged changes, purge tombstones, persistent dataset epoch and SSE.
+- [x] Done archive after three days and Deleted purge after thirty days, checked on
+  startup and hourly. Boundary tests exercise the actual lifecycle implementation.
+- [x] Account scoped file storage, idempotent uploads and authenticated downloads.
+- [x] Task events/history synchronization and ranked Words with per owner rules.
+- [x] Screen time day uploads, replacement semantics, day/range readback, devices,
+  icons, settings, categories, time blocks, windows and deterministic insights.
+- [ ] Production topology, restore/cutover tooling and operational readiness.
+  The local server is not an approved production deployment.
+- [ ] External daily AI report integration and its spending cap. Reports are explicitly
+  unavailable; deterministic local insights do not masquerade as AI output.
+
+## T2: BtdKit
+
+- [x] Swift model/grammar, SQLite snapshots, task queries, tags, links and durable outbox.
+- [x] Offline capture/restart, coalescing, lost responses, conflict merge, retained losers,
+  in flight edits, paging, epoch recovery and explicit missing task recovery.
+- [x] Actual local HTTP bootstrap/writes/changes/SSE, password login and unauthorized replies.
+- [x] Two clients merge independent fields and share events/history while preserving
+  original offline capture and finish timestamps.
+- [x] Synthetic Keychain save/read/remove round trip, with the temporary entry removed.
+- [x] Offline attachment bytes persist in SQLite, upload before task metadata and
+  retain stable upload identity. Downloads are cached for later offline reads.
+- [x] Parent editor drafts commit fields and relationship diffs in one transaction;
+  invalid links roll back field edits and concurrent parent additions survive.
+- [x] Shared screen classification tables and native block grouping; native block
+  labels match a TypeScript generated fixture. Day storage and range totals are tested.
+- [ ] Actual backup restoration across installed devices and long running daily use.
+
+## T3: Mac functions and UI acceptance
+
+Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
+
+- [x] Local Debug build and existing command line function smoke test.
+- [x] Capture, stage transitions, parent choices, repeats, search/tag filtering and timer
+  core are verified locally, including the earlier 27 executable function checks.
+- [x] Dashboard figures apply filters and the task panel has a Show all action.
+- [x] Tasks Calendar consumes the recorded date filtered task collection.
+- [x] Parent Link/Unlink remain in the editor draft until Save; Cancel does not mutate tasks.
+- [x] Attachment add/remove, queued upload, cached read/open code is connected to the editor.
+- [x] Task analytics reads synced completion events, retaining earlier completions
+  when tasks reopen. Words has period/scope switches, trends, weekly bars, phrases,
+  include tags, hide/unhide, merge rules and an offline cache of unfiltered combinations.
+- [x] In process Mac recorder source is ported and wired. Recording is off by default;
+  title and website recording require the owner's opt in and OS permissions.
+- [x] Screen time controls and data wiring: Day/Week/Month, summary/categories,
+  timeline, charts, Apps/Windows/Sites, local offline fallback and derived insights.
+- [x] Account token controls, screen recording controls and local build scripts exist.
+- [x] Actual local UI round: password sign in, capture/edit, subtask selection,
+  parent completion, stage changes, search, Board Move to, delete/restore, history,
+  attachment picker/Save/Cancel and cached external file open.
+- [x] Actual server outage: capture and edit, quit/reopen with queued changes,
+  reconnect, clear queue and independently verify one capture plus preserved notes.
+- [x] Actual timer quit/reopen, startup register/unregister and floating Cmd N capture.
+- [x] Actual daily repeat completion: one Done original and one To do successor
+  due tomorrow, independently verified through HTTP without duplication.
+- [x] Permission state is observable and refreshes when Settings opens, when the
+  app becomes active, during normal recorder checks and through Refresh permissions.
+  A synthetic regression script verifies grant/revocation and UI invalidation.
+  Live verification of this followup is tracked in MACOS-TEST-ROUND.md.
+- [x] Fix and retest Archive and screen time segmented selection bindings, cached
+  Week totals during an outage and single main window close/reopen.
+- [x] Actual recorder upload/readback and screen time lists/charts are observed.
+  Recording and title/site options are restored off. This included authorized real
+  activity, not just synthetic spans; see the round's recording note.
+- [x] Installed app at /Applications/btd.app with a selectable server address.
+  `--url` and a baked default name the server; the scheme is inferred and plain
+  HTTP to a remote host is refused. The install keeps the bundle id
+  me.gbwang.btd.local and an Apple Development signature, so the recorder's
+  grants, settings and recorded activity survive a reinstall. Verified by the
+  synthetic recorder safety check and by an installed build resolving a real
+  loopback server. The signature change means the owner must give one fresh
+  Accessibility grant; that live grant is still open below.
+- [ ] Complete remaining UI acceptance: drag/drop, full keyboard routes, every Words
+  action, design fidelity, accessibility, materials and minimum window layout.
+- [ ] Verify physical global shortcut and status menu actions. Automation did not
+  establish these; the system menu inspector timed out.
+- [ ] Verify actual OS login, controlled sleep/lock/wake/idle and excluded apps,
+  final build Accessibility/Automation grants and icon behavior. Registration and
+  earlier title/host observations do not close these acceptance checks.
+  The earlier build reported Accessibility unavailable despite the owner's enabled
+  grant. That was a runtime observation, not evidence the owner disabled permission.
+  The observable refresh fix still needs final live verification.
+  The installed build changed signature from ad hoc to the Apple Development
+  certificate, so macOS needs one fresh Accessibility grant for it. That grant is
+  not yet observed working in the running app.
+- [ ] Verify Developer ID signing/notarization and release delivery separately.
+  Local builds and script presence do not satisfy this gate.
+
+## T4: browser and iPhone
+
+- [x] Browser task client builds and passes its local module tests.
+- [x] Browser HTTP smoke check against the real localhost server: login, tags,
+  atomic capture, update, health, delete, restore and logout.
+- [x] Browser navigation/loading/conflict fixes from the earlier audit remain in place.
+- [x] Browser capture uses atomic server links and accepts a server repeat successor.
+- [ ] Complete browser Calendar, Archive/restore UI, task editor, attachments, search,
+  recorded date filter, analytics/Words, Pomodoro and advanced Board/Matrix behavior.
+- [ ] Complete browser merge/retry UX, live session expiry, two factor login and SSE/polling.
+- [ ] Implement the iPhone app, widgets and share extension. No active iPhone target exists.
+
+## T5: data transfer and production cutover
+
+- [ ] Approved classification report from a restored local dump.
+- [ ] Owner confirmed encrypted vault export and verified restorable full backups.
+- [ ] Empty legacy client outboxes and accepted native/browser readiness.
+- [ ] Explicit authorization for production connection, conversion, deployment and DNS.
+
+## T6 and T7: retirement and Google Calendar
+
+- [ ] Retire old clients after owner acceptance and a recovery checkpoint.
+- [ ] Remove legacy compatibility and complete infrastructure rename.
+- [ ] Add Google Calendar events and task links after external account setup.
+
+## Validation
+
+October 28, 2026. Automated suites and task/file fixtures use synthetic data;
+the later authorized recorder round also captured actual Mac activity:
+
+1. 232 TypeScript tests pass across shared, browser and active server modules.
+2. 43 native tests pass when test:local runs with BTD_TEST_KEYCHAIN=1. The local
+   HTTP suite runs against its own fresh SQLite server; no HTTP cases are skipped.
+3. TypeScript typecheck and browser production bundle pass.
+4. Updated Mac Debug build and command line function smoke test pass.
+5. Browser client HTTP smoke check passes without opening or testing the UI.
+6. Authorized Mac UI checks and four fixes are recorded in MACOS-TEST-ROUND.md.
+7. The installed /Applications/btd.app is signed with the Apple Development
+   certificate under bundle id me.gbwang.btd.local. It resolves a loopback and a
+   remote server address from --url and from its baked default, and refuses plain
+   HTTP to a remote host. The recorder safety check and the permission check
+   pass. The recorded activity on disk was byte identical across three installs,
+   and the recording settings and device id were unchanged.
+
+See docs/LOCAL-DEVELOPMENT.md for exact commands and evidence paths. Real activity
+stays in local runtime storage; raw telemetry is not copied into the report/source.
+Production data was not used. No commit, push, production connection,
+conversion or deployment was performed. Updates remain in this btd project.

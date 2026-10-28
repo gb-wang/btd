@@ -1,0 +1,8 @@
+{
+  "name": "@btd/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "bun run src/index.ts", "test": "bun test ./src" },
+  "dependencies": { "@btd/shared": "workspace:*", "zod": "4.1.12" }
+}

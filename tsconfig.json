@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "types": [
+      "bun-types"
+    ]
+  },
+  "include": [
+    "shared/**/*.ts",
+    "shared/**/*.json",
+    "scripts/**/*.ts",
+    "web/**/*.ts",
+    "server/**/*.ts"
+  ],
+  "exclude": [
+    "reference",
+    "node_modules",
+    "web/dist"
+  ]
+}
