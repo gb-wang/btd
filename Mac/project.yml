@@ -27,7 +27,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: btd.gbwang.me
         PRODUCT_NAME: btd
-        MARKETING_VERSION: '0.1.0'
+        MARKETING_VERSION: '0.1.1'
         CURRENT_PROJECT_VERSION: '1'
         BTD_SERVER_URL: https://btd.gbwang.me
         BTD_ENVIRONMENT: production
@@ -42,7 +42,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: btd
-        CFBundleName: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleName: btd
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BTDDefaultServerURL: $(BTD_SERVER_URL)

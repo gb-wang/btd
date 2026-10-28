@@ -100,6 +100,17 @@ import BtdKit
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
     func load(date: Date, days: Int) async {
+        #if DEBUG
+        if demo {
+            day = ScreenTimePreview.day(date)
+            overview = ScreenOverview(days: (0..<days).compactMap { offset in
+                guard let value = Calendar.current.date(byAdding: .day, value: -offset, to: date), let summary = ScreenTimePreview.day(value).summary else { return nil }
+                return ScreenOverview.Day(date: DayKey.string(for: value), summary: summary)
+            }.reversed())
+            error = nil
+            return
+        }
+        #endif
         loadGeneration += 1; let generation = loadGeneration
         loading = true
         defer { if generation == loadGeneration { loading = false } }

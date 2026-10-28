@@ -1,5 +1,5 @@
 {
-  "about": "btd task contract fixtures (docs/plans/BTD.md T0). Synthetic only. Run by shared/lib/btdTask.test.ts and, from Phase 2, by BtdKit's Swift tests; both implementations must agree.",
+  "about": "btd task contract fixtures (docs/BTD.md T0). Synthetic only. Run by shared/lib/btdTask.test.ts and, from Phase 2, by BtdKit's Swift tests; both implementations must agree.",
   "anchor": "2026-10-27T12:00:00",
   "stages": [
     { "legacy": "backlog", "wire": "backlog", "mark": "?" },

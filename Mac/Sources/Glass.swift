@@ -1,41 +1,13 @@
 import SwiftUI
 
-/// A quiet, low-saturation mesh (ink blue, dusk plum, a trace of teal) that
-/// drifts over minutes, enough light for the glass without pulling the eye.
-/// Still under Reduce Motion.
-struct EveningGradient: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 2, paused: reduceMotion)) { context in
-            let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate / 45
-            let dx = Float(sin(t)) * 0.05, dy = Float(cos(t * 0.8)) * 0.04
-            MeshGradient(
-                width: 3, height: 3,
-                points: [
-                    [0, 0], [0.5, 0], [1, 0],
-                    [0, 0.5], [0.42 + dx, 0.48 + dy], [1, 0.5],
-                    [0, 1], [0.55 - dx, 1], [1, 1],
-                ],
-                colors: [
-                    Color(hex: 0x1B2340), Color(hex: 0x1C1E36), Color(hex: 0x231C30),
-                    Color(hex: 0x131B2E), Color(hex: 0x12152A), Color(hex: 0x1C1726),
-                    Color(hex: 0x0F1C22), Color(hex: 0x0D101C), Color(hex: 0x110E18),
-                ]
-            )
-        }
-        .overlay {
-            // A soft lift behind the figure row and a falloff toward the floor.
-            RadialGradient(colors: [Color(hex: 0x8C98E6).opacity(0.07), .clear],
-                           center: .init(x: 0.4, y: 0.05), startRadius: 0, endRadius: 720)
-            LinearGradient(colors: [.clear, .black.opacity(0.22)], startPoint: .center, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-    }
+/// The Linear Dark canvas: one flat near-black ground, nothing moving behind
+/// the work.
+struct Ground: View {
+    var body: some View { Linear.canvas.ignoresSafeArea() }
 }
 
 /// Native glass for floating instruments. Regular glass keeps labels legible
-/// on the quiet ground; no extra blur or painted highlight competes with it.
+/// on the dark canvas; no extra blur or painted highlight competes with it.
 struct FloatingGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
@@ -50,6 +22,19 @@ struct FloatingGlass: ViewModifier {
                                 in: RoundedRectangle(cornerRadius: radius))
                 .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
         }
+    }
+}
+
+/// A flat working surface for content: panels, figures and cards. Glass is
+/// kept for navigation and the few pieces that should float above the page.
+struct Surface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    var radius: CGFloat = 16
+    func body(content: Content) -> some View {
+        let solid = opaque || contrast == .increased
+        content.background(solid ? Linear.elevated : Linear.panel, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(solid ? Color.white.opacity(0.12) : Linear.hairline))
     }
 }
 
@@ -68,7 +53,7 @@ struct FloatingPanel<Content: View, Trailing: View>: View {
             }.padding(.horizontal, 16).frame(height: 42)
             Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
             content
-        }.clipShape(RoundedRectangle(cornerRadius: 20)).modifier(FloatingGlass())
+        }.clipShape(RoundedRectangle(cornerRadius: 16)).modifier(Surface())
     }
 }
 extension FloatingPanel where Trailing == EmptyView {

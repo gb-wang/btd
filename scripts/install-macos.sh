@@ -12,7 +12,11 @@
 # --url, which wins over the baked one.
 #
 # Production is the default. Recorder files and its stable preference suite
-# stay in place. Changing an app identifier requires fresh macOS privacy grants.
+# stay in place. macOS keys privacy grants to the bundle identifier and the
+# signing certificate, so every production install keeps btd.gbwang.me and the
+# same Apple Development certificate. --candidate installs that identity from
+# uncommitted source for checking before ./scripts/deploy.sh. --local never
+# touches /Applications; it goes to ~/Applications/btd Local.app.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -26,6 +30,7 @@ identity=""
 launch=1
 adhoc=0
 build=1
+candidate=0
 
 usage() {
     cat >&2 <<'EOF'
@@ -36,7 +41,9 @@ Usage: scripts/install-macos.sh [options]
   --sign <identity> Codesign identity. Prefers Developer ID, then an available
                     Apple Development certificate for installation on this Mac.
   --no-build        Install the already verified production build for current HEAD.
-  --local           Explicit development install (not used by deploy.sh).
+  --candidate       Production identity from uncommitted source, to check
+                    before ./scripts/deploy.sh commits and ships it.
+  --local           Explicit development install (not used by scripts/deploy.sh).
   --adhoc           Available only with --local.
   --no-launch       Install without opening the app.
   -h, --help        Show this message.
@@ -51,7 +58,8 @@ while [ $# -gt 0 ]; do
         --sign=*) identity="${1#--sign=}"; shift ;;
         --adhoc) adhoc=1; shift ;;
         --no-build) build=0; shift ;;
-        --local) mode=--local; bundle_id=me.gbwang.btd.local; configuration=Debug; server=""; shift ;;
+        --candidate) candidate=1; shift ;;
+        --local) mode=--local; bundle_id=me.gbwang.btd.local; configuration=Debug; server=""; destination="$HOME/Applications/btd Local.app"; shift ;;
         --no-launch) launch=0; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
@@ -60,6 +68,10 @@ done
 
 if [ "$mode" = --production ] && { [ "$server" != https://btd.gbwang.me ] || [ "$adhoc" -eq 1 ]; }; then
     echo 'Production uses https://btd.gbwang.me and requires a signing certificate.' >&2; exit 2
+fi
+
+if [ "$candidate" -eq 1 ] && { [ "$mode" != --production ] || [ "$build" -eq 0 ]; }; then
+    echo '--candidate is a production build and cannot be combined with --local or --no-build.' >&2; exit 2
 fi
 
 if [ -n "$server" ]; then
@@ -91,7 +103,7 @@ fi
 
 if [ "$build" -eq 1 ]; then
     echo "==> Building btd ($configuration, $bundle_id)"
-    BTD_SIGNING_IDENTITY="$signing_identity" BTD_SERVER_URL="$server" sh scripts/build-macos.sh "$mode"
+    BTD_CANDIDATE="$candidate" BTD_SIGNING_IDENTITY="$signing_identity" BTD_SERVER_URL="$server" sh scripts/build-macos.sh "$mode"
 fi
 
 built="Mac/build/$bundle_id/Build/Products/$configuration/btd.app"
@@ -117,12 +129,14 @@ fi
 
 codesign --verify --deep --strict "$built"
 if [ "$mode" = --production ]; then
-    test -z "$(git status --porcelain)" || { echo 'Production installation requires clean source.' >&2; exit 1; }
+    if [ "$candidate" -eq 0 ]; then
+        test -z "$(git status --porcelain)" || { echo 'Production installation requires clean source. Use --candidate to check uncommitted work.' >&2; exit 1; }
+    fi
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built/Contents/Info.plist")" = btd.gbwang.me
-    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$built/Contents/Info.plist")" = btd.gbwang.me
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$built/Contents/Info.plist")" = btd
     test "$(/usr/libexec/PlistBuddy -c 'Print :BTDEnvironment' "$built/Contents/Info.plist")" = production
     test "$(/usr/libexec/PlistBuddy -c 'Print :BTDBuildConfiguration' "$built/Contents/Info.plist")" = Release
-    test "$(/usr/libexec/PlistBuddy -c 'Print :BTDSourceDirty' "$built/Contents/Info.plist")" = NO
+    if [ "$candidate" -eq 0 ]; then test "$(/usr/libexec/PlistBuddy -c 'Print :BTDSourceDirty' "$built/Contents/Info.plist")" = NO; fi
     test "$(/usr/libexec/PlistBuddy -c 'Print :BTDGitRevision' "$built/Contents/Info.plist")" = "$(git rev-parse HEAD)"
     test "$("$built/Contents/MacOS/btd" --print-server)" = https://btd.gbwang.me
 fi
@@ -151,6 +165,7 @@ if [ -n "$running" ]; then
     echo "    btd quit. The recorder's open span was closed."
 fi
 
+mkdir -p "$(dirname "$destination")"
 echo "==> Installing to $destination"
 # Replace the bundle in one step, so a half written app is never left behind.
 staged="${destination}.new.$$"

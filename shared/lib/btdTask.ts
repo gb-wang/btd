@@ -1,5 +1,5 @@
 /**
- * The btd task contract (docs/plans/BTD.md, T0): one task per record, the
+ * The btd task contract (docs/BTD.md, T0): one task per record, the
  * shape every client and the server exchange, and the lifecycle rules they
  * all apply the same way. Pure functions only; persistence lives elsewhere.
  */

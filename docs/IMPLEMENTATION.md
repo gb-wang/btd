@@ -1,8 +1,8 @@
 # Implementation evidence
 
-Updated October 28, 2026. Current progress lives in [BTD.md](../BTD.md).
-Native function evidence lives in [MACOS-FUNCTIONALITY.md](MACOS-FUNCTIONALITY.md);
-run instructions and receipts live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
+Updated October 28, 2026. Current progress lives in [BTD.md](BTD.md).
+Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
+run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
 ## Active architecture
 
@@ -14,6 +14,15 @@ The process binds only to loopback. The authorized production deployment uses
 Nginx HTTPS in front of that listener; see PRODUCTION.md for service, backup,
 transfer verification and Git based build details.
 
+Server entry points are `server/src/index.ts`, `app.ts`, `store.ts`,
+`screenTime.ts` and `terms.ts`. Passwords use Bun's password hashing; bearer
+sessions are stored as SHA256 hashes and expire after 30 days. Routes enforce
+account ownership and token capabilities. Lifecycle checks run at startup and
+hourly, using finish/deletion age rather than capture age. Uploads retain stable
+operation ids, file routes enforce ownership/scopes, and screen time uploads
+replace a device/day. New AI reports remain unavailable until that integration
+is implemented. The archived server and its migrations are never imported.
+
 BtdKit owns native task snapshots, history/events, metadata, queued edits and file
 bytes. SyncEngine first reads changes, uploads pending files, flushes task writes,
 then exchanges audit records. The HTTP adapter sends original offline timestamps
@@ -22,8 +31,9 @@ completion coordinate through repeatHandled to avoid duplicate successors.
 
 Mac source lives in Mac/. Parent edits stay in the editor draft until an atomic
 Save. Analytics reads events, Words has a server backed offline cache, and recorder
-source is wired with recording off by default. The authorized UI round in
-MACOS-TEST-ROUND.md verifies task flows, offline relaunch, attachments, timer and
+source is wired with recording off by default. The authorized
+[local UI test round](MACOS-VALIDATION.md#local-ui-test-round) verifies task flows,
+offline relaunch, attachments, timer and
 startup registration. Remaining UI/OS acceptance stays open. Main uses a single
 Window; screen time ranges are cached. Shared GlassSwitchBar controls use explicit
 typed option values, a native Liquid Glass selection lens and a non-glass track.
@@ -52,9 +62,9 @@ Upstream Blinko credit is retained. See REFERENCE.md.
 
 ## Current limits
 
-The production Mac pipeline now uses Release configuration, btd.gbwang.me as
-both bundle identifier and bundle name, and the production HTTPS server. The
-root deploy.sh validates source, compiles before committing, commits/pushes using
+The production Mac pipeline uses Release configuration, btd.gbwang.me as the
+bundle identifier, btd as the displayed app name, and the production HTTPS server. The
+`scripts/deploy.sh` validates source, compiles before committing, commits/pushes using
 gb-wang, builds the final clean revision, deploys it to gbwang and installs the
 matching Mac app. Existing recorder storage and device preferences remain in
 place. The application accepts a migrated session only for the production
@@ -63,7 +73,7 @@ checks cover host pinning, account isolation and repeat-safe preference handoff.
 Build probes work without initializing an account or starting the recorder.
 
 The missing browser screens, iPhone target, external AI reports, Google Calendar,
-legacy writer retirement and signed distribution gates remain open in BTD.md.
+legacy writer retirement and signed distribution gates remain open in [the roadmap](BTD.md).
 The supplied snapshot's production import and backup restoration are verified;
 this does not establish retirement of the old applications or later legacy edits.
 Final Accessibility remains a failed/open runtime check despite selecting the
@@ -91,3 +101,37 @@ does not install or publish a production update.
 
 Receipts: `/tmp/btd-liquid-glass-tests.log`, `/tmp/btd-liquid-glass-build.log`
 and `/tmp/btd-liquid-glass-final-ui.log`.
+
+## Native screen time inspection and window controls, October 28
+
+Control Q is registered separately from the configurable capture shortcut and
+routes to the main window toggle. The Window menu and status menu expose the
+same action; Settings reports shortcut conflicts. Hidden and minimized windows
+can be presented again, while the single SwiftUI Window handles a closed main
+window. CFBundleName and CFBundleDisplayName are btd; the existing bundle
+identifier remains unchanged.
+
+Screen time now shows colored category proportions, stacked hourly and daily
+charts, hover/pinned category breakdowns, keyboard interval inspection, category
+highlighting, focus/sitting/break metrics, inline computed insights, proportional
+app/window/site rankings and app window details. The scaled timeline retains
+exact span colors and opens each block's recorded apps, titles and websites.
+The native inspection helper clips spans to an interval before aggregation;
+cross-hour windows cannot be charged in full to both buckets. It does not change
+recordings or recover titles/sites that were never recorded.
+
+Validation for this change: 240 TypeScript tests and typecheck passed. The
+45-test native run against an isolated synthetic loopback server passed, with
+only the opt-in Keychain check skipped. The macOS preview build and existing
+native function smoke checks passed. The standalone AppKit window check also
+passed hide, reopen, close recovery and repeated toggling. Direct synthetic UI inspection confirmed
+the btd app menu name, rendered stacked bars, category selection, Week/Month,
+interval selection and timeline window details. Xcode UI test sources compile,
+but their runner stopped before executing tests because macOS reported canceled
+LocalAuthentication. This is not a passing UI suite. Physical global Control Q
+and installed production acceptance remain open. No commit, push, production
+connection, installation or deployment was performed for this change.
+
+Receipts: `/tmp/btd-screen-tests.log`, `/tmp/btd-screen-typecheck.log`,
+`/tmp/btd-screen-integration.log`, `/tmp/btd-screen-build.log`,
+`/tmp/btd-screen-smoke.log`, `/tmp/btd-window-check.log` and `/tmp/btd-screen-ui.log`.

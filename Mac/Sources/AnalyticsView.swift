@@ -65,7 +65,7 @@ struct AnalyticsView: View {
         }
     }
     private func metric(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) { Text(title).font(Typo.sn(12)).foregroundStyle(Linear.silver); Text(value).font(Typo.sn(24, .medium)).monospacedDigit() }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(FloatingGlass())
+        VStack(alignment: .leading, spacing: 8) { Text(title).font(Typo.sn(12)).foregroundStyle(Linear.silver); Text(value).font(Typo.sn(24, .medium)).monospacedDigit() }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(Surface())
     }
     private var onTime: String {
         let dated = done.filter { $0.due != nil && $0.finishedAt != nil }

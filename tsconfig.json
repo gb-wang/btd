@@ -25,7 +25,6 @@
     "server/**/*.ts"
   ],
   "exclude": [
-    "reference",
     "node_modules",
     "web/dist"
   ]

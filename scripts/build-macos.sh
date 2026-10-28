@@ -28,8 +28,10 @@ revision=$(git rev-parse HEAD)
 number=$(git rev-list --count HEAD)
 dirty=NO
 if [ -n "$(git status --porcelain)" ]; then dirty=YES; fi
-if [ "$environment" = production ] && [ "$dirty" = YES ] && [ "${BTD_VALIDATE_ONLY:-0}" != 1 ]; then
-  echo 'Commit source before producing the installable production build. Use ./deploy.sh to validate, commit and deploy.' >&2; exit 2
+# A candidate is the production identity built from uncommitted source, so the
+# owner can check it with the same privacy grants before deploy.sh commits it.
+if [ "$environment" = production ] && [ "$dirty" = YES ] && [ "${BTD_VALIDATE_ONLY:-0}" != 1 ] && [ "${BTD_CANDIDATE:-0}" != 1 ]; then
+  echo 'Commit source before producing the installable production build. Use ./scripts/deploy.sh to validate, commit and deploy.' >&2; exit 2
 fi
 version=$(bun -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')
 xcodebuild -project Mac/btd.xcodeproj -scheme btd -configuration "$configuration" \

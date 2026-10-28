@@ -1,5 +1,5 @@
 /**
- * The D10 conversion classifier (docs/plans/BTD.md, T5). Read-only: it
+ * The D10 conversion classifier (docs/BTD.md, T5). Read-only: it
  * decides, per legacy note, whether it becomes one btd task or is purged, and
  * records why, with field provenance, so the owner approves an exact list
  * before anything is applied. It never writes.

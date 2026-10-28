@@ -19,7 +19,6 @@ production-data/
 xcuserdata/
 shared/build-info.json
 build-info.json
-reference/
 .btd-local/
 *.sqlite
 *.sqlite-shm

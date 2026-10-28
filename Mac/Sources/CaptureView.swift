@@ -69,7 +69,7 @@ struct CapturePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a task").font(Typo.sn(13, .semibold))
             CaptureView(model: model, onCaptured: { model.native.hideCapture() }, autofocus: true)
-        }.padding(20).background { EveningGradient() }.preferredColorScheme(.dark)
+        }.padding(20).background { Ground() }.preferredColorScheme(.dark)
             .onExitCommand { model.native.hideCapture() }
     }
 }

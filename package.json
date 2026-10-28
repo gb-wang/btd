@@ -1,6 +1,6 @@
 {
   "name": "btd",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
@@ -11,6 +11,7 @@
     "server"
   ],
   "scripts": {
+    "clean": "bun scripts/clean.ts",
     "test": "bun test ./shared/lib ./web/src ./server/src",
     "typecheck": "tsc --noEmit",
     "classify": "bun scripts/btd-classify.ts",
@@ -21,6 +22,7 @@
     "server:test": "bun run --cwd server test",
     "test:local": "bun scripts/test-local.ts",
     "test:swift": "swift test --package-path BtdKit --disable-automatic-resolution --disable-sandbox",
+    "test:macos-window": "sh scripts/test-macos-window.sh",
     "test:macos-permissions": "sh scripts/test-macos-permissions.sh",
     "test:macos-recorder-safety": "sh scripts/test-macos-recorder-safety.sh",
     "build:macos": "sh scripts/build-macos.sh --production",
@@ -28,7 +30,7 @@
     "build:macos:preview": "sh scripts/build-macos.sh --preview",
     "build:macos:release": "sh scripts/build-macos.sh --release",
     "install:macos": "sh scripts/install-macos.sh",
-    "deploy": "sh deploy.sh",
+    "deploy": "sh scripts/deploy.sh",
     "test:macos-production": "sh scripts/test-macos-production.sh"
   },
   "devDependencies": {

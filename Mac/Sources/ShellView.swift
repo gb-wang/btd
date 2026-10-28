@@ -35,7 +35,8 @@ struct ShellView: View {
             }
         }
         .font(Typo.sn(13)).foregroundStyle(Linear.ink).tint(Linear.indigo)
-        .background { EveningGradient() }.ignoresSafeArea(edges: .top)
+        .background { Ground() }.ignoresSafeArea(edges: .top)
+        .background { MainWindowReader { model.native.mainWindow = $0 } }
         .toolbar(removing: .title).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .sheet(item: $model.selected) { task in TaskEditor(model: model, task: task) }
         .sheet(isPresented: $commands) { commandPalette }
@@ -59,7 +60,7 @@ struct ShellView: View {
             if presented { searchFocused = false }
         }
         .task {
-            model.native.openMain = { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+            model.native.openMain = { openWindow(id: "main"); model.native.presentMainWindow() }
             AppDelegate.openMain = model.native.openMain
             #if DEBUG
             if let path = DevelopmentChecks.launchCheckPath {
@@ -137,7 +138,7 @@ struct ShellView: View {
                 Button { model.syncNow() } label: { Image(systemName: "arrow.triangle.2.circlepath") }
                     .buttonStyle(.glass).tint(.clear).disabled(model.sync == nil).help("Sync now")
             }
-        }.padding(.horizontal, 18).frame(height: 52).modifier(FloatingGlass(radius: 18)).padding(.horizontal, 24).padding(.top, 40)
+        }.frame(height: 52).padding(.horizontal, 24).padding(.top, 40)
     }
     private var welcome: some View {
         FloatingPanel(title: "Your tasks, on this Mac") {
@@ -165,5 +166,17 @@ struct ShellView: View {
             Button("Sync now") { model.syncNow(); commands = false }.disabled(model.sync == nil)
             Button("Close") { commands = false }.keyboardShortcut(.cancelAction)
         }.padding(24).frame(width: 360)
+    }
+}
+
+private struct MainWindowReader: NSViewRepresentable {
+    let receive: (NSWindow) -> Void
+    func makeNSView(context: Context) -> Reader { Reader(receive: receive) }
+    func updateNSView(_ nsView: Reader, context: Context) {}
+    final class Reader: NSView {
+        let receive: (NSWindow) -> Void
+        init(receive: @escaping (NSWindow) -> Void) { self.receive = receive; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if let window { receive(window) } }
     }
 }

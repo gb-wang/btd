@@ -13,7 +13,7 @@ package (`BtdKit`), each keeping a full local copy of the owner's tasks and
 syncing through the owner's server at `btd.gbwang.me`. The Mac is the main
 device. The thin online browser management client lives in `web/`. Native implementation
 lives in top level `BtdKit/` and `Mac/`; the iPhone app is still planned. The rebuild
-is tracked in [`BTD.md`](../BTD.md), with source evidence in
+is tracked in [`BTD.md`](BTD.md), with source evidence in
 [`IMPLEMENTATION.md`](IMPLEMENTATION.md). This document describes intended product
 behavior; a listed capability is not an implementation or deployment claim. Existing
 bkemo clients belong to the sibling reference checkout.
@@ -58,7 +58,7 @@ graph.
 | **Calendar** | Month grid with each day's tasks, the selected day beside it. Google Calendar events join later, read-only. |
 | **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
 | **Analytics** | About tasks only: created vs done, completion and on-time rates, time to done, overdue age, by tag and by quadrant, completion heatmap, Words. |
-| **Menu bar (Mac)** | Today's screen time and the timer; btd keeps running there when the window closes, so recording continues. |
+| **Menu bar (Mac)** | Control Q shows or hides the main window globally. Today's screen time and the timer; btd keeps running there when the window closes, so recording continues. |
 | **⌃W capture (Mac)** | A floating capture panel from anywhere, same grammar as the capture box. |
 
 Removed in btd: Stream (now a Tasks filter), Trash (now Archive › Deleted),

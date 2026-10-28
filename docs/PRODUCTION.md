@@ -31,7 +31,7 @@ archives are retained separately under `data/recovery` without automatic expiry.
 
 ## Deployment
 
-Run `./deploy.sh` on the Mac for a complete production update. It uses the
+Run `./scripts/deploy.sh` on the Mac for a complete production update. It uses the
 `gb-wang` GitHub CLI account, confirms the private repository and main branch,
 runs synthetic TypeScript/Swift/recorder/permission checks, and compiles Release
 before committing. It commits current source changes, builds the clean revision,
@@ -42,8 +42,8 @@ failed step; an unpushed or failed server release is never installed as success.
 A local lock prevents overlapping runs, and the server activation has a host lock.
 Re-running a completed revision is safe and skips an already healthy server.
 
-The Mac application uses Release configuration, bundle identifier and bundle
-name `btd.gbwang.me`, and the production server `https://btd.gbwang.me`.
+The Mac application uses Release configuration, bundle identifier
+`btd.gbwang.me`, bundle name `btd`, and the production server `https://btd.gbwang.me`.
 Its version, build number and Git revision are embedded before signing and
 match the server's Git revision. `btd --print-build` and `btd --print-server`
 report only build configuration, without signing in or starting the recorder.
@@ -51,7 +51,11 @@ Production rejects demo launch switches and development server addresses.
 
 `bun run build:macos` and `bun run install:macos` now default to production.
 The installer verifies the signature, clean revision and embedded environment
-before replacing the installed app. The tracker, menu bar and screen time are
+before replacing the installed app. `--candidate` installs the same production
+identity from uncommitted source for the owner to check before deployment; the
+deploy pipeline replaces it with the committed build. Privacy grants persist
+across updates because the identifier and signing certificate never change;
+see [app identity and privacy grants](LOCAL-DEVELOPMENT.md#app-identity-and-privacy-grants). The tracker, menu bar and screen time are
 included in Release; the existing recorder storage and stable device preference
 suite stay in place. A one time preference handoff copies the timer and shortcut
 and retains an existing session only when it already names the production host.
@@ -71,6 +75,25 @@ runs synthetic tests and typecheck, and builds from the clean revision. It takes
 a backup before changing `current`, restarts systemd, and checks the actual Git
 revision returned by health. Failed startup restores the previous release link.
 The first deployment requires the service units and environment file to exist.
+
+Deployment configuration lives in `scripts/deploy/`. An installation using the
+former `deploy/backup.ts` path needs a one time backup unit update with its first
+rollout of this layout. Pause `btd-backup.timer` on the server before that rollout;
+the deployment pipeline still takes its backup from the previous release before
+switching `current`. After the new release is healthy, run on the server:
+
+```sh
+cd /home/ubuntu/services/btd/current
+sudo install -m 644 scripts/deploy/btd-backup.service /etc/systemd/system/btd-backup.service
+sudo systemctl daemon-reload
+sudo systemctl start btd-backup.service
+sudo systemctl start btd-backup.timer
+```
+
+If rollout fails before switching, resume the timer with the original unit. A
+later rollback to the old layout must also restore that release's backup unit
+and reload systemd before resuming its timer. Moving source files locally does
+not update an already installed server unit.
 
 The remote host needs no GitHub token. `BTD_DEPLOY_HOST` and `BTD_DEPLOY_KEY` can
 override the default gbwang SSH alias and `~/.ssh/gbwang` key. This script deploys
@@ -109,4 +132,4 @@ content, exports, keys and runtime data never enter the source repository.
 This is a transfer from the supplied export snapshot. Legacy writers have not
 been retired or frozen, and later edits to bkemo are not automatically imported.
 Browser feature gaps, iPhone support, native distribution and long term daily
-acceptance remain tracked in BTD.md. A working deployment does not close them.
+acceptance remain tracked in [the roadmap](BTD.md). A working deployment does not close them.

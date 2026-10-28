@@ -66,7 +66,7 @@ struct DashboardView: View {
                 Text(title).font(Typo.sn(12, .medium)).foregroundStyle(Linear.silver)
                 Text(value).font(Typo.sn(24, .semibold)).monospacedDigit().foregroundStyle(color ?? Linear.ink)
                 Text(detail).font(Typo.sn(11)).foregroundStyle(Linear.quiet)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(FloatingGlass())
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(Surface())
         }.buttonStyle(.plain)
     }
 }

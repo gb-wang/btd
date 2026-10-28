@@ -127,7 +127,7 @@ struct TasksView: View {
                             Button(task.title) { model.selected = task }.buttonStyle(.plain).lineLimit(3)
                             HStack { ImportanceBars(level: task.importance); Spacer(); if let due = task.due { Text(LineTasks.dueLabel(due)).foregroundStyle(Priority.urgency(task.urgency()) ?? Linear.silver) } }
                             Menu("Move to…") { ForEach(BtdStage.allCases) { stage in Button(stage.title) { model.move(task, to: stage) } } }.font(Typo.sn(11))
-                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).modifier(FloatingGlass(radius: 14))
+                        }.padding(12).frame(maxWidth: .infinity, alignment: .leading).modifier(Surface(radius: 12))
                             .draggable(task.id)
                     }
                     Spacer(minLength: 30)

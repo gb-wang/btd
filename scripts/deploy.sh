@@ -1,11 +1,11 @@
 #!/bin/sh
 # Owner-invoked production pipeline: validate, commit, push, deploy and install.
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 message='Deploy btd production server and macOS app'
 launch=1
 case "${1:-}" in
-  --help|-h) echo 'Usage: ./deploy.sh [--message "commit message"] [--no-launch]'; exit 0 ;;
+  --help|-h) echo 'Usage: ./scripts/deploy.sh [--message "commit message"] [--no-launch]'; exit 0 ;;
 esac
 while [ $# -gt 0 ]; do
   case "$1" in

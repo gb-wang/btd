@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * btd conversion dry run (docs/plans/BTD.md, T5). Read-only by construction:
+ * btd conversion dry run (docs/BTD.md, T5). Read-only by construction:
  * it reads legacy notes, classifies each with shared/lib/btdClassifier.ts and
  * writes a manifest + report for the owner. It never writes to a database.
  *

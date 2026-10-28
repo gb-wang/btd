@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .defaultLaunchBehavior(.presented)
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .windowArrangement) {
+                Button("Show or hide btd") { model.native.toggleMainWindow() }
+                    .keyboardShortcut("q", modifiers: .control)
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") {
                     model.settingsPresented = true

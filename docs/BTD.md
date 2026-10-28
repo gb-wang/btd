@@ -7,18 +7,18 @@ address. The local functional milestone is verified at the scopes below.
 The owner approved the production snapshot transfer and HTTPS deployment on
 October 28, 2026. The server now runs at https://btd.gbwang.me with production
 data, Git build comparison and automatic browser updates. See
-[PRODUCTION.md](docs/PRODUCTION.md) for recovery and release details.
+[PRODUCTION.md](PRODUCTION.md) for recovery and release details.
 Native distribution and full client acceptance remain open. An authorized Mac UI round
 now has observed passes and fixes in
-[MACOS-TEST-ROUND.md](docs/MACOS-TEST-ROUND.md); full acceptance remains open.
+[the local UI test round](MACOS-VALIDATION.md#local-ui-test-round); full acceptance remains open.
 
 Checked means implemented and verified at the stated scope. Source inspection,
 local unit checks, actual localhost HTTP tests, UI acceptance and production
-verification remain separate. Historical checkboxes under `reference/` describe
-bkemo and are not current btd progress.
+verification remain separate. Historical bkemo checklists are not current btd progress. The local reference
+archive has been removed; source provenance remains in [REFERENCE.md](REFERENCE.md).
 
-Current evidence: [macOS functionality](docs/MACOS-FUNCTIONALITY.md).
-Run instructions: [local development](docs/LOCAL-DEVELOPMENT.md).
+Current evidence: [macOS functionality](MACOS-VALIDATION.md).
+Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 
 ## T0: shared contract
 
@@ -100,7 +100,7 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
 - [x] Permission state is observable and refreshes when Settings opens, when the
   app becomes active, during normal recorder checks and through Refresh permissions.
   A synthetic regression script verifies grant/revocation and UI invalidation.
-  Live verification of this followup is tracked in MACOS-TEST-ROUND.md.
+  Live verification of this followup is tracked in [the local UI test round](MACOS-VALIDATION.md#local-ui-test-round).
 - [x] Fix and retest Archive and screen time segmented selection bindings, cached
   Week totals during an outage and single main window close/reopen.
 - [x] Actual recorder upload/readback and screen time lists/charts are observed.
@@ -115,9 +115,9 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
   loopback server. The signature change means the owner must give one fresh
   Accessibility grant; that live grant is still open below.
 - [x] Production build and install default to Release, with bundle identifier
-  and bundle name btd.gbwang.me and https://btd.gbwang.me pinned as the server.
+  btd.gbwang.me, displayed app name btd and https://btd.gbwang.me pinned as the server.
   Production refuses demo/debug launch switches and development hosts. The
-  root deploy.sh validates, commits with the gb-wang identity, pushes through
+  `scripts/deploy.sh` validates, commits with the gb-wang identity, pushes through
   gh authentication, deploys the same revision with SSH and installs the Mac
   app. Recorder storage/device identity are retained; any prior session is
   carried over only if it already names production. The earlier local identity
@@ -181,7 +181,7 @@ the later authorized recorder round also captured actual Mac activity:
 3. TypeScript typecheck and browser production bundle pass.
 4. Updated Mac Debug build and command line function smoke test pass.
 5. Browser client HTTP smoke check passes without opening or testing the UI.
-6. Authorized Mac UI checks and four fixes are recorded in MACOS-TEST-ROUND.md.
+6. Authorized Mac UI checks and four fixes are recorded in [the local UI test round](MACOS-VALIDATION.md#local-ui-test-round).
 7. The installed /Applications/btd.app is signed with the Apple Development
    certificate under bundle id me.gbwang.btd.local. It resolves a loopback and a
    remote server address from --url and from its baked default, and refuses plain

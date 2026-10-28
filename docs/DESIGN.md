@@ -2,7 +2,7 @@
 
 ---
 name: btd
-description: A calm native control panel for one person's tasks and screen time, floating as Liquid Glass over a quiet drifting gradient.
+description: A calm native control panel for one person's tasks and screen time, on a flat Linear Dark canvas, with Liquid Glass kept for navigation and emphasis.
 colors:
   ground-dusk: "#1b2340"
   ground-ink: "#12152a"
@@ -197,18 +197,19 @@ components:
 
 **Creative North Star: "The Glass Control Panel"**
 
-btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies a quiet, low-saturation mesh gradient (ink blue, dusk plum, a trace of teal) that drifts over minutes and holds still under Reduce Motion. Every working surface (sidebar card, header, figures, capture box, panels, board cards) is a separate piece of Apple's Liquid Glass hovering over that ground, so the gradient shows through the gaps and the screen reads as a set of instruments, not a slab. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
+btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, Pomodoro, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
 
 The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
 
 macOS comes first; iOS follows with the same tokens and the system glass tab bar.
 
 **Key Characteristics:**
-- A drifting, near-still mesh gradient is the only ground; nothing is painted on it directly except tag chips and section labels.
-- Panels float as regular glass with a neutral lift and one soft shadow; small pieces use clearer glass.
-- Inside a panel, structure is hairlines and washes, never more glass.
+- The flat Linear Dark canvas is the only ground; it never moves or carries colour.
+- Glass is reserved for navigation and emphasis: the sidebar card, the Pomodoro card, the capture box, notices, switches and buttons. The page header sits directly on the ground.
+- Content (panels, figures, task cards, charts) sits on flat surfaces: an 18% black wash with a 7% hairline and no shadow.
+- Inside a surface, structure is hairlines and washes, never glass.
 - Colour carries meaning only: indigo for action and done, warm for urgency, cool for importance, green for doing, roster colours for tags.
-- Reduce Transparency turns every glass surface into a solid elevated panel with a 12% hairline.
+- Reduce Transparency turns every glass and flat surface into a solid elevated panel with a 12% hairline.
 
 ## Colors
 
@@ -240,7 +241,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 
 **The One Prominent Rule.** Each surface has at most one glass-prominent indigo button; every other button is neutral glass tinted white 10%.
 
-**The Quiet Ground Rule.** The gradient stays dark and low in saturation (all stops below 15% lightness) and moves at a period of minutes. If you notice it move, it is too fast; if a hue names itself, it is too saturated.
+**The Quiet Ground Rule.** The ground is the flat Linear Dark canvas. No gradient, no motion, no hue. Content surfaces step up to the panel tone with an 8% hairline.
 
 ## Typography
 
@@ -272,7 +273,7 @@ Rhythm: 18px between sections and side-by-side panels, 12px between figures and 
 
 ## Elevation & Depth
 
-Depth is material, not tone. Every surface piece is Liquid Glass on the gradient, separated from it by refraction and one ambient shadow; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. The sidebar, header and each navigation destination own separate sampling containers, so offscreen pages cannot contribute glass to Settings. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
+Depth is material, not tone. Glass pieces sit on the canvas, separated by refraction and one ambient shadow; content panels are flat; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. The sidebar, header and each navigation destination own separate sampling containers, so offscreen pages cannot contribute glass to Settings. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
 
 ### Shadow Vocabulary
 - **Float** (`box-shadow: 0 12px 24px rgba(0,0,0,0.22)`): every floating glass surface, panels to timer. The only shadow in the system.
@@ -280,7 +281,7 @@ Depth is material, not tone. Every surface piece is Liquid Glass on the gradient
 ### Named Rules
 **The One Layer Rule.** Glass surfaces never nest. A panel's contents (rows, columns, day cells) use hairlines and white washes; only controls (glass buttons, the search field, a filter chip) may be glass inside glass. Board cards are glass because their column is a wash, not glass.
 
-**The Fallback Rule.** Every glass surface must read correctly as fallback-panel with fallback-edge. If it depends on the gradient showing through, it is decoration.
+**The Fallback Rule.** Every glass surface must read correctly as fallback-panel with fallback-edge. If it depends on the ground showing through, it is decoration.
 
 ## Shapes
 
@@ -295,7 +296,7 @@ Native glass, quiet by default.
 - **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion.
 
 ### Chips
-- **Tag chip:** a 28px capsule of clear, interactive glass tinted with the tag's roster colour at 26%; name in ink, open count in silver, an optional 6px urgency dot leading. Chips sit straight on the gradient with no card behind them.
+- **Tag chip:** a 28px capsule of clear, interactive glass tinted with the tag's roster colour at 26%; name in ink, open count in silver, an optional 6px urgency dot leading. Chips sit straight on the canvas with no card behind them.
 - **Selected:** the tint becomes indigo at 55%.
 - **Header filter chip:** 24px clear-glass capsule at 35% roster tint with `#tag` and a clear button.
 
@@ -340,8 +341,8 @@ A panel with a mode switcher, a 112px ring (4px track at 9% white, indigo progre
 ## Do's and Don'ts
 
 ### Do:
-- **Do** float every surface piece as its own glass over the gradient, with the Float shadow and its size's corner (20 / 18 / 16 / 14).
-- **Do** keep the gradient dark, desaturated and slow, and still under Reduce Motion.
+- **Do** float only navigation and emphasis pieces as glass, with the Float shadow and its size's corner (20 / 18 / 16 / 14); content goes on flat panels.
+- **Do** keep the ground a flat Linear Dark canvas.
 - **Do** give every glass surface a solid fallback (fallback-panel, 12% edge) under Reduce Transparency.
 - **Do** use neutral glass buttons tinted white 10% everywhere except the one primary action.
 - **Do** colour urgency only from the due date and importance only from `!` marks, as before.

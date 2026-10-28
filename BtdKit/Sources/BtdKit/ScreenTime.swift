@@ -126,9 +126,17 @@ public extension ScreenDay {
         let start = calendar.startOfDay(for: date)
         let summary = ScreenSummary(total: total, spanCount: input.count, categories: categories, hourly: hourly,
             apps: apps.values.sorted { $0.seconds > $1.seconds }, domains: domains.values.sorted { $0.seconds > $1.seconds }, switches: zip(input,input.dropFirst()).filter { $0.bundleId != $1.bundleId && $1.start - $0.end < 300 }.count,windows:windows.values.sorted { $0.seconds > $1.seconds })
+        let stats = ScreenActivityStats(spans: input)
+        var insights: [ScreenInsight] = []
+        if let focus = stats.longestFocus {
+            insights.append(ScreenInsight(id: "longest-focus", title: "\(Int(focus.seconds / 60)) minutes of unbroken focus", detail: "Code, writing, design and research, with short interruptions allowed."))
+        }
+        let deep = stats.focusSessions.filter { $0.seconds >= 1500 }.count
+        if deep > 0 { insights.append(ScreenInsight(id: "deep-work", title: "\(deep) deep work sessions", detail: "Focus stretches of 25 minutes or more.")) }
+        if summary.switches > 0 { insights.append(ScreenInsight(id: "switches", title: "\(summary.switches) app switches", detail: "\(Int(Double(summary.switches) / max(1, total / 3600))) switches per active hour.")) }
         return ScreenDay(date: DayKey.string(for: date, calendar: calendar), dayStart: start.timeIntervalSince1970,
             dayEnd: calendar.date(byAdding: .day, value: 1, to: start)?.timeIntervalSince1970, timeZone: calendar.timeZone.identifier,
-            summary: summary, spans: input, blocks: ScreenBlock.group(input), insights: [])
+            summary: summary, spans: input, blocks: ScreenBlock.group(input), insights: insights)
     }
 }
 

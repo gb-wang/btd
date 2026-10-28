@@ -3,18 +3,6 @@
 The active server is a fresh Bun/SQLite implementation. It binds to 127.0.0.1.
 Do not import the archived bkemo server or run its Prisma migrations here.
 
-## Running server for this session
-
-URL: http://127.0.0.1:43983
-Username: synthetic-owner
-Password: synthetic-password
-Database: /tmp/btd-live-integration/server.sqlite
-
-These credentials and records are synthetic. The fixture token sk-demo-phase2
-exists only when BTD_LOCAL_DEMO=1. Normal mode never provisions that fixture token.
-The browser bundle is served from web/dist. Rebuild it after browser changes.
-An already open demo Mac app cannot connect to any server; use a local build.
-
 ## Start your own local instance
 
 From the btd root:
@@ -25,20 +13,54 @@ bun run web:build
 BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run server/src/index.ts
 ```
 
+Synthetic login: `synthetic-owner` / `synthetic-password`. The fixture bearer
+`sk-demo-phase2` exists only with `BTD_LOCAL_DEMO=1`; normal mode never provisions
+it. The browser bundle is served from `web/dist`; rebuild it after browser changes.
+
 For a local instance without fixture credentials, set BTD_OWNER_NAME and
 BTD_OWNER_PASSWORD instead of BTD_LOCAL_DEMO. They provision the first owner;
 changing the environment does not reset an existing account password.
 The database and local runtime files are ignored by Git. Never copy production
 credentials or real databases into a test environment.
 
+## Browser development
+
+With the synthetic server running on port 3000, start the browser dev server:
+
+```sh
+bun run web:dev
+```
+
+The browser dev server uses port 5173 and proxies `/api/` requests, including
+method and body, to `http://localhost:3000`. Set `BTD_SERVER` to select another
+local test server. Views consume the Store's state; rendering does not fetch
+screen time. The browser has no durable offline queue.
+
+For an isolated visual preview without the active server:
+
+```sh
+bun run --cwd web mock
+```
+
+The mock uses port 3000 by default and accepts any name and password. It lacks
+real authorization, idempotency, restore, changes replay, cycle checks and
+lifecycle behavior; unknown API routes return 501. Actual functionality tests
+use `server/src`, not this mock.
+
 ## Native build
+
+`BtdKit/` is the shared Swift 6 package targeting macOS 26 and iOS 26. `Mac/`
+contains the active SwiftUI app with AppKit capture, menu bar and Carbon shortcut
+registration. Control Q shows or hides the main window globally; the capture
+shortcut remains separate and configurable. XcodeGen generates the project from `Mac/project.yml`; its layered
+icon lives in `Brand/AppIcon.icon`. No active iPhone target exists.
 
 ```sh
 bun run build:macos:local
 ```
 
 This creates an ad hoc signed local app with bundle id me.gbwang.btd.local.
-Sign in to the chosen localhost URL with the synthetic credentials above.
+Sign in to your localhost URL with the synthetic credentials above.
 Recording, titles and websites are off by default. The owner must choose to
 start recording and grant any required macOS permissions.
 
@@ -49,20 +71,51 @@ The preview build uses a different bundle id and stays in demo mode:
 bun run build:macos:preview
 ```
 
-A release script exists but is not a verified distribution workflow. It requires
-BTD_SIGNING_IDENTITY and explicit release authorization before use. Nothing here
-notarizes, uploads or deploys an app.
+`bun run build:macos` and `bun run build:macos:release` build production Release
+and require a clean Git revision and an installed signing identity. Set
+`BTD_SIGNING_IDENTITY` to choose one explicitly. Developer ID signing and
+notarization for public distribution remain separate acceptance gates. See
+[production operations](PRODUCTION.md) for the authorized release workflow.
 
 ## Installed app and the server address
 
 ```sh
 bun run install:macos                       # production Release, btd.gbwang.me
+bun run install:macos -- --candidate         # production identity from uncommitted source
 bun run install:macos -- --local --url 127.0.0.1:3000
 bun run install:macos -- --no-launch         # production, without launching
 ```
 
-Production builds use the bundle identifier and bundle name btd.gbwang.me and
-accept only https://btd.gbwang.me. Use ./deploy.sh for the complete commit,
+### App identity and privacy grants
+
+There is exactly one real app: `/Applications/btd.app`, bundle identifier
+`btd.gbwang.me`, talking to https://btd.gbwang.me. It is the only build that
+records screen time or asks for Accessibility and browser Automation.
+
+macOS stores each privacy grant against the bundle identifier and the code
+signing requirement (`certificate leaf[subject.CN]`, currently
+`Apple Development: Yuan Lin (5L7AP54366)`). As long as both stay the same, a
+grant survives every update and is not asked for again. A grant is lost when:
+
+- the bundle identifier changes (each identifier is its own row in
+  Privacy & Security, which is why an old `me.gbwang.btd.local` build shows up
+  as a second "btd"),
+- the app is ad hoc signed (`--adhoc`), whose requirement is a per build hash,
+- the signing certificate's common name changes (a new Developer ID, say).
+
+To check a change before shipping it, use `--candidate`: the same production
+identifier, certificate and server built from uncommitted source, with
+`BTDSourceDirty=YES` embedded. `./scripts/deploy.sh` later replaces it with the
+committed build of the same identity, so no grant is asked for again.
+
+`--local` builds `me.gbwang.btd.local` and installs it to
+`~/Applications/btd Local.app`, never over the production app. Use it only for
+the loopback development server. If a stale "btd" row from a local build
+remains in System Settings > Privacy & Security, select it and remove it with
+the minus button.
+
+Production builds keep the bundle identifier btd.gbwang.me, display the app name
+btd, and accept only https://btd.gbwang.me. Use ./scripts/deploy.sh for the complete commit,
 push, server deployment and Mac installation sequence. The following server
 override rules also support explicit development builds:
 
@@ -100,6 +153,7 @@ bun run typecheck
 bun run web:build
 BTD_TEST_KEYCHAIN=1 bun run test:local
 bun run test:macos-permissions
+bun run test:macos-window
 bun run test:macos-recorder-safety
 ```
 
@@ -118,33 +172,8 @@ recording, settings or permission.
 A plain bun run test:swift checks the Swift package; without BTD_TEST_SERVER its
 HTTP cases are skipped. A passing plain package run is not HTTP integration evidence.
 
-Current evidence:
-
-1. /tmp/btd-local-all-tests.log
-2. /tmp/btd-local-integration-final.log
-3. /tmp/btd-local-mac-build.log
-4. /tmp/btd-local-mac-self-test.log
-5. /tmp/btd-web-live-check.log
-6. /tmp/btd-round-test/mac-build.log
-7. /tmp/btd-round-test/native-integration.log
-8. /tmp/btd-round-test/http-verification.log
-9. /tmp/btd-round-test/mac-self-test.log
-
-The earlier UI runner failures are historical. The owner later authorized native
-UI testing and permissions. Read [the Mac test round](MACOS-TEST-ROUND.md) for
-observed passes, four fixes and remaining checks. Task/file fixtures are synthetic;
-the authorized recorder round also captured actual Mac activity. Recording and
-title/site options are now off. Raw activity stays in local runtime storage.
-
-The exact final local app was selected in Device Control and Data Access after
-owner authentication and restarted. System Settings shows btd allowed, but the
-running app still reports Accessibility unavailable when title recording is
-temporarily enabled. This check remains open; it was not bypassed. A rebuilt ad
-hoc binary also required sign in again, while unchanged build relaunch preserved
-the session. Stable signing/permission identity needs separate verification.
-
-No external AI request, Google Calendar connection or production migration was
-performed during this test round.
+Historical receipts, observed UI results and open OS checks live in
+[Mac validation](MACOS-VALIDATION.md).
 
 ## Refreshing recorder permissions
 
@@ -163,8 +192,41 @@ already enabled grant solely because an old banner remains visible.
 with a synthetic OS probe. It verifies grant/revocation, observer invalidation and
 clearing stale denial state. It does not claim to grant real OS access.
 
-Followup receipts: `/tmp/btd-permission-refresh-checks.log`,
-`/tmp/btd-permission-refresh-build.log`, `/tmp/btd-permission-refresh-native.log`
-and `/tmp/btd-permission-refresh-smoke.log`. A startup stack sample also found a
-Keychain authentication wait after rebuilding. Automatic token reads now skip
-items requiring authentication UI; explicit sign in remains available.
+## Generated output and cleanup
+
+```sh
+bun run clean
+```
+
+The cleanup command removes only these generated paths:
+
+| Path | Generated by |
+| --- | --- |
+| `Mac/build/` | Xcode builds, derived data and fetched package checkouts |
+| `BtdKit/.build/` | SwiftPM builds and fetched package checkouts |
+| `web/dist/` | Browser bundle |
+| `build-info.json` | Browser build metadata |
+| `shared/build-info.json` | Legacy build metadata, when present |
+
+The next native build may need to fetch Swift packages again. Run
+`bun run web:build` before using the server's bundled browser after cleanup.
+`node_modules/`, lockfiles, the tracked Xcode project, `.btd-local/`, private
+`.btd-evidence/`, recordings, databases and installed apps are retained.
+
+## Native screen time inspection
+
+The native page renders category totals and stacked hour/day bars using Swift
+Charts. Hover shows a compact category card beside the bar; click opens the
+full breakdown inline under Inspect an interval, which keyboard users can open
+directly. Category selection
+highlights the corresponding marks and shows that day's matching apps. App rows
+open recorded window details; timeline blocks open category, app, window and
+website totals clipped to the block's time interval. Week and Month aggregate
+the full range and label the separate timeline with its selected date.
+
+Preview mode uses generated synthetic activity, including cross-hour windows,
+category changes and idle gaps. It never reads account recordings or caches.
+
+`bun run test:macos-window` creates only its own synthetic AppKit window and
+checks hiding, reopening, closing and repeated toggling. Physical global shortcut
+routing and full installed-app acceptance remain separate from these checks.

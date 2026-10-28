@@ -148,6 +148,11 @@ struct SettingsView: View {
     private var captureAndStartup: some View {
         FloatingPanel(title: "Capture and startup") {
             VStack(spacing: 0) {
+                GlassRow(label: "Show or hide main window") { Text("⌃Q").monospaced() }
+                if let error = model.native.windowShortcutError {
+                    Text(error).foregroundStyle(.orange).padding(16)
+                }
+                GlassHairline()
                 GlassRow(label: "Global shortcut") {
                     GlassSwitchBar(title: "Global shortcut", selection: $shortcut, options: [
                         GlassSwitchOption(value: 0, label: "⌃W"),

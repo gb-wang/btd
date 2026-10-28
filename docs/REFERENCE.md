@@ -1,15 +1,15 @@
 # bkemo source map
 
 Source checkout: `/Users/hax429/Developer/bkemo`.
-It remains outside this project's build and runtime dependencies.
+It remains outside this project's build and runtime dependencies. The former
+local reference archive has been removed; use the sibling checkout for study.
 
 | Area | Existing implementation to study |
 | --- | --- |
 | Task contract and fixtures | Active `shared/lib/btdTask.ts` and `shared/fixtures/btd/contract.json` |
-| Prior task service and API | `reference/bkemo-phase1/server/lib/btdTasks.ts` and `server/routerTrpc/btd.ts` under the same reference root |
-| Prior schema and migration | `reference/bkemo-phase1/prisma/` |
-| Prior sync and backup fixes | `reference/bkemo-phase1/server/lib/` and `working-tree.patch` |
-| Original roadmap | `reference/bkemo-phase1/docs/plans/BTD.md` |
+| Prior task service and API | `server/lib/btdTasks.ts` and `server/routerTrpc/btd.ts` in the sibling checkout |
+| Prior schema and migration | `prisma/` in the sibling checkout |
+| Original roadmap | `docs/plans/BTD.md` in the sibling checkout |
 | Native glass shell and screen time study | `/Users/hax429/Developer/bkemo/out/macos/design-lab` |
 | Native recorder | `/Users/hax429/Developer/bkemo/out/macos/native-tracker` |
 | Global capture panel | `/Users/hax429/Developer/bkemo/out/macos/native-capture` |
@@ -19,11 +19,7 @@ It remains outside this project's build and runtime dependencies.
 | Server auth and gateway | `/Users/hax429/Developer/bkemo/server/middleware.ts` and `server/lib/integrationGateway.ts` |
 | Existing deployment and backup rules | `/Users/hax429/Developer/bkemo/docs/agents/DEPLOYMENT.md` |
 
-The snapshot preserves all local changes present when this folder was created.
-`reference/source-manifest.json` lists copied source paths and their SHA256 values.
-`working-tree.patch` records tracked changes only; copied files also preserve new files.
-Server references intentionally retain their original imports and names for traceability.
-They require adaptation to the new server and cannot run independently.
+Sibling source paths are for study only and require adaptation before porting.
 
 ## Deliberate ports on October 28, 2026
 

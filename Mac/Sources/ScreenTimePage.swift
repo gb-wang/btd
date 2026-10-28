@@ -1,76 +1,171 @@
 import SwiftUI
-import Charts
 import BtdKit
 
 struct ScreenTimePage: View {
     @Bindable var model: AppModel
     @State private var date = Date.now
     @State private var range = 1
-    @State private var list = "Apps"
-    @State private var report = false
+    @State private var category: String?
+
     var body: some View {
         if let screen = model.screenTime {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    DatePicker("Day", selection: $date, displayedComponents: .date)
-                    GlassSwitchBar(title: "Range", selection: $range, options: [
-                        GlassSwitchOption(value: 1, label: "Day"),
-                        GlassSwitchOption(value: 7, label: "Week"),
-                        GlassSwitchOption(value: 30, label: "Month"),
-                    ])
-                    Spacer()
-                    Button("Refresh") { screen.refreshPermissions(); Task { await screen.upload(); await screen.load(date: date, days: range) } }
-                    Button("Insights") { report = true }
-                }
+                controls(screen)
                 if let note = screen.permissionNote { Text(note).foregroundStyle(.orange) }
                 if let error = screen.error { Text(error).foregroundStyle(Linear.silver) }
                 if screen.loading { ProgressView() }
                 if let day = screen.day {
                     let totals = range == 1 ? [day.summary].compactMap { $0 } : screen.overview?.days.map(\.summary) ?? []
                     let summary = ScreenSummary.merge(totals)
-                    HStack {
-                        metric("Recorded", duration(totals.reduce(0) { $0 + $1.total }))
-                        metric("Apps", "\(summary?.apps.count ?? 0)")
-                        metric("Switches", "\(summary?.switches ?? 0)")
-                    }
-                    FloatingPanel(title: "Categories") {
-                        HStack { ForEach((summary?.categories ?? [:]).keys.sorted(), id: \.self) { key in VStack { Text(key.capitalized); Text(duration(summary?.categories[key] ?? 0)).foregroundStyle(Linear.silver) } } }.padding(16)
-                    }
-                    FloatingPanel(title: range == 1 ? "Hour by hour" : "Recent days") {
-                        if range == 1 {
-                            Chart(Array((summary?.hourly ?? []).enumerated()), id: \.offset) { hour in BarMark(x: .value("Hour", hour.offset), y: .value("Minutes", hour.element.values.reduce(0,+)/60)).foregroundStyle(Linear.indigo) }.frame(height: 180).padding(16)
-                        } else {
-                            Chart(screen.overview?.days ?? []) { item in BarMark(x: .value("Day", item.date), y: .value("Minutes", item.summary.total/60)).foregroundStyle(Linear.indigo) }.frame(height: 180).padding(16)
+                    Text(periodTitle).font(Typo.sn(13, .semibold))
+                    metrics(summary, day: day)
+                    categories(summary, day: day)
+                    insights(day, summary: summary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 18) {
+                            chartsAndRankings(summary, day: day, screen: screen).frame(minWidth: 470, maxWidth: .infinity)
+                            timeline(day).frame(minWidth: 340, maxWidth: 450)
                         }
-                    }
-                    FloatingPanel(title: "Timeline", count: day.blocks.count) {
-                        if day.blocks.isEmpty { Text("No time blocks for this day.").foregroundStyle(Linear.silver).padding(16) }
-                        ForEach(day.blocks) { block in HStack { Text(Date(timeIntervalSince1970: block.start).formatted(date: .omitted, time: .shortened)); Text(block.summary).frame(maxWidth: .infinity, alignment: .leading); Text(duration(block.activeSeconds)) }.padding(12) }
-                    }
-                    FloatingPanel(title: list, trailing: { GlassSwitchBar(title: "List", selection: $list, labels: ["Apps", "Windows", "Sites"]) }) {
-                        if list == "Windows" {
-                            ForEach(summary?.windows?.map { ($0.label,$0.seconds) } ?? windowTotals(day), id: \.0) { item in HStack { Text(item.0).frame(maxWidth: .infinity, alignment: .leading); Text(duration(item.1)) }.padding(12) }
-                        } else {
-                            ForEach(list == "Apps" ? summary?.apps ?? [] : summary?.domains ?? []) { item in HStack { Text(item.label).frame(maxWidth: .infinity, alignment: .leading); Text(duration(item.seconds)) }.padding(12) }
+                        VStack(spacing: 18) {
+                            chartsAndRankings(summary, day: day, screen: screen)
+                            timeline(day)
                         }
                     }
                 }
             }
             .task(id: "\(DayKey.string(for: date))-\(range)") { await screen.load(date: date, days: range) }
-            .sheet(isPresented: $report) {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack { Text("Daily insights").font(.headline); Spacer(); Button("Done") { report = false } }
-                    Text("Computed from recorded activity. AI reports are not configured.").foregroundStyle(Linear.silver)
-                    ForEach(screen.day?.insights ?? []) { insight in VStack(alignment: .leading) { Text(insight.title); Text(insight.detail).foregroundStyle(Linear.silver) } }
-                }.padding(24).frame(width: 650)
-            }
+            .onChange(of: range) { _, _ in category = nil }
+            .onChange(of: date) { _, _ in category = nil }
         } else { Text("Sign in to view screen time.") }
     }
-    private func metric(_ title: String, _ value: String) -> some View { VStack(alignment: .leading) { Text(title).foregroundStyle(Linear.silver); Text(value).font(Typo.sn(24,.medium)) }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(FloatingGlass()) }
-    private func duration(_ seconds: Double) -> String { "\(Int(seconds)/3600)h \(Int(seconds)%3600/60)m" }
-    private func windowTotals(_ day: ScreenDay) -> [(String,Double)] {
-        var totals: [String: Double] = [:]
-        for span in day.spans { totals[span.title ?? span.appName, default: 0] += max(0, span.end - span.start) }
-        return totals.sorted { $0.value > $1.value }.map { ($0.key,$0.value) }
+    private var periodTitle: String {
+        if range == 1 { return date.formatted(.dateTime.weekday(.wide).month(.wide).day()) }
+        let start = Calendar.current.date(byAdding: .day, value: -(range - 1), to: date) ?? date
+        return "\(start.formatted(date: .abbreviated, time: .omitted)) to \(date.formatted(date: .abbreviated, time: .omitted))"
+    }
+    private func controls(_ screen: ScreenTimeModel) -> some View {
+        HStack(spacing: 10) {
+            Button { move(-range) } label: { Image(systemName: "chevron.left") }.help("Previous period")
+            DatePicker("Day", selection: $date, displayedComponents: .date).labelsHidden().frame(width: 120)
+            Button("Today") { date = .now }
+            Button { move(range) } label: { Image(systemName: "chevron.right") }.help("Next period")
+            Spacer(minLength: 8)
+            GlassSwitchBar(title: "Range", selection: $range, options: [
+                GlassSwitchOption(value: 1, label: "Day"), GlassSwitchOption(value: 7, label: "Week"), GlassSwitchOption(value: 30, label: "Month"),
+            ])
+            Button { screen.refreshPermissions(); Task { await screen.upload(); await screen.load(date: date, days: range) } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh screen time")
+        }.buttonStyle(.plain)
+    }
+    private func move(_ days: Int) { date = Calendar.current.date(byAdding: .day, value: days, to: date) ?? date }
+    private func metrics(_ summary: ScreenSummary?, day: ScreenDay) -> some View {
+        let stats = day.activityStats
+        let total = summary?.total ?? 0
+        let focus = ["code", "writing", "design", "research"].reduce(0) { $0 + (summary?.categories[$1] ?? 0) }
+        return ScreenMetricsLayout {
+            metric("On the Mac", ScreenPalette.duration(total), range == 1 ? "Recorded activity" : "Across \(range) days")
+            metric("Focus work", ScreenPalette.duration(focus), "\(Int(focus / max(1, total) * 100))% of recorded time")
+            metric("App switches", "\(summary?.switches ?? 0)", "\(Int(Double(summary?.switches ?? 0) / max(1, total / 3600))) per active hour")
+            metric("Apps", "\(summary?.apps.count ?? 0)", "In this period")
+            if range == 1 {
+                metric("Active", stats.first.flatMap { first in stats.last.map { "\(ScreenPalette.clock(first, zone: day.timeZone)) to \(ScreenPalette.clock($0, zone: day.timeZone))" } } ?? "No activity", "First to last activity")
+                metric("Longest focus", ScreenPalette.duration(stats.longestFocus?.seconds ?? 0), "\(stats.focusSessions.filter { $0.seconds >= 1500 }.count) deep work sessions")
+                metric("Sittings", "\(stats.sittings.count)", "\(ScreenPalette.duration(stats.sittings.map(\.seconds).reduce(0, +) / Double(max(1, stats.sittings.count)))) on average")
+                metric("Longest break", ScreenPalette.duration(stats.longestBreak?.seconds ?? 0), stats.longestBreak.map { "\(ScreenPalette.clock($0.start, zone: day.timeZone)) to \(ScreenPalette.clock($0.end, zone: day.timeZone))" } ?? "No recorded gap")
+            }
+        }
+    }
+    private func metric(_ title: String, _ value: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(Typo.sn(12)).foregroundStyle(Linear.silver)
+            Text(value).font(Typo.sn(value.count > 12 ? 16 : 24, .medium)).monospacedDigit().lineLimit(2)
+            Text(detail).font(Typo.sn(11)).foregroundStyle(Linear.silver).lineLimit(2)
+        }.frame(maxWidth: .infinity, minHeight: 68, maxHeight: .infinity, alignment: .topLeading).padding(12).modifier(Surface())
+    }
+    private func categories(_ summary: ScreenSummary?, day: ScreenDay) -> some View {
+        let counts = summary?.categories ?? [:]
+        let keys = ScreenPalette.keys(counts)
+        return FloatingPanel(title: "Categories", trailing: {
+            if category != nil { Button("Show all") { category = nil }.buttonStyle(.plain) }
+        }) {
+            VStack(alignment: .leading, spacing: 14) {
+                if keys.isEmpty { Text("No recorded activity in this period.").foregroundStyle(Linear.silver) }
+                else {
+                    GeometryReader { geometry in
+                        HStack(spacing: 1) {
+                            ForEach(keys, id: \.self) { key in
+                                Button { category = category == key ? nil : key } label: {
+                                    ScreenPalette.color(key).opacity(category == nil || category == key ? 1 : 0.25)
+                                }.buttonStyle(.plain)
+                                    .frame(width: max(0, (geometry.size.width - Double(max(0, keys.count - 1))) * (counts[key] ?? 0) / max(1, counts.values.reduce(0, +))))
+                                    .help("\(ScreenPalette.label(key)) · \(ScreenPalette.duration(counts[key] ?? 0))")
+                                    .accessibilityLabel("Filter \(ScreenPalette.label(key))")
+                            }
+                        }.clipShape(Capsule())
+                    }.frame(height: 16).accessibilityIdentifier("screen.categoryBar")
+                    FlowLayout {
+                        ForEach(keys, id: \.self) { key in
+                            Button { category = category == key ? nil : key } label: {
+                                HStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 2).fill(ScreenPalette.color(key)).frame(width: 9, height: 9)
+                                    Text(ScreenPalette.label(key))
+                                    Text(ScreenPalette.duration(counts[key] ?? 0)).foregroundStyle(Linear.silver).monospacedDigit()
+                                }.font(Typo.sn(12)).padding(.vertical, 5).padding(.horizontal, 6)
+                                    .background(category == key ? .white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            }.buttonStyle(.plain).accessibilityIdentifier("screen.category.\(key)")
+                                .accessibilityAddTraits(category == key ? .isSelected : [])
+                        }
+                    }
+                    if let category {
+                        Text("\(ScreenPalette.label(category)) highlighted in the chart and timeline.").font(Typo.sn(11)).foregroundStyle(Linear.silver)
+                        if range == 1 {
+                            let detail = day.breakdown(from: day.dayStart ?? 0, to: day.dayEnd ?? .greatestFiniteMagnitude, category: category)
+                            ScreenBreakdownView(title: ScreenPalette.label(category), summary: detail)
+                        }
+                    }
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    @ViewBuilder private func insights(_ day: ScreenDay, summary: ScreenSummary?) -> some View {
+        if range == 1 && !day.insights.isEmpty {
+            FloatingPanel(title: "Insights", trailing: { Text("From recorded activity").font(Typo.sn(11)).foregroundStyle(Linear.silver) }) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .topLeading)], alignment: .leading, spacing: 16) {
+                    ForEach(day.insights) { insight in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(insight.title).font(Typo.sn(13, .medium))
+                            Text(insight.detail).font(Typo.sn(12)).foregroundStyle(Linear.silver).fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.padding(16)
+            }
+        }
+    }
+    private func chartsAndRankings(_ summary: ScreenSummary?, day: ScreenDay, screen: ScreenTimeModel) -> some View {
+        VStack(spacing: 18) {
+            FloatingPanel(title: range == 1 ? "Hour by hour" : "Recent days") {
+                ScreenUsageChart(buckets: buckets(summary, screen: screen), day: range == 1 ? day : nil, category: category, hourly: range == 1)
+            }
+            ScreenRankings(summary: summary)
+        }
+    }
+    private func timeline(_ day: ScreenDay) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if range != 1 { Text("Timeline for \(date.formatted(date: .abbreviated, time: .omitted))").font(Typo.sn(12)).foregroundStyle(Linear.silver) }
+            ScreenTimeline(day: day, category: category)
+        }
+    }
+    private func buckets(_ summary: ScreenSummary?, screen: ScreenTimeModel) -> [ScreenUsageBucket] {
+        if range == 1 {
+            return (0..<24).map { hour in
+                ScreenUsageBucket(id: hour, label: hour == 0 ? "12 am" : hour < 12 ? "\(hour) am" : hour == 12 ? "12 pm" : "\(hour - 12) pm",
+                    categories: summary?.hourly.indices.contains(hour) == true ? summary!.hourly[hour] : [:], summary: nil)
+            }
+        }
+        let days = Dictionary((screen.overview?.days ?? []).map { ($0.date, $0.summary) }, uniquingKeysWith: { first, _ in first })
+        return (0..<range).map { index in
+            let item = Calendar.current.date(byAdding: .day, value: index - range + 1, to: date) ?? date
+            let summary = days[DayKey.string(for: item)]
+            return ScreenUsageBucket(id: index, label: item.formatted(.dateTime.month(.abbreviated).day()), categories: summary?.categories ?? [:], summary: summary)
+        }
     }
 }
