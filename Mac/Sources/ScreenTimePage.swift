@@ -13,7 +13,11 @@ struct ScreenTimePage: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
                     DatePicker("Day", selection: $date, displayedComponents: .date)
-                    Picker("Range", selection: $range) { Text("Day").tag(1); Text("Week").tag(7); Text("Month").tag(30) }.pickerStyle(.segmented).frame(width: 250)
+                    GlassSwitchBar(title: "Range", selection: $range, options: [
+                        GlassSwitchOption(value: 1, label: "Day"),
+                        GlassSwitchOption(value: 7, label: "Week"),
+                        GlassSwitchOption(value: 30, label: "Month"),
+                    ])
                     Spacer()
                     Button("Refresh") { screen.refreshPermissions(); Task { await screen.upload(); await screen.load(date: date, days: range) } }
                     Button("Insights") { report = true }
@@ -43,7 +47,7 @@ struct ScreenTimePage: View {
                         if day.blocks.isEmpty { Text("No time blocks for this day.").foregroundStyle(Linear.silver).padding(16) }
                         ForEach(day.blocks) { block in HStack { Text(Date(timeIntervalSince1970: block.start).formatted(date: .omitted, time: .shortened)); Text(block.summary).frame(maxWidth: .infinity, alignment: .leading); Text(duration(block.activeSeconds)) }.padding(12) }
                     }
-                    FloatingPanel(title: list, trailing: { Picker("List", selection: $list) { Text("Apps").tag("Apps"); Text("Windows").tag("Windows"); Text("Sites").tag("Sites") }.pickerStyle(.segmented).frame(width: 250) }) {
+                    FloatingPanel(title: list, trailing: { GlassSwitchBar(title: "List", selection: $list, labels: ["Apps", "Windows", "Sites"]) }) {
                         if list == "Windows" {
                             ForEach(summary?.windows?.map { ($0.label,$0.seconds) } ?? windowTotals(day), id: \.0) { item in HStack { Text(item.0).frame(maxWidth: .infinity, alignment: .leading); Text(duration(item.1)) }.padding(12) }
                         } else {

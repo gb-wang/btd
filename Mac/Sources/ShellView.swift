@@ -7,15 +7,30 @@ struct ShellView: View {
     @State private var commands = false
     @FocusState private var searchFocused: Bool
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 0) {
-                sidebar.frame(width: 194).padding(.horizontal, 12).padding(.top, 40).padding(.bottom, 12)
-                VStack(spacing: 0) {
-                    header
-                    ScrollView {
-                        if !model.connected { welcome.padding(24) }
-                        else { content.padding(24).frame(maxWidth: .infinity, alignment: .topLeading) }
-                    }.scrollEdgeEffectStyle(.soft, for: .top)
+        HStack(spacing: 0) {
+            GlassEffectContainer(spacing: 8) { sidebar }
+                .frame(width: 194).padding(.horizontal, 12).padding(.top, 40).padding(.bottom, 12)
+            VStack(spacing: 0) {
+                GlassEffectContainer(spacing: 8) { header }
+                // Each destination owns its sampling container. A shared ancestor
+                // can keep offscreen glass contributing after navigation.
+                NavigationStack {
+                    GlassEffectContainer(spacing: 8) {
+                        ScrollView {
+                            if !model.connected { welcome.padding(24) }
+                            else { content.padding(24).frame(maxWidth: .infinity, alignment: .topLeading) }
+                        }.scrollEdgeEffectStyle(.soft, for: .top)
+                    }
+                    .navigationDestination(isPresented: $model.settingsPresented) {
+                        GlassEffectContainer(spacing: 8) {
+                            ScrollView {
+                                SettingsView(model: model)
+                                    .frame(maxWidth: 820)
+                                    .padding(24)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }.scrollEdgeEffectStyle(.soft, for: .top)
+                        }
+                    }
                 }
             }
         }
@@ -23,7 +38,6 @@ struct ShellView: View {
         .background { EveningGradient() }.ignoresSafeArea(edges: .top)
         .toolbar(removing: .title).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .sheet(item: $model.selected) { task in TaskEditor(model: model, task: task) }
-        .sheet(isPresented: $model.settingsPresented) { SettingsView(model: model) }
         .sheet(isPresented: $commands) { commandPalette }
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
@@ -36,11 +50,14 @@ struct ShellView: View {
         .overlay(alignment: .bottom) {
             if let notice = model.notice {
                 HStack { Text(notice); Button { model.notice = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss notice") }
-                    .padding(12).background(.regularMaterial, in: Capsule()).padding(20)
+                    .padding(12).modifier(FloatingGlass(radius: 24)).padding(20)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.page = .tasks; searchFocused = true }
+        .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
+        .onChange(of: model.settingsPresented) { _, presented in
+            if presented { searchFocused = false }
+        }
         .task {
             model.native.openMain = { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
             AppDelegate.openMain = model.native.openMain
@@ -65,19 +82,26 @@ struct ShellView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("btd").font(Typo.sn(18, .semibold)).padding(12)
                 ForEach(Page.allCases) { page in
-                    Button { model.page = page } label: {
+                    Button { model.settingsPresented = false; model.page = page } label: {
                         Label(page.rawValue, systemImage: page.symbol).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 34)
-                    }.buttonStyle(.plain).background(model.page == page ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    }.buttonStyle(.plain).background(!model.settingsPresented && model.page == page ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
                         .accessibilityIdentifier("nav.\(page.id)")
                 }
                 Divider().padding(.vertical, 8)
-                Button { model.settingsPresented = true } label: { Label("Settings", systemImage: "gearshape").padding(10) }.buttonStyle(.plain)
+                Button { model.settingsPresented = true } label: {
+                    Label("Settings", systemImage: "gearshape")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(model.settingsPresented ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityIdentifier("nav.settings")
             }.padding(8).modifier(FloatingGlass())
             if !model.allTags.isEmpty {
                 Text("Tags").font(Typo.sn(12, .medium)).foregroundStyle(Linear.silver).padding(.leading, 8)
                 FlowLayout {
                     ForEach(model.allTags, id: \.self) { tag in
-                        Button { model.tag = model.tag == tag ? nil : tag; model.page = .tasks } label: {
+                        Button { model.settingsPresented = false; model.tag = model.tag == tag ? nil : tag; model.page = .tasks } label: {
                             Text("#\(tag)  \(model.active.filter { $0.stage != .done && $0.tags.contains(tag) }.count)").foregroundStyle(Linear.ink)
                         }.buttonStyle(.glass).tint(model.tag == tag ? Linear.indigo : .white.opacity(0.1))
                     }
@@ -92,14 +116,28 @@ struct ShellView: View {
     }
     private var header: some View {
         HStack(spacing: 12) {
-            Label(model.page.rawValue, systemImage: model.page.symbol).font(Typo.sn(13, .semibold))
-            if let tag = model.tag {
+            Label(model.settingsPresented ? "Settings" : model.page.rawValue, systemImage: model.settingsPresented ? "gearshape" : model.page.symbol).font(Typo.sn(13, .semibold))
+            if !model.settingsPresented, let tag = model.tag {
                 Button("#\(tag) ×") { model.tag = nil }.buttonStyle(.glass)
             }
             Spacer()
-            TextField("Search tasks", text: $model.search).textFieldStyle(.roundedBorder).frame(width: 200).focused($searchFocused).accessibilityIdentifier("taskSearch")
-            Button { model.syncNow() } label: { Image(systemName: "arrow.triangle.2.circlepath") }.buttonStyle(.glass).disabled(model.sync == nil).help("Sync now")
-        }.padding(.horizontal, 18).frame(height: 48).modifier(FloatingGlass(radius: 16)).padding(.horizontal, 24).padding(.top, 40)
+            if model.settingsPresented {
+                Button("Done") { model.settingsPresented = false }
+                    .buttonStyle(.glass).tint(.clear).keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("settings.done")
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Linear.silver)
+                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain)
+                        .focused($searchFocused).accessibilityIdentifier("taskSearch")
+                }
+                .padding(.horizontal, 10).frame(width: 200, height: 28)
+                .background(.black.opacity(0.12), in: Capsule())
+                .overlay { Capsule().strokeBorder(.white.opacity(0.1)) }
+                Button { model.syncNow() } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                    .buttonStyle(.glass).tint(.clear).disabled(model.sync == nil).help("Sync now")
+            }
+        }.padding(.horizontal, 18).frame(height: 52).modifier(FloatingGlass(radius: 18)).padding(.horizontal, 24).padding(.top, 40)
     }
     private var welcome: some View {
         FloatingPanel(title: "Your tasks, on this Mac") {
@@ -121,7 +159,8 @@ struct ShellView: View {
     private var commandPalette: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commands").font(.headline)
-            ForEach(Page.allCases) { page in Button("Open \(page.rawValue)") { model.page = page; commands = false } }
+            ForEach(Page.allCases) { page in Button("Open \(page.rawValue)") { model.settingsPresented = false; model.page = page; commands = false } }
+            Button("Open Settings") { model.settingsPresented = true; commands = false }
             Button("Add a task") { commands = false; model.native.showCapture() }.disabled(!model.connected)
             Button("Sync now") { model.syncNow(); commands = false }.disabled(model.sync == nil)
             Button("Close") { commands = false }.keyboardShortcut(.cancelAction)

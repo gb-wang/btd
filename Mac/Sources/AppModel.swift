@@ -52,6 +52,9 @@ enum Page: String, CaseIterable, Identifiable {
         demo = false
         #endif
         preferences = demo ? UserDefaults(suiteName: "me.gbwang.btd.demo")! : .standard
+        if !demo && AppPreferences.isProduction, let legacy = UserDefaults(suiteName: "me.gbwang.btd.local") {
+            AppPreferences.migrate(into: preferences, from: legacy)
+        }
         directory = ProcessInfo.processInfo.environment["BTD_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("me.gbwang.btd")
         do {
@@ -160,6 +163,9 @@ enum Page: String, CaseIterable, Identifiable {
         let generation = sessionGeneration
         do {
             let url = try ServerAddress.normalize(server)
+            guard !AppPreferences.isProduction || ServerAddress.canonical(url) == AppPreferences.productionServer else {
+                throw BtdError.rejected("This production app connects to https://btd.gbwang.me.")
+            }
             var bearer = token.trimmingCharacters(in: .whitespacesAndNewlines)
             if usePassword { bearer = try await BtdAPIClient.login(server: url, username: username, password: password).token }
             guard !bearer.isEmpty else { throw BtdError.unauthorized }

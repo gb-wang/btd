@@ -60,9 +60,9 @@ struct TasksView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Picker("Task view", selection: $view) {
-                ForEach(["List", "Matrix", "Board", "Calendar", "Archive"], id: \.self) { Text($0) }
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 570).accessibilityIdentifier("taskViewPicker")
+            GlassSwitchBar(title: "Task view", selection: $view,
+                           labels: ["List", "Matrix", "Board", "Calendar", "Archive"], expands: true)
+                .frame(maxWidth: 570).accessibilityIdentifier("taskViewPicker")
             HStack(spacing: 12) {
                 Toggle("Recorded date", isOn: $useRecordedFilter).toggleStyle(.checkbox)
                 if useRecordedFilter {
@@ -70,7 +70,7 @@ struct TasksView: View {
                     DatePicker("Through", selection: $recordedTo, in: recordedFrom..., displayedComponents: .date)
                 }
                 Spacer()
-                if view == "Archive" { Picker("Archive", selection: $archive) { Text("Done").tag("Done"); Text("Deleted").tag("Deleted") }.pickerStyle(.segmented).frame(width: 180) }
+                if view == "Archive" { GlassSwitchBar(title: "Archive", selection: $archive, labels: ["Done", "Deleted"]) }
             }.font(Typo.sn(12))
             if view != "Archive" && view != "Calendar" { CaptureView(model: model) }
             if view == "Calendar" { CalendarPage(model: model, sourceTasks: tasks) }

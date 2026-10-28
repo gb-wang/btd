@@ -13,16 +13,16 @@ import XCTest
         app.buttons["Backlog: Synthetic UI task"].click()
         XCTAssertTrue(app.buttons["To do: Synthetic UI task"].waitForExistence(timeout: 5))
         app.buttons["nav.tasks"].click()
-        // A segmented Picker on macOS exposes its segments as radio buttons.
-        app.radioGroups["taskViewPicker"].radioButtons["Board"].click()
+        // Custom glass switchers retain explicit button identities for automation.
+        app.buttons["Task view.Board"].click()
         XCTAssertTrue(app.buttons["Synthetic UI task"].exists)
-        app.radioGroups["taskViewPicker"].radioButtons["Matrix"].click()
+        app.buttons["Task view.Matrix"].click()
         XCTAssertTrue(app.buttons["Synthetic UI task"].exists)
         app.buttons["nav.calendar"].click()
         XCTAssertTrue(app.buttons["Next month"].waitForExistence(timeout: 5))
         app.buttons["nav.analytics"].click()
         XCTAssertTrue(app.staticTexts["Words"].waitForExistence(timeout: 5))
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         attachment.name = "btd analytics"; attachment.lifetime = .keepAlways
         add(attachment)
     }

@@ -38,7 +38,7 @@ struct DashboardView: View {
             CaptureView(model: model)
             HStack(alignment: .top, spacing: 18) {
                 FloatingPanel(title: figureFilter ?? "My tasks", count: shown.count, trailing: {
-                    Picker("Tasks", selection: Binding(get: { panel }, set: { panel = $0; figureFilter = nil; expanded = false })) { ForEach(["Due", "Doing", "All", "Done"], id: \.self) { Text($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                    GlassSwitchBar(title: "Tasks", selection: Binding(get: { panel }, set: { panel = $0; figureFilter = nil; expanded = false }), labels: ["Due", "Doing", "All", "Done"])
                 }) {
                     if shown.isEmpty { EmptyTasks().frame(minHeight: 200) }
                     else { LazyVStack(spacing: 0) { ForEach(expanded ? shown : Array(shown.prefix(20))) { task in TaskRow(model: model, task: task); Divider().opacity(0.25) } } }
@@ -79,9 +79,9 @@ struct PomodoroView: View {
         VStack(spacing: compact ? 8 : 14) {
             HStack { Label("Pomodoro", systemImage: "timer").font(Typo.sn(12, .medium)); Spacer(); if compact { Text(model.clock.phase.rawValue).font(Typo.sn(11)).foregroundStyle(Linear.silver) } }
             if !compact {
-                Picker("Mode", selection: Binding(get: { model.clock.phase }, set: { model.clock.select($0); model.persistClock() })) {
-                    ForEach(PomodoroClock.Phase.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden()
+                GlassSwitchBar(title: "Mode",
+                    selection: Binding(get: { model.clock.phase }, set: { model.clock.select($0); model.persistClock() }),
+                    options: PomodoroClock.Phase.allCases.map { GlassSwitchOption(value: $0, label: $0.rawValue) }, expands: true)
             }
             HStack {
                 TimelineView(.periodic(from: .now, by: 1)) { context in

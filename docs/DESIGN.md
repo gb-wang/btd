@@ -10,8 +10,8 @@ colors:
   ground-teal: "#0f1c22"
   ground-floor: "#0d101c"
   ground-lift: "#8c98e6"
-  glass-shade: "rgba(0, 0, 0, 0.07)"
-  glass-shade-airy: "rgba(0, 0, 0, 0.06)"
+  glass-shade: "rgba(255, 255, 255, 0.04)"
+  glass-shade-airy: "rgba(255, 255, 255, 0.02)"
   glass-button-tint: "rgba(255, 255, 255, 0.10)"
   fallback-panel: "#191a1b"
   fallback-edge: "rgba(255, 255, 255, 0.12)"
@@ -99,7 +99,7 @@ typography:
     lineHeight: 1.3
 rounded:
   bar: "2px"
-  nav-item: "7px"
+  nav-item: "9px"
   day-cell: "10px"
   card: "14px"
   header: "16px"
@@ -205,7 +205,7 @@ macOS comes first; iOS follows with the same tokens and the system glass tab bar
 
 **Key Characteristics:**
 - A drifting, near-still mesh gradient is the only ground; nothing is painted on it directly except tag chips and section labels.
-- Panels float as regular glass with a whisper of black shade and one soft shadow; small pieces use clearer glass.
+- Panels float as regular glass with a neutral lift and one soft shadow; small pieces use clearer glass.
 - Inside a panel, structure is hairlines and washes, never more glass.
 - Colour carries meaning only: indigo for action and done, warm for urgency, cool for importance, green for doing, roster colours for tags.
 - Reduce Transparency turns every glass surface into a solid elevated panel with a 12% hairline.
@@ -272,7 +272,7 @@ Rhythm: 18px between sections and side-by-side panels, 12px between figures and 
 
 ## Elevation & Depth
 
-Depth is material, not tone. Every surface piece is Liquid Glass on the gradient, separated from it by refraction and one ambient shadow; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
+Depth is material, not tone. Every surface piece is Liquid Glass on the gradient, separated from it by refraction and one ambient shadow; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. The sidebar, header and each navigation destination own separate sampling containers, so offscreen pages cannot contribute glass to Settings. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
 
 ### Shadow Vocabulary
 - **Float** (`box-shadow: 0 12px 24px rgba(0,0,0,0.22)`): every floating glass surface, panels to timer. The only shadow in the system.
@@ -284,7 +284,7 @@ Depth is material, not tone. Every surface piece is Liquid Glass on the gradient
 
 ## Shapes
 
-Generous continuous corners that step down with size: panels and figures 20px, note-style cards 18px, the header and capture box 16px, board cards 14px, calendar day cells 10px, nav items 7px. Chips, buttons, the search field and the toast are full capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
+Generous continuous corners that step down with size: panels and figures 20px, note-style cards 18px, the header and capture box 16px, board cards 14px, calendar day cells 10px, nav items 9px. Chips, buttons, the search field and the toast are full capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
 
 ## Components
 
@@ -310,7 +310,18 @@ Native glass, quiet by default.
 
 ### Navigation
 - **Sidebar card:** a 20px glass card with the wordmark and date, then 34px items (18px SF Symbol, title); active gets the 22% indigo wash and full ink, inactive is silver.
-- **Switchers:** native segmented controls (Due · Doing · All · Done, List · Matrix · Board · Calendar, Day · Week · Month).
+- **Switchers:** one shared `GlassSwitchBar` for task views, filters, date ranges,
+  Pomodoro modes, Words and Settings. A native regular Liquid Glass selection
+  lens moves between the segments using one stable effect identity. The track
+  is a recessed wash with a quiet edge, never a second layer of glass. Labels
+  belong to the glass view itself so the system keeps them above the material.
+  Reduce Motion changes selection without travel; Reduce Transparency and
+  Increased Contrast use a solid selection with a defined edge. Buttons expose
+  selected state, keyboard focus and an adjustable accessibility group.
+- **Settings:** a destination inside the main window, sharing its sidebar,
+  floating header and scrolling ground. Sidebar Settings, Command comma, the
+  app menu and menu bar action all use the same destination. Done or Escape
+  returns to the previous page, retaining its view and filters.
 - **Toast:** a 40px capsule of regular glass at 20% black with Undo, bottom centre, gone after 5s.
 - **iOS:** the system glass tab bar.
 

@@ -15,16 +15,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @main struct BtdApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel()
+    @State private var model: AppModel
     init() {
         Typo.register()
+        #if !DEBUG
+        if CommandLine.arguments.contains(where: { ["--demo", "--self-test", "--launch-check", "--page", "--view"].contains($0.split(separator: "=", maxSplits: 1).first.map(String.init) ?? "") }) {
+            FileHandle.standardError.write(Data("This is the production app. Debug and demo launch options are unavailable.\n".utf8))
+            exit(2)
+        }
+        #endif
         if CommandLine.arguments.contains("--print-server") { ServerProbe.run() }
+        if CommandLine.arguments.contains("--print-build") { ServerProbe.build() }
         #if DEBUG
         if CommandLine.arguments.contains("--self-test") {
             do { try DevelopmentChecks.selfTest(); exit(0) }
             catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }
         }
         #endif
+        _model = State(initialValue: AppModel())
     }
     var body: some Scene {
         Window("btd", id: "main") {
@@ -35,13 +43,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .defaultLaunchBehavior(.presented)
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") {
+                    model.settingsPresented = true
+                    model.native.openMain?()
+                }.keyboardShortcut(",")
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add a task") { model.native.showCapture() }.keyboardShortcut("n")
                 Button("Search tasks") { model.page = .tasks; NotificationCenter.default.post(name: .btdSearch, object: nil) }.keyboardShortcut("f")
                 Button("Commands") { NotificationCenter.default.post(name: .btdCommands, object: nil) }.keyboardShortcut("k")
             }
         }
-        Settings { SettingsView(model: model).preferredColorScheme(.dark) }
     }
 }
 

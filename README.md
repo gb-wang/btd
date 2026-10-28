@@ -5,6 +5,9 @@ A fresh home for the native task and screen time rebuild.
 Production: https://btd.gbwang.me. Sign in with the imported owner's existing
 bkemo name and password. Deployment, Git build comparison, automatic browser
 updates and recovery are documented in [PRODUCTION.md](docs/PRODUCTION.md).
+Run `./deploy.sh` to validate, commit, push, deploy the server and install the
+matching production Release app on this Mac. The Mac bundle identity is
+`btd.gbwang.me`; its default server is the production HTTPS address.
 
 The existing bkemo project remains at `/Users/hax429/Developer/bkemo` as a source
 reference. This project has its own package names and dependencies. It does not

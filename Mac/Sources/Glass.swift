@@ -34,19 +34,19 @@ struct EveningGradient: View {
     }
 }
 
-/// Panels float as regular glass with only a whisper of shade; `airy` is the
-/// clearer glass for small pieces that sit straight on the gradient (the
-/// sidebar timer and tag chips).
+/// Native glass for floating instruments. Regular glass keeps labels legible
+/// on the quiet ground; no extra blur or painted highlight competes with it.
 struct FloatingGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     var radius: CGFloat = 20
     var airy = false
     @ViewBuilder func body(content: Content) -> some View {
-        if opaque {
+        if opaque || contrast == .increased {
             content.background(Linear.elevated, in: RoundedRectangle(cornerRadius: radius))
                 .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Color.white.opacity(0.12)))
         } else {
-            content.glassEffect(airy ? .clear.tint(.black.opacity(0.06)) : .regular.tint(.black.opacity(0.07)),
+            content.glassEffect(.regular.tint(.white.opacity(airy ? 0.02 : 0.04)),
                                 in: RoundedRectangle(cornerRadius: radius))
                 .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
         }
@@ -86,45 +86,87 @@ struct GlassSwitchOption<Value: Hashable & Sendable>: Identifiable {
 
 /// A segmented switcher built from real Liquid Glass.
 ///
-/// The track is clear glass and the selected segment is a tinted regular glass
-/// pill. `glassEffectID` lets that pill morph from one segment to the next
-/// instead of jumping. Glass cannot sample glass, so the switch lives inside
-/// its own `GlassEffectContainer` and samples one shared region.
+/// Only the selection lens is glass. The recessed track is a flat wash, so the
+/// material never samples a second glass layer. One stable effect identity
+/// carries the lens between segments, including segments of different widths.
 struct GlassSwitchBar<Value: Hashable & Sendable>: View {
     let title: String
     @Binding var selection: Value
     let options: [GlassSwitchOption<Value>]
+    var expands = false
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var enabled
     @Namespace private var namespace
 
     var body: some View {
-        GlassEffectContainer(spacing: 0) {
-            ZStack {
-                Color.clear
-                    .glassEffect(.clear.tint(.black.opacity(0.10)), in: .capsule)
-                HStack(spacing: 2) {
-                    ForEach(options) { option in
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) { selection = option.value }
-                        } label: {
-                            Text(option.label)
-                                .font(Typo.sn(12, .medium))
-                                .foregroundStyle(selection == option.value ? Linear.ink : Linear.silver)
-                                .padding(.horizontal, 12)
-                                .frame(height: 24)
-                                .contentShape(Capsule())
-                                .glassEffect(selection == option.value ? .regular.tint(Linear.indigo.opacity(0.8)) : .identity, in: .capsule)
-                                .glassEffectID(option.value, in: namespace)
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(options) { option in
+                    Button {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
+                            selection = option.value
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+                    } label: {
+                        Text(option.label)
+                            .font(Typo.sn(12, .medium))
+                            .foregroundStyle(selection == option.value ? Linear.ink : Linear.silver)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: expands ? .infinity : nil, minHeight: 28)
+                            .modifier(SwitchLens(selected: selection == option.value,
+                                                 opaque: opaque || contrast == .increased,
+                                                 namespace: namespace))
+                            .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+                    .accessibilityIdentifier(title + "." + option.label)
                 }
-                .padding(3)
             }
+            .padding(3)
+            .fixedSize(horizontal: !expands, vertical: true)
+            .background(opaque ? Linear.panel : .black.opacity(0.16), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.08)) }
         }
+        .opacity(enabled ? 1 : 0.45)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+        .accessibilityValue(options.first { $0.value == selection }?.label ?? "")
+        .accessibilityAdjustableAction { direction in
+            guard enabled, let index = options.firstIndex(where: { $0.value == selection }) else { return }
+            let next = direction == .increment ? index + 1 : index - 1
+            if options.indices.contains(next) { selection = options[next].value }
+        }
+    }
+}
+
+private struct SwitchLens: ViewModifier {
+    let selected: Bool
+    let opaque: Bool
+    let namespace: Namespace.ID
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if selected {
+            if opaque {
+                content.background(Linear.elevated, in: Capsule())
+                    .overlay { Capsule().strokeBorder(Linear.silver.opacity(0.5)) }
+            } else {
+                content.glassEffect(.regular.tint(.white.opacity(0.12)), in: .capsule)
+                    .glassEffectID("selection", in: namespace)
+                    .glassEffectTransition(.matchedGeometry)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension GlassSwitchBar where Value == String {
+    init(title: String, selection: Binding<String>, labels: [String], expands: Bool = false) {
+        self.init(title: title, selection: selection,
+                  options: labels.map { GlassSwitchOption(value: $0, label: $0) }, expands: expands)
     }
 }
 

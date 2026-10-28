@@ -31,6 +31,40 @@ archives are retained separately under `data/recovery` without automatic expiry.
 
 ## Deployment
 
+Run `./deploy.sh` on the Mac for a complete production update. It uses the
+`gb-wang` GitHub CLI account, confirms the private repository and main branch,
+runs synthetic TypeScript/Swift/recorder/permission checks, and compiles Release
+before committing. It commits current source changes, builds the clean revision,
+pushes through gh authentication, deploys that same revision with SSH, and
+installs and launches `/Applications/btd.app`. Use `--message "..."` for the
+commit message and `--no-launch` to install without launching. It stops on any
+failed step; an unpushed or failed server release is never installed as success.
+A local lock prevents overlapping runs, and the server activation has a host lock.
+Re-running a completed revision is safe and skips an already healthy server.
+
+The Mac application uses Release configuration, bundle identifier and bundle
+name `btd.gbwang.me`, and the production server `https://btd.gbwang.me`.
+Its version, build number and Git revision are embedded before signing and
+match the server's Git revision. `btd --print-build` and `btd --print-server`
+report only build configuration, without signing in or starting the recorder.
+Production rejects demo launch switches and development server addresses.
+
+`bun run build:macos` and `bun run install:macos` now default to production.
+The installer verifies the signature, clean revision and embedded environment
+before replacing the installed app. The tracker, menu bar and screen time are
+included in Release; the existing recorder storage and stable device preference
+suite stay in place. A one time preference handoff copies the timer and shortcut
+and retains an existing session only when it already names the production host.
+No development account or database is copied into the production account.
+Changing the bundle identity requires fresh macOS Accessibility and browser
+Automation grants where those features are enabled. Recording stays under the
+owner's existing settings; installation does not enable title/site recording.
+
+Signing prefers Developer ID Application, then an available Apple Development
+certificate for installation on this Mac. The latter does not constitute a
+notarized distribution release. Public distribution still requires Developer ID
+and notarization. Set `BTD_SIGNING_IDENTITY` to choose a certificate explicitly.
+
 Run `sh scripts/deploy-server.sh` after committing source changes. It transfers a
 Git bundle through SSH, creates a new release, installs the locked dependencies,
 runs synthetic tests and typecheck, and builds from the clean revision. It takes

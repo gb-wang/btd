@@ -30,13 +30,18 @@ struct LaunchOptions {
     static let bundledKey = "BTDDefaultServerURL"
 
     static func parse(_ arguments: [String] = CommandLine.arguments,
-                      bundled: String? = Bundle.main.object(forInfoDictionaryKey: LaunchOptions.bundledKey) as? String) -> LaunchOptions {
+                      bundled: String? = Bundle.main.object(forInfoDictionaryKey: LaunchOptions.bundledKey) as? String,
+                      production: Bool = AppPreferences.isProduction) -> LaunchOptions {
         let fromArgument = ServerAddress.argumentValue(for: "--url", in: arguments)
         let source: Source = fromArgument == nil ? .bundled : .argument
         let text = (fromArgument ?? bundled)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !text.isEmpty else { return LaunchOptions() }
         do {
-            return LaunchOptions(server: try ServerAddress.normalize(text), source: source)
+            let server = try ServerAddress.normalize(text)
+            guard !production || ServerAddress.canonical(server) == AppPreferences.productionServer else {
+                return LaunchOptions(invalidServer: text, source: source)
+            }
+            return LaunchOptions(server: server, source: source)
         } catch {
             return LaunchOptions(invalidServer: text, source: source)
         }

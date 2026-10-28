@@ -4,7 +4,6 @@ import BtdKit
 
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @State private var server = ""
     @State private var username = ""
     @State private var password = ""
@@ -19,30 +18,23 @@ struct SettingsView: View {
     @State private var tokens: [BtdTokenInfo] = []
     @State private var issuedToken: String?
     var body: some View {
-        ZStack {
-            // The ground is the same quiet gradient the main window uses, so the
-            // sheet reads as another floating instrument over the same world.
-            EveningGradient().ignoresSafeArea()
-            GlassEffectContainer(spacing: 12) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        header
-                        account
-                        if !model.demo && model.session != nil { accessTokens }
-                        captureAndStartup
-                        if let screen = model.screenTime { screenTime(screen) }
-                        pomodoro
-                        if let sync = model.sync { syncPanel(sync) }
-                    }
-                    .padding(20)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-            }
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Make yourself at home").font(Typo.sn(24, .semibold))
+                Text("Your account, capture, recording and focus preferences.")
+                    .foregroundStyle(Linear.silver)
+            }.padding(.bottom, 6)
+            account
+            if !model.demo && model.session != nil { accessTokens }
+            captureAndStartup
+            if let screen = model.screenTime { screenTime(screen) }
+            pomodoro
+            if let sync = model.sync { syncPanel(sync) }
         }
         .font(Typo.sn(13))
         .foregroundStyle(Linear.ink)
         .tint(Linear.indigo)
-        .frame(width: 620, height: 700)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task { do { if let api { tokens = try await api.tokens() } } catch { model.error = error.localizedDescription } }
         .onAppear {
             model.screenTime?.refreshPermissions()
@@ -50,20 +42,6 @@ struct SettingsView: View {
             shortcut = model.shortcut; launchAtLogin = model.native.launchAtLogin
             focus = model.clock.focusMinutes; shortBreak = model.clock.shortBreakMinutes; longBreak = model.clock.longBreakMinutes
         }
-    }
-
-    /// The title bar of the sheet: a floating glass header over the ground.
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "gearshape.fill").foregroundStyle(Linear.silver)
-            Text("Settings").font(Typo.sn(18, .semibold))
-            Spacer()
-            Button("Done") { model.settingsPresented = false; dismiss() }
-                .buttonStyle(.glass).tint(.clear).keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .modifier(FloatingGlass(radius: 16))
     }
 
     private var account: some View {

@@ -114,6 +114,14 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
   synthetic recorder safety check and by an installed build resolving a real
   loopback server. The signature change means the owner must give one fresh
   Accessibility grant; that live grant is still open below.
+- [x] Production build and install default to Release, with bundle identifier
+  and bundle name btd.gbwang.me and https://btd.gbwang.me pinned as the server.
+  Production refuses demo/debug launch switches and development hosts. The
+  root deploy.sh validates, commits with the gb-wang identity, pushes through
+  gh authentication, deploys the same revision with SSH and installs the Mac
+  app. Recorder storage/device identity are retained; any prior session is
+  carried over only if it already names production. The earlier local identity
+  above is historical. Fresh OS privacy grants belong to the new identity.
 - [ ] Complete remaining UI acceptance: drag/drop, full keyboard routes, every Words
   action, design fidelity, accessibility, materials and minimum window layout.
 - [ ] Verify physical global shortcut and status menu actions. Automation did not

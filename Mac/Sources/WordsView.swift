@@ -56,8 +56,17 @@ struct WordsView: View {
             FloatingPanel(title: "Words") {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Picker("Period", selection: $range) { Text("30 days").tag("30d"); Text("90 days").tag("90d"); Text("Year").tag("1y"); Text("All").tag("all") }.pickerStyle(.segmented)
-                        Picker("Scope", selection: $scope) { Text("Open").tag("open"); Text("Done").tag("done"); Text("All").tag("all") }.pickerStyle(.segmented)
+                        GlassSwitchBar(title: "Period", selection: $range, options: [
+                            GlassSwitchOption(value: "30d", label: "30 days"),
+                            GlassSwitchOption(value: "90d", label: "90 days"),
+                            GlassSwitchOption(value: "1y", label: "Year"),
+                            GlassSwitchOption(value: "all", label: "All"),
+                        ])
+                        GlassSwitchBar(title: "Scope", selection: $scope, options: [
+                            GlassSwitchOption(value: "open", label: "Open"),
+                            GlassSwitchOption(value: "done", label: "Done"),
+                            GlassSwitchOption(value: "all", label: "All"),
+                        ])
                     }
                     if let error = words.error { Text(error).foregroundStyle(Linear.silver) }
                     if let result = words.result {

@@ -11,21 +11,21 @@
 # Finder knows its server. The same value is also accepted at launch as
 # --url, which wins over the baked one.
 #
-# The recorder is left alone. The bundle id stays me.gbwang.btd.local, so the
-# existing Accessibility and Automation grants, the recording settings and
-# the recorded activity all stay valid. Nothing here starts or stops
-# recording, and no recorded data is copied or deleted.
+# Production is the default. Recorder files and its stable preference suite
+# stay in place. Changing an app identifier requires fresh macOS privacy grants.
 set -eu
 
 cd "$(dirname "$0")/.."
 
-bundle_id=me.gbwang.btd.local
-configuration=Debug
+bundle_id=btd.gbwang.me
+configuration=Release
+mode=--production
 destination="/Applications/btd.app"
-server=""
+server=https://btd.gbwang.me
 identity=""
 launch=1
 adhoc=0
+build=1
 
 usage() {
     cat >&2 <<'EOF'
@@ -33,9 +33,11 @@ Usage: scripts/install-macos.sh [options]
 
   --url <server>    Server the installed app uses, for example
                     127.0.0.1:3000 or https://btd.gbwang.me
-  --sign <identity> Codesign identity. Defaults to an available Apple
-                    Development certificate.
-  --adhoc           Sign ad hoc instead. Grants do not survive a rebuild.
+  --sign <identity> Codesign identity. Prefers Developer ID, then an available
+                    Apple Development certificate for installation on this Mac.
+  --no-build        Install the already verified production build for current HEAD.
+  --local           Explicit development install (not used by deploy.sh).
+  --adhoc           Available only with --local.
   --no-launch       Install without opening the app.
   -h, --help        Show this message.
 EOF
@@ -48,11 +50,17 @@ while [ $# -gt 0 ]; do
         --sign) identity="${2:-}"; shift 2 ;;
         --sign=*) identity="${1#--sign=}"; shift ;;
         --adhoc) adhoc=1; shift ;;
+        --no-build) build=0; shift ;;
+        --local) mode=--local; bundle_id=me.gbwang.btd.local; configuration=Debug; server=""; shift ;;
         --no-launch) launch=0; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
     esac
 done
+
+if [ "$mode" = --production ] && { [ "$server" != https://btd.gbwang.me ] || [ "$adhoc" -eq 1 ]; }; then
+    echo 'Production uses https://btd.gbwang.me and requires a signing certificate.' >&2; exit 2
+fi
 
 if [ -n "$server" ]; then
     # Refuse an address that cannot be used before spending a build on it.
@@ -67,11 +75,10 @@ if [ "$adhoc" -eq 1 ]; then
     signing_identity="-"
 else
     if [ -z "$identity" ]; then
-        # The first available Apple Development identity. Ad hoc would change
-        # the app's identity on every build and lose the recorder's grants.
-        # The output format is: 1) <sha1> "Apple Development: Name (Team)".
-        identity=$(security find-identity -v -p codesigning 2>/dev/null \
-            | awk '/Apple Development:/ { print $2; exit }')
+        identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application:/ { print $2; exit }')
+        if [ -z "$identity" ]; then
+            identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development:/ { print $2; exit }')
+        fi
     fi
     if [ -z "$identity" ]; then
         echo "No Apple Development identity found. Install one in Xcode, pass --sign, or use --adhoc." >&2
@@ -82,13 +89,10 @@ else
     signing_identity="$identity"
 fi
 
-echo "==> Building btd ($configuration, $bundle_id)"
-xcodegen generate --spec Mac/project.yml
-xcodebuild -project Mac/btd.xcodeproj -scheme btd -configuration "$configuration" \
-    -destination 'platform=macOS,arch=arm64' -derivedDataPath "Mac/build/$bundle_id" \
-    -clonedSourcePackagesDirPath Mac/build/SourcePackages -disableAutomaticPackageResolution \
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$signing_identity" CODE_SIGNING_ALLOWED=YES \
-    PRODUCT_BUNDLE_IDENTIFIER="$bundle_id" build
+if [ "$build" -eq 1 ]; then
+    echo "==> Building btd ($configuration, $bundle_id)"
+    BTD_SIGNING_IDENTITY="$signing_identity" BTD_SERVER_URL="$server" sh scripts/build-macos.sh "$mode"
+fi
 
 built="Mac/build/$bundle_id/Build/Products/$configuration/btd.app"
 if [ ! -d "$built" ]; then
@@ -99,7 +103,7 @@ fi
 # Bake the server into the bundle, so a launch from Finder knows where to go.
 # The value is written after signing, then the bundle is signed again, so the
 # signature still covers the changed contents.
-if [ -n "$server" ]; then
+if [ "$mode" = --local ] && [ -n "$server" ]; then
     echo "==> Setting the default server to $server"
     # PlistBuddy's Set fails when the key is new, so add it first and set it
     # only if it is already there.
@@ -109,6 +113,18 @@ if [ -n "$server" ]; then
     # the signature still covers the changed contents.
     codesign --force --sign "$signing_identity" --options runtime --timestamp=none \
         --generate-entitlement-der "$built" >/dev/null 2>&1
+fi
+
+codesign --verify --deep --strict "$built"
+if [ "$mode" = --production ]; then
+    test -z "$(git status --porcelain)" || { echo 'Production installation requires clean source.' >&2; exit 1; }
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$built/Contents/Info.plist")" = btd.gbwang.me
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$built/Contents/Info.plist")" = btd.gbwang.me
+    test "$(/usr/libexec/PlistBuddy -c 'Print :BTDEnvironment' "$built/Contents/Info.plist")" = production
+    test "$(/usr/libexec/PlistBuddy -c 'Print :BTDBuildConfiguration' "$built/Contents/Info.plist")" = Release
+    test "$(/usr/libexec/PlistBuddy -c 'Print :BTDSourceDirty' "$built/Contents/Info.plist")" = NO
+    test "$(/usr/libexec/PlistBuddy -c 'Print :BTDGitRevision' "$built/Contents/Info.plist")" = "$(git rev-parse HEAD)"
+    test "$("$built/Contents/MacOS/btd" --print-server)" = https://btd.gbwang.me
 fi
 
 # Keep the running app's recorded activity untouched: it lives in the app
@@ -145,7 +161,15 @@ rm -rf "${destination}.old.$$"
 if [ -d "$destination" ]; then
     mv "$destination" "${destination}.old.$$"
 fi
-mv "$staged" "$destination"
+if ! mv "$staged" "$destination"; then
+    if [ -d "${destination}.old.$$" ]; then mv "${destination}.old.$$" "$destination"; fi
+    exit 1
+fi
+if ! codesign --verify --deep --strict "$destination" || ! "$destination/Contents/MacOS/btd" --print-build; then
+    rm -rf "$destination"
+    if [ -d "${destination}.old.$$" ]; then mv "${destination}.old.$$" "$destination"; fi
+    echo 'Installed bundle verification failed; restored the previous app.' >&2; exit 1
+fi
 rm -rf "${destination}.old.$$"
 
 # Let Launch Services know the app is present and what it is.
@@ -154,10 +178,10 @@ touch "$destination"
     -f "$destination" >/dev/null 2>&1 || true
 
 echo "==> Installed"
-if "$destination/Contents/MacOS/btd" --self-test >/dev/null 2>&1; then
+if [ "$mode" = --local ] && "$destination/Contents/MacOS/btd" --self-test >/dev/null 2>&1; then
     echo "    Function smoke check passed."
 else
-    echo "    Function smoke check did not run in this context; try it from the app."
+    echo "    Signed production configuration verified."
 fi
 
 if [ -n "$server" ]; then

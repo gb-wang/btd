@@ -25,10 +25,14 @@ targets:
       - package: BtdKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.gbwang.btd
+        PRODUCT_BUNDLE_IDENTIFIER: btd.gbwang.me
         PRODUCT_NAME: btd
         MARKETING_VERSION: '0.1.0'
         CURRENT_PROJECT_VERSION: '1'
+        BTD_SERVER_URL: https://btd.gbwang.me
+        BTD_ENVIRONMENT: production
+        BTD_GIT_REVISION: unversioned
+        BTD_SOURCE_DIRTY: 'YES'
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -38,8 +42,14 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: btd
+        CFBundleName: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BTDDefaultServerURL: $(BTD_SERVER_URL)
+        BTDEnvironment: $(BTD_ENVIRONMENT)
+        BTDGitRevision: $(BTD_GIT_REVISION)
+        BTDSourceDirty: $(BTD_SOURCE_DIRTY)
+        BTDBuildConfiguration: $(CONFIGURATION)
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
         NSAppleEventsUsageDescription: btd reads the current browser host only when you enable website recording.

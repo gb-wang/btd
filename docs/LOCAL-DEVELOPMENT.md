@@ -34,7 +34,7 @@ credentials or real databases into a test environment.
 ## Native build
 
 ```sh
-bun run build:macos
+bun run build:macos:local
 ```
 
 This creates an ad hoc signed local app with bundle id me.gbwang.btd.local.
@@ -56,13 +56,15 @@ notarizes, uploads or deploys an app.
 ## Installed app and the server address
 
 ```sh
-bun run install:macos                       # install, keep the current default
-bun run install:macos -- --url 127.0.0.1:3000
-bun run install:macos -- --url https://btd.gbwang.me --no-launch
+bun run install:macos                       # production Release, btd.gbwang.me
+bun run install:macos -- --local --url 127.0.0.1:3000
+bun run install:macos -- --no-launch         # production, without launching
 ```
 
-This builds the app, installs it at /Applications/btd.app and optionally opens
-it. The app accepts a server address in two ways:
+Production builds use the bundle identifier and bundle name btd.gbwang.me and
+accept only https://btd.gbwang.me. Use ./deploy.sh for the complete commit,
+push, server deployment and Mac installation sequence. The following server
+override rules also support explicit development builds:
 
     1. `--url` on the command line, which wins over anything else:
        `/Applications/btd.app/Contents/MacOS/btd --url=127.0.0.1:3000`
@@ -80,13 +82,14 @@ To see which server the app resolves, without opening a window:
 /Applications/btd.app/Contents/MacOS/btd --print-server
 ```
 
-The recorder is not touched by any of this. The installed app keeps the bundle
-id me.gbwang.btd.local and is signed with an Apple Development certificate, so
-the existing Accessibility and Automation grants, the recording settings, the
-device id and the recorded activity all stay valid across reinstalls. The
+The recorder's existing files, settings and device id stay in place. The
+production identifier is btd.gbwang.me. Its first install requires fresh macOS
+privacy grants for title/browser features; earlier me.gbwang.btd.local grants
+do not establish permission for the new identity. Later production reinstalls
+keep this identity and signing certificate stable. The
 install script quits a running app with a signal, which closes the recorder's
 open span; recorded days are never copied or deleted. Ad hoc signing is
-available with `--adhoc`, but it changes the app's identity on every build, so
+available only with `--local --adhoc`, but it changes the app's identity on every build, so
 the Accessibility grant then has to be given again each time.
 
 ## Functional verification
