@@ -249,7 +249,7 @@ export function isIgnoredApp(bundleId: string): boolean {
  * Bump when classification or summary rules change: the server recomputes
  * stored days whose summary is older, so past days follow the new rules.
  */
-export const SUMMARY_VERSION = 5;
+export const SUMMARY_VERSION = 6;
 
 // ───────────────────────── a day's summary ─────────────────────────
 

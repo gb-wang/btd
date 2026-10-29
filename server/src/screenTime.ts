@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { summarizeScreenTimeDay, mergeScreenTimeSummaries, screenTimeBlocks, dayInsights, totalsBy, type ScreenTimeSpan, type ScreenTimeDaySummary } from '@btd/shared/screen-time';
+import { SUMMARY_VERSION, summarizeScreenTimeDay, mergeScreenTimeSummaries, screenTimeBlocks, dayInsights, totalsBy, type ScreenTimeSpan, type ScreenTimeDaySummary } from '@btd/shared/screen-time';
 import { TaskDatabase } from './store';
 import { HttpError } from './contract';
 
@@ -58,7 +58,17 @@ export class ScreenTimeDatabase {
   }
   private rows(account: number, from: string, to: string) {
     key.parse(from); key.parse(to);
-    return (this.store.db.query('SELECT payload FROM screenDays WHERE account=? AND date>=? AND date<=? ORDER BY date').all(account, from, to) as { payload: string }[]).map((r) => JSON.parse(r.payload) as { date: string; dayStart: number; dayEnd: number; timeZone: string; summary: ScreenTimeDaySummary; spans: ScreenTimeSpan[] });
+    return (this.store.db.query('SELECT payload FROM screenDays WHERE account=? AND date>=? AND date<=? ORDER BY date').all(account, from, to) as { payload: string }[]).map((r) => {
+      const row = JSON.parse(r.payload) as { date: string; dayStart: number; dayEnd: number; timeZone: string; summary: ScreenTimeDaySummary; spans: ScreenTimeSpan[] };
+      if ((row.summary?.version ?? 0) < SUMMARY_VERSION) {
+        row.summary = summarizeScreenTimeDay(row.spans, row.dayStart);
+        // Replace only the derived summary of the exact row we read. A newer
+        // concurrent upload must never be overwritten by a cache refresh.
+        this.store.db.query('UPDATE screenDays SET payload=? WHERE account=? AND date=? AND payload=?')
+          .run(JSON.stringify(row), account, row.date, r.payload);
+      }
+      return row;
+    });
   }
   day(account: number, date: string) {
     const rows = this.rows(account, date, date);

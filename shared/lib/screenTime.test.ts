@@ -17,7 +17,7 @@ describe('screen time classification', () => {
       ['com.bilingify.readest', 'research'], ['ai.thinkrail.app', 'code'],
       ['btd.gbwang.me', 'communication'], ['me.gbwang.btd.local', 'communication'],
       ['me.gbwang.btd.preview', 'communication'], ['me.gbwang.btd.ios', 'communication'],
-    ]) expect(categorizeSpan({ bundleId, appName: 'Synthetic fixture' })).toBe(category);
+    ] as const) expect(categorizeSpan({ bundleId, appName: 'Synthetic fixture' })).toBe(category);
   });
 
   test('utilities are distinct from unknown apps and remain neutral', () => {

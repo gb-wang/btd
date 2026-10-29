@@ -1,10 +1,32 @@
 import { test, expect } from 'bun:test';
 import { TaskDatabase } from './store';
 import { ScreenTimeDatabase } from './screenTime';
+import { SUMMARY_VERSION, summarizeScreenTimeDay } from '../../shared/lib/screenTime';
 const start = Date.parse('2026-10-27T00:00:00Z') / 1000;
 const data = () => ({ deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date: '2026-10-27', timeZone: 'UTC', dayStart: start, dayEnd: start + 86400,
   spans: [{ start: start + 3600, end: start + 5400, bundleId: 'com.apple.dt.Xcode', appName: 'Xcode', title: 'Synthetic.swift' },
     { start: start + 5400, end: start + 7200, bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'github.com' }] });
+test('historical day and overview reads refresh old classifications without changing source spans or other accounts', () => {
+  for (const route of ['day', 'overview']) {
+    const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
+    try {
+      const input = { ...data(), spans: [{ start: start + 3600, end: start + 7200, bundleId: 'com.apple.finder', appName: 'Synthetic Finder' }] };
+      const summary = summarizeScreenTimeDay(input.spans, start);
+      summary.version = SUMMARY_VERSION - 1; summary.categories = { other: 3600 };
+      summary.hourly[1] = { other: 3600 }; summary.apps[0].category = 'other';
+      const stale = JSON.stringify({ ...input, summary });
+      for (const account of [1, 2]) db.db.query('INSERT INTO screenDays VALUES (?,?,?,?)').run(account, input.deviceId, input.date, stale);
+      const refreshed = route === 'day' ? screen.day(1, input.date).summary : screen.overview(1, input.date, input.date).days[0].summary;
+      expect(refreshed?.categories).toEqual({ utilities: 3600 });
+      expect(refreshed?.version).toBe(SUMMARY_VERSION);
+      const stored = db.db.query('SELECT payload FROM screenDays WHERE account=1').get() as { payload: string };
+      expect(JSON.parse(stored.payload).spans).toEqual(input.spans);
+      expect(JSON.parse(stored.payload).summary.version).toBe(SUMMARY_VERSION);
+      expect((db.db.query('SELECT payload FROM screenDays WHERE account=2').get() as { payload: string }).payload).toBe(stale);
+    } finally { db.close(); }
+  }
+});
+
 test('screen time whole day replacement is idempotent, classified and isolated', () => {
   const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
   try {

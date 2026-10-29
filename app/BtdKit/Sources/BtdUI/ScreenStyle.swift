@@ -2,7 +2,7 @@ import SwiftUI
 import BtdKit
 
 public enum ScreenStyle {
-    public static let order = ["code", "writing", "design", "research", "communication", "browsing", "leisure", "other"]
+    public static let order = ["code", "writing", "design", "research", "communication", "browsing", "leisure", "utilities", "other"]
     public static func keys(_ counts: [String: Double]) -> [String] {
         order.filter { (counts[$0] ?? 0) > 0 } + counts.keys.filter { !order.contains($0) && (counts[$0] ?? 0) > 0 }.sorted()
     }
@@ -15,6 +15,7 @@ public enum ScreenStyle {
         case "communication": "Communication & planning"
         case "browsing": "Browsing"
         case "leisure": "Social & entertainment"
+        case "utilities": "Utilities"
         default: key.capitalized
         }
     }
@@ -27,6 +28,7 @@ public enum ScreenStyle {
         case "communication": Color(btdHex: 0xD55181)
         case "browsing": Color(btdHex: 0x1F9A3F)
         case "leisure": Color(btdHex: 0x9085E9)
+        case "utilities": Color(btdHex: 0x829AAB)
         default: Color(btdHex: 0x928875)
         }
     }
