@@ -4,6 +4,33 @@ Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
+## Screen-time app categories, October 29 (after v0.2.1; not deployed)
+
+The owner approved Readest as Reading & research, ThinkRail as Code and btd as
+Communication & planning, and requested Utilities for Finder and related tools.
+Installed bundle metadata verified `com.bilingify.readest`, `ai.thinkrail.app`,
+`com.apple.finder` and `btd.gbwang.me`; known btd local/preview/iOS identities are
+also classified. The existing 15 system/helper tools move from Other to neutral
+Utilities. Unknown apps remain Other. Shared TypeScript rules still generate the
+Swift classifier; the shared native palette adds Utilities without recoloring
+existing categories.
+
+Summary version 6 refreshes historical per-device server summaries lazily on day
+and overview reads, replacing only the derived summary of the exact account-scoped
+payload read. Tests verify source spans and other accounts remain unchanged.
+Native local recordings use current rules on aggregation. Offline remote snapshots
+remain intact until their next successful online refresh; no unsafe single-device
+normalization is applied to merged multi-device caches.
+
+Validation: 252 TypeScript tests, typecheck and 74 native tests pass. The single
+Mac category/interval UI regression now selects and clears both Code and Utilities
+and passes (one test, zero failures); its synthetic screenshot was inspected for
+the Utilities legend and chart color. The full UI suite was not rerun. No new
+production connection, deployment or installation was performed for this follow-up.
+Evidence: `/tmp/btd-categories-before.log`, `/tmp/btd-categories-cache-before.log`,
+`/tmp/btd-categories-tests.log`, `/tmp/btd-categories-types.log`,
+`/tmp/btd-categories-native-all.log` and `/tmp/btd-categories-ui.log`.
+
 ## v0.2.1 pipeline and targeted UI validation, October 29
 
 This release includes the unified Apple project and `app/` relocation below,

@@ -118,6 +118,13 @@ editor restores it without changing the task content, stage or importance. See
   uncovered tails retain their own app/window/site metadata. Duplicate checkpoints
   therefore do not double-count elapsed time or block uploads. Invalid nonfinite
   timestamps fail upload encoding rather than being silently converted to time.
+  Categories distinguish Utilities (Finder, system settings, file/disk tools,
+  launchers and password managers) from genuinely unknown apps in Other; both
+  are neutral, not focus or distraction time. Readest is Reading & research,
+  ThinkRail is Code, and btd is Communication & planning. Shared rules generate
+  the native classifier. Server day/overview reads refresh outdated derived
+  summaries from unchanged source spans; offline remote snapshots retain their
+  previous classification until a successful online refresh.
 - Task analytics need history the task doesn't hold, so stage changes are
   recorded as task events. Native conflict history uploads complete task snapshots,
   including explicit nulls for absent nullable fields. Batches are bounded by

@@ -44,6 +44,7 @@ colors:
   category-communication: "#d55181"
   category-browsing: "#1f9a3f"
   category-leisure: "#9085e9"
+  category-utilities: "#829aab"
 typography:
   dial:
     fontFamily: "SN Pro, system-ui, sans-serif"
@@ -226,7 +227,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 - **Urgency, warm, automatic** (urgency-soon, urgency-today, urgency-overdue): open rings, due dates, the Overdue figure, the 6px dot on a tag chip showing its most pressing task, and the List group headings. Never on done tasks.
 - **Importance, cool, chosen** (importance-1, -2, -3): only as three rising bars.
 - **Tag roster** (tag-1 to tag-7): a 3px capsule ribbon beside a tag name, and the tint of that tag's clear-glass chip (26%, 35% in the header filter chip).
-- **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else.
+- **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure, -utilities): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else. Utilities uses a muted blue-gray, distinct from Other's warm neutral; it is a neutral activity category, not focus or distraction. Existing category colors keep their meaning.
 
 ### Neutral
 - **Ground** (ground-dusk top-left, ground-plum top-right, ground-ink centre, ground-teal bottom-left, ground-floor bottom): the nine-point mesh; a 7% radial lift of ground-lift sits behind the figure row and a 22% black falloff darkens the floor.

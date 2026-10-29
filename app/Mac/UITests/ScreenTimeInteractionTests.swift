@@ -28,13 +28,19 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--demo", "--page=screen-time"]
         app.launch()
-        let code = app.buttons["screen.category.code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 10))
-        code.click()
-        XCTAssertTrue(code.isSelected)
-        XCTAssertTrue(app.buttons["Show all"].exists)
-        app.buttons["Show all"].click()
-        XCTAssertFalse(code.isSelected)
+        for key in ["code", "utilities"] {
+            let category = app.buttons["screen.category.\(key)"]
+            XCTAssertTrue(category.waitForExistence(timeout: 10))
+            category.click()
+            XCTAssertTrue(category.isSelected)
+            XCTAssertTrue(app.buttons["Show all"].exists)
+            app.buttons["Show all"].click()
+            XCTAssertFalse(category.isSelected)
+        }
+        let categories = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        categories.name = "screen categories including Utilities with synthetic data"
+        categories.lifetime = .keepAlways
+        add(categories)
         let inspect = app.disclosureTriangles["Inspect an interval"]
         if !inspect.isHittable { app.scrollViews.firstMatch.swipeUp() }
         if inspect.exists {
