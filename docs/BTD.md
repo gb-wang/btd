@@ -72,7 +72,7 @@ Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 
 ## T3: Mac functions and UI acceptance
 
-Active native paths are BtdKit/, Mac/ and iOS/. The earlier apple/ duplicates remain removed.
+Active native paths are app/BtdKit/, app/Mac/ and app/iOS/. The earlier apple/ duplicates remain removed.
 
 - [x] Local Debug build and existing command line function smoke test.
 - [x] Capture, stage transitions, parent choices, repeats, search/tag filtering and timer
@@ -156,7 +156,7 @@ Active native paths are BtdKit/, Mac/ and iOS/. The earlier apple/ duplicates re
 - [ ] Complete browser Calendar, Archive/restore UI, task editor, attachments, search,
   recorded date filter, analytics/Words, Pomodoro and advanced Board/Matrix behavior.
 - [ ] Complete browser merge/retry UX, live session expiry, two factor login and SSE/polling.
-- [x] Implement the native iPhone/iPad app in iOS/, reusing BtdKit and BtdUI.
+- [x] Implement the native iPhone/iPad app in app/iOS/, reusing BtdKit and BtdUI.
   Capture/editor, feed, task layouts, calendar, Mac activity reader, analytics,
   Words, timer, account and token settings are connected to the local store.
 - [ ] Complete physical iPhone signing, installation and daily use acceptance.

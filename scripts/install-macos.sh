@@ -106,7 +106,7 @@ if [ "$build" -eq 1 ]; then
     BTD_CANDIDATE="$candidate" BTD_SIGNING_IDENTITY="$signing_identity" BTD_SERVER_URL="$server" sh scripts/build-macos.sh "$mode"
 fi
 
-built="Mac/build/$bundle_id/Build/Products/$configuration/btd.app"
+built="app/Mac/build/$bundle_id/Build/Products/$configuration/btd.app"
 if [ ! -d "$built" ]; then
     echo "Build finished but $built is missing." >&2
     exit 1

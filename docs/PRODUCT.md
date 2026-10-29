@@ -12,7 +12,7 @@ btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared
 package (`BtdKit`), each keeping a full local copy of the owner's tasks and
 syncing through the owner's server at `btd.gbwang.me`. The Mac is the main
 device. The thin online browser management client lives in `web/`. Native implementation
-lives in top level `BtdKit/`, `Mac/` and `iOS/`. BtdKit also exports the shared
+lives in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. BtdKit also exports the shared
 `BtdUI` package product for task rows, stage rings, importance bars and screen styles. The rebuild
 is tracked in [`BTD.md`](BTD.md), with source evidence in
 [`IMPLEMENTATION.md`](IMPLEMENTATION.md). This document describes intended product
@@ -111,9 +111,24 @@ editor restores it without changing the task content, stage or importance. See
   the newer edit wins and the older one is kept in history.
 - **Screen time is the Mac's.** btd records the frontmost app and window on
   the Mac (in-process, while btd runs) and uploads whole days. The iPhone app
-  shows the Mac's screen time; it does not record the phone.
+  shows the Mac's screen time; it does not record the phone. Raw recorder files
+  are retained as captured. Local summaries and whole-day uploads use a shared
+  projection clipped to the recording timezone's calendar day. Earlier-starting
+  spans own overlapping time (source order breaks equal-start ties); later
+  uncovered tails retain their own app/window/site metadata. Duplicate checkpoints
+  therefore do not double-count elapsed time or block uploads. Invalid nonfinite
+  timestamps fail upload encoding rather than being silently converted to time.
 - Task analytics need history the task doesn't hold, so stage changes are
-  recorded as task events.
+  recorded as task events. Native conflict history uploads complete task snapshots,
+  including explicit nulls for absent nullable fields. Batches are bounded by
+  encoded bytes and acknowledged only after success; stable event/history ids
+  make retries safe. Whole-day/history JSON requests have a bounded 26 MiB budget
+  across the HTTP application, Bun and proxy; ordinary JSON requests remain
+  limited to 2,000,000 bytes.
+- Browser capture retains uncertain request bodies and operation ids in memory
+  after a lost reply or server failure. Retrying unchanged input replays that
+  operation; successful captures and edited input start a new operation. This is
+  not a durable browser offline queue.
 - The only AI feature is the daily screen-time report, with its spending cap.
 - Single-tenant. No multi-user provisioning, public signup or marketing site.
 - Derived from Blinko under GPLv3; credit stays with upstream.

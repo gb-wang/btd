@@ -14,8 +14,27 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const words = new Words(store);
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
-    if (Number(request.headers.get('content-length') ?? 0) > 2_000_000) throw new HttpError(413, 'Request too large');
-    try { return await request.json(); } catch { throw new HttpError(400, 'Expected JSON'); }
+    const path = new URL(request.url).pathname;
+    const maximum = path === '/api/v1/btd/history' || path === '/api/v1/screen-time/days' ? 26 * 1024 * 1024 : 2_000_000;
+    if (Number(request.headers.get('content-length') ?? 0) > maximum) throw new HttpError(413, 'Request too large');
+    const reader = request.body?.getReader();
+    if (!reader) throw new HttpError(400, 'Expected JSON');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maximum) {
+          await reader.cancel();
+          throw new HttpError(413, 'Request too large');
+        }
+        chunks.push(value);
+      }
+    } finally { reader.releaseLock(); }
+    try { return JSON.parse(Buffer.concat(chunks, size).toString('utf8')); }
+    catch { throw new HttpError(400, 'Expected JSON'); }
   };
   return async (request: Request): Promise<Response> => {
     try {

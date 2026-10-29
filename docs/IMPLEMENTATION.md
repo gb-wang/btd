@@ -1,8 +1,181 @@
 # Implementation evidence
 
-Updated October 28, 2026. Current progress lives in [BTD.md](BTD.md).
+Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
+
+## v0.2.1 pipeline and targeted UI validation, October 29
+
+This release includes the unified Apple project and `app/` relocation below,
+priority/replay recovery, and explicit-null conflict-history encoding. Further
+synthetic regressions reproduce oversized history/day requests, incorrect local-day
+bounds and duplicate browser captures after a committed create loses its response.
+
+History uploads now share complete snapshot encoding with byte-aware selection:
+the normal target is 1,500,000 encoded bytes, with a single larger record allowed
+through on its own. Successful immutable batches alone are acknowledged. The
+server measures actual streamed bytes, allows up to 26 MiB for history and whole
+screen days (matching Bun and the deployed proxy), and retains the 2,000,000-byte
+ordinary JSON limit. There is no unlimited upload guarantee.
+
+Raw recorder files are unchanged. Shared native local/upload projections clip to
+the calendar day and remove overlapping checkpoint time while retaining uncovered
+tails and metadata. The server still rejects raw overlaps and wrong-day replacements;
+calendar bounds are checked against the declared timezone, including DST. Browser
+capture retries retain the original body/id in memory after uncertain failures.
+Deployment activation now rolls back the release link after restart failures as
+well as failed health checks; synthetic service stubs verify both failure paths.
+
+Two-device HTTP coverage verifies newest-edit-wins and preserved conflict losers
+in either upload order. Current checks pass: 249 TypeScript tests, typecheck,
+72 native tests, both iOS UI tests, Mac preview and unsigned iOS device builds.
+The targeted Mac category/interval UI test passes (one test, zero failures).
+It exposed a real plain-button hit-area gap, fixed with a rectangular padded hit
+area. Its native disclosure click now targets the arrow, and assertions accept
+macOS static text's AXValue as well as AXLabel. Temporary diagnostics were removed.
+The owner explicitly limited further UI execution to this problematic test;
+the earlier full Mac UI run had failures and is not claimed green.
+
+These are synthetic pre-deployment results, not a claim of installed production
+recovery. No task outbox, account, conflict history or recordings were cleared.
+Live release receipts are verified separately by the production deployment flow.
+Evidence: `/tmp/btd-v021-tests.log`, `/tmp/btd-v021-types.log`,
+`/tmp/btd-v021-native.log`, `/tmp/btd-v021-http-before.log`,
+`/tmp/btd-v021-audit-batch-before.log`, `/tmp/btd-v021-audit-batch-after.log`,
+`/tmp/btd-v021-ios-ui.log`, `/tmp/btd-v021-ios-device.log` and
+`/tmp/btd-v021-ui-passed.log`.
+
+## Sync priority recovery and Settings navigation, October 29
+
+A synthetic HTTP regression reproduces the reported priorityScore block using
+the current client and server together. When an offline task completion merges
+with another device's edit, native priority recalculation previously retained
+the old calculation timestamp. The server could keep its previous score, which
+the client misidentified as missing priority support. Retrying the same operation
+id then replayed that successful response indefinitely, blocking later writes.
+
+Merged scores now use a calculation instant no earlier than the content edits
+they rank. On a mismatched priority acknowledgement, sync checks the server's
+current priorityScores capability and transactionally rebases a fresh metadata
+update under a new operation id. Sent request bodies remain unchanged. Cached
+create replies repair as updates against the accepted task without duplicating
+it. Later local edits and the latest opening time survive. Unsupported servers
+retain the original queue; repair attempts are bounded. No server change is
+required for this client fix.
+
+Settings hides the native window toolbar back button. Done, Escape and sidebar
+navigation still return to the prior page with its task view retained.
+
+Validation: 64 native tests pass against the isolated synthetic localhost server,
+with the optional host Keychain test skipped. Coverage includes the original
+concurrent edit, actual HTTP replay recovery, capability recovery, cached creates
+and updates, later queued edits and duplicate prevention. The preview build and
+Settings UI regression pass, asserting the absence of toolbar buttons and the
+existing Done/Escape routes. All 242 TypeScript tests and typecheck pass. No
+installation, production connection, commit, push or deployment was performed.
+
+Receipts: `/tmp/btd-sync-before.log`, `/tmp/btd-sync-replay-before.log`,
+`/tmp/btd-sync-final-native.log`, `/tmp/btd-back-before.log`,
+`/tmp/btd-back-after.log`, `/tmp/btd-sync-typescript.log` and
+`/tmp/btd-sync-typecheck.log`.
+
+## Mac sidebar navigation, October 29
+
+Sidebar page buttons define a rectangular hit area across their full padded
+row, matching Settings. Icons and empty row space now navigate. The Go menu
+exposes Control 1 through 6 for Dashboard, Tasks, Calendar, Screen time,
+Analytics and Settings, matching sidebar order. Hover hints show the shortcuts.
+Page shortcuts close Settings and select the destination while preserving task
+view state and filters; they also work while the search field has focus.
+
+The synthetic UI regression failed before the fix when clicking Dashboard's
+empty trailing space from Settings. Both targeted UI regressions now pass,
+covering icons and trailing space on all five pages, each numbered page shortcut
+from search and Settings, and Control 6 for Settings. The preview build, all
+242 TypeScript tests and typecheck pass. No installation, production connection,
+commit, push or deployment was performed.
+
+Receipts: `/tmp/btd-sidebar-hit-before.log`, `/tmp/btd-sidebar-after.log`,
+`/tmp/btd-sidebar-tests.log` and `/tmp/btd-sidebar-typecheck.log`.
+
+## Nullable conflict-history upload, October 29
+
+Read-only diagnostics for the installed Mac's Account HTTP 400 identified repeated
+`POST /api/v1/btd/history` rejections. In-memory validation of pending audit
+metadata found missing nullable fields in a conflict snapshot. Production and
+local history schemas match. Task-write outboxes were empty; the error did not
+indicate an expired login. No tokens or task contents were printed or copied.
+
+Native history uploads now include explicit nulls for absent nullable fields in
+full task snapshots. Persisted snapshots and queue identities remain unchanged;
+server validation is not relaxed. A synthetic same-field edit conflict reproduces
+the exact HTTP 400 before the fix and syncs its preserved history to a second
+store afterward. Additional coverage verifies populated fields and absent
+snapshots survive. The existing preservation contract in PRODUCT.md is unchanged.
+
+Validation: all 66 native tests pass against the isolated synthetic loopback
+server, with the optional host Keychain check skipped. All 242 TypeScript tests,
+typecheck, Mac preview and iOS simulator builds pass. The fixed build has not yet
+been installed; live recovery is unverified. Production access was read-only,
+with owner authorization. Separate `POST /api/v1/screen-time/days` 400s were also
+observed and remain undiagnosed; this fix does not claim to resolve them. No
+production write, queue clearing, sign-out, commit, push or deployment occurred.
+
+Receipts: `/tmp/btd-history-null-before.log`, `/tmp/btd-history-null-after.log`,
+`/tmp/btd-history-tests.log`, `/tmp/btd-history-types.log`,
+`/tmp/btd-history-macos.log` and `/tmp/btd-history-ios.log`.
+
+## Native app folder organization, October 29
+
+All Apple app source now lives under `app/`: `BtdKit/`, `Mac/`, `iOS/`, `Brand/`,
+`project.yml` and `btd.xcodeproj`. Server, web, shared TypeScript, scripts and docs
+remain separate root folders. Runtime databases, recordings, credentials and
+private evidence were not moved. Native build/install/test commands, generated
+screen-rule output, deployment path exclusions and the cleanup allowlist follow
+the new paths. The existing standard clean command removed generated output
+before relocation to avoid stale absolute build paths; browser output was rebuilt.
+
+Validation from the relocated tree: Mac preview, signed iOS simulator and unsigned
+iOS device builds pass. The 64-test native loopback HTTP/package suite passes,
+with the opt-in host Keychain check skipped. Both isolated iOS UI tests pass,
+including offline/relaunch/reconnect and independent HTTP verification. Native
+permission, window, recorder safety, production-policy and responsiveness checks
+pass; the production-policy check uses synthetic data, not the production service.
+All 242 TypeScript tests, typecheck and browser build pass. Mac UI test execution
+and physical-device installation were not performed for this relocation. Existing
+uncommitted edits were preserved; no commit, push, install or deployment occurred.
+
+Receipts: `/tmp/btd-layout-macos.log`, `/tmp/btd-layout-ios.log`,
+`/tmp/btd-layout-device.log`, `/tmp/btd-layout-native.log`,
+`/tmp/btd-layout-ios-ui.log`, `/tmp/btd-layout-tests.log`,
+`/tmp/btd-layout-typecheck.log`, `/tmp/btd-layout-web.log` and
+`/tmp/btd-layout-{permissions,window,recorder,production,responsiveness}.log`.
+
+## Unified Apple project, October 29
+
+`app/project.yml` generates one `app/btd.xcodeproj` with a single `btd` app
+scheme and native iOS/macOS run destinations. Source and resource destination
+filters retain the separate platform interfaces without compiling AppKit code on
+iOS. SDK-specific settings preserve the existing bundle identifiers, signing
+modes and platform Info.plists. The shared `btdUITests` target selects the
+matching platform tests. The separate Mac/iOS projects and generator specs are
+removed; build scripts and the isolated iOS harness use the unified project while
+retaining their existing output directories.
+
+Validation: Xcode lists My Mac, iOS devices and iOS simulators for the same
+scheme. Mac preview, signed iOS simulator and unsigned iOS device builds pass;
+both platform UI-test bundles compile. Both isolated iOS UI tests pass, including
+login, offline capture, relaunch and reconnection, with final synthetic records
+independently verified through HTTP. All 242 TypeScript tests and typecheck pass.
+Mac UI tests were compiled, not executed for this project migration. No physical
+device installation, production connection, deployment or commit was performed.
+Pre-existing source changes were retained and are included in these build results.
+
+Receipts: `/tmp/btd-unified-destinations.log`, `/tmp/btd-unified-macos.log`,
+`/tmp/btd-unified-ios.log`, `/tmp/btd-unified-device.log`,
+`/tmp/btd-unified-macos-test-build.log`, `/tmp/btd-unified-ios-test-build.log`,
+`/tmp/btd-unified-ios-ui.log`, `/tmp/btd-unified-tests.log` and
+`/tmp/btd-unified-typecheck.log`.
 
 ## Active architecture
 
@@ -29,7 +202,7 @@ then exchanges audit records. The HTTP adapter sends original offline timestamps
 and refuses a server without preservation capabilities. Native and server repeat
 completion coordinate through repeatHandled to avoid duplicate successors.
 
-Mac source lives in Mac/. Parent edits stay in the editor draft until an atomic
+Mac source lives in app/Mac/. Parent edits stay in the editor draft until an atomic
 Save. Analytics reads events, Words has a server backed offline cache, and recorder
 source is wired with recording off by default. The authorized
 [local UI test round](MACOS-VALIDATION.md#local-ui-test-round) verifies task flows,
@@ -293,7 +466,7 @@ edit timestamp, stage, due date and importance, and do not add user edit history
 The most recent opening survives stale updates and native conflict merges.
 Legacy tasks without the fields remain decodable and acquire a score on refresh.
 
-The iOS 26 target in `iOS/` is a native SwiftUI iPhone/iPad app. It uses BtdKit's
+The iOS 26 target in `app/iOS/` is a native SwiftUI iPhone/iPad app. It uses BtdKit's
 TaskStore, SyncEngine, TaskGrammar, DashboardFeed, repeat/link rules, attachments,
 audit models, screen summaries/classification/cache and Words client. BtdKit now
 also owns the portable TaskClient and PomodoroClock. The new BtdUI package

@@ -27,6 +27,23 @@ export class ScreenTimeDatabase {
       local = `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
     } catch { throw new HttpError(400, 'Invalid time zone'); }
     if (local !== data.date) throw new HttpError(400, 'Day boundary does not match date');
+    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: data.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const localKey = (seconds: number) => {
+      const parts = formatter.formatToParts(new Date(seconds * 1000));
+      return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
+    };
+    const boundary = (date: string) => {
+      const utc = Date.parse(date + 'T00:00:00Z') / 1000;
+      if (!Number.isFinite(utc)) throw new HttpError(400, 'Invalid day boundaries');
+      let low = utc - 36 * 3600, high = utc + 36 * 3600;
+      while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2);
+        if (localKey(middle) < date) low = middle; else high = middle;
+      }
+      return high;
+    };
+    const nextDate = new Date(Date.parse(data.date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+    if (data.dayStart !== boundary(data.date) || data.dayEnd !== boundary(nextDate)) throw new HttpError(400, 'Invalid day boundaries');
     const spans = data.spans.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
     for (let i = 0; i < spans.length; i++) {
       const s = spans[i];

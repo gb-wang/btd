@@ -60,6 +60,7 @@ export type HealthReport = {
 };
 
 export class BtdClient {
+  private captures = new Map<string, { body: string; inFlight?: Promise<BtdWriteResult> }>();
   constructor(readonly baseUrl: string, private token: string | null = null, private transport: typeof fetch = fetch) {}
 
   get hasToken(): boolean {
@@ -67,6 +68,7 @@ export class BtdClient {
   }
 
   setToken(token: string | null): void {
+    if (token !== this.token) this.captures.clear();
     this.token = token;
   }
 
@@ -114,7 +116,7 @@ export class BtdClient {
       { username, password },
     );
     if (!data?.token) throw new BtdApiError(401, 'The server did not return a token.');
-    this.token = data.token;
+    this.setToken(data.token);
     return {
       token: data.token,
       name: data.user?.name ?? data.user?.nickname ?? null,
@@ -134,7 +136,7 @@ export class BtdClient {
     } catch {
       // Signing out locally must work even when the server is unreachable.
     }
-    this.token = null;
+    this.setToken(null);
   }
 
   // ── Tasks ──────────────────────────────────────────────────────────────
@@ -186,11 +188,27 @@ export class BtdClient {
     parentIds?: string[];
     childIds?: string[];
   }): Promise<BtdWriteResult> {
-    const result = await this.post<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/create', {
-      operationId: crypto.randomUUID(),
-      ...input,
-    });
-    return this.unwrap(result);
+    const key = JSON.stringify(Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))));
+    let attempt = this.captures.get(key);
+    if (!attempt) {
+      attempt = { body: JSON.stringify({ operationId: crypto.randomUUID(), ...JSON.parse(key) }) };
+      this.captures.set(key, attempt);
+    }
+    if (attempt.inFlight) return attempt.inFlight;
+    const capture = attempt;
+    capture.inFlight = (async () => {
+      try {
+        const result = await this.request<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/create', { method: 'POST', body: capture.body });
+        const accepted = this.unwrap(result);
+        if (this.captures.get(key) === capture) this.captures.delete(key);
+        return accepted;
+      } catch (error) {
+        // Transport errors and 5xx replies leave the outcome uncertain.
+        if (error instanceof BtdApiError && error.status < 500 && error.status !== 408 && this.captures.get(key) === capture) this.captures.delete(key);
+        throw error;
+      } finally { capture.inFlight = undefined; }
+    })();
+    return capture.inFlight;
   }
 
   async updateTask(portableId: string, expectedRevision: number, patch: Partial<{

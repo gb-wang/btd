@@ -27,6 +27,25 @@ test('screen time rejects overlap, invalid timezone and wrong day', () => {
     expect(screen.devices(1)).toEqual([]);
   } finally { db.close(); }
 });
+test('screen uploads require actual local day boundaries and preserve a valid previous day on rejection', () => {
+  const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
+  try {
+    screen.upload(1, data());
+    const noon = { ...data(), dayStart: start + 43200, dayEnd: start + 129600,
+      spans: [{ start: start + 90000, end: start + 90060, bundleId: 'synthetic.app', appName: 'Synthetic' }] };
+    expect(() => screen.upload(1, noon)).toThrow('boundaries');
+    expect(screen.day(1, '2026-10-27').summary?.total).toBe(3600);
+    for (const [date, from, to] of [
+      ['2026-03-08', '2026-03-08T08:00:00Z', '2026-03-09T07:00:00Z'],
+      ['2026-11-01', '2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'],
+    ]) {
+      const dayStart = Date.parse(from) / 1000, dayEnd = Date.parse(to) / 1000;
+      const input = { ...data(), date, timeZone: 'America/Los_Angeles', dayStart, dayEnd, spans: [] };
+      expect(screen.upload(1, input).spanCount).toBe(0);
+      expect(() => screen.upload(1, { ...input, dayEnd: dayStart + 86400 })).toThrow('boundaries');
+    }
+  } finally { db.close(); }
+});
 test('screen time settings and icons remain account scoped', () => {
   const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
   try {

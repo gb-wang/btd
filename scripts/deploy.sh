@@ -49,7 +49,7 @@ echo '==> Committing the validated source'
 git config user.name "$(gh api user --jq '.name // .login')"
 git config user.email "$(gh api user --jq '.id | tostring')+gb-wang@users.noreply.github.com"
 git add -A
-git diff --cached --check -- . ':!Mac/Resources/Fonts/OFL-SNPro.txt'
+git diff --cached --check -- . ':!app/Mac/Resources/Fonts/OFL-SNPro.txt'
 if ! git diff --cached --quiet; then git commit -m "$message"; fi
 echo '==> Building the final committed production app'
 sh scripts/build-macos.sh --production

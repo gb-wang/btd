@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BtdApiError, BtdClient, BtdConflictError } from './api';
+import { TaskDatabase } from '../../server/src/store';
+import { application } from '../../server/src/app';
 
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 function client(handler: (path: string, init?: RequestInit) => Response | Promise<Response>) {
@@ -79,6 +81,34 @@ describe('HTTP adapter against bkemo route shapes', () => {
     await expect(api.deleteTask('synthetic', 7)).rejects.toBeInstanceOf(BtdConflictError);
     expect(body.expectedRevision).toBe(7);
     expect(body.operationId).toBeString();
+  });
+
+  test('uncertain capture retries use the same immutable operation, but successful new captures do not', async () => {
+    const db = new TaskDatabase();
+    try {
+      const owner = await db.addAccount('synthetic-retry-owner', 'synthetic-password');
+      db.mint(owner, 'sk-demo-token');
+      const app = application(db);
+      const bodies: string[] = [];
+      let loseReply = true;
+      const api = new BtdClient('http://localhost:3000', 'sk-demo-token', (async (url, init) => {
+        bodies.push(String(init?.body));
+        const response = await app(new Request(url, init));
+        if (loseReply) { loseReply = false; throw new TypeError('Synthetic lost response after commit'); }
+        return response;
+      }) as typeof fetch);
+      const input = { title: 'Synthetic retry', tags: ['original'] };
+      await expect(api.createTask(input)).rejects.toThrow('lost response');
+      input.tags.push('edited');
+      await api.createTask({ tags: ['original'], title: input.title });
+      expect(bodies[0]).toBe(bodies[1]);
+      expect(db.tasks(owner)).toHaveLength(1);
+      await api.createTask({ title: input.title, tags: ['original'] });
+      expect(db.tasks(owner)).toHaveLength(2);
+      expect(bodies[2]).not.toBe(bodies[0]);
+      await api.createTask(input);
+      expect(db.tasks(owner)).toHaveLength(3);
+    } finally { db.close(); }
   });
 
   test('rejects incompatible task responses', async () => {

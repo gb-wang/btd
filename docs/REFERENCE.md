@@ -28,7 +28,7 @@ Sibling source paths are for study only and require adaptation before porting.
    those active rules with scripts/generate-screen-rules.py.
 2. bkemo shared/lib/termMap.ts and its tests supply the ranked term engine.
 3. Native ActivitySpan.swift, ActivityStore.swift and FocusTracker.swift were
-   adapted into BtdKit/Mac. The new recorder defaults to off and uses btd settings,
+   adapted into app/BtdKit and app/Mac. The new recorder defaults to off and uses btd settings,
    paths and uploads. Only source code and synthetic fixtures were copied.
 
 These ports retain GPLv3 licensing and Blinko upstream credit. No runtime activity,

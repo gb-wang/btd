@@ -37,20 +37,5 @@ bun run typecheck
 NODE_ENV=production bun run web:build
 test "$(git rev-parse HEAD)" = "$revision"
 test -z "$(git status --porcelain)"
-previous=$(readlink "$base/current" || true)
-if sudo -n systemctl is-active --quiet btd.service; then sudo -n systemctl start btd-backup.service; fi
-ln -s "$release/app" "$base/current.next"
-mv -Tf "$base/current.next" "$base/current"
-sudo -n systemctl restart btd.service
-ready=0
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-  if curl -fsS http://127.0.0.1:3030/healthz 2>/dev/null | bun -e 'try { const r=await Bun.stdin.json(); if(!r.ok || r.build.revision !== process.argv[1] || r.build.dirty) process.exit(1); } catch { process.exit(1); }' "$revision"; then ready=1; break; fi
-  sleep 1
-done
-if test "$ready" != 1; then
-  if test -n "$previous"; then ln -s "$previous" "$base/current.rollback"; mv -Tf "$base/current.rollback" "$base/current"; sudo -n systemctl restart btd.service; fi
-  echo 'New service health check failed. Inspect the btd journal.' >&2
-  exit 1
-fi
-echo "Deployed Git revision $revision"
+sh scripts/deploy/activate.sh "$base" "$release/app" "$revision"
 REMOTE

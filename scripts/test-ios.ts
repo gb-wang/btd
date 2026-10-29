@@ -27,10 +27,10 @@ async function serverReady(process: ReturnType<typeof launchServer>) {
 }
 try {
   const endpoint = await serverReady(server);
-  await command(['xcodegen','generate','--spec','iOS/project.yml'],true);
-  const child = Bun.spawn(['xcodebuild','-project','iOS/btdIOS.xcodeproj','-scheme','btdIOS','-configuration','Debug',
-    '-destination',`platform=iOS Simulator,id=${device}`,'-derivedDataPath','iOS/build',
-    '-clonedSourcePackagesDirPath','Mac/build/SourcePackages','-disableAutomaticPackageResolution',
+  await command(['xcodegen','generate','--spec','app/project.yml'],true);
+  const child = Bun.spawn(['xcodebuild','-project','app/btd.xcodeproj','-scheme','btd','-configuration','Debug',
+    '-destination',`platform=iOS Simulator,id=${device}`,'-derivedDataPath','app/iOS/build',
+    '-clonedSourcePackagesDirPath','app/Mac/build/SourcePackages','-disableAutomaticPackageResolution',
     'CODE_SIGNING_ALLOWED=YES','CODE_SIGN_IDENTITY=-',`BTD_TEST_SERVER_URL=${endpoint}`,'test'],{cwd:root,stdout:'pipe',stderr:'inherit'});
   const sink = Bun.stdout.writer();
   const reader = child.stdout.getReader(); let log = '', offline = false, restored = false;

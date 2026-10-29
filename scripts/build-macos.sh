@@ -23,7 +23,7 @@ if [ "$environment" = production ] && { [ -z "$identity" ] || [ "$identity" = - 
   echo 'Production requires an installed signing identity. Set BTD_SIGNING_IDENTITY.' >&2; exit 2
 fi
 identity="${identity:--}"
-xcodegen generate --spec Mac/project.yml
+xcodegen generate --spec app/project.yml
 revision=$(git rev-parse HEAD)
 number=$(git rev-list --count HEAD)
 dirty=NO
@@ -34,13 +34,13 @@ if [ "$environment" = production ] && [ "$dirty" = YES ] && [ "${BTD_VALIDATE_ON
   echo 'Commit source before producing the installable production build. Use ./scripts/deploy.sh to validate, commit and deploy.' >&2; exit 2
 fi
 version=$(bun -p 'JSON.parse(require("fs").readFileSync("package.json", "utf8")).version')
-xcodebuild -project Mac/btd.xcodeproj -scheme btd -configuration "$configuration" \
-  -destination 'platform=macOS,arch=arm64' -derivedDataPath "Mac/build/$bundle" \
-  -clonedSourcePackagesDirPath Mac/build/SourcePackages -disableAutomaticPackageResolution \
+xcodebuild -project app/btd.xcodeproj -scheme btd -configuration "$configuration" \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath "app/Mac/build/$bundle" \
+  -clonedSourcePackagesDirPath app/Mac/build/SourcePackages -disableAutomaticPackageResolution \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" CODE_SIGNING_ALLOWED=YES \
   PRODUCT_BUNDLE_IDENTIFIER="$bundle" CURRENT_PROJECT_VERSION="$number" MARKETING_VERSION="$version" \
   BTD_SERVER_URL="$server" BTD_ENVIRONMENT="$environment" BTD_GIT_REVISION="$revision" BTD_SOURCE_DIRTY="$dirty" build
-app="$PWD/Mac/build/$bundle/Build/Products/$configuration/btd.app"
+app="$PWD/app/Mac/build/$bundle/Build/Products/$configuration/btd.app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/btd" --print-build
 if [ "$environment" = production ]; then

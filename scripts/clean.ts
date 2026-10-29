@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 // Explicit generated paths only. Never sweep ignored files or runtime storage.
 const root = resolve(import.meta.dir, '..');
 const outputs = [
-  'Mac/build',
-  'iOS/build',
-  'BtdKit/.build',
+  'app/Mac/build',
+  'app/iOS/build',
+  'app/BtdKit/.build',
   'web/dist',
   'build-info.json',
   'shared/build-info.json',

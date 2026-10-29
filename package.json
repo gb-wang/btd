@@ -1,6 +1,6 @@
 {
   "name": "btd",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "license": "GPL-3.0-only",
@@ -21,7 +21,7 @@
     "server:dev": "bun run --cwd server dev",
     "server:test": "bun run --cwd server test",
     "test:local": "bun scripts/test-local.ts",
-    "test:swift": "swift test --package-path BtdKit --disable-automatic-resolution --disable-sandbox",
+    "test:swift": "swift test --package-path app/BtdKit --disable-automatic-resolution --disable-sandbox",
     "test:macos-responsiveness": "sh scripts/test-macos-responsiveness.sh",
     "test:macos-window": "sh scripts/test-macos-window.sh",
     "test:macos-permissions": "sh scripts/test-macos-permissions.sh",

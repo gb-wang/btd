@@ -38,4 +38,4 @@ text+='''    private static func hint(_ value: String, _ patterns: [(String,Stri
     }
 }
 '''
-(root/'BtdKit/Sources/BtdKit/ScreenClassifier.swift').write_text(text)
+(root/'app/BtdKit/Sources/BtdKit/ScreenClassifier.swift').write_text(text)

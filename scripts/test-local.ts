@@ -18,7 +18,7 @@ try {
       endpoint = /http:\/\/127\.0\.0\.1:\d+/.exec(output)?.[0];
     }
   } finally { clearTimeout(timeout); reader.releaseLock(); }
-  const child = Bun.spawn(['swift','test','--package-path','BtdKit','--skip-update','--disable-automatic-resolution','--disable-sandbox'],
+  const child = Bun.spawn(['swift','test','--package-path','app/BtdKit','--skip-update','--disable-automatic-resolution','--disable-sandbox'],
     { cwd:root, env:{...process.env,BTD_TEST_SERVER:endpoint}, stdout:'inherit', stderr:'inherit' });
   const code = await child.exited;
   if (code) throw new Error(`Native integration tests failed (${code})`);
