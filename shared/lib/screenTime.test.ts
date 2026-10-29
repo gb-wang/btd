@@ -1,7 +1,7 @@
 // Ported from bkemo, derived from Blinko under GPLv3. See docs/REFERENCE.md.
 import { describe, expect, test } from 'bun:test';
 import {
-  categorizeSpan, cleanWindowTitle, dayInsights, domainCategory, focusSessions, formatScreenDuration,
+  SCREEN_TIME_CATEGORIES, categorizeSpan, cleanWindowTitle, dayInsights, domainCategory, focusSessions, formatScreenDuration,
   mergeScreenTimeSummaries, rangeInsights, screenTimeBlocks, summarizeScreenTimeDay, totalsUntil, type ScreenTimeSpan,
 } from './screenTime';
 
@@ -12,6 +12,29 @@ const span = (from: number, to: number, bundleId: string, appName: string, extra
   ({ start: from, end: to, bundleId, appName, ...extra });
 
 describe('screen time classification', () => {
+  test('recognizes Readest, ThinkRail and btd by verified bundle identifiers', () => {
+    for (const [bundleId, category] of [
+      ['com.bilingify.readest', 'research'], ['ai.thinkrail.app', 'code'],
+      ['btd.gbwang.me', 'communication'], ['me.gbwang.btd.local', 'communication'],
+      ['me.gbwang.btd.preview', 'communication'], ['me.gbwang.btd.ios', 'communication'],
+    ]) expect(categorizeSpan({ bundleId, appName: 'Synthetic fixture' })).toBe(category);
+  });
+
+  test('utilities are distinct from unknown apps and remain neutral', () => {
+    for (const bundleId of ['com.apple.finder', 'com.apple.systempreferences', 'com.apple.ActivityMonitor',
+      'com.1password.1password', 'com.raycast.macos', 'com.apple.DiskUtility', 'com.apple.calculator']) {
+      expect(categorizeSpan({ bundleId, appName: 'Synthetic utility' })).toBe('utilities');
+    }
+    expect(categorizeSpan({ bundleId: 'com.example.unknown', appName: 'Unknown fixture' })).toBe('other');
+    expect(SCREEN_TIME_CATEGORIES.find((category) => category.id === 'utilities')).toEqual({ id: 'utilities', label: 'Utilities', kind: 'neutral' });
+    const summary = summarizeScreenTimeDay([span(at(9), at(10), 'com.apple.finder', 'Finder')], midnight);
+    expect(summary.categories.utilities).toBe(3600);
+    expect(summary.hourly[9].utilities).toBe(3600);
+    expect(summary.apps[0].category).toBe('utilities');
+    expect(summary.focus.seconds).toBe(0);
+    expect(focusSessions([span(at(9), at(10), 'com.apple.finder', 'Finder')])).toEqual([]);
+  });
+
   test('apps by bundle ID, vendor prefix, then name', () => {
     expect(categorizeSpan({ bundleId: 'com.apple.dt.Xcode', appName: 'Xcode' })).toBe('code');
     expect(categorizeSpan({ bundleId: 'com.jetbrains.intellij', appName: 'IntelliJ IDEA' })).toBe('code');

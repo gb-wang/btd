@@ -25,7 +25,7 @@ export type ScreenTimeSpan = {
 export type ScreenTimeCategoryId =
   | 'code' | 'writing' | 'design' | 'research'
   | 'communication' | 'browsing' | 'other'
-  | 'leisure';
+  | 'leisure' | 'utilities';
 
 /** Focus categories count toward focus time; distractions toward the opposite. */
 export type ScreenTimeCategoryKind = 'focus' | 'neutral' | 'distraction';
@@ -33,9 +33,9 @@ export type ScreenTimeCategoryKind = 'focus' | 'neutral' | 'distraction';
 export type ScreenTimeCategory = { id: ScreenTimeCategoryId; label: string; kind: ScreenTimeCategoryKind };
 
 /**
- * Eight categories, in display (and stacking) order. Kept to eight so each
- * gets its own colour; the web palette's order is validated for colour-blind
- * separation of neighbours, so don't reorder without re-running it.
+ * Categories in display (and stacking) order. Utilities are separate from
+ * genuinely unknown apps; both are neutral. Preserve existing category order
+ * when extending the native palette so historical colors keep their meaning.
  */
 export const SCREEN_TIME_CATEGORIES: ScreenTimeCategory[] = [
   { id: 'code', label: 'Code', kind: 'focus' },
@@ -45,6 +45,7 @@ export const SCREEN_TIME_CATEGORIES: ScreenTimeCategory[] = [
   { id: 'communication', label: 'Communication & planning', kind: 'neutral' },
   { id: 'browsing', label: 'Browsing', kind: 'neutral' },
   { id: 'leisure', label: 'Social & entertainment', kind: 'distraction' },
+  { id: 'utilities', label: 'Utilities', kind: 'neutral' },
   { id: 'other', label: 'Other', kind: 'neutral' },
 ];
 
@@ -67,6 +68,7 @@ const APPS: Record<string, ScreenTimeCategoryId> = {
   'com.tinyapp.TablePlus': 'code', 'com.sequel-ace.sequel-ace': 'code', 'com.apple.ScriptEditor2': 'code',
   'com.panic.Nova': 'code', 'com.barebones.bbedit': 'code', 'com.anthropic.claude-code': 'code',
   'com.vscodium': 'code', 'com.openai.codex': 'code', 'com.tableplus.TablePlus': 'code',
+  'ai.thinkrail.app': 'code',
   // writing & docs
   'md.obsidian': 'writing', 'notion.id': 'writing', 'com.apple.Notes': 'writing', 'com.apple.iWork.Pages': 'writing',
   'com.apple.iWork.Numbers': 'writing', 'com.apple.iWork.Keynote': 'writing', 'com.microsoft.Word': 'writing',
@@ -85,6 +87,7 @@ const APPS: Record<string, ScreenTimeCategoryId> = {
   'com.anthropic.claudefordesktop': 'research', 'com.apple.Dictionary': 'research', 'com.kapeli.dashdoc': 'research',
   'net.highlightsapp.Highlights': 'research', 'com.reederapp.5.macOS': 'research', 'com.superace.updf.mac': 'research',
   'io.readwise.read': 'research', 'com.ranchero.NetNewsWire-Evergreen': 'research', 'pro.simpread': 'research',
+  'com.bilingify.readest': 'research',
   // communication
   'com.apple.mail': 'communication', 'com.apple.MobileSMS': 'communication', 'com.tinyspeck.slackmacgap': 'communication',
   'com.hnc.Discord': 'communication', 'us.zoom.xos': 'communication', 'com.microsoft.teams2': 'communication',
@@ -96,6 +99,8 @@ const APPS: Record<string, ScreenTimeCategoryId> = {
   'com.apple.iCal': 'communication', 'com.apple.reminders': 'communication', 'com.culturedcode.ThingsMac': 'communication',
   'com.flexibits.fantastical2.mac': 'communication', 'com.linear': 'communication', 'com.todoist.mac.Todoist': 'communication',
   'com.cron.electron': 'communication', 'com.omnigroup.OmniFocus3': 'communication', 'com.omnigroup.OmniFocus4': 'communication',
+  'btd.gbwang.me': 'communication', 'me.gbwang.btd.local': 'communication',
+  'me.gbwang.btd.preview': 'communication', 'me.gbwang.btd.ios': 'communication',
   // browsers (refined by domain)
   'com.apple.Safari': 'browsing', 'com.apple.SafariTechnologyPreview': 'browsing', 'com.google.Chrome': 'browsing',
   'com.google.Chrome.canary': 'browsing', 'company.thebrowser.Browser': 'browsing', 'org.mozilla.firefox': 'browsing',
@@ -103,11 +108,11 @@ const APPS: Record<string, ScreenTimeCategoryId> = {
   'com.vivaldi.Vivaldi': 'browsing', 'app.zen-browser.zen': 'browsing', 'com.operasoftware.Opera': 'browsing',
   'company.thebrowser.dia': 'browsing', 'com.ardia.browser': 'browsing', 'com.pauldavis.crest': 'browsing',
   // utilities
-  'com.apple.finder': 'other', 'com.apple.systempreferences': 'other', 'com.apple.ActivityMonitor': 'other',
-  'com.1password.1password': 'other', 'com.agilebits.onepassword7': 'other', 'com.apple.AppStore': 'other',
-  'com.raycast.macos': 'other', 'com.runningwithcrayons.Alfred': 'other', 'com.apple.Passwords': 'other',
-  'com.apple.ScreenSharing': 'other', 'com.apple.archiveutility': 'other', 'com.apple.DiskUtility': 'other',
-  'com.apple.Console': 'other', 'com.apple.calculator': 'other', 'com.apple.Maps': 'other',
+  'com.apple.finder': 'utilities', 'com.apple.systempreferences': 'utilities', 'com.apple.ActivityMonitor': 'utilities',
+  'com.1password.1password': 'utilities', 'com.agilebits.onepassword7': 'utilities', 'com.apple.AppStore': 'utilities',
+  'com.raycast.macos': 'utilities', 'com.runningwithcrayons.Alfred': 'utilities', 'com.apple.Passwords': 'utilities',
+  'com.apple.ScreenSharing': 'utilities', 'com.apple.archiveutility': 'utilities', 'com.apple.DiskUtility': 'utilities',
+  'com.apple.Console': 'utilities', 'com.apple.calculator': 'utilities', 'com.apple.Maps': 'utilities',
   // social
   'maccatalyst.com.atebits.Tweetie2': 'leisure', 'com.atebits.Tweetie2': 'leisure', 'com.tapbots.Ivory': 'leisure',
   'com.burbn.instagram': 'leisure', 'com.reddit.Reddit': 'leisure', 'xyz.blueskyweb.app': 'leisure',
