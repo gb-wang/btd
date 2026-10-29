@@ -17,6 +17,10 @@ final class FocusTracker {
     private let logger = Logger(subsystem: "me.gbwang.btd.recorder", category: "focus")
     private let store: ActivityStore
     private let sites = BrowserSites()
+    private var sampleTask: Task<Void, Never>?
+    private var sampleGeneration = 0
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private(set) var automationDenied: [String] = []
     private var timer: Timer?
     private var lastCheckpoint = Date.distantPast
     /// Asleep or locked: nothing is recorded until it wakes or unlocks.
@@ -32,14 +36,17 @@ final class FocusTracker {
     private var excluded: Set<String> = []
     /// Paused from the Screen Time page; persisted by the caller.
     var paused = false {
-        didSet { if paused { close(at: .now) } }
+        didSet { if paused { invalidateSample(); close(at: .now) } }
     }
 
     var accessibility: Bool { AXIsProcessTrusted() }
-    var automationDenied: [String] { sites.denied.sorted() }
     var recording: Bool { !paused && !asleep && !idle }
 
-    func refreshBrowserPermissions() { sites.refreshPermissions() }
+    func refreshBrowserPermissions() {
+        invalidateSample()
+        automationDenied = []
+        Task { await sites.refreshPermissions() }
+    }
 
     init(store: ActivityStore) {
         self.store = store
@@ -47,6 +54,7 @@ final class FocusTracker {
 
     /// Applies the account's recording settings (Settings → Screen time).
     func configure(_ settings: TrackerSettings) {
+        invalidateSample()
         idleThreshold = settings.idleThreshold
         recordTitles = settings.recordTitles ?? false
         recordWebsites = settings.recordWebsites ?? false
@@ -61,35 +69,30 @@ final class FocusTracker {
     static let headless = ProcessInfo.processInfo.environment["BTD_TRACKER_HEADLESS"] == "1"
 
     func start() {
+        guard timer == nil else { return }
         let options = ["AXTrustedCheckOptionPrompt": !Self.headless] as CFDictionary  // kAXTrustedCheckOptionPrompt
         if recordTitles && !AXIsProcessTrustedWithOptions(options) {
             logger.notice("Accessibility not granted; window titles unavailable")
         }
 
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, _ action: @escaping @MainActor (FocusTracker) -> Void) {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { action(self) } }
+            }
+            observers.append((center, token))
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.sleep() }
-            }
+            observe(workspace, name) { $0.sleep() }
         }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
-            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.asleep = false }
-            }
+            observe(workspace, name) { $0.asleep = false }
         }
         let distributed = DistributedNotificationCenter.default()
-        distributed.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sleep() }
-        }
-        distributed.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.asleep = false }
-        }
-        workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sample() }
-        }
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close(at: .now) }
-        }
+        observe(distributed, .init("com.apple.screenIsLocked")) { $0.sleep() }
+        observe(distributed, .init("com.apple.screenIsUnlocked")) { $0.asleep = false }
+        observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.sample() }
+        observe(NotificationCenter.default, NSApplication.willTerminateNotification) { $0.close(at: .now) }
 
         timer = Timer.scheduledTimer(withTimeInterval: Self.sampleInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
@@ -97,9 +100,19 @@ final class FocusTracker {
         sample()
     }
 
-    func stop() { timer?.invalidate(); timer = nil; close(at: .now) }
+    func stop() {
+        timer?.invalidate(); timer = nil; invalidateSample()
+        for (center, token) in observers { center.removeObserver(token) }
+        observers.removeAll()
+        close(at: .now)
+    }
 
+    private func invalidateSample() {
+        sampleGeneration += 1
+        sampleTask?.cancel(); sampleTask = nil
+    }
     private func sleep() {
+        invalidateSample()
         close(at: .now)
         asleep = true
     }
@@ -116,10 +129,23 @@ final class FocusTracker {
             close(at: now.addingTimeInterval(-min(idleFor, idleThreshold)))
             return
         }
-        let appName = app.localizedName ?? bundleID
-        let window = recordTitles ? Self.focusedWindow(pid: app.processIdentifier) : (title: nil, path: nil)
-        let domain = Self.headless || !recordWebsites ? nil : sites.domain(bundleID: bundleID, appName: appName, title: window.title)
-        let next = ActivitySpan(start: now, end: now, bundleID: bundleID, appName: appName, title: window.title, path: window.path, domain: domain)
+        guard sampleTask == nil else { return }
+        let appName = app.localizedName ?? bundleID, pid = app.processIdentifier
+        let titles = recordTitles, websites = !Self.headless && recordWebsites
+        let generation = sampleGeneration
+        sampleTask = Task { [weak self, sites] in
+            let snapshot = await sites.inspect(pid: pid, bundleID: bundleID, appName: appName, titles: titles, websites: websites)
+            guard let self else { return }
+            defer { if generation == self.sampleGeneration { self.sampleTask = nil } }
+            guard generation == self.sampleGeneration, !Task.isCancelled, !self.paused, !self.asleep, !self.idle,
+                  self.timer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            self.automationDenied = snapshot.denied
+            self.record(ActivitySpan(start: now, end: .now, bundleID: bundleID, appName: appName, title: snapshot.title, path: snapshot.path, domain: snapshot.domain))
+        }
+    }
+
+    private func record(_ next: ActivitySpan) {
+        let now = next.end
 
         if var span = current, span.continues(next), now.timeIntervalSince(span.end) < Self.sampleInterval * 5 {
             span.end = now
@@ -149,16 +175,17 @@ final class FocusTracker {
         try? store.setCurrent(current)
     }
 
-    private static func focusedWindow(pid: pid_t) -> (title: String?, path: String?) {
+    nonisolated fileprivate static func focusedWindow(pid: pid_t) -> (title: String?, path: String?) {
         let appElement = AXUIElementCreateApplication(pid)
         // A busy or launching app can hold an AX call for seconds (6 s by default), freezing
         // the sampler and the socket replies with it. A title can wait for the next sample.
-        AXUIElementSetMessagingTimeout(appElement, 0.5)
+        AXUIElementSetMessagingTimeout(appElement, 0.15)
         var window: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window, CFGetTypeID(window) == AXUIElementGetTypeID()
         else { return (nil, nil) }
         let element = window as! AXUIElement
+        AXUIElementSetMessagingTimeout(element, 0.15)
         var title: CFTypeRef?
         var document: CFTypeRef?
         AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
@@ -171,8 +198,7 @@ final class FocusTracker {
 /// The site open in the front browser tab, by asking the browser over Apple
 /// Events. Only the host is kept. Asked again when the window title changes
 /// (a new page) or every 30 s, so it costs a few milliseconds now and then.
-@MainActor
-final class BrowserSites {
+actor BrowserSites {
     // A hung browser would otherwise block the sampler for up to two minutes.
     private static let safari = "with timeout of 2 seconds\ntell application id \"%@\" to get URL of current tab of front window\nend timeout"
     private static let chromium = "with timeout of 2 seconds\ntell application id \"%@\" to get URL of active tab of front window\nend timeout"
@@ -183,6 +209,12 @@ final class BrowserSites {
         "company.thebrowser.dia": chromium, "com.ardia.browser": chromium, "com.pauldavis.crest": chromium,
     ]
     private static let refresh: TimeInterval = 30
+
+    func inspect(pid: pid_t, bundleID: String, appName: String, titles: Bool, websites: Bool) -> (title: String?, path: String?, domain: String?, denied: [String]) {
+        let window = titles ? FocusTracker.focusedWindow(pid: pid) : (title: nil, path: nil)
+        let host = websites ? domain(bundleID: bundleID, appName: appName, title: window.title) : nil
+        return (window.title, window.path, host, denied.sorted())
+    }
 
     private var scripts: [String: NSAppleScript] = [:]
     private var cache: [String: (title: String?, domain: String?, at: Date)] = [:]
@@ -216,7 +248,7 @@ final class BrowserSites {
         return domain
     }
 
-    static func host(from url: String) -> String? {
+    nonisolated static func host(from url: String) -> String? {
         // Local HTML files have no host; record them under one the web app classifies.
         if url.lowercased().hasPrefix("file:") { return "file.localhost" }
         guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), ["http", "https"].contains(scheme),

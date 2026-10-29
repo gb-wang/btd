@@ -27,6 +27,35 @@ beforeEach(() => {
 afterEach(() => store.close());
 
 describe('active local server contract', () => {
+  test('priority metadata persists and syncs without changing content timestamps or history', async () => {
+    const task = create('Ranked fixture', { priorityScore: 61, priorityCalculatedAt: '2026-10-20T12:00:00.000Z' });
+    expect(store.bootstrap(1).capabilities).toContain('priorityScores');
+    now = new Date('2026-10-28T12:00:00Z');
+    const response = await request('/api/v1/btd/task/update', { operationId: op(), portableId: task.portableId, expectedRevision: task.revision,
+      patch: { priorityScore: 94, priorityCalculatedAt: now.toISOString(), lastOpenedAt: now.toISOString() } });
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.task.priorityScore).toBe(94);
+    expect(result.task.lastOpenedAt).toBe(now.toISOString());
+    expect(result.task.updatedAt).toBe(task.updatedAt);
+    expect(store.audit(1).history).toHaveLength(0);
+    const stored = store.db.query('SELECT snapshot FROM tasks WHERE id=?').get(task.id) as { snapshot: string };
+    expect(JSON.parse(stored.snapshot).priorityScore).toBe(94);
+    expect(store.changes(1, task.revision).tasks[0].priorityScore).toBe(94);
+    expect(store.bootstrap(2).tasks).toHaveLength(0);
+  });
+  test('stale priority writes cannot undo a newer opening and invalid scores are rejected', async () => {
+    const opened = '2026-10-27T12:00:00.000Z';
+    const task = create('Fresh attention', { priorityScore: 92, priorityCalculatedAt: opened, lastOpenedAt: opened });
+    const result = store.update(1, { operationId: op(), portableId: task.portableId, expectedRevision: task.revision,
+      patch: { priorityScore: 12, priorityCalculatedAt: '2026-10-26T12:00:00.000Z', lastOpenedAt: '2026-10-20T12:00:00.000Z' } });
+    expect(result.ok && result.task.priorityScore).toBe(92);
+    expect(result.ok && result.task.lastOpenedAt).toBe(opened);
+    for (const priorityScore of [-1, 101, 1.5]) {
+      const response = await request('/api/v1/btd/task/create', { operationId: op(), title: 'Invalid ranking', priorityScore });
+      expect(response.status).toBe(400);
+    }
+  });
   test('public build and database health are uncached and identify the same release', async () => {
     const response = await request('/api/version', undefined, '');
     expect(response.status).toBe(200);

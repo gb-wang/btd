@@ -20,7 +20,7 @@ public struct PendingMutation: Codable, Sendable, Identifiable {
     }
 }
 
-public struct TaskEvent: Codable, Sendable, Identifiable {
+public struct TaskEvent: Codable, Equatable, Sendable, Identifiable {
     public var id: String = UUID().uuidString
     public var taskId: String
     public var from: BtdStage?
@@ -68,8 +68,9 @@ public struct TaskQuery: Sendable {
     }
 }
 
-/// Local snapshots and outbox changes commit together. Used on the app's main actor.
-@MainActor public final class TaskStore {
+/// Local snapshots and outbox changes commit together on GRDB’s serialized queue.
+/// UI writes and the background sync worker share this transaction boundary.
+public final class TaskStore: Sendable {
     private let queue: DatabaseQueue
     public init(path: String = ":memory:") throws {
         queue = try DatabaseQueue(path: path)
@@ -115,6 +116,64 @@ public struct TaskQuery: Sendable {
     public var pendingCount: Int { get throws { try queue.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM outbox") ?? 0 } } }
     public func metadata(_ key: String) throws -> String? { try queue.read { try String.fetchOne($0, sql: "SELECT value FROM metadata WHERE key = ?", arguments: [key]) } }
     public func setMetadata(_ key: String, _ value: String?) throws { try queue.write { try metadata(key, value, $0) } }
+    /// Legacy account-local attention retained for migration and immediate feed projection.
+    /// Explicit editor openings now also persist synced priority fields on the task.
+    public func taskOpenDates() throws -> [String: Date] {
+        try queue.read { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT key, value FROM metadata WHERE key LIKE 'dashboard.opened.%'")
+            var result: [String: Date] = [:]
+            for row in rows {
+                let key: String = row["key"], value: String = row["value"]
+                let reference = value.hasPrefix("ref:")
+                guard let seconds = Double(reference ? String(value.dropFirst(4)) : value), seconds.isFinite else { continue }
+                result[String(key.dropFirst("dashboard.opened.".count))] = reference
+                    ? Date(timeIntervalSinceReferenceDate: seconds) : Date(timeIntervalSince1970: seconds)
+            }
+            return result
+        }
+    }
+    public func recordTaskOpened(_ id: String, at date: Date = .now) throws {
+        try queue.write { db in
+            guard let before = try load(id, db) else { throw BtdError.missingTask }
+            var task = before
+            let canonical = BtdJSON.date(BtdJSON.instant(date))!
+            task.lastOpenedAt = max(before.lastOpenedAt ?? .distantPast, canonical)
+            task.priorityScore = DashboardFeed.rank([task], at: max(date, task.lastOpenedAt!)).first?.score ?? 0
+            task.priorityCalculatedAt = canonical
+            try metadata("dashboard.opened." + id, "ref:" + String(date.timeIntervalSinceReferenceDate), db)
+            // Derived fields queue normally, while the content edit timestamp stays intact.
+            try saveLocal(task, before: before, kind: .update, db: db)
+        }
+    }
+    /// Persist derived scores only when their value or migrated attention changes.
+    /// The transaction also coalesces with unsent captures/edits in the durable outbox.
+    @discardableResult public func refreshPriorityScores(at date: Date = .now, calendar: Calendar = .current) throws -> Int {
+        try queue.write { db in
+            let tasks = try all(db)
+            let rows = try Row.fetchAll(db, sql: "SELECT key,value FROM metadata WHERE key LIKE 'dashboard.opened.%'")
+            var legacy: [String: Date] = [:]
+            for row in rows {
+                let key: String = row["key"], value: String = row["value"]
+                let reference = value.hasPrefix("ref:")
+                guard let value = Double(reference ? String(value.dropFirst(4)) : value), value.isFinite else { continue }
+                legacy[String(key.dropFirst("dashboard.opened.".count))] = reference ? Date(timeIntervalSinceReferenceDate: value) : Date(timeIntervalSince1970: value)
+            }
+            let canonical = BtdJSON.date(BtdJSON.instant(date))!
+            let scores = Dictionary(uniqueKeysWithValues: DashboardFeed.rank(tasks, openedAt: legacy, at: date, calendar: calendar).map { ($0.id, $0.score) })
+            var changed = 0
+            for before in tasks where before.deletedAt == nil {
+                var task = before
+                let opened = [before.lastOpenedAt, legacy[before.id].flatMap { $0 <= date ? $0 : nil }].compactMap { $0 }.max()
+                task.lastOpenedAt = opened.flatMap { BtdJSON.date(BtdJSON.instant($0)) }
+                task.priorityScore = scores[before.id] ?? 0
+                guard task.priorityScore != before.priorityScore || task.lastOpenedAt != before.lastOpenedAt else { continue }
+                task.priorityCalculatedAt = canonical
+                try saveLocal(task, before: before, kind: .update, db: db)
+                changed += 1
+            }
+            return changed
+        }
+    }
     public func history(for id: String? = nil) throws -> [TaskHistoryEntry] {
         try queue.read { db in
             let sql = "SELECT payload FROM history" + (id == nil ? "" : " WHERE taskId = ?")
@@ -203,6 +262,9 @@ public struct TaskQuery: Sendable {
     private func edit(_ desired: BtdTask, basedOn base: BtdTask?, at now: Date, db: Database) throws {
         guard let before = try load(desired.id, db) else { throw BtdError.missingTask }
         var task = try desired.validated(); task.updatedAt = now
+        task.priorityScore = before.priorityScore
+        task.priorityCalculatedAt = before.priorityCalculatedAt
+        task.lastOpenedAt = before.lastOpenedAt
         if let base {
             let stamps = Dictionary(uniqueKeysWithValues: try TaskMerge.changed(base, task).keys.map { ($0, now) })
             let result = try TaskMerge.merge(base: base, local: task, remote: before, editedAt: stamps)

@@ -2,7 +2,7 @@
 
 A native personal control panel for tasks and Mac screen time, with a Bun/SQLite
 server and a thin browser client. Native clients keep a local task store and
-sync through the server. The iPhone app is still planned.
+sync through the server. SwiftUI apps live in `Mac/` and `iOS/`.
 
 Production: [btd.gbwang.me](https://btd.gbwang.me). Deployment and recovery are
 covered in [production operations](docs/PRODUCTION.md).
@@ -23,8 +23,9 @@ to remove generated build output. JavaScript dependencies and local runtime data
 
 | Path | Purpose |
 | --- | --- |
-| `BtdKit/` | Swift 6 task model, grammar, local store, outbox and sync engine |
+| `BtdKit/` | Swift 6 task model, grammar, local store, outbox, sync and shared `BtdUI` controls |
 | `Mac/` | SwiftUI Mac app, recorder, menu bar, capture panel and Xcode project |
+| `iOS/` | SwiftUI iPhone and iPad app, native tabs and simulator UI tests |
 | `Brand/` | Shared layered app icon |
 | `shared/` | TypeScript contracts, task rules, screen time rules and synthetic fixtures |
 | `server/` | Active loopback Bun/SQLite server with authenticated REST/SSE |

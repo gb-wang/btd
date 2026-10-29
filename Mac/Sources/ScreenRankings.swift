@@ -62,12 +62,15 @@ struct ScreenRankings: View {
 
 private struct ScreenAppIcon: View {
     let bundleID: String
-    private var image: NSImage? {
+    @State private var image: NSImage?
+    private func loadImage() -> NSImage? {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
     }
     var body: some View {
-        if let image { Image(nsImage: image).resizable().frame(width: 22, height: 22) }
-        else { Image(systemName: "app.fill").foregroundStyle(Linear.silver).frame(width: 22, height: 22) }
+        Group {
+            if let image { Image(nsImage: image).resizable().frame(width: 22, height: 22) }
+            else { Image(systemName: "app.fill").foregroundStyle(Linear.silver).frame(width: 22, height: 22) }
+        }.task(id: bundleID) { image = loadImage() }
     }
 }

@@ -23,11 +23,13 @@ targets:
         buildPhase: resources
     dependencies:
       - package: BtdKit
+      - package: BtdKit
+        product: BtdUI
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: btd.gbwang.me
         PRODUCT_NAME: btd
-        MARKETING_VERSION: '0.1.1'
+        MARKETING_VERSION: '0.2.0'
         CURRENT_PROJECT_VERSION: '1'
         BTD_SERVER_URL: https://btd.gbwang.me
         BTD_ENVIRONMENT: production

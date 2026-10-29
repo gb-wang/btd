@@ -133,3 +133,17 @@ This is a transfer from the supplied export snapshot. Legacy writers have not
 been retired or frozen, and later edits to bkemo are not automatically imported.
 Browser feature gaps, iPhone support, native distribution and long term daily
 acceptance remain tracked in [the roadmap](BTD.md). A working deployment does not close them.
+
+## Version 0.2.0 release
+
+This release includes native window hiding and settings fixes, background sync
+and screen time responsiveness work, the ranked Dashboard feed with hidden
+synced priority metadata, and the shared native iOS source. The server advertises
+`priorityScores`; activate it before installing the new Mac client. Native
+priority fields live inside the existing per task JSON snapshots and need no
+destructive database migration. Existing sessions and recorder storage remain
+in place. iOS physical signing and installation are not part of the Mac release.
+
+The authorized release uses the existing deploy pipeline: synthetic validation,
+signed Release compilation, commit/push, locked server deployment with a backup
+and startup rollback, then installation of the same clean revision on this Mac.

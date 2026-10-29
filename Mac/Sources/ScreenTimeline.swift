@@ -6,13 +6,16 @@ struct ScreenTimeline: View {
     let category: String?
     @State private var zoom = 1.0
     @State private var selected: Double?
+    @State private var hoveredSpan: ScreenSpan?
     private var first: Double { floor((day.spans.map(\.start).min() ?? day.dayStart ?? 0) / 3600) * 3600 }
     private var last: Double { max(first + 3600, ceil((day.spans.map(\.end).max() ?? first + 3600) / 3600) * 3600) }
     private var scale: Double { 90 * zoom / 3600 }
     private var height: Double { (last - first) * scale }
 
     var body: some View {
-        FloatingPanel(title: "Timeline", count: day.blocks.count, trailing: {
+        let first = self.first, last = self.last, scale = self.scale
+        let height = (last - first) * scale
+        return FloatingPanel(title: "Timeline", count: day.blocks.count, trailing: {
             HStack(spacing: 8) {
                 Button { zoom = max(0.5, zoom - 0.5) } label: { Image(systemName: "minus") }.disabled(zoom <= 0.5).help("Zoom out")
                 Button { zoom = min(3, zoom + 0.5) } label: { Image(systemName: "plus") }.disabled(zoom >= 3).help("Zoom in")
@@ -30,13 +33,23 @@ struct ScreenTimeline: View {
                                     Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
                                 }.offset(y: (hour - first) * scale)
                             }
-                            ForEach(day.spans) { span in
-                                Rectangle().fill(ScreenPalette.color(ScreenClassifier.category(span)))
-                                    .opacity(category == nil || category == ScreenClassifier.category(span) ? 1 : 0.15)
-                                    .frame(width: 9, height: max(1, (span.end - span.start) * scale))
-                                    .offset(x: 74, y: (span.start - first) * scale)
-                                    .help("\(span.appName) · \(span.title ?? span.domain ?? "") · \(ScreenPalette.duration(span.end - span.start))")
-                            }
+                            Canvas { context, _ in
+                                for span in day.spans {
+                                    let key = ScreenClassifier.category(span)
+                                    let rect = CGRect(x: 0, y: (span.start - first) * scale, width: 9, height: max(1, (span.end - span.start) * scale))
+                                    context.fill(Path(rect), with: .color(ScreenPalette.color(key).opacity(category == nil || category == key ? 1 : 0.15)))
+                                }
+                            }.frame(width: 9, height: height).offset(x: 74)
+                                .onContinuousHover { phase in
+                                    switch phase {
+                                    case .active(let point):
+                                        let instant = first + point.y / scale
+                                        hoveredSpan = day.spans.first { $0.start <= instant && $0.end > instant }
+                                    case .ended: hoveredSpan = nil
+                                    }
+                                }
+                                .help(hoveredSpan.map { "\($0.appName) · \($0.title ?? $0.domain ?? "") · \(ScreenPalette.duration($0.end - $0.start))" } ?? "Recorded activity")
+                                .accessibilityLabel("Recorded activity timeline. Select a block for details.")
                             ForEach(day.blocks) { block in
                                 let blockHeight = max(4, (block.end - block.start) * scale)
                                 Button { selected = block.id } label: {

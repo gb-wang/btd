@@ -10,6 +10,10 @@ export const TOKEN_SCOPES = ['tasks:read','tasks:write','files:read','files:writ
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const derivePassword = promisify(pbkdf2);
 export type Write = { protocol: number; ok: true; task: BtdTask; replayed: boolean; successor?: BtdTask } | { protocol: number; ok: false; conflict: BtdTask };
+const readTask = (snapshot: string): BtdTask => {
+  const task = JSON.parse(snapshot) as BtdTask;
+  return { ...task, priorityScore: task.priorityScore ?? 0, priorityCalculatedAt: task.priorityCalculatedAt ?? null, lastOpenedAt: task.lastOpenedAt ?? null };
+};
 export class TaskDatabase {
   readonly db: Database;
   readonly epoch: string;
@@ -76,19 +80,19 @@ export class TaskDatabase {
     this.mint(account,token,undefined,scopes); return {token,expiresAt:new Date(this.now().valueOf()+30*86400000).toISOString()};
   }
   tasks(account: number): BtdTask[] {
-    return (this.db.query('SELECT snapshot FROM tasks WHERE account=? ORDER BY id').all(account) as { snapshot: string }[]).map((r) => JSON.parse(r.snapshot));
+    return (this.db.query('SELECT snapshot FROM tasks WHERE account=? ORDER BY id').all(account) as { snapshot: string }[]).map((r) => readTask(r.snapshot));
   }
   task(account: number, portable: string): BtdTask {
     const row = this.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(account, portable) as { snapshot: string } | null;
     if (!row) throw new HttpError(404, 'Task not found');
-    return JSON.parse(row.snapshot);
+    return readTask(row.snapshot);
   }
   cursor(account: number) { return (this.db.query('SELECT coalesce(max(seq),0) AS cursor FROM changes WHERE account=?').get(account) as { cursor: number }).cursor; }
   bootstrap(account: number, after = 0, limit = 500) {
     return this.db.transaction(() => {
       const all = this.tasks(account).filter((t) => t.id > after);
       const tasks = all.slice(0, limit);
-      return { protocol: 1, epoch: this.epoch, capabilities: ['clientTimestamps', 'taskMetadata', 'history', 'files'], cursor: this.cursor(account), tasks, nextAfterId: tasks.at(-1)?.id ?? after, hasMore: all.length > tasks.length };
+      return { protocol: 1, epoch: this.epoch, capabilities: ['clientTimestamps', 'taskMetadata', 'history', 'files', 'priorityScores'], cursor: this.cursor(account), tasks, nextAfterId: tasks.at(-1)?.id ?? after, hasMore: all.length > tasks.length };
     })();
   }
   changes(account: number, after = 0, limit = 500) {
@@ -98,7 +102,7 @@ export class TaskDatabase {
     const latest = new Map<number, (typeof rows)[number]>();
     for (const row of page) latest.set(row.taskId, row);
     return { protocol: 1, epoch: this.epoch, cursor: page.at(-1)?.seq ?? this.cursor(account), hasMore: rows.length > limit,
-      tasks: [...latest.values()].filter((r) => r.snapshot !== null).map((r) => JSON.parse(r.snapshot!)),
+      tasks: [...latest.values()].filter((r) => r.snapshot !== null).map((r) => readTask(r.snapshot!)),
       removedIds: [...latest.values()].filter((r) => r.snapshot === null).map((r) => r.taskId) };
   }
   private publish(account: number) { for (const listener of this.listeners.get(account) ?? []) listener(); }
@@ -155,6 +159,7 @@ export class TaskDatabase {
       const { lastInsertRowid } = this.db.query('INSERT INTO tasks(account,portable,snapshot) VALUES (?,?,?)').run(account, portable, '{}');
       const task: BtdTask = btdTaskSchema.parse({ id: Number(lastInsertRowid), portableId: portable, revision: 1,
         title: input.title, notes: input.notes ?? '', stage: input.stage ?? 'backlog', importance: input.importance ?? 0,
+        priorityScore: input.priorityScore ?? 0, priorityCalculatedAt: input.priorityCalculatedAt ?? null, lastOpenedAt: input.lastOpenedAt ?? null,
         due: input.due ?? null, repeat: input.repeat ?? null, tags: [...new Set(input.tags ?? [])], attachments: input.attachments ?? [], parentIds: [],
         recordedAt: input.recordedAt ?? now, finishedAt: input.stage === 'done' ? input.finishedAt ?? input.editedAt ?? now : null,
         updatedAt: input.editedAt ?? now, archivedAt: null, deletedAt: null, calendarEventId: input.calendarEventId ?? null });
@@ -177,6 +182,16 @@ export class TaskDatabase {
         task.finishedAt = task.stage === 'done' ? input.finishedAt ?? input.editedAt ?? now.toISOString() : null;
         task.archivedAt = null;
       }
+      const priorityOnly = Object.keys(input.patch).every((key) => ['priorityScore', 'priorityCalculatedAt', 'lastOpenedAt'].includes(key));
+      const previousOpen = before.lastOpenedAt ?? null;
+      const incomingOpen = input.patch.lastOpenedAt;
+      task.lastOpenedAt = [previousOpen, incomingOpen].filter((v): v is string => !!v).sort((a,b) => Date.parse(b)-Date.parse(a))[0] ?? null;
+      const staleOpen = !!previousOpen && !!incomingOpen && Date.parse(incomingOpen) < Date.parse(previousOpen);
+      const staleScore = !!before.priorityCalculatedAt && (!input.patch.priorityCalculatedAt || Date.parse(input.patch.priorityCalculatedAt) < Date.parse(before.priorityCalculatedAt));
+      if (staleOpen || staleScore) {
+        task.priorityScore = before.priorityScore; task.priorityCalculatedAt = before.priorityCalculatedAt;
+      }
+      if (priorityOnly) task.updatedAt = before.updatedAt;
       task.tags = [...new Set(task.tags)]; this.checkFiles(account, task);
       let successor: BtdTask | undefined;
       if (before.stage !== 'done' && task.stage === 'done' && before.repeat && !input.repeatHandled) {
@@ -189,7 +204,7 @@ export class TaskDatabase {
           if (result.ok) successor = result.task;
         }
       }
-      const saved = this.save(account, task); this.log(account, saved, before, !input.historyManaged);
+      const saved = this.save(account, task); if (!priorityOnly) this.log(account, saved, before, !input.historyManaged);
       return { protocol: 1, ok: true, task: saved, replayed: false, ...(successor ? { successor } : {}) };
     });
   }

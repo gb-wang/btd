@@ -201,7 +201,7 @@ btd is a control panel that floats. The window runs edge to edge with a see-thro
 
 The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
 
-macOS comes first; iOS follows with the same tokens and the system glass tab bar.
+macOS and iOS share task controls, colors and screen styles through BtdUI. iOS uses native navigation stacks, grouped lists and the system glass tab bar.
 
 **Key Characteristics:**
 - The flat Linear Dark canvas is the only ground; it never moves or carries colour.
@@ -269,7 +269,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 
 An edge-to-edge window. A 218px sidebar column (12px side insets, 40px top to clear the traffic lights) holds three floating pieces stacked with 16px gaps: the nav card, the free-floating tag chips (6px gaps, wrapping), and the compact timer pinned to the bottom. Beside it, a floating 48px header (24px side inset, 40px from the top) sits over a scrolling page with a 24px gutter and a soft top scroll edge.
 
-Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then the task panel beside a side column (Pomodoro, screen time). Figure grids adapt at a 150px minimum per figure.
+Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (Pomodoro, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. Figure grids adapt at a 150px minimum per figure.
 
 ## Elevation & Depth
 
@@ -322,7 +322,10 @@ Native glass, quiet by default.
 - **Settings:** a destination inside the main window, sharing its sidebar,
   floating header and scrolling ground. Sidebar Settings, Command comma, the
   app menu and menu bar action all use the same destination. Done or Escape
-  returns to the previous page, retaining its view and filters.
+  returns to the previous page, retaining its view and filters. A category
+  sidebar groups Account, General, Pomodoro, Screen time, Sync, Security & API
+  and About beside a full width detail pane. Account uses the verified username
+  and an explicit session status; numeric database account ids are not labels.
 - **Toast:** a 40px capsule of regular glass at 20% black with Undo, bottom centre, gone after 5s.
 - **iOS:** the system glass tab bar.
 

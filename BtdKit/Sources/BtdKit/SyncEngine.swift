@@ -8,7 +8,7 @@ import Observation
     public private(set) var nextRetryAt: Date?
     public private(set) var epochAvailable = false
     public var onChange: (@MainActor () -> Void)?
-    @ObservationIgnored private let store: TaskStore
+    @ObservationIgnored private let worker: SyncWorker
     @ObservationIgnored private let api: any BtdTransport
     @ObservationIgnored private var runner: Task<Void, Never>?
     @ObservationIgnored private var events: Task<Void, Never>?
@@ -16,7 +16,7 @@ import Observation
     @ObservationIgnored private var nudged = false
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var stopped = false
-    public init(store: TaskStore, api: any BtdTransport) { self.store = store; self.api = api }
+    public init(store: TaskStore, api: any BtdTransport) { self.worker = SyncWorker(store: store, api: api); self.api = api }
     public var label: String {
         switch state {
         case .idle: "Ready"
@@ -31,6 +31,7 @@ import Observation
         guard runner == nil else { return }
         stopped = false
         runner = Task { [weak self] in
+            await self?.worker.resume()
             while !Task.isCancelled {
                 guard let self else { return }
                 if self.state != .needsReauthentication { await self.sync() }
@@ -50,66 +51,88 @@ import Observation
             }
         }
     }
-    public func stop() { stopped = true; runner?.cancel(); events?.cancel(); runner = nil; events = nil }
+    public func stop() { stopped = true; Task { await worker.stop() }; runner?.cancel(); events?.cancel(); runner = nil; events = nil }
     public func sync() async {
         guard !stopped else { return }
         guard !busy else { nudged = true; return }
         busy = true; state = .syncing
-        defer { busy = false; onChange?() }
+        defer { busy = false; if !stopped { onChange?() } }
         do {
             repeat {
                 nudged = false
+                epochAvailable = try await worker.run()
                 try Task.checkCancellation()
-                if try store.metadata("cursor") == nil { try await bootstrap() }
-                else { try await pull() }
-                if let missing = try store.metadata("missingRemote") { throw BtdError.missingRemote(missing) }
-                if let client = api as? BtdAPIClient {
-                    for file in try store.pendingFiles() {
-                        let attachment = try await client.upload(data: file.data, name: file.attachment.name, contentType: file.attachment.type, operationId: file.id)
-                        try Task.checkCancellation(); guard !stopped else { throw CancellationError() }
-                        try store.completeUpload(file, remote: attachment)
-                    }
-                }
-                var conflictAttempts: [String: Int] = [:]
-                while let queued = try store.pending().first {
-                    try Task.checkCancellation()
-                    let mutation = try store.markSent(queued)
-                    let result = try await api.send(mutation)
-                    try Task.checkCancellation()
-                    if stopped { throw CancellationError() }
-                    guard result.protocol == 1 else { throw BtdError.incompatibleProtocol }
-                    if result.ok, let remote = result.task {
-                        guard remote.id == mutation.taskId else { throw BtdError.invalidResponse }
-                        _ = try remote.validatedRemote()
-                        // A server that discards unsupported relationship fields must not erase local edits.
-                        if let desired = mutation.desired, mutation.kind == .create || mutation.kind == .update {
-                            let changed = try mutation.base.map { try TaskMerge.changed($0, desired) }
-                            for key in ["tags", "attachments", "calendarEventId"] where mutation.kind == .create || changed?[key] != nil {
-                                let a = try JSONValue.object(desired)[key] ?? .null
-                                let b = try JSONValue.object(remote)[key] ?? .null
-                                if a != b { throw BtdError.rejected("The server cannot yet save \(key). Your offline edit remains queued.") }
-                            }
-                        }
-                        try store.acknowledge(mutation, task: remote)
-                        onChange?()
-                    } else if let conflict = result.conflict {
-                        _ = try conflict.validatedRemote()
-                        guard conflict.id == mutation.taskId else { throw BtdError.invalidResponse }
-                        conflictAttempts[mutation.taskId, default: 0] += 1
-                        guard conflictAttempts[mutation.taskId, default: 0] <= 5 else { throw BtdError.rejected("This task keeps changing. Retry sync in a moment.") }
-                        try store.resolve(mutation, conflict: conflict)
-                    } else { throw BtdError.invalidResponse }
-                }
-                try await pull()
-                try await syncAudit()
+                guard !stopped else { return }
             } while nudged
             state = .synced; lastSyncedAt = .now; failures = 0; nextRetryAt = nil
-        } catch is CancellationError { state = .idle }
-        catch BtdError.unauthorized { state = .needsReauthentication; nextRetryAt = nil }
+        } catch is CancellationError { if !stopped { state = .idle } }
+        catch BtdError.unauthorized { if !stopped { state = .needsReauthentication; nextRetryAt = nil } }
         catch let error as BtdError {
+            guard !stopped else { return }
             if case .server(let status) = error, status >= 500 { offline() }
             else { state = .blocked(error.localizedDescription); nextRetryAt = Date.now.addingTimeInterval(60) }
-        } catch { offline() }
+        } catch { if !stopped { offline() } }
+    }
+    private func offline() {
+        state = .offline; failures += 1
+        nextRetryAt = Date.now.addingTimeInterval(min(300, pow(2, Double(min(failures, 8)))))
+    }
+}
+
+/// Network reconciliation, JSON merging and SQLite transactions never occupy the UI actor.
+private actor SyncWorker {
+    private let store: TaskStore
+    private let api: any BtdTransport
+    private var stopped = false
+    private var epochAvailable = false
+    init(store: TaskStore, api: any BtdTransport) { self.store = store; self.api = api }
+    func stop() { stopped = true }
+    func resume() { stopped = false }
+    func run() async throws -> Bool {
+        guard !stopped else { throw CancellationError() }
+        try Task.checkCancellation()
+        if try store.metadata("cursor") == nil { try await bootstrap() }
+        else { try await pull() }
+        if let missing = try store.metadata("missingRemote") { throw BtdError.missingRemote(missing) }
+        if let client = api as? BtdAPIClient {
+            for file in try store.pendingFiles() {
+                let attachment = try await client.upload(data: file.data, name: file.attachment.name, contentType: file.attachment.type, operationId: file.id)
+                try Task.checkCancellation(); guard !stopped else { throw CancellationError() }
+                try store.completeUpload(file, remote: attachment)
+            }
+        }
+        var conflictAttempts: [String: Int] = [:]
+        while let queued = try store.pending().first {
+            try Task.checkCancellation()
+            let mutation = try store.markSent(queued)
+            let result = try await api.send(mutation)
+            try Task.checkCancellation()
+            if stopped { throw CancellationError() }
+            guard result.protocol == 1 else { throw BtdError.incompatibleProtocol }
+            if result.ok, let remote = result.task {
+                guard remote.id == mutation.taskId else { throw BtdError.invalidResponse }
+                _ = try remote.validatedRemote()
+                // A server that discards unsupported relationship fields must not erase local edits.
+                if let desired = mutation.desired, mutation.kind == .create || mutation.kind == .update {
+                    let changed = try mutation.base.map { try TaskMerge.changed($0, desired) }
+                    for key in ["tags", "attachments", "calendarEventId", "priorityScore", "priorityCalculatedAt", "lastOpenedAt"] where mutation.kind == .create || changed?[key] != nil {
+                        let a = try JSONValue.object(desired)[key] ?? (key == "priorityScore" ? .number(0) : .null)
+                        let b = try JSONValue.object(remote)[key] ?? (key == "priorityScore" ? .number(0) : .null)
+                        if a != b { throw BtdError.rejected("The server cannot yet save \(key). Your offline edit remains queued.") }
+                    }
+                }
+                try store.acknowledge(mutation, task: remote)
+            } else if let conflict = result.conflict {
+                _ = try conflict.validatedRemote()
+                guard conflict.id == mutation.taskId else { throw BtdError.invalidResponse }
+                conflictAttempts[mutation.taskId, default: 0] += 1
+                guard conflictAttempts[mutation.taskId, default: 0] <= 5 else { throw BtdError.rejected("This task keeps changing. Retry sync in a moment.") }
+                try store.resolve(mutation, conflict: conflict)
+            } else { throw BtdError.invalidResponse }
+        }
+        try await pull()
+        try await syncAudit()
+        return epochAvailable
     }
     private func syncAudit() async throws {
         // Fixture transports deliberately omit history; the HTTP adapter owns this real seam.
@@ -128,10 +151,6 @@ import Observation
             try store.applyAudit(page); cursor = page.cursor
             if !page.hasMore { break }
         }
-    }
-    private func offline() {
-        state = .offline; failures += 1
-        nextRetryAt = Date.now.addingTimeInterval(min(300, pow(2, Double(min(failures, 8)))))
     }
     private func bootstrap() async throws {
         var after = 0, tasks: [BtdTask] = [], cursor: Int?, epoch: String?
@@ -154,7 +173,6 @@ import Observation
         if epoch != (try store.metadata("epoch")) { try store.setMetadata("auditCursor", nil) }
         try store.apply(tasks, cursor: cursor, epoch: epoch, bootstrap: true)
         epochAvailable = epoch != nil
-        onChange?()
     }
     private func pull() async throws {
         guard var cursor = try store.metadata("cursor").flatMap(Int.init) else { return try await bootstrap() }
@@ -173,6 +191,5 @@ import Observation
             cursor = page.cursor; epochAvailable = page.epoch != nil
             if !page.hasMore { break }
         } while true
-        onChange?()
     }
 }

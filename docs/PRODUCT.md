@@ -12,7 +12,8 @@ btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared
 package (`BtdKit`), each keeping a full local copy of the owner's tasks and
 syncing through the owner's server at `btd.gbwang.me`. The Mac is the main
 device. The thin online browser management client lives in `web/`. Native implementation
-lives in top level `BtdKit/` and `Mac/`; the iPhone app is still planned. The rebuild
+lives in top level `BtdKit/`, `Mac/` and `iOS/`. BtdKit also exports the shared
+`BtdUI` package product for task rows, stage rings, importance bars and screen styles. The rebuild
 is tracked in [`BTD.md`](BTD.md), with source evidence in
 [`IMPLEMENTATION.md`](IMPLEMENTATION.md). This document describes intended product
 behavior; a listed capability is not an implementation or deployment claim. Existing
@@ -53,7 +54,7 @@ graph.
 
 | Surface | What it is |
 | --- | --- |
-| **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the task panel (Due · Doing · All · Done), the Pomodoro timer and today's screen time. |
+| **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the ranked task feed (Feed · Doing · All · Done), the Pomodoro timer and today's screen time. |
 | **Tasks** | The all-data view. One switcher: **List** (Overdue / Today / Upcoming / No date), **Matrix** (Eisenhower 2×2), **Board** (Backlog · To do · Doing · Done), **Calendar**, **Archive** (Done · Deleted, searchable). Tag chips act as projects; a recorded-date filter shows what was written when (the old Stream). |
 | **Calendar** | Month grid with each day's tasks, the selected day beside it. Google Calendar events join later, read-only. |
 | **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
@@ -65,13 +66,21 @@ Removed in btd: Stream (now a Tasks filter), Trash (now Archive › Deleted),
 the vault, iPhone Screen Time, the Obsidian plugin and its API, share-as-image
 and public share links.
 
+The native Dashboard feed always includes overdue, Doing and due today tasks,
+then adds upcoming, important and older undated work. Priority scores are hidden
+from the interface and persisted with each task id in the local database and
+server snapshot. Unattended overdue work gradually loses priority; opening its
+editor restores it without changing the task content, stage or importance. See
+[dashboard feed rules](DASHBOARD-FEED.md).
+
 ## Capabilities and Constraints
 
 - **A task is the only record.** Fields: title, notes (light markdown: bold,
   italic, strikethrough, inline code, links, bullets, code blocks), stage,
   importance, due date (with repeat), tags, attachments, recorded at and
   finished at (both to the second), archived at, and optionally a calendar
-  event.
+  event. Derived priority score, calculation time and last opening time sync
+  with the task; they are separate from owner assigned importance.
 - **Four stages.** Backlog, To do, Doing, Done (`[?]`, `[ ]`, `[/]`, `[x]`).
   Each row starts with one stage ring (dashed, empty, half-filled, filled);
   one click moves it forward, Done reopens to To do. New captures default to

@@ -113,7 +113,7 @@ public struct AuditPage: Codable, Sendable {
     public var history: [TaskHistoryEntry]
 }
 
-@MainActor public protocol BtdTransport {
+@MainActor public protocol BtdTransport: Sendable {
     func bootstrap(afterID: Int) async throws -> BootstrapPage
     func changes(cursor: Int) async throws -> ChangesPage
     func send(_ mutation: PendingMutation) async throws -> WriteResult
@@ -133,14 +133,21 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
-@MainActor public final class BtdAPIClient: BtdTransport {
+nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
+    public static var defaultPlatform: String {
+        #if os(iOS)
+        "ios"
+        #else
+        "macos"
+        #endif
+    }
     public struct Account: Codable, Sendable { public var id: Int; public var name: String? }
     public struct Login: Codable, Sendable { public var id: Int; public var name: String; public var token: String }
     public let configuration: BtdSession
     private let token: String
     private let session: URLSession
     private let platform: String
-    public init(configuration: BtdSession, token: String, platform: String = "macos", session: URLSession? = nil) {
+    public init(configuration: BtdSession, token: String, platform: String = BtdAPIClient.defaultPlatform, session: URLSession? = nil) {
         self.configuration = configuration; self.token = token; self.platform = platform
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 25; config.timeoutIntervalForResource = 3600
@@ -150,8 +157,9 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         let value: BootstrapPage = try await request("btd/tasks?afterId=\(afterID)&limit=500")
         try check(value.protocol)
         guard value.capabilities?.contains("clientTimestamps") == true,
-              value.capabilities?.contains("taskMetadata") == true else {
-            throw BtdError.rejected("This server cannot preserve offline task dates and metadata. Your local edits remain queued.")
+              value.capabilities?.contains("taskMetadata") == true,
+              value.capabilities?.contains("priorityScores") == true else {
+            throw BtdError.rejected("This server must be updated to preserve offline task dates, metadata and priority scores. Your local edits remain queued.")
         }
         return value
     }
@@ -165,7 +173,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         let value: ChangesPage = try await request("btd/changes", body: ["cursor": .number(Double(cursor)), "limit": .number(500)])
         try check(value.protocol); return value
     }
-    public func send(_ mutation: PendingMutation) async throws -> WriteResult {
+    @concurrent public func send(_ mutation: PendingMutation) async throws -> WriteResult {
         var body: [String: JSONValue] = ["operationId": .string(mutation.id)]
         if let desired = mutation.desired {
             body["editedAt"] = .string(BtdJSON.instant(desired.updatedAt))
@@ -179,7 +187,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
             body["repeatHandled"] = .bool(true)
             body["historyManaged"] = .bool(true)
             let fields = try JSONValue.object(task)
-            for key in TaskMerge.fields { body[key] = fields[key] ?? .null }
+            for key in TaskMerge.fields { body[key] = fields[key] ?? (key == "priorityScore" ? .number(0) : .null) }
         case .update:
             guard let base = mutation.base, let desired = mutation.desired else { throw BtdError.invalidTask }
             body["portableId"] = .string(mutation.taskId)
@@ -203,7 +211,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         guard result.ok ? result.task != nil : result.conflict != nil else { throw BtdError.invalidResponse }
         return result
     }
-    public func pushAudit(events: [TaskEvent], history: [TaskHistoryEntry]) async throws {
+    @concurrent public func pushAudit(events: [TaskEvent], history: [TaskHistoryEntry]) async throws {
         let encodedEvents = try BtdJSON.decoder().decode(JSONValue.self, from: BtdJSON.encoder().encode(events))
         let encodedHistory = try BtdJSON.decoder().decode(JSONValue.self, from: BtdJSON.encoder().encode(history))
         let _: [String: Bool] = try await request("btd/history", body: ["events": encodedEvents, "history": encodedHistory])
@@ -227,7 +235,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         let (data, response) = try await session.data(for: makeRequest("btd/files/\(attachment.id)"))
         try validate(response); return data
     }
-    public func uploadScreenTime(_ day: ScreenUpload) async throws {
+    @concurrent public func uploadScreenTime(_ day: ScreenUpload) async throws {
         let body = try JSONValue.object(day)
         let _: [String: JSONValue] = try await request("screen-time/days", body: body)
     }
@@ -261,7 +269,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
     public func dirtyEvents() -> AsyncThrowingStream<Void, any Error> {
         AsyncThrowingStream { continuation in
-            let task = Task { @MainActor in
+            let task = Task {
                 do {
                     let (bytes, response) = try await session.bytes(for: makeRequest("note/events"))
                     try validate(response)
@@ -297,7 +305,7 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         }
         return request
     }
-    private func request<T: Decodable>(_ path: String, body: [String: JSONValue]? = nil) async throws -> T {
+    @concurrent private func request<T: Decodable & Sendable>(_ path: String, body: [String: JSONValue]? = nil) async throws -> T {
         let (data, response) = try await session.data(for: makeRequest(path, body: body))
         try validate(response)
         do { return try BtdJSON.decoder().decode(T.self, from: data) }

@@ -72,12 +72,17 @@ Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 
 ## T3: Mac functions and UI acceptance
 
-Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
+Active native paths are BtdKit/, Mac/ and iOS/. The earlier apple/ duplicates remain removed.
 
 - [x] Local Debug build and existing command line function smoke test.
 - [x] Capture, stage transitions, parent choices, repeats, search/tag filtering and timer
   core are verified locally, including the earlier 27 executable function checks.
 - [x] Dashboard figures apply filters and the task panel has a Show all action.
+- [x] Dashboard ranked feed guarantees overdue, Doing and due today work, adds
+  upcoming/important/undated recommendations. Hidden scores and last opening
+  times persist per task and sync to the server. Unattended overdue scores decay,
+  and opening an editor restores them across native clients. Synthetic policy and native UI checks
+  pass; see DASHBOARD-FEED.md.
 - [x] Tasks Calendar consumes the recorded date filtered task collection.
 - [x] Parent Link/Unlink remain in the editor draft until Save; Cancel does not mutate tasks.
 - [x] Attachment add/remove, queued upload, cached read/open code is connected to the editor.
@@ -151,7 +156,11 @@ Active paths are BtdKit/ and Mac/, not apple/BtdKit or apple/Mac.
 - [ ] Complete browser Calendar, Archive/restore UI, task editor, attachments, search,
   recorded date filter, analytics/Words, Pomodoro and advanced Board/Matrix behavior.
 - [ ] Complete browser merge/retry UX, live session expiry, two factor login and SSE/polling.
-- [ ] Implement the iPhone app, widgets and share extension. No active iPhone target exists.
+- [x] Implement the native iPhone/iPad app in iOS/, reusing BtdKit and BtdUI.
+  Capture/editor, feed, task layouts, calendar, Mac activity reader, analytics,
+  Words, timer, account and token settings are connected to the local store.
+- [ ] Complete physical iPhone signing, installation and daily use acceptance.
+- [ ] Implement iPhone widgets and share extension.
 
 ## T5: data transfer and production cutover
 

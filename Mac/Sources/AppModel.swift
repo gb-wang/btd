@@ -13,13 +13,24 @@ enum Page: String, CaseIterable, Identifiable {
 @Observable @MainActor final class AppModel {
     var tasks: [BtdTask] = []
     var taskEvents: [TaskEvent] = []
+    var taskOpenedAt: [String: Date] = [:]
     var page: Page = .dashboard
+    #if DEBUG
+    var taskView = DevelopmentChecks.tasksView
+    #else
+    var taskView = "List"
+    #endif
+    var screenDate = Date.now
+    var screenRange = 1
+    var screenCategory: String?
     var tag: String?
     var search = ""
     var selected: BtdTask?
     var notice: String?
     var error: String?
     var session: BtdSession?
+    var accountName: String?
+    @ObservationIgnored private(set) var api: BtdAPIClient?
     var sync: SyncEngine?
     var screenTime: ScreenTimeModel?
     var words: WordsModel?
@@ -34,6 +45,9 @@ enum Page: String, CaseIterable, Identifiable {
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var sessionGeneration = 0
+    @ObservationIgnored private var refreshGeneration = 0
+    @ObservationIgnored private var priorityTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPriorityRefresh = Date.distantPast
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let launch = LaunchOptions.parse()
@@ -64,6 +78,7 @@ enum Page: String, CaseIterable, Identifiable {
             } else if let saved = preferences.data(forKey: "session") {
                 let savedSession = try BtdJSON.decoder().decode(BtdSession.self, from: saved)
                 session = try BtdSession(server: savedSession.server, account: savedSession.account)
+                accountName = preferences.string(forKey: "accountName.\(savedSession.key)")
                 try openStore(for: savedSession)
                 recorderKey = savedSession.key
             }
@@ -131,6 +146,7 @@ enum Page: String, CaseIterable, Identifiable {
         let folder = directory.appendingPathComponent(session.key)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         store = try TaskStore(path: folder.appendingPathComponent("tasks.sqlite").path)
+        taskOpenedAt = try store?.taskOpenDates() ?? [:]
     }
     /// Applies `--url` from the command line.
     ///
@@ -151,9 +167,9 @@ enum Page: String, CaseIterable, Identifiable {
         if let session, launch.matches(session) { return }
         // A different server means a different account and a different local
         // store. Show an empty, signed out app and keep the saved session.
-        session = nil; store = nil; sync?.stop(); syncTask?.cancel(); sync = nil
+        session = nil; accountName = nil; api = nil; store = nil; sync?.stop(); syncTask?.cancel(); sync = nil
         pendingCount = 0
-        tasks = []; taskEvents = []; selected = nil
+        tasks = []; taskEvents = []; taskOpenedAt = [:]; selected = nil
         notice = "Using \(ServerAddress.canonical(server)). Sign in to connect."
         error = nil
     }
@@ -179,6 +195,8 @@ enum Page: String, CaseIterable, Identifiable {
             try TokenKeychain.save(bearer, for: configuration)
             sync?.stop(); syncTask?.cancel()
             try openStore(for: configuration)
+            accountName = identity.name
+            preferences.set(identity.name, forKey: "accountName.\(configuration.key)")
             session = configuration; preferences.set(try BtdJSON.encoder().encode(configuration), forKey: "session")
             recorderKey = configuration.key
             tag = nil; search = ""; selected = nil; self.error = nil
@@ -193,9 +211,9 @@ enum Page: String, CaseIterable, Identifiable {
         do {
             if let session { try TokenKeychain.remove(for: session) }
             screenTime?.stop(); screenTime = nil; words = nil
-            sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil
+            sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil; accountName = nil; api = nil
             preferences.removeObject(forKey: "session")
-            tasks = []; selected = nil; pendingCount = 0
+            tasks = []; taskOpenedAt = [:]; selected = nil; pendingCount = 0
             // The recorder keeps its folder, so the recorded activity of the
             // account that just left stays on this Mac.
             recorderKey = nil
@@ -203,10 +221,20 @@ enum Page: String, CaseIterable, Identifiable {
         } catch { self.error = error.localizedDescription }
     }
     private func installSync(store: TaskStore, api: BtdAPIClient) {
+        self.api = api
+        if accountName == nil {
+            Task { [weak self] in
+                guard let identity = try? await api.account(), let self, self.session == api.configuration else { return }
+                self.accountName = identity.name
+                self.preferences.set(identity.name, forKey: "accountName.\(api.configuration.key)")
+            }
+        }
         let engine = SyncEngine(store: store, api: api)
         engine.onChange = { [weak self] in
-            self?.refresh()
-            Task { [weak self] in await self?.words?.prefetch() }
+            Task { [weak self] in
+                await self?.refreshAfterSync()
+                await self?.words?.prefetch()
+            }
         }
         sync = engine; engine.start()
         installRecorder(api: api)
@@ -228,15 +256,58 @@ enum Page: String, CaseIterable, Identifiable {
             self?.syncTask = nil
         }
     }
-    func refresh() {
+    @concurrent nonisolated private static func snapshot(_ store: TaskStore) async throws -> (tasks: [BtdTask], pending: Int, events: [TaskEvent]) {
+        var query = TaskQuery(); query.archive = .all
+        return (try store.tasks(query), try store.pendingCount, try store.events())
+    }
+    private func refreshAfterSync() async {
+        guard let store else { return }
+        refreshGeneration += 1; let generation = refreshGeneration
         do {
-            var query = TaskQuery(); query.archive = .all
-            tasks = try store?.tasks(query) ?? []; pendingCount = try store?.pendingCount ?? 0
-            taskEvents = try store?.events() ?? []
+            let value = try await Self.snapshot(store)
+            guard generation == refreshGeneration, self.store === store else { return }
+            if tasks != value.tasks { tasks = value.tasks }
+            if pendingCount != value.pending { pendingCount = value.pending }
+            if taskEvents != value.events { taskEvents = value.events }
         } catch { self.error = error.localizedDescription }
     }
+    func refresh() {
+        refreshGeneration += 1
+        do {
+            var query = TaskQuery(); query.archive = .all
+            let snapshot = try store?.tasks(query) ?? []
+            if tasks != snapshot { tasks = snapshot }
+            let count = try store?.pendingCount ?? 0
+            if pendingCount != count { pendingCount = count }
+            let events = try store?.events() ?? []
+            if taskEvents != events { taskEvents = events }
+        } catch { self.error = error.localizedDescription }
+    }
+    func noteTaskOpened(_ task: BtdTask, at date: Date = .now) {
+        guard let store else { return }
+        do {
+            try store.recordTaskOpened(task.id, at: date)
+            taskOpenedAt[task.id] = date
+            refresh(); syncNow()
+        } catch { self.error = error.localizedDescription }
+    }
+    @concurrent nonisolated private static func persistPriority(_ store: TaskStore) async throws -> Int {
+        try store.refreshPriorityScores()
+    }
+    private func refreshPriority(force: Bool = false) {
+        guard priorityTask == nil, let store, force || Date.now.timeIntervalSince(lastPriorityRefresh) >= 60 else { return }
+        lastPriorityRefresh = .now
+        priorityTask = Task { [weak self] in
+            defer { self?.priorityTask = nil }
+            do {
+                let changed = try await Self.persistPriority(store)
+                guard let self, self.store === store else { return }
+                if changed > 0 { await self.refreshAfterSync(); self.syncNow() }
+            } catch { self?.error = error.localizedDescription }
+        }
+    }
     func perform(_ action: () throws -> Void) {
-        do { try action(); refresh(); syncNow() } catch { self.error = error.localizedDescription }
+        do { try action(); refresh(); refreshPriority(force: true); syncNow() } catch { self.error = error.localizedDescription }
     }
     @discardableResult func capture(_ text: String, relatedTo target: BtdTask? = nil) -> Bool {
         guard let store else { error = "Sign in before capturing tasks."; return false }
@@ -248,7 +319,7 @@ enum Page: String, CaseIterable, Identifiable {
             let parent = capture.arrow?.direction == .subtaskOf ? target?.id : nil
             let child = capture.arrow?.direction == .parentOf ? target?.id : nil
             try store.create(task, parent: parent, child: child)
-            refresh(); syncNow(); notice = "Added to \(task.stage.title)"; return true
+            refresh(); refreshPriority(force: true); syncNow(); notice = "Added to \(task.stage.title)"; return true
         } catch { self.error = error.localizedDescription; return false }
     }
     func move(_ task: BtdTask, to stage: BtdStage) {
@@ -290,6 +361,7 @@ enum Page: String, CaseIterable, Identifiable {
     }
     func persistClock() { if !demo { preferences.set(try? BtdJSON.encoder().encode(clock), forKey: "pomodoro") } }
     func tick() {
+        refreshPriority()
         let wasRunning = clock.running; clock.refresh(at: .now)
         if wasRunning && !clock.running { persistClock(); notice = "\(clock.phase.rawValue) complete" }
         screenTime?.updateTotal()
@@ -299,11 +371,27 @@ enum Page: String, CaseIterable, Identifiable {
     func setShortcut(_ choice: Int) { preferences.set(choice, forKey: "captureShortcut"); native.registerShortcut(choice: choice) }
     var shortcut: Int { preferences.integer(forKey: "captureShortcut") }
     static func demoTasks() -> [BtdTask] {
-        let lines = ["- [/] Outline the essay !! due:today #study", "- [ ] Review chapter 7 !!! due:today #study", "- [?] Book a dentist appointment ! #life", "- [ ] Water the plants due:tmr every:3d #home", "- [ ] Submit the lab report due:fri #study", "- [x] Renew the library books #life"]
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now
+        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now
+        let lines = [
+            "- [/] Outline the essay !! due:today #study",
+            "- [ ] Review chapter 7 !!! due:today #study",
+            "- [?] Book a dentist appointment ! #life",
+            "- [ ] Water the plants due:tmr every:3d #home",
+            "- [ ] Submit the lab report due:fri #study",
+            "- [x] Renew the library books #life",
+            "- [ ] Send the workshop outline !! due:\(DayKey.string(for: yesterday)) #work",
+            "- [?] Plan the accessibility audit !!! #work",
+            "- [ ] Compare course options !! #study",
+            "- [?] Organize the reference folder #life",
+            "- [ ] Review the project checklist #work",
+            "- [?] Sketch next month's reading plan #study",
+            "- [ ] Review the archived research outline ! due:\(DayKey.string(for: weekAgo)) #study",
+        ]
         return lines.enumerated().compactMap { index, line in
             guard var task = try? TaskGrammar.capture(line).task else { return nil }
             task.serverID = index + 1; task.revision = 1
-            task.recordedAt = Date.now.addingTimeInterval(Double(-index * 3600))
+            task.recordedAt = index >= 9 ? (Calendar.current.date(byAdding: .day, value: -35, to: .now) ?? .now) : Date.now.addingTimeInterval(Double(-index * 3600))
             return task
         }
     }

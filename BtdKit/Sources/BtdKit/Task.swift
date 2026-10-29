@@ -35,6 +35,9 @@ public struct BtdTask: Codable, Equatable, Sendable, Identifiable {
     public var notes: String
     public var stage: BtdStage
     public var importance: Int
+    public var priorityScore: Int?
+    public var priorityCalculatedAt: Date?
+    public var lastOpenedAt: Date?
     public var due: String?
     public var `repeat`: String?
     public var tags: [String]
@@ -49,7 +52,7 @@ public struct BtdTask: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case serverID = "id"
-        case portableId, revision, title, notes, stage, importance, due, `repeat`, tags, attachments, parentIds
+        case portableId, revision, title, notes, stage, importance, priorityScore, priorityCalculatedAt, lastOpenedAt, due, `repeat`, tags, attachments, parentIds
         case recordedAt, finishedAt, archivedAt, deletedAt, calendarEventId, updatedAt
     }
 
@@ -89,6 +92,7 @@ public struct BtdTask: Codable, Equatable, Sendable, Identifiable {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !title.contains("\n"), !title.contains("\r"), (0...3).contains(importance),
               UUID(uuidString: portableId) != nil,
+              priorityScore == nil || (0...100).contains(priorityScore!),
               due == nil || TaskGrammar.validDay(due!),
               self.repeat == nil || RepeatRule.parse(self.repeat!) != nil
         else { throw BtdError.invalidTask }
@@ -190,7 +194,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
 }
 
 public enum TaskMerge {
-    public static let fields = ["title", "notes", "stage", "importance", "due", "repeat", "tags", "attachments", "calendarEventId"]
+    public static let fields = ["title", "notes", "stage", "importance", "due", "repeat", "tags", "attachments", "calendarEventId", "priorityScore", "priorityCalculatedAt", "lastOpenedAt"]
     public struct Loss: Codable, Equatable, Sendable {
         public var field: String
         public var value: JSONValue
@@ -204,7 +208,8 @@ public enum TaskMerge {
     public static func merge(base: BtdTask, local: BtdTask, remote: BtdTask, editedAt: [String: Date]) throws -> (task: BtdTask, losses: [Loss]) {
         let b = try JSONValue.object(base), l = try JSONValue.object(local), r = try JSONValue.object(remote)
         var merged = r, losses: [Loss] = []
-        for field in fields where b[field] != l[field] {
+        let derived = ["priorityScore", "priorityCalculatedAt", "lastOpenedAt"]
+        for field in fields where b[field] != l[field] && !derived.contains(field) {
             let stamp = editedAt[field] ?? local.updatedAt
             if r[field] == b[field] || r[field] == l[field] { merged[field] = l[field] ?? .null }
             else if stamp > remote.updatedAt {
@@ -215,6 +220,12 @@ public enum TaskMerge {
         var result = try BtdJSON.decoder().decode(BtdTask.self, from: BtdJSON.encoder().encode(merged))
         if result.stage != remote.stage { result.moveLifecycle(at: local.updatedAt) }
         result.updatedAt = max(local.updatedAt, remote.updatedAt)
+        result.lastOpenedAt = [local.lastOpenedAt, remote.lastOpenedAt].compactMap { $0 }.max()
+        if let calculated = [local.priorityCalculatedAt, remote.priorityCalculatedAt].compactMap({ $0 }).max() {
+            let at = max(calculated, result.lastOpenedAt ?? calculated)
+            result.priorityCalculatedAt = at
+            result.priorityScore = DashboardFeed.rank([result], at: at).first?.score ?? 0
+        }
         return (result, losses)
     }
 }

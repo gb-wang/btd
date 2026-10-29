@@ -1,14 +1,12 @@
 # btd agent guide
 
-Do not use dashes in chat responses. Keep them concise, direct and a little humorous.
-
 This is a fresh btd project. The sibling bkemo checkout is a reference, not a build dependency.
 Read docs/BTD.md, docs/PRODUCT.md and docs/DESIGN.md before implementation.
 
 Active TypeScript code lives in shared/, scripts/ and web/. Native code lives
-at top level BtdKit/ and Mac/; Brand/ holds the shared app icon.
+at top level BtdKit/, Mac/ and iOS/; Brand/ holds the shared app icon.
 The active Bun/SQLite server lives in server/src and binds to loopback.
-No active iPhone target exists. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
+BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.
 The earlier apple/ paths were unused duplicates and have been removed.
 

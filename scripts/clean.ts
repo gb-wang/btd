@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dir, '..');
 const outputs = [
   'Mac/build',
+  'iOS/build',
   'BtdKit/.build',
   'web/dist',
   'build-info.json',

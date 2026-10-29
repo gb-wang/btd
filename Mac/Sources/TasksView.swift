@@ -1,5 +1,6 @@
 import SwiftUI
 import BtdKit
+import BtdUI
 import UniformTypeIdentifiers
 
 struct TaskRow: View {
@@ -8,22 +9,11 @@ struct TaskRow: View {
     var indent: Int = 0
     private var children: [BtdTask] { model.tasks.filter { $0.parentIds.contains(task.id) && $0.deletedAt == nil } }
     var body: some View {
-        HStack(spacing: 10) {
-            Button { model.move(task, to: task.stage.next) } label: { StageRing(stage: task.stage, urgency: task.urgency()).padding(5) }
-                .buttonStyle(.plain).accessibilityLabel("\(task.stage.title): \(task.title)")
-            Button { model.selected = task } label: {
-                Text(task.title).strikethrough(task.stage == .done).foregroundStyle(task.stage == .done ? Linear.quiet : Linear.ink)
-                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain)
-            if !children.isEmpty { Text("\(children.filter { $0.stage == .done }.count)/\(children.count)").foregroundStyle(Linear.silver) }
-            ImportanceBars(level: task.importance)
-            if let due = task.due {
-                Text(LineTasks.dueLabel(due)).foregroundStyle(Priority.urgency(task.urgency()) ?? Linear.silver).lineLimit(1)
-            }
-            if task.repeat != nil { Image(systemName: "repeat").foregroundStyle(Linear.silver).accessibilityLabel("Repeating task") }
-            if let tag = task.tags.first { Text("#\(tag)").foregroundStyle(Linear.quiet).lineLimit(1) }
+        NativeTaskRow(task: task,
+                      progress: children.isEmpty ? nil : "\(children.filter { $0.stage == .done }.count)/\(children.count)",
+                      onOpen: { model.selected = task }, onAdvance: { model.move(task, to: task.stage.next) }) {
             Menu { actions } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 20).accessibilityLabel("Task actions")
-        }.font(Typo.sn(12)).padding(.leading, CGFloat(indent * 18)).padding(.horizontal, 14).frame(minHeight: 40)
+        }.font(Typo.sn(12)).padding(.leading, CGFloat(indent * 18)).padding(.horizontal, 14)
             .contentShape(Rectangle()).contextMenu { actions }.focusable()
             .onKeyPress { press in
                 guard let number = Int(press.characters), (1...4).contains(number) else { return .ignored }
@@ -41,11 +31,10 @@ struct TaskRow: View {
 
 struct TasksView: View {
     @Bindable var model: AppModel
-    #if DEBUG
-    @State private var view = DevelopmentChecks.tasksView
-    #else
-    @State private var view = "List"
-    #endif
+    private var view: String {
+        get { model.taskView }
+        nonmutating set { model.taskView = newValue }
+    }
     @State private var archive = "Done"
     @State private var useRecordedFilter = false
     @State private var recordedFrom = Date.now
@@ -60,7 +49,7 @@ struct TasksView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            GlassSwitchBar(title: "Task view", selection: $view,
+            GlassSwitchBar(title: "Task view", selection: $model.taskView,
                            labels: ["List", "Matrix", "Board", "Calendar", "Archive"], expands: true)
                 .frame(maxWidth: 570).accessibilityIdentifier("taskViewPicker")
             HStack(spacing: 12) {

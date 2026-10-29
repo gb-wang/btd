@@ -50,11 +50,13 @@ import ServiceManagement
     @objc func toggleMainWindow() {
         if let mainWindow = resolvedMainWindow, mainWindow.isVisible && !mainWindow.isMiniaturized {
             mainWindow.orderOut(nil)
+            NSApp.hide(nil)
         } else {
             openMain?()
         }
     }
     func presentMainWindow() {
+        NSApp.unhide(nil)
         resolvedMainWindow?.deminiaturize(nil)
         resolvedMainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -105,6 +107,7 @@ import ServiceManagement
             window.contentView = NSHostingView(rootView: captureContent())
             window.center(); panel = window
         }
+        NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
         panel?.makeKeyAndOrderFront(nil)
         (panel as? CaptureWindow)?.focusInput()

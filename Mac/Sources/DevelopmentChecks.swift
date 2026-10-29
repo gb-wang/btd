@@ -29,9 +29,16 @@ enum DevelopmentChecks {
     static func selfTest() throws {
         let model = AppModel(demoOverride: true)
         func check(_ condition: Bool, _ message: String) throws { if !condition { throw BtdError.rejected(message) } }
-        try check(model.tasks.count == 6, "Demo seed failed")
+        try check(model.tasks.count == 13, "Demo seed failed")
         try check(model.capture("Native smoke task !! due:today #synthetic"), "Capture failed")
         guard let task = model.tasks.first(where: { $0.title == "Native smoke task" }) else { throw BtdError.missingTask }
+        let opened = Date.now, pendingBeforeOpen = try model.store?.pendingCount
+        model.noteTaskOpened(task, at: opened)
+        try check(model.taskOpenedAt[task.id] == opened, "Opening did not refresh feed attention")
+        let savedAttention = try model.store?.taskOpenDates()[task.id]
+        let pendingAfterOpen = try model.store?.pendingCount
+        try check(savedAttention == opened, "Task attention did not persist")
+        try check(pendingAfterOpen == pendingBeforeOpen, "Opening created a sync operation")
         model.move(task, to: .doing)
         try check(model.tasks.first(where: { $0.id == task.id })?.stage == .doing, "Stage change failed")
         model.search = "Native smoke"; try check(model.filtered.count == 1, "Search failed")

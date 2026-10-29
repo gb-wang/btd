@@ -39,6 +39,8 @@ bun run test
 bun run typecheck
 BTD_TEST_KEYCHAIN=1 bun run test:local
 bun run test:macos-permissions
+bun run test:macos-window
+bun run test:macos-responsiveness
 bun run test:macos-recorder-safety
 bun run test:macos-production
 echo '==> Compiling Release before committing'

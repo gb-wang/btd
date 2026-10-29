@@ -4,6 +4,7 @@ import BtdKit
 
 @Observable @MainActor final class ScreenTimeModel {
     var day: ScreenDay?
+    var today: ScreenDay?
     var overview: ScreenOverview?
     var loading = false
     var error: String?
@@ -12,7 +13,7 @@ import BtdKit
     var todaySeconds: Double = 0
     var lastUpload: Date?
     let permissions: RecorderPermissions
-    @ObservationIgnored private let activity: ActivityStore
+    @ObservationIgnored private let repository: ScreenTimeRepository
     @ObservationIgnored private let tracker: FocusTracker
     @ObservationIgnored private let api: BtdAPIClient?
     @ObservationIgnored private let directory: URL
@@ -22,25 +23,36 @@ import BtdKit
     @ObservationIgnored private var uploaded: [String: Date] = [:]
     @ObservationIgnored private var recordingStarted = false
     @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var totalTask: Task<Void, Never>?
+    @ObservationIgnored private var lastLocalRefresh = Date.distantPast
+    @ObservationIgnored private var fetched: [String: Date] = [:]
+    @ObservationIgnored private var selectedDate: Date?
+    @ObservationIgnored private var selectedDays = 1
+    @ObservationIgnored private var uploading = false
+    @ObservationIgnored private var lastIconRefresh = Date.distantPast
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     let demo: Bool
 
-    init(directory: URL, api: BtdAPIClient?, demo: Bool) {
+    init(directory: URL, api: BtdAPIClient?, demo: Bool, preferencesOverride: UserDefaults? = nil) {
         self.directory = directory; self.api = api; self.demo = demo
-        preferences = UserDefaults(suiteName: demo ? "me.gbwang.btd.demo.recorder" : "me.gbwang.btd.recorder")!
-        activity = ActivityStore(directory: directory.appendingPathComponent("ScreenTime"))
-        tracker = FocusTracker(store: activity)
+        preferences = preferencesOverride ?? UserDefaults(suiteName: demo ? "me.gbwang.btd.demo.recorder" : "me.gbwang.btd.recorder")!
+        repository = ScreenTimeRepository(directory: directory)
+        tracker = FocusTracker(store: ActivityStore(directory: directory.appendingPathComponent("ScreenTime")))
         let tracker = self.tracker
         permissions = RecorderPermissions(checkAccessibility: { tracker.accessibility })
         enabled = !demo && preferences.bool(forKey: "enabled")
         settings = preferences.data(forKey: "settings").flatMap { try? JSONDecoder().decode(TrackerSettings.self, from: $0) } ?? TrackerSettings()
         deviceId = preferences.string(forKey: "deviceId") ?? UUID().uuidString.lowercased()
         if !demo { preferences.set(deviceId, forKey: "deviceId") }
+        #if DEBUG
+        if demo { today = ScreenTimePreview.day(.now); todaySeconds = today?.summary?.total ?? 0 }
+        #endif
         uploaded = demo ? [:] : (try? JSONDecoder().decode([String: Date].self, from: Data(contentsOf: directory.appendingPathComponent("screen-uploads.json")))) ?? [:]
     }
     func start() {
         guard runner == nil, !demo else { return }
         configure()
+        updateTotal()
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshPermissions() }
         }
@@ -53,7 +65,7 @@ import BtdKit
         }
     }
     func stop() {
-        loadGeneration += 1; runner?.cancel(); runner = nil; tracker.stop(); recordingStarted = false
+        loadGeneration += 1; totalTask?.cancel(); totalTask = nil; runner?.cancel(); runner = nil; tracker.stop(); recordingStarted = false
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         activationObserver = nil
     }
@@ -75,29 +87,58 @@ import BtdKit
         if !permissions.deniedBrowsers.isEmpty { return "Website access was denied by: " + permissions.deniedBrowsers.joined(separator: ", ") }
         return nil
     }
-    func updateTotal() { if !demo { todaySeconds = activity.total(on: .now) } }
+    func updateTotal() {
+        guard !demo, totalTask == nil, Date.now.timeIntervalSince(lastLocalRefresh) >= 15 else { return }
+        lastLocalRefresh = .now
+        let generation = loadGeneration
+        totalTask = Task { [weak self, repository] in
+            let value = await repository.day(.now)
+            guard !Task.isCancelled, let self else { return }
+            self.today = value; self.todaySeconds = value.summary?.total ?? 0
+            if generation == self.loadGeneration, let date = self.selectedDate, Calendar.current.isDateInToday(date) {
+                self.day = value
+                if let summary = value.summary {
+                    self.overview?.days.removeAll { $0.date == value.date }
+                    self.overview?.days.append(.init(date: value.date, summary: summary))
+                    self.overview?.days.sort { $0.date < $1.date }
+                }
+            }
+            self.totalTask = nil
+        }
+    }
     func upload() async {
-        guard !demo, let api else { return }
+        guard !demo, let api, !uploading else { return }
+        uploading = true
+        defer { uploading = false }
         updateTotal()
         do {
-            for day in activity.days() where uploaded[day.key].map({ $0 < day.modified }) ?? true {
-                let input = ScreenUpload(deviceId: deviceId, deviceName: Host.current().localizedName ?? "Mac", date: day.date, spans: activity.spans(on: day.date))
-                try await api.uploadScreenTime(input)
+            let pending = await repository.pendingUploads(deviceID: deviceId, name: Host.current().localizedName ?? "Mac", uploaded: uploaded)
+            for day in pending {
+                try Task.checkCancellation()
+                try await api.uploadScreenTime(day.input)
                 try Task.checkCancellation()
                 uploaded[day.key] = day.modified; lastUpload = .now
-                try JSONEncoder().encode(uploaded).write(to: directory.appendingPathComponent("screen-uploads.json"), options: .atomic)
+                try await repository.saveUploads(uploaded)
             }
-            let known = try await api.knownScreenIcons()
-            var icons: [String: String] = [:]
-            for span in activity.spans(on: .now) where !known.contains(span.bundleID) && icons[span.bundleID] == nil {
-                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: span.bundleID),
-                      let tiff = NSWorkspace.shared.icon(forFile: url.path).tiffRepresentation,
-                      let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]), png.count <= 256 * 1024 else { continue }
-                icons[span.bundleID] = png.base64EncodedString()
+            if Date.now.timeIntervalSince(lastIconRefresh) >= 3600 {
+                let known = try await api.knownScreenIcons()
+                let snapshot = await repository.day(.now)
+                var icons: [String: String] = [:]
+                for bundle in Set(snapshot.spans.map(\.bundleId)).subtracting(known) {
+                    try Task.checkCancellation()
+                    if let png = await Self.icon(bundle) { icons[bundle] = png }
+                }
+                if !icons.isEmpty { try await api.uploadScreenIcons(icons) }
+                lastIconRefresh = .now
             }
-            if !icons.isEmpty { try await api.uploadScreenIcons(icons) }
             error = nil
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
+    }
+    @concurrent nonisolated private static func icon(_ bundle: String) async -> String? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+              let tiff = NSWorkspace.shared.icon(forFile: url.path).tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]), png.count <= 256 * 1024 else { return nil }
+        return png.base64EncodedString()
     }
     func load(date: Date, days: Int) async {
         #if DEBUG
@@ -112,34 +153,30 @@ import BtdKit
         }
         #endif
         loadGeneration += 1; let generation = loadGeneration
+        selectedDate = date; selectedDays = days
         loading = true
         defer { if generation == loadGeneration { loading = false } }
-        let key = DayKey.string(for: date), cache = directory.appendingPathComponent("screen-\(key).json")
+        let local = await repository.snapshot(date: date, days: days)
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        day = local.day; overview = local.overview
+        if Calendar.current.isDateInToday(date) { today = local.day; todaySeconds = local.day.summary?.total ?? 0 }
+        let key = "\(DayKey.string(for: date))|\(days)"
+        guard let api, Date.now.timeIntervalSince(fetched[key] ?? .distantPast) >= 60 else { return }
         let from = Calendar.current.date(byAdding: .day, value: -(days - 1), to: date) ?? date
-        let rangeCache = directory.appendingPathComponent("screen-range-\(DayKey.string(for: from))-\(key).json")
         do {
-            guard let api, !demo else { throw BtdError.rejected("Demo has no recorded activity.") }
-            let value = try await api.screenTimeDay(key)
-            let range = try await api.screenTimeOverview(from: DayKey.string(for: from), to: key)
-            guard generation == loadGeneration else { return }
-            day = value; overview = range; error = nil
-            try BtdJSON.encoder().encode(value).write(to: cache, options: .atomic)
-            try BtdJSON.encoder().encode(range).write(to: rangeCache, options: .atomic)
-            if Calendar.current.isDateInToday(date) { todaySeconds = value.summary?.total ?? 0 }
-        } catch {
-            guard generation == loadGeneration else { return }
-            day = demo ? ScreenDay.local(date: date, spans: []) : (try? BtdJSON.decoder().decode(ScreenDay.self, from: Data(contentsOf: cache)))
-                ?? ScreenDay.local(date: date, spans: demo ? [] : activity.spans(on: date))
-            overview = (try? BtdJSON.decoder().decode(ScreenOverview.self, from: Data(contentsOf: rangeCache))) ?? ScreenOverview(days: (0..<days).compactMap { offset in
-                guard let date = Calendar.current.date(byAdding: .day, value: offset, to: from) else { return nil }
-                let key = DayKey.string(for: date)
-                let cache = directory.appendingPathComponent("screen-\(key).json")
-                let snapshot = (try? BtdJSON.decoder().decode(ScreenDay.self, from: Data(contentsOf: cache)))
-                    ?? ScreenDay.local(date: date, spans: demo ? [] : activity.spans(on: date))
-                guard let summary = snapshot.summary else { return nil }
-                return ScreenOverview.Day(date: key, summary: summary)
-            })
-            self.error = demo ? nil : "Offline view: " + error.localizedDescription
+            async let remoteDay = api.screenTimeDay(DayKey.string(for: date))
+            async let remoteRange = api.screenTimeOverview(from: DayKey.string(for: from), to: DayKey.string(for: date))
+            let (value, range) = try await (remoteDay, remoteRange)
+            try Task.checkCancellation()
+            try await repository.save(day: value, overview: range, from: from, to: date)
+            let refreshed = await repository.snapshot(date: date, days: days)
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            fetched[key] = .now
+            day = refreshed.day; overview = refreshed.overview; error = nil
+            if Calendar.current.isDateInToday(date) { today = refreshed.day; todaySeconds = refreshed.day.summary?.total ?? 0 }
+        } catch is CancellationError {} catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            self.error = "Offline view: " + error.localizedDescription
         }
     }
 }

@@ -65,6 +65,31 @@ import Testing
         task.serverID = id; task.revision = 1
         return task
     }
+    @Test func largeSyncKeepsMainActorResponsiveAndCoalescesNotifications() async throws {
+        let store = try TaskStore(), api = FixtureTransport()
+        for index in 1...1500 {
+            let task = remote("Synthetic sync stress \(index)", id: index)
+            api.tasks[task.id] = task
+        }
+        let engine = SyncEngine(store: store, api: api)
+        var notifications = 0
+        engine.onChange = { notifications += 1 }
+        let syncing = Task { await engine.sync() }
+        let clock = ContinuousClock(), start = ContinuousClock.now
+        var previous = clock.now, longestGap = Duration.zero, heartbeats = 0
+        repeat {
+            try await Task.sleep(for: .milliseconds(5))
+            let now = clock.now
+            longestGap = max(longestGap, previous.duration(to: now)); previous = now
+            heartbeats += 1
+        } while engine.state != .synced && start.duration(to: clock.now) < .seconds(10)
+        await syncing.value
+        #expect(engine.state == .synced)
+        #expect(try store.tasks().count == 1500)
+        #expect(notifications == 1)
+        #expect(heartbeats > 1)
+        #expect(longestGap < .milliseconds(100), "Main actor stalled during background sync: \(longestGap)")
+    }
     @Test func persistenceAndCoalescing() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -265,6 +290,34 @@ import Testing
         #expect(try reopened.task(task.id)?.attachments == [remote])
         #expect(try reopened.pending().first?.desired?.attachments == [remote])
         #expect(try reopened.localFile(remote) == file.data)
+    }
+
+    @Test func taskOpensPersistAndQueueOnlyPriorityMetadata() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("attention.sqlite").path
+        let task = remote("Synthetic attention task")
+        let opened = Date(timeIntervalSinceReferenceDate: 814924800.1234567)
+        do {
+            let store = try TaskStore(path: path)
+            try store.seed([task])
+            let events = try store.events(), history = try store.history().count
+            try store.recordTaskOpened(task.id, at: opened)
+            let snapshot = try store.task(task.id)
+            let saved = try #require(snapshot)
+            #expect(saved.title == task.title && saved.notes == task.notes && saved.stage == task.stage)
+            #expect(saved.importance == task.importance && saved.due == task.due && saved.updatedAt == task.updatedAt)
+            #expect(saved.priorityScore != nil && saved.lastOpenedAt != nil)
+            #expect(try store.pendingCount == 1)
+            #expect(try store.pendingAudit().events.isEmpty)
+            #expect(try store.events() == events)
+            #expect(try store.history().count == history)
+        }
+        let reopened = try TaskStore(path: path)
+        #expect(try reopened.taskOpenDates()[task.id] == opened)
+        let other = try TaskStore()
+        #expect(try other.taskOpenDates().isEmpty)
     }
 
 }

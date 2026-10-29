@@ -18,6 +18,7 @@ import AppKit
         try check(window.isVisible, "Initial window did not show")
         native.toggleMainWindow()
         try check(!window.isVisible, "Toggle did not hide the main window")
+        try check(app.isHidden, "Hiding left btd active instead of yielding to the previous app")
         native.toggleMainWindow()
         try check(window.isVisible, "Toggle did not reopen the hidden window")
         window.close()

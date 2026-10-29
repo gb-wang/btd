@@ -10,6 +10,30 @@ import Testing
         guard url.scheme == "http", ["localhost", "127.0.0.1", "::1"].contains(url.host ?? "") else { throw BtdError.insecureServer }
         return url
     }
+    @Test func priorityAndAttentionRoundTripAcrossTwoNativeStores() async throws {
+        let configuration = try BtdSession(server: try localServer(), account: "1")
+        let api = BtdAPIClient(configuration: configuration, token: "sk-demo-phase2")
+        let a = try TaskStore(), b = try TaskStore()
+        let first = SyncEngine(store: a, api: api), second = SyncEngine(store: b, api: api)
+        let start = Calendar.current.date(byAdding: .day, value: -30, to: .now)!
+        var task = BtdTask(title: "Synced hidden priority fixture", now: start)
+        task.importance = 2
+        task.due = DayKey.string(for: Calendar.current.date(byAdding: .day, value: -14, to: .now)!)
+        try a.create(task); try a.refreshPriorityScores()
+        let oldSnapshot = try a.task(task.id)
+        let old = try #require(oldSnapshot)
+        await first.sync(); await second.sync()
+        #expect(first.state == .synced && second.state == .synced)
+        #expect(try b.task(task.id)?.priorityScore == old.priorityScore)
+        try b.recordTaskOpened(task.id)
+        await second.sync(); await first.sync()
+        let afterSnapshot = try a.task(task.id)
+        let after = try #require(afterSnapshot)
+        #expect(after.priorityScore == 94 && after.lastOpenedAt != nil)
+        #expect(after.title == task.title && BtdJSON.instant(after.updatedAt) == BtdJSON.instant(old.updatedAt))
+        #expect(DashboardFeed.rank([after]).first?.group == .overdue)
+        #expect(try a.pendingCount == 0 && b.pendingCount == 0)
+    }
     @Test func actualHTTPContractSyncAndServerSentEvents() async throws {
         let url = try localServer()
         let config = try BtdSession(server: url, account: "1")
@@ -162,7 +186,7 @@ import Testing
     }
     @Test(.enabled(if: ProcessInfo.processInfo.environment["BTD_TEST_KEYCHAIN"] == "1"))
     func syntheticKeychainCredentialRoundTrip() throws {
-        let config = try BtdSession(server: localServer(), account: "synthetic-keychain-" + UUID().uuidString)
+        let config = try BtdSession(server: try localServer(), account: "synthetic-keychain-" + UUID().uuidString)
         defer { try? TokenKeychain.remove(for:config) }
         try TokenKeychain.save("sk-demo-keychain",for:config)
         #expect(TokenKeychain.token(for:config) == "sk-demo-keychain")

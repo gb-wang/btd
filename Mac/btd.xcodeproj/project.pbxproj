@@ -29,6 +29,8 @@
 		808C4F6277B0BD37F0A30BD6 /* CaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D02D5DB5FE3E74C0D493A46 /* CaptureView.swift */; };
 		95450DF0340F58D12FD89A7C /* SNPro-Semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 612E7DF1121802307155CC60 /* SNPro-Semibold.ttf */; };
 		9B7888317A5A5804A5BC8F00 /* ScreenUsageChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0125A123ECA84981C8A1BEE8 /* ScreenUsageChart.swift */; };
+		9E13E432D56A0922D4D82AC0 /* BtdUI in Frameworks */ = {isa = PBXBuildFile; productRef = 3491017B562184C4EF787FF3 /* BtdUI */; };
+		A65A056D7C133BA307D8E4F3 /* DashboardTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F61D19424A433FEF9B2C03 /* DashboardTasks.swift */; };
 		A7C147FEB688F1C8A5887367 /* ScreenRankings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75744F6AEFEF16FDF39A1FA0 /* ScreenRankings.swift */; };
 		A893D3A187CA0A2A077B43D3 /* NativeServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55384F627485A66871578CB0 /* NativeServices.swift */; };
 		AE168B711585B2D2C5CD23C3 /* RecorderPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09B122A5420CD0B1B2D335C4 /* RecorderPermissions.swift */; };
@@ -67,6 +69,7 @@
 		2936E9FC6FF7A22AD194DF60 /* ScreenTimePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimePage.swift; sourceTree = "<group>"; };
 		3623E0227DBC16EB17958AE8 /* FocusTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusTracker.swift; sourceTree = "<group>"; };
 		412388A707B76E6E2959CED4 /* CalendarPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarPage.swift; sourceTree = "<group>"; };
+		44F61D19424A433FEF9B2C03 /* DashboardTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardTasks.swift; sourceTree = "<group>"; };
 		45D786EA69C4A31B6507CBB4 /* btd.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = btd.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		493612CC41AFA22EA07F36C9 /* BtdApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BtdApp.swift; sourceTree = "<group>"; };
 		4D3E9BCC51C4987B474485E1 /* OFL-SNPro.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-SNPro.txt"; sourceTree = "<group>"; };
@@ -102,6 +105,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BBDB65340A1305D4D399DE6A /* BtdKit in Frameworks */,
+				9E13E432D56A0922D4D82AC0 /* BtdUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -153,6 +157,7 @@
 				493612CC41AFA22EA07F36C9 /* BtdApp.swift */,
 				412388A707B76E6E2959CED4 /* CalendarPage.swift */,
 				1D02D5DB5FE3E74C0D493A46 /* CaptureView.swift */,
+				44F61D19424A433FEF9B2C03 /* DashboardTasks.swift */,
 				A0367D71E4F827F18ACA6583 /* DashboardView.swift */,
 				691640F3117284096BB68BC8 /* DevelopmentChecks.swift */,
 				3623E0227DBC16EB17958AE8 /* FocusTracker.swift */,
@@ -227,6 +232,7 @@
 			name = btd;
 			packageProductDependencies = (
 				F2CA09B60006BE69750A59D6 /* BtdKit */,
+				3491017B562184C4EF787FF3 /* BtdUI */,
 			);
 			productName = btd;
 			productReference = 45D786EA69C4A31B6507CBB4 /* btd.app */;
@@ -316,6 +322,7 @@
 				11AB18AC7356BEC57E2C0C54 /* BtdApp.swift in Sources */,
 				F8C62C91B56C7EEC194E9CB1 /* CalendarPage.swift in Sources */,
 				808C4F6277B0BD37F0A30BD6 /* CaptureView.swift in Sources */,
+				A65A056D7C133BA307D8E4F3 /* DashboardTasks.swift in Sources */,
 				4ACCC58B711702DCA9F80B02 /* DashboardView.swift in Sources */,
 				35B8D4A5B54946C13D41660B /* DevelopmentChecks.swift in Sources */,
 				F41898DA9841A387B5F2CD62 /* FocusTracker.swift in Sources */,
@@ -398,7 +405,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = btd.gbwang.me;
 				PRODUCT_NAME = btd;
 				SDKROOT = macosx;
@@ -482,7 +489,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.1.1;
+				MARKETING_VERSION = 0.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = btd.gbwang.me;
 				PRODUCT_NAME = btd;
 				SDKROOT = macosx;
@@ -612,6 +619,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		3491017B562184C4EF787FF3 /* BtdUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BtdUI;
+		};
 		F2CA09B60006BE69750A59D6 /* BtdKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BtdKit;

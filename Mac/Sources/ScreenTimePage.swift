@@ -3,9 +3,15 @@ import BtdKit
 
 struct ScreenTimePage: View {
     @Bindable var model: AppModel
-    @State private var date = Date.now
-    @State private var range = 1
-    @State private var category: String?
+    private var date: Date {
+        get { model.screenDate }
+        nonmutating set { model.screenDate = newValue }
+    }
+    private var range: Int { model.screenRange }
+    private var category: String? {
+        get { model.screenCategory }
+        nonmutating set { model.screenCategory = newValue }
+    }
 
     var body: some View {
         if let screen = model.screenTime {
@@ -46,11 +52,11 @@ struct ScreenTimePage: View {
     private func controls(_ screen: ScreenTimeModel) -> some View {
         HStack(spacing: 10) {
             Button { move(-range) } label: { Image(systemName: "chevron.left") }.help("Previous period")
-            DatePicker("Day", selection: $date, displayedComponents: .date).labelsHidden().frame(width: 120)
+            DatePicker("Day", selection: $model.screenDate, displayedComponents: .date).labelsHidden().frame(width: 120)
             Button("Today") { date = .now }
             Button { move(range) } label: { Image(systemName: "chevron.right") }.help("Next period")
             Spacer(minLength: 8)
-            GlassSwitchBar(title: "Range", selection: $range, options: [
+            GlassSwitchBar(title: "Range", selection: $model.screenRange, options: [
                 GlassSwitchOption(value: 1, label: "Day"), GlassSwitchOption(value: 7, label: "Week"), GlassSwitchOption(value: 30, label: "Month"),
             ])
             Button { screen.refreshPermissions(); Task { await screen.upload(); await screen.load(date: date, days: range) } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh screen time")

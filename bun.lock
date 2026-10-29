@@ -11,7 +11,7 @@
     },
     "server": {
       "name": "@btd/server",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "dependencies": {
         "@btd/shared": "workspace:*",
         "zod": "4.1.12",
@@ -19,14 +19,14 @@
     },
     "shared": {
       "name": "@btd/shared",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "dependencies": {
         "zod": "4.1.12",
       },
     },
     "web": {
       "name": "@btd/web",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "dependencies": {
         "@btd/shared": "workspace:*",
       },

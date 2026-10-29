@@ -1,0 +1,62 @@
+name: btdIOS
+options:
+  minimumXcodeGenVersion: 2.44.0
+  deploymentTarget:
+    iOS: '26.0'
+packages:
+  BtdKit:
+    path: ../BtdKit
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    IPHONEOS_DEPLOYMENT_TARGET: '26.0'
+targets:
+  btdIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: ../Brand/AppIcon.icon
+        buildPhase: resources
+    dependencies:
+      - package: BtdKit
+      - package: BtdKit
+        product: BtdUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.gbwang.btd.ios
+        PRODUCT_NAME: btd
+        MARKETING_VERSION: '0.2.0'
+        CURRENT_PROJECT_VERSION: '1'
+        TARGETED_DEVICE_FAMILY: '1,2'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        BTD_TEST_SERVER_URL: ''
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: btd
+        BTDSyntheticServerURL: $(BTD_TEST_SERVER_URL)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: false
+    scheme:
+      testTargets: [btdIOSUITests]
+  btdIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: btdIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.gbwang.btd.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated

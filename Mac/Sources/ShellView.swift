@@ -23,12 +23,7 @@ struct ShellView: View {
                     }
                     .navigationDestination(isPresented: $model.settingsPresented) {
                         GlassEffectContainer(spacing: 8) {
-                            ScrollView {
-                                SettingsView(model: model)
-                                    .frame(maxWidth: 820)
-                                    .padding(24)
-                                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                            }.scrollEdgeEffectStyle(.soft, for: .top)
+                            SettingsView(model: model)
                         }
                     }
                 }
@@ -38,7 +33,9 @@ struct ShellView: View {
         .background { Ground() }.ignoresSafeArea(edges: .top)
         .background { MainWindowReader { model.native.mainWindow = $0 } }
         .toolbar(removing: .title).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .sheet(item: $model.selected) { task in TaskEditor(model: model, task: task) }
+        .sheet(item: $model.selected) { task in
+            TaskEditor(model: model, task: task).onAppear { model.noteTaskOpened(task) }
+        }
         .sheet(isPresented: $commands) { commandPalette }
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }

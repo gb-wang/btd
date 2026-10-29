@@ -21,6 +21,10 @@ export type BtdTask = {
   notes: string;
   stage: BtdStage;
   importance: 0 | 1 | 2 | 3;
+  /** Derived ranking metadata; never shown as a task rating in the UI. */
+  priorityScore?: number;
+  priorityCalculatedAt?: string | null;
+  lastOpenedAt?: string | null;
   /** A calendar day in the account's timezone, resolved once at capture or edit. */
   due: string | null;
   /** The raw `every:` value (see taskSchedule). */

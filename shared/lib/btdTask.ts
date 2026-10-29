@@ -40,6 +40,9 @@ export const btdTaskSchema = z.object({
   notes: z.string(),
   stage: z.enum(BTD_STAGES),
   importance: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
+  priorityScore: z.number().int().min(0).max(100).optional(),
+  priorityCalculatedAt: isoInstant.nullable().optional(),
+  lastOpenedAt: isoInstant.nullable().optional(),
   /** A calendar day in the account's timezone, resolved once at capture or edit. */
   due: calendarDay.nullable(),
   /** The raw `every:` value (see taskSchedule). */
