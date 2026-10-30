@@ -307,7 +307,7 @@ Native glass, quiet by default.
 - **Board column:** 2% wash at 20px, 6% while targeted; holds 14px glass cards with 12px inset. An empty column shows a dashed 10% outline.
 
 ### Inputs / Fields
-- **Capture box:** 16px glass bar: a dashed backlog ring, the plain field ("Add a task to Backlog"), a ⌘N hint, the prominent send button (disabled when empty).
+- **Capture box:** 16px glass bar with a compact editable line ("Add a task to Backlog"), prominent send action and a quiet stage indicator. Completed date and importance expressions become highlighted inline blocks, each deleted as one unit with Backspace/Delete. Dates use warm urgency ink; importance uses its cool family. Only newly recognized blocks receive brief 180–220ms feedback; reduced motion removes travel. Syntax examples live in on-demand help rather than the empty composer. See [task-capture](CAPTURE.md).
 - **Search:** a 220px, 28px clear-glass capsule that slides into the header.
 
 ### Navigation

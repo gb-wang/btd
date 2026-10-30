@@ -7,8 +7,13 @@ struct CaptureView: View {
     var autofocus = false
     @State private var text = ""
     @State private var selectedTarget: BtdTask?
-    @FocusState private var focused: Bool
-    private var arrow: CaptureArrow? { TaskGrammar.arrow(text).arrow }
+    @State private var focusRequest = 0
+    @State private var showingSyntax = false
+    @State private var editorActions = CaptureEditorActions()
+    private func draftArrow(_ source: String) -> CaptureArrow? {
+        TaskGrammar.arrow(source.components(separatedBy: "\n").first ?? "").arrow
+    }
+    private var arrow: CaptureArrow? { draftArrow(text) }
     private var matches: [BtdTask] {
         guard let arrow else { return [] }
         return Array(model.active.filter { $0.title.localizedCaseInsensitiveContains(arrow.query) }.prefix(6))
@@ -17,8 +22,9 @@ struct CaptureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                TextField("Add a task", text: $text, axis: .vertical).lineLimit(1...4).textFieldStyle(.plain).focused($focused)
-                    .onSubmit(submit).accessibilityIdentifier("captureField")
+                CaptureTokenEditor(text: $text, focusRequest: focusRequest, onSubmit: submit, actions: editorActions)
+                    // Compact and stable; multiline notes scroll inside the editor.
+                    .frame(height: 36)
                 Button(action: submit) { Image(systemName: "arrow.up").frame(width: 22, height: 22) }
                     .buttonStyle(.glassProminent).tint(Linear.indigo).disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("Add task").keyboardShortcut(.return, modifiers: .command)
@@ -40,25 +46,47 @@ struct CaptureView: View {
                 if let preview {
                     StageRing(stage: preview.stage)
                     Text(preview.stage.title)
-                    ImportanceBars(level: preview.importance)
-                    if let due = preview.due { Text(LineTasks.dueLabel(due)).foregroundStyle(Priority.urgency(preview.urgency()) ?? Linear.silver) }
-                    if let rule = preview.repeat { Label(rule, systemImage: "repeat") }
-                    ForEach(preview.tags, id: \.self) { Text("#\($0)") }
-                } else { Text("due:fri  ·  every:1w  ·  !!  ·  #tag") }
+                } else {
+                    StageRing(stage: .backlog)
+                    Text("Backlog")
+                }
                 Spacer()
+                Button { showingSyntax.toggle() } label: {
+                    Image(systemName: "questionmark.circle")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Capture syntax help")
+                .popover(isPresented: $showingSyntax) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Capture syntax").font(Typo.sn(13, .semibold))
+                        Text("Dates: today, tomorrow, next Friday, due:2026-11-06")
+                        Text("Importance: !, !!, !!!")
+                        Text("Stage: #back, #todo, #doing, #done")
+                        Text("Tags: #tag · Repeat: every:1w")
+                        Text("Link a task: Task -> parent or Task <- child")
+                        Text("Space or leave the field to recognize a date or importance. Delete a block to replace it.")
+                        Text("Return to add · Option-Return for a new line")
+                    }
+                    .font(Typo.sn(12)).foregroundStyle(Linear.silver)
+                    .padding(16).frame(width: 350, alignment: .leading)
+                }
                 Text("⌘↵").foregroundStyle(Linear.quiet)
             }.font(Typo.sn(11)).foregroundStyle(Linear.silver)
         }.padding(14).modifier(FloatingGlass(radius: 16))
-        .task { if autofocus { focused = true } }
+        .task { if autofocus { focusRequest += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .btdFocusCapture)) { _ in
             if autofocus {
-                focused = false
-                Task { await Task.yield(); focused = true }
+                focusRequest += 1
             }
         }
-        .onChange(of: text) { old, new in if TaskGrammar.arrow(old).arrow != TaskGrammar.arrow(new).arrow { selectedTarget = nil } }
+        // Identity belongs to the chosen arrow query, not the changing left-hand
+        // title/canonical source (nor literal notes on subsequent lines).
+        .onChange(of: text) { old, new in
+            if draftArrow(old) != draftArrow(new) { selectedTarget = nil }
+        }
     }
     private func submit() {
+        guard editorActions.commit() else { return }
         if model.capture(text, relatedTo: selectedTarget) { text = ""; selectedTarget = nil; onCaptured?() }
     }
 }

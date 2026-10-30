@@ -56,7 +56,7 @@ import XCTest
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.buttons["settings.done"].waitForExistence(timeout: 5))
         app.buttons["nav.dashboard"].click()
-        XCTAssertTrue(app.textFields["captureField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textViews["captureField"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["settings.done"].exists)
     }
 

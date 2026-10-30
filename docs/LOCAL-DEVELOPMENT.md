@@ -238,6 +238,25 @@ The next native build may need to fetch Swift packages again. Run
 `node_modules/`, lockfiles, the tracked Xcode project, `.btd-local/`, private
 `.btd-evidence/`, recordings, databases and installed apps are retained.
 
+## Capture recognition checks
+
+Pinned-time capture grammar regressions run with `bun run test` and
+`swift test --package-path app/BtdKit --filter CaptureRegressionTests`.
+The standalone browser DOM fixture uses an existing Playwright installation:
+
+```sh
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs bun web/src/captureEditor.browser.ts
+```
+
+It starts its own ephemeral loopback fixture, uses synthetic tasks and closes its
+browser/server afterward. It exercises actual contenteditable selection, atomic
+block deletion, undo, clipboard, composition guards and failed-submit retries;
+it does not use the owner's session or production service. Optional
+`CAPTURE_SCREENSHOT=/tmp/btd-capture.png` saves a synthetic fixture screenshot.
+Native XCTest capture cases use the preview's `--demo` mode. Full native keyboard,
+VoiceOver and physical IME acceptance are separate from grammar and build checks.
+See [task-capture](CAPTURE.md) for the editing contract.
+
 ## Project timer
 
 Native Dashboard, sidebar/menu bar and iOS use a task-linked elapsed timer rather

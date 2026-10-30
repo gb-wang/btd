@@ -12,6 +12,17 @@ describe('capture grammar', () => {
     expect(draft.importance).toBe(2);
   });
 
+  test('explicit due:none keeps natural language literal and disables its inference', () => {
+    expect(parseCapture('Review today due:none', anchor)).toMatchObject({
+      title: 'Review today', due: null,
+    });
+  });
+
+  test('natural dates and punctuation match a serialized inline block', () => {
+    expect(parseCapture('Review tomorrow.', anchor)).toEqual(parseCapture('Review due:2026-10-28 .', anchor));
+    expect(parseCapture('Review tomorrow.', anchor).title).toBe('Review.');
+  });
+
   test('a plain line is a backlog task with no extras', () => {
     expect(parseCapture('Buy milk', anchor)).toEqual({
       title: 'Buy milk', stage: 'backlog', importance: 0, due: null, repeat: null, tags: [], arrow: null,

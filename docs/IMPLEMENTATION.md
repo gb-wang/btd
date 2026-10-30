@@ -4,6 +4,31 @@ Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
+## Capture parsing and inline editing, October 30
+
+Mac and browser capture now recognize common English dates before importance is
+stripped, fixing the pinned `Review section 25 !! today` regression. Completed
+date/importance expressions become atomic highlighted inline blocks, with native
+TextKit attachments and browser noneditable spans serializing canonical grammar.
+Empty capture moves syntax examples into on-demand help. Existing arrow identity,
+native notes and browser failed-request retention remain at their existing
+capture boundaries. No server schema, persistence or dependency change is needed.
+
+Synthetic verification includes pinned-time grammar cases, separator deletion and
+adjacent typing, atomic deletion/replacement, undo/redo, clipboard, Unicode caret
+mapping, IME guards and midnight-safe canonical submission. The rerunnable native
+check is `./scripts/test-macos-capture-editor.sh`; the browser fixture command is
+in [local development](LOCAL-DEVELOPMENT.md#capture-recognition-checks).
+
+The Mac preview builds and its synthetic AppKit harness passes. The final full
+native AX capture run did **not** pass: it failed waiting for the capture field
+because the preview exposed no main window; an earlier attempt also reported AX
+helper authorization trouble. Some individual UI cases passed earlier, but those
+do not establish a green full UI suite. Physical IME, VoiceOver, installed-app
+shortcuts and full desktop appearance remain unverified. English recurrence
+parity remains open; explicit `every:` is the shared cross-client contract. No
+production connection, installation or deployment was performed for this work.
+
 ## Project timer follow-up verification, October 30
 
 This follow-up retains the server-authoritative timer and adds acknowledgement

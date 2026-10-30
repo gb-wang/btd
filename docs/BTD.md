@@ -49,8 +49,11 @@ scope are in [implementation evidence](IMPLEMENTATION.md).
 - [x] Native JSON timestamps do not drift across repeated encoding.
 - [x] Server repeat completion creates one successor; native queued successors use
   repeatHandled to avoid duplication. Retry dedupe is tested.
-- [ ] Finish browser/native natural language capture parity. Explicit grammar works;
-  the browser does not yet consume every native plain English scheduling phrase.
+- [x] Common English capture dates on Mac/browser, inline atomic date/importance
+  blocks, quiet empty syntax help and reduced-motion-aware recognition feedback.
+  Synthetic grammar and editing checks do not close full native UI acceptance.
+- [ ] Finish browser/native natural language recurrence parity. Both accept explicit
+  `every:` grammar; English recurrence inference remains broader in the browser.
 
 ## T1: active server
 

@@ -8,6 +8,7 @@
  */
 import type { BtdTask } from '@btd/shared/types';
 import { parseCapture } from '@btd/shared/capture';
+import { createCaptureEditor } from '../captureEditor';
 import { el, figure, mount, panel } from '../dom';
 import type { HealthPart, HealthReport } from '../api';
 import { formatDuration } from '../api';
@@ -111,31 +112,31 @@ function summaryLabel(parts: HealthPart[]): string {
 }
 
 /** The capture box: one line of grammar in, one task out. */
-const captures = new WeakMap<Store, { session: Store['current']['session']; root: HTMLElement }>();
+const captures = new WeakMap<Store, { session: Store['current']['session']; root: HTMLElement; preserveFocus: () => void }>();
 
 export function captureBox(store: Store): HTMLElement {
   const existing = captures.get(store);
-  if (existing?.session === store.current.session) return existing.root;
-  let selected: { id: string; line: string } | null = null;
+  if (existing?.session === store.current.session) {
+    existing.preserveFocus();
+    return existing.root;
+  }
+  let selected: { id: string; arrow: string } | null = null;
   let submitting = false;
-  const input = el('input', {
-    type: 'text',
-    placeholder: 'Add a task to Backlog',
-    'aria-label': 'Add a task',
-    autocomplete: 'off',
-    spellcheck: 'false',
-  }) as HTMLInputElement;
+  const editor = createCaptureEditor(() => onInput(), () => form.requestSubmit());
+  const input = editor.element;
+  const preview = el('div', { class: 'btd-capture-preview', 'aria-live': 'polite' });
 
   const submit = el('button', { class: 'btd-button is-primary', type: 'submit', disabled: true, text: 'Add' }) as HTMLButtonElement;
 
   // The list of existing tasks the arrow may point at.
   const suggestions = el('div', { class: 'btd-suggestions', style: 'display:none' });
 
-
   const onInput = () => {
-    submit.disabled = submitting || !input.value.trim();
-    if (selected?.line !== input.value) selected = null;
-    const arrow = parseCapture(input.value).arrow;
+    const draft = parseCapture(editor.value());
+    submit.disabled = submitting || !draft.title;
+    preview.textContent = STAGE_LABEL[draft.stage];
+    if (selected?.arrow !== JSON.stringify(draft.arrow)) selected = null;
+    const arrow = draft.arrow;
     if (!arrow) {
       suggestions.style.display = 'none';
       return;
@@ -154,26 +155,27 @@ export function captureBox(store: Store): HTMLElement {
       type: 'button',
       text: task.title,
       onclick: () => {
-        input.value = `${input.value.slice(0, input.value.lastIndexOf(arrow.direction === 'subtask-of' ? '->' : '<-')).trim()} ${arrow.direction === 'subtask-of' ? '->' : '<-'} ${task.title}`;
-        selected = { id: task.portableId, line: input.value };
+        editor.setValue(`${editor.value().slice(0, editor.value().lastIndexOf(arrow.direction === 'subtask-of' ? '->' : '<-')).trim()} ${arrow.direction === 'subtask-of' ? '->' : '<-'} ${task.title}`);
+        selected = { id: task.portableId, arrow: JSON.stringify(parseCapture(editor.value()).arrow) };
         onInput();
         suggestions.style.display = 'none';
       },
     })));
     suggestions.style.display = 'flex';
   };
-  input.addEventListener('input', onInput);
 
   const onSubmit = async (event: Event) => {
     event.preventDefault();
-    const line = input.value.trim();
-    if (!line || submitting) return;
+    if (submitting || !editor.commit()) return;
+    const submittedSource = editor.value();
+    const line = submittedSource.trim();
+    if (!line) return;
     const draft = parseCapture(line, new Date());
     if (!draft.title) {
       store.toast('That line has no task in it.', 'error');
       return;
     }
-    const target = selected?.line === input.value ? selected.id : null;
+    const target = selected?.arrow === JSON.stringify(draft.arrow) ? selected.id : null;
     if (draft.arrow && !target) {
       store.toast('Choose an existing task for the arrow first.', 'error');
       return;
@@ -189,8 +191,9 @@ export function captureBox(store: Store): HTMLElement {
       tags: draft.tags,
       ...(target && draft.arrow ? draft.arrow.direction === 'subtask-of' ? { parentIds: [target] } : { childIds: [target] } : {}),
     });
-    if (created) {
-      input.value = '';
+    if (created && editor.value() === submittedSource) {
+      editor.clear();
+      selected = null;
       suggestions.style.display = 'none';
     }
     submitting = false;
@@ -206,22 +209,14 @@ export function captureBox(store: Store): HTMLElement {
   const root = el('div', { class: 'btd-capture-wrap' }, [
     form,
     suggestions,
-    el('div', { class: 'btd-capture-hint' }, [
-      el('span', { text: 'Grammar: ' }),
-      el('code', { text: 'due:fri' }),
-      el('span', { text: ' · ' }),
-      el('code', { text: 'every:3d' }),
-      el('span', { text: ' · ' }),
-      el('code', { text: '!!' }),
-      el('span', { text: ' · ' }),
-      el('code', { text: '#doing' }),
-      el('span', { text: ' · ' }),
-      el('code', { text: '#tag' }),
-      el('span', { text: ' · ' }),
-      el('code', { text: 'new task -> existing task' }),
+    preview,
+    el('details', { class: 'btd-capture-hint' }, [
+      el('summary', { text: 'Syntax help' }),
+      el('div', { text: 'Dates: today, tomorrow, by Friday · Repeat: every 3 days · Importance: ! !! !!! · Stage: #todo #doing · Tags: #tag · Link: new task -> existing task. Delete a highlighted block with Backspace or Delete to replace it.' }),
     ]),
   ]);
-  captures.set(store, { session: store.current.session, root });
+  onInput();
+  captures.set(store, { session: store.current.session, root, preserveFocus: editor.preserveFocus });
   return root;
 }
 

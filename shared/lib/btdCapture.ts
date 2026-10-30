@@ -24,6 +24,8 @@ import {
 } from './lineTasks';
 import { resolveTaskDate } from './lineTasks';
 import { splitCaptureArrow, type CaptureArrow } from './btdArrows';
+import { recognizeCapture } from './captureRecognition';
+export { recognizeCapture, type CaptureRecognition } from './captureRecognition';
 
 export type CaptureDraft = {
   title: string;
@@ -52,7 +54,14 @@ const WIRE_STAGE: Record<TaskStatus, CaptureDraft['stage']> = {
  * calendar day is stored, never the token.
  */
 export function parseCapture(text: string, now = new Date()): CaptureDraft {
-  const { text: withoutArrow, arrow } = splitCaptureArrow(text);
+  // Resolve natural phrases through the same source spans the editor uses.
+  let canonical = text;
+  const recognized = recognizeCapture(text, now);
+  const schedulePunctuation = recognized.some(span => span.kind !== 'importance' && /^[ \t]*[.;:]/.test(text.slice(span.to)));
+  for (const span of [...recognized].reverse()) {
+    canonical = canonical.slice(0, span.from) + span.canonical + canonical.slice(span.to);
+  }
+  const { text: withoutArrow, arrow } = splitCaptureArrow(canonical);
 
   const staged = takeStageTags(withoutArrow);
   const tagged = takeTags(staged.text);
@@ -78,7 +87,8 @@ export function parseCapture(text: string, now = new Date()): CaptureDraft {
     return '';
   });
 
-  const title = withoutMarks.replace(/[ \t]{2,}/g, ' ').trim();
+  const collapsed = withoutMarks.replace(/[ \t]{2,}/g, ' ').trim();
+  const title = schedulePunctuation ? collapsed.replace(/ +([.;:]+)(?=\s|$)/g, '$1') : collapsed;
   const stage = staged.status ? WIRE_STAGE[staged.status] : 'backlog';
 
   return { title, stage, importance, due, repeat, tags: tagged.tags, arrow };

@@ -88,7 +88,10 @@ editor restores it without changing the task content, stage or importance. See
 - **Task grammar** is shared by every client and must stay consistent:
   `due:today|fri|3d|9/27|…`, `every:` repeats, `!` / `!!` / `!!!` importance
   (standing alone or glued to a word), `#back` `#todo` `#doing` `#done` stage
-  tags, `#tag` tags. Editors show the grammar, not the tokens.
+  tags, `#tag` tags. Mac and browser capture recognize common English dates
+  and show completed dates and importance as highlighted inline editing blocks.
+  Backspace/Delete removes a whole block to replace it; empty capture keeps syntax
+  examples in on-demand help. See [task-capture](CAPTURE.md).
 - **Subtasks.** While writing a new task, `A -> B` makes the new task A a
   subtask of existing task B; `C <- D` makes the new task C the parent of
   existing task D. The new task is always on the left. After the arrow,

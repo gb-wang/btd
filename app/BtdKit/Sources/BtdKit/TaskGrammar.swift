@@ -32,8 +32,18 @@ public enum TaskGrammar {
         let parts = raw.components(separatedBy: "\n")
         let first = parts.first ?? ""
         let split = resolveArrow ? arrow(first) : (text: first, arrow: nil)
-        let hasMark = !matches(#"^\s*[-*+]\s*\[([ xX/?]?)\]"#, split.text).isEmpty
-        let source = hasMark ? split.text : "- [?] " + split.text
+        // Recognize before legacy parsing strips importance marks: a number in the
+        // title must never become part of a date, and leading !!today stays usable.
+        var recognized = split.text
+        let recognizedTokens = tokens(in: split.text, at: now)
+        let schedulePunctuation = recognizedTokens.contains { token in
+            token.kind == "due" && !matches(#"^[ \t]*[.;:]"#, (split.text as NSString).substring(from: NSMaxRange(token.range))).isEmpty
+        }
+        for token in recognizedTokens.reversed() where token.kind == "due" {
+            recognized = (recognized as NSString).replacingCharacters(in: token.range, with: " \(token.source) ")
+        }
+        let hasMark = !matches(#"^\s*[-*+]\s*\[([ xX/?]?)\]"#, recognized).isEmpty
+        let source = hasMark ? recognized : "- [?] " + recognized
         var text = source
         var rule: String?
         for match in matches(#"(?:^|\s)every:(\S+)"#, source) {
@@ -50,6 +60,9 @@ public enum TaskGrammar {
         task.tags = Array(Set(matches(#"(?:^|\s)#([^\s#]+)"#, task.title).map { $0[1] })).sorted()
         task.title = task.title.replacingOccurrences(of: #"(?:^|\s)#[^\s#]+"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        if schedulePunctuation {
+            task.title = task.title.replacingOccurrences(of: #" +([.;:]+)(?=\s|$)"#, with: "$1", options: .regularExpression)
+        }
         if task.stage == .done { task.finishedAt = now }
         return TaskCapture(task: try task.validated(), arrow: split.arrow)
     }

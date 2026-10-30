@@ -6,7 +6,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--demo"]
         app.launch()
-        XCTAssertTrue(app.textFields["captureField"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["captureField"].waitForExistence(timeout: 10))
 
         for page in ["dashboard", "tasks", "calendar", "screenTime", "analytics"] {
             for point in [CGVector(dx: 0.11, dy: 0.5), CGVector(dx: 0.94, dy: 0.5)] {
@@ -50,7 +50,7 @@ import XCTest
     private func assertPage(_ page: String, in app: XCUIApplication) {
         let marker: XCUIElement
         switch page {
-        case "dashboard": marker = app.textFields["captureField"]
+        case "dashboard": marker = app.textViews["captureField"]
         case "tasks": marker = app.buttons["Task view.List"]
         case "calendar": marker = app.buttons["Next month"]
         case "screenTime": marker = app.buttons["Range.Day"]
@@ -64,8 +64,8 @@ import XCTest
         let app = XCUIApplication()
         app.launchArguments = ["--demo"]
         app.launch()
-        XCTAssertTrue(app.textFields["captureField"].waitForExistence(timeout: 10))
-        let capture = app.textFields["captureField"]
+        XCTAssertTrue(app.textViews["captureField"].waitForExistence(timeout: 10))
+        let capture = app.textViews["captureField"]
         capture.click(); capture.typeText("Synthetic UI task !! due:today")
         app.buttons["Add task"].click()
         XCTAssertTrue(app.buttons["Synthetic UI task"].waitForExistence(timeout: 5))
