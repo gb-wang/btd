@@ -253,7 +253,10 @@ browser/server afterward. It exercises actual contenteditable selection, atomic
 block deletion, undo, clipboard, composition guards and failed-submit retries;
 it does not use the owner's session or production service. Optional
 `CAPTURE_SCREENSHOT=/tmp/btd-capture.png` saves a synthetic fixture screenshot.
-Native XCTest capture cases use the preview's `--demo` mode. Full native keyboard,
+Run `./scripts/test-macos-capture-editor.sh` for the actual AppKit editor's
+synthetic editing checks; it rebuilds the isolated preview, needs no server or
+Accessibility automation, and installs nothing. Native XCTest capture cases use
+the preview's `--demo` mode. Full native keyboard,
 VoiceOver and physical IME acceptance are separate from grammar and build checks.
 See [task-capture](CAPTURE.md) for the editing contract.
 

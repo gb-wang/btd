@@ -20,7 +20,17 @@ mapping, IME guards and midnight-safe canonical submission. The rerunnable nativ
 check is `./scripts/test-macos-capture-editor.sh`; the browser fixture command is
 in [local development](LOCAL-DEVELOPMENT.md#capture-recognition-checks).
 
-The Mac preview builds and its synthetic AppKit harness passes. The final full
+Final checks: 285 TypeScript tests and typecheck pass; the isolated native
+loopback suite reports 125 tests passing (optional Keychain case skipped).
+The extended Chromium fixture passes, including boundary edits, real double-click
+replacement, failed Enter retry across midnight and newer edits during an in-flight
+capture. An integrated localhost browser check confirms a clean title, changed due
+date and importance 2 reach the real server in one successful capture. The browser
+bundle and Mac preview build; the native harness passes 45 assertions. A 390px
+browser viewport has no horizontal overflow. Safari/Firefox and physical IME
+acceptance are not established by the Chromium fixture.
+
+The final full
 native AX capture run did **not** pass: it failed waiting for the capture field
 because the preview exposed no main window; an earlier attempt also reported AX
 helper authorization trouble. Some individual UI cases passed earlier, but those
