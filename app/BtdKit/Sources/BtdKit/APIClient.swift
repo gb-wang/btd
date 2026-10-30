@@ -320,3 +320,15 @@ nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
     }
     private func check(_ version: Int) throws { if version != 1 { throw BtdError.incompatibleProtocol } }
 }
+
+extension BtdAPIClient: ProjectTimerTransport {
+    public func timerState() async throws -> ProjectTimerState {
+        try await request("btd/timer/state")
+    }
+    public func timerMutation(_ mutation: ProjectTimerMutation) async throws -> ProjectTimerState {
+        try await request("btd/timer/\(mutation.action.rawValue)", body: mutation.body())
+    }
+    public func timerHeartbeat(sessionId: String, deviceId: String) async throws -> ProjectTimerState {
+        try await request("btd/timer/heartbeat", body: ["sessionId": .string(sessionId), "deviceId": .string(deviceId)])
+    }
+}

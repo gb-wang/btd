@@ -37,7 +37,9 @@ enum Page: String, CaseIterable, Identifiable {
     var sync: SyncEngine?
     var screenTime: ScreenTimeModel?
     var words: WordsModel?
-    var clock = PomodoroClock()
+    var projectTimer: ProjectTimerModel?
+    var timerAway: ProjectTimerAwayReview?
+    var timerPresented = false
     var settingsPresented = false
     var pendingCount = 0
     var completionCandidate: BtdTask?
@@ -84,8 +86,10 @@ enum Page: String, CaseIterable, Identifiable {
                 accountName = preferences.string(forKey: "accountName.\(savedSession.key)")
                 try openStore(for: savedSession)
                 recorderKey = savedSession.key
+                let timerDirectory = directory.appendingPathComponent(savedSession.key).appendingPathComponent("project-timer")
+                projectTimer = ProjectTimerModel(directory: timerDirectory, api: nil)
+                timerAway = ProjectTimerAwayReview(directory: timerDirectory)
             }
-            if let saved = preferences.data(forKey: "pomodoro"), let value = try? BtdJSON.decoder().decode(PomodoroClock.self, from: saved) { clock = value; clock.refresh(at: .now) }
             refresh()
             if demo { screenTime = ScreenTimeModel(directory: FileManager.default.temporaryDirectory, api: nil, demo: true) }
             #if DEBUG
@@ -113,9 +117,8 @@ enum Page: String, CaseIterable, Identifiable {
         native.openSettings = { [weak self] in self?.native.openMain?(); self?.settingsPresented = true }
         native.syncNow = { [weak self] in self?.syncNow() }
         native.toggleTimer = { [weak self] in
-            guard let self else { return }
-            if self.clock.completed { self.clock.startNext(at: .now) } else { self.clock.toggle(at: .now) }
-            self.persistClock(); self.tick()
+            self?.native.openMain?()
+            self?.timerPresented = true
         }
         native.createMenuBar()
         timerTask = Task { [weak self] in
@@ -196,6 +199,7 @@ enum Page: String, CaseIterable, Identifiable {
             try Task.checkCancellation()
             guard generation == sessionGeneration else { return }
             try TokenKeychain.save(bearer, for: configuration)
+            projectTimer?.suspend(); projectTimer = nil; timerAway = nil
             sync?.stop(); syncTask?.cancel()
             try openStore(for: configuration)
             accountName = identity.name
@@ -213,6 +217,7 @@ enum Page: String, CaseIterable, Identifiable {
         sessionGeneration += 1
         do {
             if let session { try TokenKeychain.remove(for: session) }
+            projectTimer?.suspend(); projectTimer = nil; timerAway = nil; timerPresented = false
             screenTime?.stop(); screenTime = nil; words = nil
             sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil; accountName = nil; api = nil
             preferences.removeObject(forKey: "session")
@@ -240,6 +245,15 @@ enum Page: String, CaseIterable, Identifiable {
             }
         }
         sync = engine; engine.start()
+        projectTimer?.suspend()
+        let timer = ProjectTimerModel(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"), api: api)
+        timer.onTasksChanged = { [weak self, weak engine] in
+            await engine?.sync()
+            await self?.refreshAfterSync()
+        }
+        projectTimer = timer
+        timerAway = ProjectTimerAwayReview(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"))
+        timer.startPolling()
         installRecorder(api: api)
     }
     private func installRecorder(api: BtdAPIClient?) {
@@ -362,14 +376,17 @@ enum Page: String, CaseIterable, Identifiable {
             try revealAttachment(attachment, data: data)
         } catch { self.error = error.localizedDescription }
     }
-    func persistClock() { if !demo { preferences.set(try? BtdJSON.encoder().encode(clock), forKey: "pomodoro") } }
     func tick() {
         refreshPriority()
-        let wasRunning = clock.running; clock.refresh(at: .now)
-        if wasRunning && !clock.running { persistClock(); notice = "\(clock.phase.rawValue) complete" }
         screenTime?.updateTotal()
         let seconds = Int(screenTime?.todaySeconds ?? 0)
-        native.updateMenuBar(title: clock.running ? clock.display(at: .now) : seconds > 0 ? "\(seconds/3600)h \(seconds%3600/60)m" : "btd", status: syncLabel, running: clock.running)
+        let active = projectTimer?.active
+        if !demo, let timer = projectTimer {
+            let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+            timerAway?.sample(session: active, deviceId: timer.deviceId, idleFor: idle)
+            if timerAway?.candidate != nil { timerPresented = true }
+        }
+        native.updateMenuBar(title: active != nil ? (projectTimer?.display(at: .now) ?? "btd") : (seconds > 0 ? "\(seconds/3600)h \(seconds%3600/60)m" : "btd"), status: syncLabel, running: active != nil)
     }
     func setShortcut(_ choice: Int) { preferences.set(choice, forKey: "captureShortcut"); native.registerShortcut(choice: choice) }
     var shortcut: Int { preferences.integer(forKey: "captureShortcut") }

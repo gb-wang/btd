@@ -19,7 +19,7 @@ struct DashboardView: View {
                     DashboardTasks(model: model, figureFilter: $figureFilter, now: context.date)
                 }
                 VStack(spacing: 18) {
-                    PomodoroView(model: model)
+                    ProjectTimerView(model: model)
                     todayScreenTime
                 }.frame(width: 290)
             }
@@ -81,36 +81,38 @@ struct DashboardView: View {
     }
 }
 
-struct PomodoroView: View {
+struct ProjectTimerView: View {
     @Bindable var model: AppModel
     var compact = false
-    private var buttonTitle: String { model.clock.completed ? "Next session" : model.clock.running ? "Pause" : "Start" }
     var body: some View {
-        VStack(spacing: compact ? 8 : 14) {
-            HStack { Label("Pomodoro", systemImage: "timer").font(Typo.sn(12, .medium)); Spacer(); if compact { Text(model.clock.phase.rawValue).font(Typo.sn(11)).foregroundStyle(Linear.silver) } }
-            if !compact {
-                GlassSwitchBar(title: "Mode",
-                    selection: Binding(get: { model.clock.phase }, set: { model.clock.select($0); model.persistClock() }),
-                    options: PomodoroClock.Phase.allCases.map { GlassSwitchOption(value: $0, label: $0.rawValue) }, expands: true)
-            }
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             HStack {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(model.clock.display(at: context.date)).font(Typo.sn(compact ? 24 : 32, .medium)).monospacedDigit().accessibilityIdentifier("pomodoroTime")
-                }
-                if compact { Spacer() }
-                Button(action: toggle) {
-                    if compact { Image(systemName: model.clock.running ? "pause.fill" : "play.fill") }
-                    else { Text(buttonTitle) }
-                }.buttonStyle(.glassProminent).tint(Linear.indigo).accessibilityLabel("\(buttonTitle) timer")
-                if !compact {
-                    Button { model.clock.reset(); model.persistClock() } label: { Image(systemName: "arrow.counterclockwise") }.buttonStyle(.glass).accessibilityLabel("Reset timer")
-                }
+                Label("Project timer", systemImage: "timer").font(Typo.sn(12, .medium))
+                Spacer()
+                Button { model.timerPresented = true } label: { Image(systemName: "ellipsis") }
+                    .buttonStyle(.plain).accessibilityLabel("Manage project timer")
             }
-            if !compact { Text("\(model.clock.focusSessions) focus sessions completed").font(Typo.sn(11)).foregroundStyle(Linear.silver) }
+            if let active = model.projectTimer?.active {
+                Text(active.taskTitle).font(Typo.sn(12)).lineLimit(compact ? 1 : 2)
+                HStack {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(active.display(at: context.date)).font(Typo.sn(compact ? 24 : 32, .medium)).monospacedDigit()
+                            .accessibilityIdentifier("projectTimer.time")
+                    }
+                    Spacer(minLength: 0)
+                    Button("Open") { model.timerPresented = true }.buttonStyle(.glassProminent).tint(Linear.indigo)
+                }
+                Text(model.projectTimer?.online == true ? "Synced with server" : "Disconnected · end at last contact")
+                    .font(Typo.sn(11)).foregroundStyle(Linear.silver)
+            } else {
+                if !compact { Text("Choose a task or name a new one.").font(Typo.sn(12)).foregroundStyle(Linear.silver) }
+                HStack {
+                    Text("00:00:00").font(Typo.sn(compact ? 24 : 32, .medium)).monospacedDigit()
+                    Spacer(minLength: 0)
+                    Button("Start") { model.timerPresented = true }.buttonStyle(.glassProminent).tint(Linear.indigo)
+                }
+                if !compact { Text("Server required · One timer across devices").font(Typo.sn(11)).foregroundStyle(Linear.silver) }
+            }
         }.padding(16).modifier(FloatingGlass(airy: compact))
-    }
-    private func toggle() {
-        if model.clock.completed { model.clock.startNext(at: .now) } else { model.clock.toggle(at: .now) }
-        model.persistClock()
     }
 }

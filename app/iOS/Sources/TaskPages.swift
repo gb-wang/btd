@@ -6,10 +6,13 @@ struct MobileDashboard: View {
     @Bindable var client: TaskClient
     let open: (BtdTask) -> Void
     let openScreenTime: () -> Void
+    let timer: ProjectTimerModel?
+    let chooseProject: () -> Void
     @State private var reader: ScreenTimeReader
     @State private var expanded = false
-    init(client: TaskClient, open: @escaping (BtdTask) -> Void, openScreenTime: @escaping () -> Void) {
+    init(client: TaskClient, open: @escaping (BtdTask) -> Void, openScreenTime: @escaping () -> Void, timer: ProjectTimerModel?, chooseProject: @escaping () -> Void) {
         self.client = client; self.open = open; self.openScreenTime = openScreenTime
+        self.timer = timer; self.chooseProject = chooseProject
         _reader = State(initialValue: ScreenTimeReader(directory: client.accountDirectory))
     }
     var body: some View {
@@ -31,7 +34,10 @@ struct MobileDashboard: View {
                 }
                 if entries.isEmpty { ContentUnavailableView("No tasks in your feed", systemImage: "checkmark.circle", description: Text("Add a task to get started.")) }
                 if !feed.remaining.isEmpty { Button(expanded ? "Show fewer" : "Show more recommendations") { expanded.toggle() } }
-                Section("Focus") { MobilePomodoro(demo: client.demo) }
+                Section("Project timer") {
+                    if let timer { MobileProjectTimerCard(timer: timer, client: client, chooseTask: chooseProject) }
+                    else { Text("Sign in to use the server project timer.").foregroundStyle(.secondary) }
+                }
                 Section("Today's Mac screen time") {
                     if let summary = reader.day?.summary, summary.total > 0 {
                         Text(ScreenStyle.duration(summary.total)).font(.title2.weight(.semibold))
@@ -125,32 +131,4 @@ struct MobileCalendar: View {
             }
         }
     }
-}
-
-struct MobilePomodoro: View {
-    let demo: Bool
-    @State private var clock = PomodoroClock()
-    @AppStorage("ios.focusMinutes") private var focus = 25
-    @AppStorage("ios.shortBreakMinutes") private var shortBreak = 5
-    @AppStorage("ios.longBreakMinutes") private var longBreak = 15
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            VStack(spacing: 12) {
-                HStack { Label("Pomodoro", systemImage: "timer"); Spacer(); Text(clock.phase.rawValue).foregroundStyle(.secondary) }.font(.subheadline)
-                HStack {
-                    Text(clock.display(at: context.date)).font(.largeTitle.monospacedDigit()).accessibilityIdentifier("pomodoro.time")
-                    Spacer()
-                    Button(clock.completed ? "Next session" : clock.running ? "Pause" : "Start") {
-                        if clock.completed { clock.startNext(at: .now) } else { clock.toggle(at: .now) }; persist()
-                    }.buttonStyle(.borderedProminent)
-                    Button { clock.reset(); persist() } label: { Image(systemName: "arrow.counterclockwise") }.buttonStyle(.bordered).accessibilityLabel("Reset timer")
-                }
-            }.onChange(of: context.date) { _, now in clock.refresh(at: now); if clock.completed { persist() } }
-        }.onAppear {
-            if !demo, let data = UserDefaults.standard.data(forKey: "ios.pomodoro"), let value = try? BtdJSON.decoder().decode(PomodoroClock.self, from: data) { clock = value; clock.refresh(at: .now) }
-            else { clock.configure(focus: focus, shortBreak: shortBreak, longBreak: longBreak) }
-        }
-        .onChange(of: [focus, shortBreak, longBreak]) { _, _ in clock.configure(focus: focus, shortBreak: shortBreak, longBreak: longBreak); persist() }
-    }
-    private func persist() { if !demo { UserDefaults.standard.set(try? BtdJSON.encoder().encode(clock), forKey: "ios.pomodoro") } }
 }

@@ -4,6 +4,7 @@ import BtdKit
 
 struct MobileSettings: View {
     @Bindable var client: TaskClient
+    var timer: ProjectTimerModel? = nil
     @State private var server = "https://btd.gbwang.me"
     @State private var username = ""
     @State private var password = ""
@@ -12,9 +13,6 @@ struct MobileSettings: View {
     @State private var switching = false
     @State private var tokens: [BtdTokenInfo] = []
     @State private var issued: String?
-    @AppStorage("ios.focusMinutes") private var focus = 25
-    @AppStorage("ios.shortBreakMinutes") private var shortBreak = 5
-    @AppStorage("ios.longBreakMinutes") private var longBreak = 15
     var body: some View {
         List {
             Section {
@@ -49,11 +47,14 @@ struct MobileSettings: View {
                     LabeledContent("Queued changes", value: "\(client.pendingCount)")
                     Button("Sync now") { Task { await client.syncNow() } }.disabled(client.demo || client.sync == nil)
                 }
-                Section("Pomodoro") {
-                    Stepper("Focus: \(focus) min", value: $focus, in: 1...120)
-                    Stepper("Short break: \(shortBreak) min", value: $shortBreak, in: 1...60)
-                    Stepper("Long break: \(longBreak) min", value: $longBreak, in: 1...90)
-                    Text("A long break follows every fourth focus session.").font(.caption).foregroundStyle(.secondary)
+                Section("Project timer") {
+                    Text("One server-owned timer is shared across your devices, including while paused. Starting, pausing, stopping and editing sessions require a connection; timer changes are never queued offline.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("This app sends heartbeats only while active. Leaving the app or disconnecting stops work at the last confirmed heartbeat after the server lease expires. Reconnect to review the end time or explicitly continue; time away is not filled in automatically.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if timer != nil { NavigationLink(value: MobileTimerDestination.sessions) { Label("Work sessions", systemImage: "clock.arrow.circlepath") } }
+                    Text("Work sessions are separate from Mac screen activity. General task edits still use the existing offline sync queue.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if client.api != nil {
                     Section("Security & API") {

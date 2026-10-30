@@ -14,9 +14,6 @@ struct SettingsView: View {
     @State private var signingIn = false
     @State private var launchAtLogin = false
     @State private var shortcut = 0
-    @State private var focus = 25
-    @State private var shortBreak = 5
-    @State private var longBreak = 15
     @State private var tokens: [BtdTokenInfo] = []
     @State private var issuedToken: String?
     var body: some View {
@@ -39,7 +36,7 @@ struct SettingsView: View {
                     switch category {
                     case .account: account
                     case .general: captureAndStartup
-                    case .focus: pomodoro
+                    case .focus: projectTimer
                     case .screenTime:
                         if let screen = model.screenTime { screenTime(screen) }
                         else { Text("Sign in to configure recording for this Mac.") }
@@ -287,35 +284,16 @@ struct SettingsView: View {
         }
     }
 
-    private var pomodoro: some View {
-        FloatingPanel(title: "Pomodoro") {
-            VStack(spacing: 0) {
-                GlassRow(label: "Focus") {
-                    Stepper("Focus minutes", value: $focus, in: 1...120).labelsHidden()
-                    Text("\(focus) min").foregroundStyle(Linear.silver).frame(width: 54, alignment: .leading)
-                }
-                GlassHairline()
-                GlassRow(label: "Short break") {
-                    Stepper("Short break minutes", value: $shortBreak, in: 1...60).labelsHidden()
-                    Text("\(shortBreak) min").foregroundStyle(Linear.silver).frame(width: 54, alignment: .leading)
-                }
-                GlassHairline()
-                GlassRow(label: "Long break") {
-                    Stepper("Long break minutes", value: $longBreak, in: 1...90).labelsHidden()
-                    Text("\(longBreak) min").foregroundStyle(Linear.silver).frame(width: 54, alignment: .leading)
-                }
-                GlassHairline()
-                GlassRow(label: "Apply") {
-                    Button("Apply and reset timer") {
-                        model.clock.configure(focus: focus, shortBreak: shortBreak, longBreak: longBreak)
-                        model.persistClock()
-                    }
-                    .buttonStyle(.glass).tint(.clear)
-                }
-                GlassHairline()
-                GlassNote("A long break follows every fourth focus session.")
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-            }
+    private var projectTimer: some View {
+        FloatingPanel(title: "Project timer") {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Your task is the project. Start an existing task or name a new one; timing sets it to Doing.")
+                Text("The server keeps one timer across your devices. If this device disconnects, the session ends at its last confirmed connection. You can correct the end when you return.")
+                    .foregroundStyle(Linear.silver)
+                Text("Task time and recorded screen activity are separate totals. Pauses are not counted.")
+                    .foregroundStyle(Linear.silver)
+                Button("Open timer and sessions") { model.timerPresented = true }.buttonStyle(.glassProminent)
+            }.padding(16)
         }
     }
 
@@ -358,7 +336,7 @@ struct SettingsView: View {
 }
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", general = "General", focus = "Pomodoro", screenTime = "Screen time", sync = "Sync", security = "Security & API", about = "About"
+    case account = "Account", general = "General", focus = "Project timer", screenTime = "Screen time", sync = "Sync", security = "Security & API", about = "About"
     var id: String { String(describing: self) }
     var symbol: String {
         switch self {
@@ -370,7 +348,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .account: "Your identity, server and sign in status."
         case .general: "Capture shortcuts and how btd starts."
-        case .focus: "Set a rhythm for focus and breaks."
+        case .focus: "Track intentional work against your tasks."
         case .screenTime: "Recording and privacy on this Mac."
         case .sync: "Background sync and changes waiting to upload."
         case .security: "Manage access tokens for your devices."

@@ -8,11 +8,27 @@ struct MobileShell: View {
     @State private var capture = false
     @State private var settings = false
     @State private var tab = "dashboard"
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var timer: ProjectTimerModel?
+    @State private var timerScope = ""
+    @State private var timerRoute: MobileTimerRoute?
+    @State private var shownRecovery = ""
+
+    // The timer is owned here, never by a Dashboard redraw. Replacing the API or account
+    // invalidates its immutable transport and all old in-flight replies before reuse.
+    private var connectionKey: String {
+        "\(client.session?.key ?? (client.demo ? "demo" : "signedout"))|\(client.api.map { String(describing: ObjectIdentifier($0)) } ?? "offline")"
+    }
+    private var scopedTimer: ProjectTimerModel? { timerScope == connectionKey ? timer : nil }
+    private var recoveryKey: String {
+        guard let recovery = scopedTimer?.recoverySession else { return "" }
+        return "\(recovery.id)|\(recovery.status.rawValue)"
+    }
     var body: some View {
         Group {
             if client.connected {
                 TabView(selection: $tab) {
-                    Tab("Dashboard", systemImage: "square.grid.2x2", value: "dashboard") { navigation("Dashboard") { MobileDashboard(client: client, open: open, openScreenTime: { tab = "screen" }) } }
+                    Tab("Dashboard", systemImage: "square.grid.2x2", value: "dashboard") { navigation("Dashboard") { MobileDashboard(client: client, open: open, openScreenTime: { tab = "screen" }, timer: scopedTimer, chooseProject: { timerRoute = .choose }) } }
                     Tab("Tasks", systemImage: "checklist", value: "tasks") { navigation("Tasks") { MobileTasks(client: client, open: open) } }
                     Tab("Calendar", systemImage: "calendar", value: "calendar") { navigation("Calendar") { MobileCalendar(client: client, open: open) } }
                     Tab("Screen time", systemImage: "chart.bar.xaxis", value: "screen") { navigation("Screen time") { MobileScreenTime(client: client).id(client.session?.key ?? "demo") } }
@@ -26,21 +42,72 @@ struct MobileShell: View {
             }
         }
         .sheet(isPresented: $capture) { MobileCapture(client: client) }
-        .sheet(isPresented: $settings) { NavigationStack { MobileSettings(client: client).navigationTitle("Settings").toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } } } }
+        .sheet(isPresented: $settings) {
+            NavigationStack {
+                MobileSettings(client: client, timer: scopedTimer).navigationTitle("Settings")
+                    .navigationDestination(for: MobileTimerDestination.self) { _ in sessionsPage }
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
+            }
+        }
+        .sheet(item: $timerRoute, onDismiss: timerSheetDismissed) { route in
+            if let timer = scopedTimer { MobileProjectTimerFlow(client: client, timer: timer, route: route) }
+        }
         .sheet(item: $selected) { task in MobileTaskEditor(client: client, task: task) }
         .alert("btd", isPresented: Binding(get: { client.error != nil }, set: { if !$0 { client.error = nil } })) {
             Button("OK") { client.error = nil }
         } message: { Text(client.error ?? "") }
-        .confirmationDialog("Finish this task and its open subtasks?", isPresented: Binding(get: { client.completionCandidate != nil }, set: { if !$0 { client.completionCandidate = nil } }), titleVisibility: .visible) {
+        .confirmationDialog("Finish this task and its open subtasks?", isPresented: Binding(get: { client.completionCandidate != nil && timerRoute == nil }, set: { if !$0 && timerRoute == nil { client.completionCandidate = nil } }), titleVisibility: .visible) {
             Button("Finish all") { client.finishParent(children: true) }
             Button("Finish parent only") { client.finishParent(children: false) }
             Button("Cancel", role: .cancel) { client.completionCandidate = nil }
         }
+        .task(id: connectionKey) { configureTimer() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { scopedTimer?.startPolling(); presentTimerNotice() }
+            else { timer?.suspend() }
+        }
+        .onDisappear { timer?.suspend() }
+        .onChange(of: scopedTimer?.online) { _, _ in presentTimerNotice() }
+        .onChange(of: scopedTimer?.completionSession?.id) { _, _ in presentTimerNotice() }
+        .onChange(of: recoveryKey) { _, _ in presentTimerNotice() }
+        .onChange(of: capture) { _, showing in if !showing { presentTimerNotice() } }
+        .onChange(of: settings) { _, showing in if !showing { presentTimerNotice() } }
+        .onChange(of: selected?.id) { _, id in if id == nil { presentTimerNotice() } }
+        .onChange(of: client.completionCandidate?.id) { _, id in if id == nil { presentTimerNotice() } }
+    }
+    private func configureTimer() {
+        timer?.suspend(); timer = nil; timerRoute = nil; shownRecovery = ""
+        // Dismiss account-specific editors as well as cached timer content on account changes.
+        selected = nil
+        guard client.connected else { timerScope = ""; return }
+        let value = ProjectTimerModel(directory: client.accountDirectory, api: client.api)
+        value.onTasksChanged = { [weak client] in await client?.syncNow() }
+        timerScope = connectionKey; timer = value
+        if scenePhase == .active { value.startPolling() }
+    }
+    private func presentTimerNotice() {
+        guard scenePhase == .active, !capture, !settings, selected == nil,
+              client.completionCandidate == nil, timerRoute == nil,
+              let timer = scopedTimer, timer.online else { return }
+        if let completion = timer.completionSession { timerRoute = .completion(completion) }
+        else if let recovery = timer.recoverySession, recoveryKey != shownRecovery {
+            shownRecovery = recoveryKey; timerRoute = .recovery(recovery)
+        }
+    }
+    private func timerSheetDismissed() {
+        scopedTimer?.clearCompletion()
+        scopedTimer?.clearRecovery()
+        presentTimerNotice()
+    }
+    @ViewBuilder private var sessionsPage: some View {
+        if let timer = scopedTimer { MobileProjectSessions(client: client, timer: timer) }
+        else { ContentUnavailableView("Sign in to view work sessions", systemImage: "timer") }
     }
     private func open(_ task: BtdTask) { client.open(task); selected = client.tasks.first { $0.id == task.id } ?? task }
     private func navigation<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         NavigationStack {
             content().navigationTitle(title)
+                .navigationDestination(for: MobileTimerDestination.self) { _ in sessionsPage }
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { settings = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Settings")

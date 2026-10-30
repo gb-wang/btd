@@ -5,6 +5,7 @@ import { btdTaskSchema, linkWouldCycle, shouldAutoArchive, shouldPurge, withStag
 import { advanceRepeat, formatRepeat, parseRepeat } from '@btd/shared/schedule';
 import { createInput, updateInput, taskInput, linkInput, eventSchema, historySchema, HttpError } from './contract';
 import { z } from 'zod';
+import { TaskTimerDatabase } from './timer';
 
 export const TOKEN_SCOPES = ['tasks:read','tasks:write','files:read','files:write','analytics:read','settings:read','settings:write','screentime:read','screentime:write'] as const;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -17,6 +18,7 @@ const readTask = (snapshot: string): BtdTask => {
 export class TaskDatabase {
   readonly db: Database;
   readonly epoch: string;
+  readonly timer: TaskTimerDatabase;
   readonly listeners = new Map<number, Set<() => void>>();
   constructor(path = ':memory:', readonly now: () => Date = () => new Date()) {
     this.db = new Database(path, { create: true, strict: true });
@@ -39,6 +41,7 @@ export class TaskDatabase {
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS files_operation ON files(account,operation)');
     this.db.query('INSERT OR IGNORE INTO meta VALUES (?,?)').run('epoch', crypto.randomUUID());
     this.epoch = (this.db.query('SELECT value FROM meta WHERE key=?').get('epoch') as { value: string }).value;
+    this.timer = new TaskTimerDatabase(this);
   }
   close() { this.db.close(); }
   async addAccount(name: string, password: string): Promise<number> {
@@ -115,6 +118,7 @@ export class TaskDatabase {
     task = btdTaskSchema.parse({ ...task, revision: seq });
     this.db.query('UPDATE tasks SET snapshot=? WHERE account=? AND portable=?').run(JSON.stringify(task), account, task.portableId);
     this.db.query('UPDATE changes SET snapshot=? WHERE seq=?').run(JSON.stringify(task), seq);
+    this.timer.observeTask(account, task);
     return task;
   }
   private log(account: number, task: BtdTask, before?: BtdTask, events = true) {
@@ -246,6 +250,7 @@ export class TaskDatabase {
             this.db.query('INSERT INTO changes(account,taskId,portable,snapshot) VALUES (?,?,?,NULL)').run(account, task.id, task.portableId);
             this.db.query('INSERT OR IGNORE INTO tombstones VALUES (?,?)').run(account, task.portableId);
             this.db.query('DELETE FROM tasks WHERE account=? AND portable=?').run(account, task.portableId);
+            this.timer.sweep(account);
             this.db.query('DELETE FROM audit WHERE account=? AND task=?').run(account, task.portableId);
             purged++; changed = true;
           } else if (shouldAutoArchive(task, this.now())) {

@@ -38,6 +38,7 @@ struct ShellView: View {
             TaskEditor(model: model, task: task).onAppear { model.noteTaskOpened(task) }
         }
         .sheet(isPresented: $commands) { commandPalette }
+        .sheet(isPresented: $model.timerPresented) { ProjectTimerSheet(model: model) }
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -54,6 +55,9 @@ struct ShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
+        .onChange(of: model.projectTimer?.recoverySession?.id) { _, value in
+            if value != nil { model.timerPresented = true }
+        }
         .onChange(of: model.settingsPresented) { _, presented in
             if presented { searchFocused = false }
         }
@@ -111,7 +115,7 @@ struct ShellView: View {
                 }
             }
             Spacer(minLength: 12)
-            PomodoroView(model: model, compact: true)
+            ProjectTimerView(model: model, compact: true)
             HStack { Circle().fill(model.sync?.state == .synced ? .green : Linear.quiet).frame(width: 5, height: 5); Text(model.syncLabel).lineLimit(2) }
                 .font(Typo.sn(11)).foregroundStyle(Linear.silver).padding(.horizontal, 6)
             if model.pendingCount > 0 { Text("\(model.pendingCount) queued").font(Typo.sn(11)).foregroundStyle(Linear.silver) }

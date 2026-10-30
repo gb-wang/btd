@@ -114,7 +114,16 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json(store.changes(owner, input.cursor, input.limit));
       }
       if (path === '/api/v1/btd/task' && request.method === 'GET') return json({ protocol: 1, task: store.task(owner, z.string().uuid().parse(url.searchParams.get('portableId'))) });
+      if (path === '/api/v1/btd/timer/state' && request.method === 'GET') return json(store.timer.state(owner));
       if (request.method === 'POST') {
+        if (path === '/api/v1/btd/timer/start') return json(store.timer.start(owner, await body(request)));
+        if (path === '/api/v1/btd/timer/heartbeat') return json(store.timer.heartbeat(owner, await body(request)));
+        for (const action of ['pause', 'resume', 'stop'] as const) {
+          if (path === '/api/v1/btd/timer/' + action) return json(store.timer.action(owner, action, await body(request)));
+        }
+        if (path === '/api/v1/btd/timer/edit') return json(store.timer.edit(owner, await body(request)));
+        if (path === '/api/v1/btd/timer/split') return json(store.timer.split(owner, await body(request)));
+        if (path === '/api/v1/btd/timer/delete') return json(store.timer.delete(owner, await body(request)));
         if (path === '/api/v1/btd/task/create') return json(store.create(owner, await body(request)));
         if (path === '/api/v1/btd/task/update') return json(store.update(owner, await body(request)));
         if (path === '/api/v1/btd/task/delete') return json(store.remove(owner, await body(request)));

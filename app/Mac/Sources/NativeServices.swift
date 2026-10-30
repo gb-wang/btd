@@ -34,14 +34,14 @@ import ServiceManagement
         toggle.keyEquivalent = "q"; toggle.keyEquivalentModifierMask = .control
         _ = item("Add a task", #selector(captureFromMenu))
         menu.addItem(.separator()); syncInfo = item("Ready", nil)
-        _ = item("Sync now", #selector(syncFromMenu)); timerItem = item("Start timer", #selector(timerFromMenu))
+        _ = item("Sync now", #selector(syncFromMenu)); timerItem = item("Project timer…", #selector(timerFromMenu))
         _ = item("Settings…", #selector(settingsFromMenu)); menu.addItem(.separator())
         _ = item("Quit btd", #selector(quitFromMenu))
         status.menu = menu; statusItem = status
     }
     func updateMenuBar(title: String, status: String, running: Bool) {
         if statusItem?.button?.title != title { statusItem?.button?.title = title }
-        syncInfo?.title = status; timerItem?.title = running ? "Pause timer" : "Start timer"
+        syncInfo?.title = status; timerItem?.title = running ? "Manage running project timer…" : "Project timer…"
     }
     @objc private func showMain() { openMain?() }
     private var resolvedMainWindow: NSWindow? {

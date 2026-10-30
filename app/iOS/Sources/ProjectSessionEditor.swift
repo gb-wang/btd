@@ -1,0 +1,120 @@
+import SwiftUI
+import BtdKit
+
+/// Editing work intervals never alters the raw Mac activity recording.
+struct MobileProjectSessionEditor: View {
+    @Bindable var client: TaskClient
+    @Bindable var timer: ProjectTimerModel
+    let session: ProjectTimerSession
+    var embedded = false
+    let saved: () -> Void
+    @State private var taskId: String
+    @State private var intervals: [WorkInterval]
+    @State private var splitAt: Date
+    @State private var confirmDelete = false
+    @State private var working = false
+
+    private struct WorkInterval: Identifiable {
+        let id = UUID()
+        var start: Date
+        var end: Date
+    }
+
+    init(client: TaskClient, timer: ProjectTimerModel, session: ProjectTimerSession, embedded: Bool = false, saved: @escaping () -> Void) {
+        self.client = client; self.timer = timer; self.session = session; self.embedded = embedded; self.saved = saved
+        _taskId = State(initialValue: session.taskId)
+        _intervals = State(initialValue: session.segments.map { WorkInterval(start: $0.start, end: $0.end ?? session.endedAt ?? session.lastHeartbeatAt) })
+        _splitAt = State(initialValue: session.startedAt.addingTimeInterval((session.endedAt ?? session.lastHeartbeatAt).timeIntervalSince(session.startedAt) / 2))
+    }
+
+    private var canChange: Bool { timer.online && !timer.busy && !timer.hasPendingMutation && !working && session.status == .stopped }
+    private var valid: Bool {
+        guard !intervals.isEmpty else { return false }
+        let ordered = intervals.sorted { $0.start < $1.start }
+        for (index, interval) in ordered.enumerated() {
+            if interval.end <= interval.start || interval.end > Date.now { return false }
+            if index > 0 && interval.start < ordered[index - 1].end { return false }
+        }
+        return true
+    }
+    private var splitValid: Bool {
+        intervals.contains { splitAt > $0.start && splitAt < $0.end }
+    }
+
+    var body: some View {
+        Group {
+            Section("Project") {
+                Picker("Task", selection: $taskId) {
+                    if !client.tasks.contains(where: { $0.id == session.taskId && $0.deletedAt == nil }) {
+                        Text("\(session.taskTitle) (removed task)").tag(session.taskId)
+                    }
+                    ForEach(client.tasks.filter { $0.deletedAt == nil }) { task in Text(task.title).tag(task.id) }
+                }.disabled(!canChange)
+                LabeledContent("Status", value: session.status.rawValue.capitalized)
+                if session.status != .stopped { Text("Stop the timer before editing this session.").font(.caption).foregroundStyle(.secondary) }
+                if !timer.online { Text("Offline · sessions are view only. Reconnect to save changes.").font(.caption).foregroundStyle(.secondary) }
+            }
+            Section {
+                ForEach($intervals) { $interval in
+                    VStack(alignment: .leading, spacing: 8) {
+                        DatePicker("Start", selection: $interval.start, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                        DatePicker("End", selection: $interval.end, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                        Button("Remove interval", role: .destructive) { intervals.removeAll { $0.id == interval.id } }
+                    }.disabled(!canChange)
+                }
+                Button("Add work interval") {
+                    let start = intervals.map(\.end).max() ?? session.startedAt
+                    intervals.append(WorkInterval(start: start, end: max(start, .now)))
+                }.disabled(!canChange)
+            } header: { Text("Work intervals") } footer: {
+                Text("Edit the first start and final end to correct the session bounds. Gaps between intervals are excluded breaks. Intervals must be positive, nonoverlapping and not in the future. Screen activity is unchanged.")
+            }
+            if timer.hasPendingMutation {
+                Section("Unconfirmed request") {
+                    Text("Retry the last timer change to confirm its saved result before editing again.").font(.caption).foregroundStyle(.secondary)
+                    Button("Retry last timer change") {
+                        Task { if await timer.retryPendingMutation() { saved() } }
+                    }.disabled(!timer.online || timer.busy || working)
+                }
+            }
+            Section {
+                Button("Save changes") {
+                    Task {
+                        working = true
+                        let segments = intervals.sorted { $0.start < $1.start }.map { ProjectTimerSegment(start: $0.start, end: $0.end) }
+                        let success = await timer.edit(session: session, taskId: taskId == session.taskId ? nil : taskId, segments: segments)
+                        working = false
+                        if success { saved() }
+                    }
+                }.disabled(!canChange || !valid)
+                if !valid { Text("Check interval order and end times before saving.").font(.caption).foregroundStyle(.secondary) }
+            }
+            if !embedded {
+                Section {
+                    DatePicker("Split at", selection: $splitAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                    Button("Split saved session") {
+                        Task {
+                            working = true
+                            let success = await timer.split(session: session, at: splitAt)
+                            working = false
+                            if success { saved() }
+                        }
+                    }.disabled(!canChange || !splitValid)
+                } header: { Text("Split") } footer: { Text("Splits the saved session into two sessions at a point inside a work interval. Save any interval edits before splitting.") }
+                Section {
+                    Button("Delete session", role: .destructive) { confirmDelete = true }.disabled(!canChange)
+                        .confirmationDialog("Delete this work session?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("Delete session", role: .destructive) {
+                                Task {
+                                    working = true
+                                    let success = await timer.delete(session: session)
+                                    working = false
+                                    if success { saved() }
+                                }
+                            }
+                        } message: { Text("This does not delete the task or its screen activity.") }
+                }
+            }
+        }
+    }
+}
