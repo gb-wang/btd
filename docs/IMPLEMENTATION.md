@@ -4,6 +4,32 @@ Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
+## Project timer follow-up verification, October 30
+
+This follow-up retains the server-authoritative timer and adds acknowledgement
+barriers before starting/switching tasks, explicit re-resolution after parent
+completion, paginated session history with affected-record replay, and Mac
+away-interval subtraction without editing raw screen activity. The general task
+outbox remains compatibility behavior, not a claim that all offline writes have
+been removed. Broader Timing parity is not an implementation claim here.
+
+Current synthetic checks: 277 TypeScript tests and typecheck pass. The isolated
+native loopback suite reports 117 tests across 18 suites passing, with the opt-in
+host Keychain case skipped. Final Mac preview and iOS simulator builds pass, as
+do the preview executable's function smoke checks. In this follow-up the targeted
+Mac timer UI regression was attempted twice and failed because the preview
+exposed no application window; the earlier release receipt below is historical,
+not evidence that this current UI run passed. Live disconnect/idle/sleep/lock and
+physical-device acceptance remain open. This follow-up did not install, connect
+to production or deploy.
+
+Evidence: `/tmp/btd-project-timer-final-tests.log`,
+`/tmp/btd-project-timer-final-typecheck.log`,
+`/tmp/btd-project-timer-final-native.log`,
+`/tmp/btd-project-timer-final-macos.log`,
+`/tmp/btd-project-timer-final-ios.log`, and
+`/tmp/btd-project-timer-ui-retry.xcresult` (failed).
+
 ## v0.3.0 server-authoritative project timer, October 29
 
 The task-linked elapsed project timer replaces Pomodoro on Dashboard, sidebar,

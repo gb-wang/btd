@@ -20,6 +20,27 @@ archive has been removed; source provenance remains in [REFERENCE.md](REFERENCE.
 Current evidence: [macOS functionality](MACOS-VALIDATION.md).
 Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 
+## Project timer follow-up (October 30)
+
+- [x] Server-authoritative task sessions, single running/paused lease, heartbeat
+  expiry at last confirmed contact, online-only commands and explicit recovery.
+- [x] Native project timer controls replace active Pomodoro controls. Task capture,
+  Doing/reopen, saved-stop completion, pause/resume, correction, reassignment,
+  split/delete and old-history browsing are connected to the server.
+- [x] Synthetic verification: 277 TypeScript tests, typecheck, native loopback suite
+  (117 tests; optional host Keychain case skipped), final Mac/iOS builds and
+  native executable function checks pass.
+- [ ] Current targeted Mac timer UI acceptance: both follow-up attempts exposed no
+  application window and failed. Earlier release UI evidence is separate.
+- [ ] Live cross-device disconnect, idle/lock/sleep and physical iPhone acceptance.
+- [ ] General task writes still retain their compatibility outbox; the new timer
+  is server-authoritative, but this does not remove offline task edits globally.
+- [ ] Broader Timing personal parity: activity-tree redesign, rules, integrations,
+  mobile imports, additional AI and exports are not implemented by this timer work.
+
+Authoritative behavior: [project-timer](PROJECT-TIMER.md). Current receipts and
+scope are in [implementation evidence](IMPLEMENTATION.md).
+
 ## T0: shared contract
 
 - [x] Task schema, stages, lifecycle helpers, arrows, cycle rules, classifier and fixtures.
