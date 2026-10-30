@@ -5,6 +5,13 @@ import { takeTags } from './lineTasks';
 const anchor = new Date('2026-10-27T12:00:00');
 
 describe('capture grammar', () => {
+  test('plain date and importance leave the title', () => {
+    const draft = parseCapture('Review section 25 !! today', anchor);
+    expect(draft.title).toBe('Review section 25');
+    expect(draft.due).toBe('2026-10-27');
+    expect(draft.importance).toBe(2);
+  });
+
   test('a plain line is a backlog task with no extras', () => {
     expect(parseCapture('Buy milk', anchor)).toEqual({
       title: 'Buy milk', stage: 'backlog', importance: 0, due: null, repeat: null, tags: [], arrow: null,
