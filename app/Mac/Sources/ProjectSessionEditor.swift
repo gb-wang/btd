@@ -49,7 +49,7 @@ struct ProjectSessionEditor: View {
                 Spacer()
                 Button("Save") {
                     Task {
-                        if await timer.edit(session: session, taskId: taskId, segments: segments) {
+                        if await timer.edit(session: session, taskId: taskId == session.taskId ? nil : taskId, segments: segments) {
                             if timer.recoverySession?.id == session.id { timer.clearRecovery() }
                             dismiss()
                         }

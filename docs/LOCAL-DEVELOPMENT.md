@@ -238,6 +238,36 @@ The next native build may need to fetch Swift packages again. Run
 `node_modules/`, lockfiles, the tracked Xcode project, `.btd-local/`, private
 `.btd-evidence/`, recordings, databases and installed apps are retained.
 
+## Project timer
+
+Native Dashboard, sidebar/menu bar and iOS use a task-linked elapsed timer rather
+than Pomodoro. The server version must support `/api/v1/btd/timer/*` before these
+controls can run; an older server produces an explicit connection/API error.
+Building this change does not deploy that server or update an installed app.
+
+Start requires a selected task or an explicit new task through the shared capture
+grammar. The server moves it to Doing and enforces one running/paused session per
+account. Native controls wait for pending task writes before starting a selected
+task, and recheck its stage after a parent completion may have finished it.
+Heartbeat expiry ends at last confirmed contact. Reconnect/restart offers review,
+not automatic resumption; stopped sessions can have their end corrected.
+
+Session history has keyset pagination and account-scoped single-record lookup;
+older records are not limited by the latest-200 polling window. Work intervals
+can be corrected, reassigned, split or deleted without changing raw recordings.
+All timer changes require both task read/write scopes and server acknowledgement;
+cached sessions are read-only offline. Existing general task editing still has
+its durable compatibility outbox and is not globally converted by this change.
+The authoritative contract is [project-timer](PROJECT-TIMER.md).
+
+`bun run test:local` runs native timer HTTP tests against its own temporary
+loopback server, including lost replies, long history and corrections. Server
+expiry/restart and account/device scope tests are synthetic. Mac and iOS builds
+are compilation evidence, not real-device sleep/lock/network acceptance. The
+new targeted `ProjectTimerInteractionTests` currently fails because the host
+exposes no application window for the synthetic preview; it is not a passing UI
+acceptance check.
+
 ## Native screen time inspection
 
 The native page renders category totals and stacked hour/day bars using Swift

@@ -12,6 +12,7 @@ struct ProjectTimerSheet: View {
     @State private var finishChildren: BtdTask?
     @State private var editing: ProjectTimerSession?
     @State private var transitioning = false
+    @State private var excludedCompletion: ProjectTimerSession?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -72,7 +73,7 @@ struct ProjectTimerSheet: View {
                     }.buttonStyle(.glass)
                 }
             }.padding(16).modifier(Surface())
-        } else if let stopped = timer.completionSession {
+        } else if let stopped = timer.completionSession ?? excludedCompletion {
             completion(stopped, timer: timer)
         } else if let recovery = timer.recoverySession {
             recoveryContent(recovery, timer: timer)
@@ -146,10 +147,11 @@ struct ProjectTimerSheet: View {
     }
 
     private func completion(_ session: ProjectTimerSession, timer: ProjectTimerModel) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let saved = timer.allSessions.first(where: { $0.id == session.id }) ?? session
+        return VStack(alignment: .leading, spacing: 16) {
             Text("Is this task done?").font(Typo.sn(18, .semibold))
             Text(session.taskTitle)
-            Text("\(session.display()) saved · Timer stopped").foregroundStyle(Linear.silver)
+            Text("\(saved.display()) saved · Timer stopped").foregroundStyle(Linear.silver)
             HStack {
                 Button("Not yet") { resolveCompletion() }.buttonStyle(.glass)
                 Button("Done") {
@@ -280,6 +282,10 @@ struct ProjectTimerSheet: View {
         if adjusted.isEmpty { saved = await timer.delete(session: stopped) }
         else { saved = await timer.edit(session: stopped, segments: adjusted) }
         if saved {
+            if adjusted.isEmpty {
+                var excluded = stopped; excluded.segments = []
+                excludedCompletion = excluded
+            }
             do { try away.clear(sessionId: stopped.id) }
             catch { timer.error = "Time was corrected, but the local away choice could not be cleared." }
         }
@@ -287,6 +293,7 @@ struct ProjectTimerSheet: View {
 
     private func resolveCompletion() {
         model.projectTimer?.clearCompletion()
+        excludedCompletion = nil
         let task = nextTask, name = nextName
         if let task { requestStart(task: task) }
         else if let name { requestStart(text: name) }

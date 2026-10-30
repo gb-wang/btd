@@ -3,8 +3,10 @@ import XCTest
 @MainActor final class ProjectTimerInteractionTests: XCTestCase {
     func testProjectTimerReplacesCountdownAndExplainsServerRequirement() {
         let app = XCUIApplication()
-        app.launchArguments = ["--demo"]
+        app.launchArguments = ["--demo", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
+        app.activate()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10), "The synthetic preview did not present an application window.")
         let timer = app.buttons["Manage project timer"].firstMatch
         XCTAssertTrue(timer.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["Pomodoro"].exists)
