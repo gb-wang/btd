@@ -96,7 +96,7 @@ struct ProjectTimerView: View {
                 Text(active.taskTitle).font(Typo.sn(12)).lineLimit(compact ? 1 : 2)
                 HStack {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(active.display(at: context.date)).font(Typo.sn(compact ? 24 : 32, .medium)).monospacedDigit()
+                        Text(model.projectTimer?.display(at: context.date) ?? "00:00:00").font(Typo.sn(compact ? 24 : 32, .medium)).monospacedDigit()
                             .accessibilityIdentifier("projectTimer.time")
                     }
                     Spacer(minLength: 0)

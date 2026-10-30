@@ -27,6 +27,9 @@ struct ScreenTimePage: View {
                     metrics(summary, day: day)
                     categories(summary, day: day)
                     insights(day, summary: summary)
+                    if let timer = model.projectTimer {
+                        ProjectWorkTimeline(timer: timer, tasks: model.tasks, date: date, day: day)
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 18) {
                             chartsAndRankings(summary, day: day, screen: screen).frame(minWidth: 470, maxWidth: .infinity)

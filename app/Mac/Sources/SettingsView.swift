@@ -60,7 +60,6 @@ struct SettingsView: View {
             model.screenTime?.refreshPermissions()
             server = model.session?.server.absoluteString ?? model.launchServer ?? ""
             shortcut = model.shortcut; launchAtLogin = model.native.launchAtLogin
-            focus = model.clock.focusMinutes; shortBreak = model.clock.shortBreakMinutes; longBreak = model.clock.longBreakMinutes
         }
     }
 

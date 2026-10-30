@@ -38,7 +38,7 @@ struct ShellView: View {
             TaskEditor(model: model, task: task).onAppear { model.noteTaskOpened(task) }
         }
         .sheet(isPresented: $commands) { commandPalette }
-        .sheet(isPresented: $model.timerPresented) { ProjectTimerSheet(model: model) }
+        .sheet(isPresented: $model.timerPresented, onDismiss: { model.projectTimer?.clearCompletion() }) { ProjectTimerSheet(model: model) }
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -53,9 +53,18 @@ struct ShellView: View {
                     .padding(12).modifier(FloatingGlass(radius: 24)).padding(20)
             }
         }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            if let timer = model.projectTimer, timer.active?.deviceId == timer.deviceId { model.timerAway?.begin(session: timer.active) }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in
+            if let timer = model.projectTimer, timer.active?.deviceId == timer.deviceId { model.timerAway?.begin(session: timer.active) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
         .onChange(of: model.projectTimer?.recoverySession?.id) { _, value in
+            if value != nil { model.timerPresented = true }
+        }
+        .onChange(of: model.projectTimer?.taskChangedSession?.id) { _, value in
             if value != nil { model.timerPresented = true }
         }
         .onChange(of: model.settingsPresented) { _, presented in

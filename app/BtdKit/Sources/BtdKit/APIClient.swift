@@ -325,6 +325,22 @@ extension BtdAPIClient: ProjectTimerTransport {
     public func timerState() async throws -> ProjectTimerState {
         try await request("btd/timer/state")
     }
+    public func timerHistory(cursor: String? = nil) async throws -> ProjectTimerHistoryPage {
+        let query = try cursor.map { "?cursor=" + (try timerQueryValue($0)) } ?? ""
+        return try await request("btd/timer/history" + query)
+    }
+    public func timerSession(id: String) async throws -> ProjectTimerSession {
+        struct Reply: Decodable, Sendable { var session: ProjectTimerSession }
+        let reply: Reply = try await request("btd/timer/session?id=" + timerQueryValue(id))
+        return reply.session
+    }
+    private func timerQueryValue(_ value: String) throws -> String {
+        // Encode the entire opaque value, including &, +, %, # and ?, not query delimiters.
+        guard let encoded = value.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) else {
+            throw BtdError.invalidTask
+        }
+        return encoded
+    }
     public func timerMutation(_ mutation: ProjectTimerMutation) async throws -> ProjectTimerState {
         try await request("btd/timer/\(mutation.action.rawValue)", body: mutation.body())
     }

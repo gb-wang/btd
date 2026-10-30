@@ -70,11 +70,13 @@ enum MobileTimerRoute: Identifiable {
     case choose
     case completion(ProjectTimerSession)
     case recovery(ProjectTimerSession)
+    case taskChanged(ProjectTimerSession)
     var id: String {
         switch self {
         case .choose: "choose"
         case .completion(let session): "completion-\(session.id)"
         case .recovery(let session): "recovery-\(session.id)"
+        case .taskChanged(let session): "task-changed-\(session.id)"
         }
     }
 }

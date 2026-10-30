@@ -273,6 +273,14 @@ enum Page: String, CaseIterable, Identifiable {
             self?.syncTask = nil
         }
     }
+    func flushTimerTaskChanges() async -> Bool {
+        guard let store, let sync else { projectTimer?.error = "Connect to the server before starting a task timer."; return false }
+        do {
+            try await TaskWriteBarrier.flush(store: store, sync: sync)
+            await refreshAfterSync()
+            return true
+        } catch { projectTimer?.error = error.localizedDescription; return false }
+    }
     @concurrent nonisolated private static func snapshot(_ store: TaskStore) async throws -> (tasks: [BtdTask], pending: Int, events: [TaskEvent]) {
         var query = TaskQuery(); query.archive = .all
         return (try store.tasks(query), try store.pendingCount, try store.events())

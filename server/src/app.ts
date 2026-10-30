@@ -70,6 +70,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
       if (scope && !account.scopes.includes(scope)) throw new HttpError(403,'This token lacks ' + scope);
+      // Every timer POST (including heartbeat) returns account state, not just a write acknowledgement.
+      if (path.startsWith('/api/v1/btd/timer/') && request.method === 'POST' && !account.scopes.includes('tasks:read')) {
+        throw new HttpError(403, 'This token lacks tasks:read');
+      }
 
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
@@ -115,6 +119,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/btd/task' && request.method === 'GET') return json({ protocol: 1, task: store.task(owner, z.string().uuid().parse(url.searchParams.get('portableId'))) });
       if (path === '/api/v1/btd/timer/state' && request.method === 'GET') return json(store.timer.state(owner));
+      if (path === '/api/v1/btd/timer/history' && request.method === 'GET') return json(store.timer.history(owner, url.searchParams.get('cursor') ?? undefined));
+      if (path === '/api/v1/btd/timer/session' && request.method === 'GET') return json({ session: store.timer.session(owner, url.searchParams.get('id')) });
       if (request.method === 'POST') {
         if (path === '/api/v1/btd/timer/start') return json(store.timer.start(owner, await body(request)));
         if (path === '/api/v1/btd/timer/heartbeat') return json(store.timer.heartbeat(owner, await body(request)));

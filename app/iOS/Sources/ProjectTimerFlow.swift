@@ -15,7 +15,7 @@ struct MobileProjectTimerFlow: View {
     @State private var stopped: ProjectTimerSession?
     @State private var working = false
 
-    private enum Step { case choose, reopen, switchTask, completion, parent, recovery }
+    private enum Step { case choose, reopen, switchTask, completion, parent, recovery, taskChanged }
     private var available: Bool { timer.online && !timer.busy && !working && !timer.hasPendingMutation }
     private var suggestions: [BtdTask] {
         client.tasks.filter {
@@ -92,6 +92,26 @@ struct MobileProjectTimerFlow: View {
                                 .id("\(session.id)|\(session.revision)")
                         }
                     }
+                case .taskChanged:
+                    if let session = timer.taskChangedSession ?? stopped {
+                        let task = client.tasks.first { $0.id == session.taskId && $0.deletedAt == nil }
+                        Section(task == nil ? "Task deleted" : "Task marked Done") {
+                            Text(task?.title ?? session.taskTitle).font(.headline)
+                            Text(task == nil ? "The timer stopped when btd saw the deletion. \(session.display()) of recorded time is kept. Choose another task below to move it there, or keep it under the old title."
+                                 : "The timer stopped when the task was marked Done. \(session.display()) is saved.")
+                                .foregroundStyle(.secondary)
+                            Button(task == nil ? "Keep as is" : "OK") { dismiss() }
+                        }
+                        if task == nil, session.status == .stopped {
+                            MobileProjectSessionEditor(client: client, timer: timer, session: session, embedded: true) { dismiss() }
+                                .id("\(session.id)|\(session.revision)")
+                        }
+                    }
+                }
+                if step == .choose, target != nil || createText != nil {
+                    Section {
+                        Button("Retry selected project") { startSelection() }.disabled(!available)
+                    }
                 }
                 if timer.hasPendingMutation {
                     Section("Unconfirmed request") {
@@ -117,6 +137,7 @@ struct MobileProjectTimerFlow: View {
             case .choose: step = .choose
             case .completion(let session): stopped = session; step = .completion
             case .recovery(let session): stopped = session; step = .recovery
+            case .taskChanged(let session): stopped = session; step = .taskChanged
             }
         }
     }
@@ -127,7 +148,7 @@ struct MobileProjectTimerFlow: View {
         case .reopen: "Reopen task?"
         case .switchTask: "Switch project?"
         case .completion, .parent: "Work saved"
-        case .recovery: "Review work session"
+        case .recovery, .taskChanged: "Review work session"
         }
     }
 
@@ -185,12 +206,21 @@ struct MobileProjectTimerFlow: View {
     private func startSelection() {
         Task {
             working = true
+            defer { working = false }
+            do { try await client.flushForProjectTimer() }
+            catch { timer.error = error.localizedDescription; step = .choose; return }
             let started: Bool
-            if let target { started = await timer.start(task: target, reopenDone: reopenDone) }
+            if let target {
+                guard let current = client.tasks.first(where: { $0.id == target.id && $0.deletedAt == nil }) else {
+                    timer.error = "This task is no longer available. Choose another project."; step = .choose; return
+                }
+                self.target = current
+                if current.stage == .done && !reopenDone { step = .reopen; return }
+                started = await timer.start(task: current, reopenDone: reopenDone)
+            }
             else if let createText { started = await timer.start(text: createText) }
             else { started = false }
-            working = false
-            if started { dismiss() } else { step = .choose; target = nil; createText = nil }
+            if started { dismiss() } else { step = .choose }
         }
     }
     private func finishParent(children: Bool) {
@@ -200,11 +230,6 @@ struct MobileProjectTimerFlow: View {
     private func finishFlow() {
         timer.clearCompletion()
         guard target != nil || createText != nil else { dismiss(); return }
-        Task {
-            working = true
-            await client.syncNow()
-            working = false
-            startSelection()
-        }
+        startSelection()
     }
 }

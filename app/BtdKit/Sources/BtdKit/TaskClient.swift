@@ -115,6 +115,12 @@ import Observation
     }
     private func refreshPriority() async { await refreshAfterSync() }
     public func syncNow() async { await refreshPriority(); await sync?.sync() }
+    /// Wait for task-write acknowledgement before switching the server-owned project timer.
+    public func flushForProjectTimer() async throws {
+        guard let store, let sync, api != nil else { throw BtdError.rejected("Connect to the server before starting a task timer.") }
+        try await TaskWriteBarrier.flush(store: store, sync: sync)
+        await refreshAfterSync()
+    }
     private func refreshLocal() {
         refreshGeneration += 1
         do {

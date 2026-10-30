@@ -47,17 +47,7 @@ import BtdKit
         return true
     }
     func adjusted(_ session: ProjectTimerSession) -> [ProjectTimerSegment] {
-        var segments = session.segments
-        for interval in exclusions where interval.sessionId == session.id {
-            segments = segments.flatMap { segment -> [ProjectTimerSegment] in
-                guard let end = segment.end, interval.end > segment.start, interval.start < end else { return [segment] }
-                var result: [ProjectTimerSegment] = []
-                if interval.start > segment.start { result.append(.init(start: segment.start, end: min(end, interval.start))) }
-                if interval.end < end { result.append(.init(start: max(segment.start, interval.end), end: end)) }
-                return result
-            }
-        }
-        return segments
+        session.excluding(exclusions.filter { $0.sessionId == session.id }.map { .init(start: $0.start, end: $0.end) })
     }
     func clear(sessionId: String) throws {
         let updated = exclusions.filter { $0.sessionId != sessionId }

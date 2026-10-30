@@ -7,11 +7,20 @@ import Observation
 @Observable @MainActor public final class ProjectTimerModel {
     public private(set) var active: ProjectTimerSession?
     public private(set) var sessions: [ProjectTimerSession] = []
+    public private(set) var historySessions: [ProjectTimerSession] = []
+    public private(set) var historyCursor: String?
+    public private(set) var historyLoaded = false
+    public private(set) var historyLoading = false
+    public var hasMoreHistory: Bool { !historyLoaded || historyCursor != nil }
+    /// The poll stays bounded; loaded history extends the view, with fresh recent records winning.
+    public var allSessions: [ProjectTimerSession] { merge(historySessions, sessions) }
     public private(set) var online = false
     public private(set) var busy = false
     public var error: String?
     public private(set) var completionSession: ProjectTimerSession?
     public private(set) var recoverySession: ProjectTimerSession?
+    /// A session the server stopped because its task became Done or deleted elsewhere. Recorded time is kept.
+    public private(set) var taskChangedSession: ProjectTimerSession?
     public private(set) var pendingMutation: ProjectTimerMutation?
     public private(set) var serverOffset: TimeInterval = 0
     public private(set) var heartbeatSeconds: TimeInterval = 10
@@ -31,15 +40,23 @@ import Observation
     @ObservationIgnored private var suspended = false
     @ObservationIgnored private var requestInFlight = false
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var stateVersion = 0
+    @ObservationIgnored private var historyVersion = 0
     @ObservationIgnored private var runner: Task<Void, Never>?
 
     private struct Cache: Codable {
         var scope: String?
         var deviceId: String
         var state: ProjectTimerState?
+        var serverOffset: TimeInterval?
         var pending: ProjectTimerMutation?
         var completion: ProjectTimerSession?
         var recovery: ProjectTimerSession?
+        var taskChanged: ProjectTimerSession?
+        var error: String?
+        var historySessions: [ProjectTimerSession]?
+        var historyCursor: String?
+        var historyLoaded: Bool?
     }
 
     public convenience init(directory: URL, api: BtdAPIClient? = nil, deviceId: String? = nil) {
@@ -59,7 +76,12 @@ import Observation
         self.deviceId = deviceId ?? savedId.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString.lowercased()
         if let cached, cached.scope == scope, cached.deviceId == self.deviceId {
             state = cached.state; active = cached.state?.active; sessions = cached.state?.sessions ?? []
+            historySessions = cached.historySessions ?? []
+            historyCursor = cached.historyCursor; historyLoaded = cached.historyLoaded ?? false
+            serverOffset = cached.serverOffset ?? 0
+            error = cached.error
             pendingMutation = cached.pending; completionSession = cached.completion; recoverySession = cached.recovery
+            taskChangedSession = cached.taskChanged
             if let active, active.deviceId == self.deviceId { recoverySession = active }
             heartbeatSeconds = cached.state?.heartbeatSeconds ?? 10; leaseSeconds = cached.state?.leaseSeconds ?? 35
         }
@@ -91,6 +113,7 @@ import Observation
     /// The lease will expire on the server; foregrounding requires recovery, not automatic adoption.
     public func suspend() {
         generation += 1; runner?.cancel(); runner = nil; suspended = true
+        historyLoading = false
         online = false; busy = false; requestInFlight = false; ownedSessionId = nil
         if let active, active.deviceId == deviceId { recoverySession = active }
         saveCache()
@@ -100,14 +123,47 @@ import Observation
         guard !suspended, !requestInFlight, let transport else { return }
         requestInFlight = true
         let epoch = generation
-        defer { if epoch == generation { requestInFlight = false } }
+        var holdsRequest = true
+        defer { if holdsRequest, epoch == generation { requestInFlight = false } }
         do {
             let value = try await transport.timerState()
             guard epoch == generation, !Task.isCancelled else { return }
+            let previous = recoverySession ?? (active?.deviceId == deviceId ? active : nil)
             apply(value); error = nil; saveCache()
+            // Lookup is account-scoped and read-only. Release the timer request guard before
+            // awaiting it, so another polling tick can still renew an explicitly owned lease.
+            requestInFlight = false; holdsRequest = false
+            if let previous, previous.deviceId == deviceId, value.active?.id != previous.id,
+               !value.sessions.contains(where: { $0.id == previous.id }),
+               !(value.affectedSessions ?? []).contains(where: { $0.id == previous.id }) {
+                await resolveRecovery(previous, epoch: epoch, version: stateVersion)
+            }
         } catch {
             guard epoch == generation else { return }
             disconnected(error)
+        }
+    }
+
+    /// History has its own read lane: slow pages never hold the heartbeat/mutation guards.
+    /// Successful mutations invalidate an older page rather than resurrecting edited/deleted rows.
+    @discardableResult public func loadHistory(reset: Bool = false) async -> Bool {
+        guard !suspended, !historyLoading, let transport else { return false }
+        guard reset || !historyLoaded || historyCursor != nil else { return true }
+        historyLoading = true
+        let epoch = generation, version = historyVersion
+        let cursor = reset || !historyLoaded ? nil : historyCursor
+        defer { if epoch == generation { historyLoading = false } }
+        do {
+            let page = try await transport.timerHistory(cursor: cursor)
+            guard epoch == generation, version == historyVersion, !Task.isCancelled else { return false }
+            historySessions = merge(reset || !historyLoaded ? [] : historySessions, page.sessions)
+            historyCursor = page.nextCursor; historyLoaded = true
+            saveCache()
+            return true
+        } catch {
+            guard epoch == generation else { return false }
+            self.error = error.localizedDescription
+            return false
         }
     }
 
@@ -138,10 +194,13 @@ import Observation
     public func display(at date: Date? = nil) -> String { ProjectTimerSession.display(seconds: elapsed(at: date)) }
 
     @discardableResult public func start(task: BtdTask, reopenDone: Bool = false) async -> Bool {
-        guard task.isActive else { error = "This task is no longer available."; return false }
+        guard task.deletedAt == nil else { error = "This task is no longer available."; return false }
         guard task.stage != .done || reopenDone else { error = "Reopen this Done task before starting its timer."; return false }
+        guard task.archivedAt == nil || (task.stage == .done && reopenDone) else {
+            error = "This task is no longer available."; return false
+        }
         guard active == nil else { error = "Stop the current timer before starting another project."; return false }
-        return await perform(.init(action: .start, deviceId: deviceId, taskId: task.id, reopenDone: reopenDone))
+        return await performAndNotify(.init(action: .start, deviceId: deviceId, taskId: task.id, reopenDone: reopenDone))
     }
 
     @discardableResult public func start(text: String) async -> Bool {
@@ -150,7 +209,7 @@ import Observation
             // There is no native relation resolver in this controller. Never silently drop an arrow.
             let capture = try TaskGrammar.capture(text, at: now())
             guard capture.arrow == nil else { error = "Choose the related task before starting a timer with a relation."; return false }
-            return await perform(.init(action: .start, deviceId: deviceId, createTask: .init(task: capture.task)))
+            return await performAndNotify(.init(action: .start, deviceId: deviceId, createTask: .init(task: capture.task)))
         } catch { self.error = error.localizedDescription; return false }
     }
 
@@ -204,6 +263,7 @@ import Observation
         return await heartbeat(sessionId: active.id, adopting: true)
     }
     public func clearCompletion() { completionSession = nil; saveCache() }
+    public func clearTaskChanged() { taskChangedSession = nil; saveCache() }
     /// Dismisses an ended recovery correction. Live recoveries require an explicit continue or stop.
     public func clearRecovery() {
         guard recoverySession?.status == .stopped else { return }
@@ -214,7 +274,15 @@ import Observation
     /// this request's outcome is uncertain. Its operation ID and body survive restarts unchanged.
     @discardableResult public func retryPendingMutation() async -> Bool {
         guard let pendingMutation else { return false }
-        return await perform(pendingMutation, retry: true)
+        return await performAndNotify(pendingMutation, retry: true)
+    }
+
+    private func performAndNotify(_ mutation: ProjectTimerMutation, retry: Bool = false) async -> Bool {
+        let succeeded = await perform(mutation, retry: retry)
+        // Task sync may await slow network work. Release the timer's request/busy guards first
+        // so the polling runner can renew the lease while task refresh is still in progress.
+        if succeeded, mutation.action == .start { await onTasksChanged?() }
+        return succeeded
     }
 
     private func perform(_ mutation: ProjectTimerMutation, retry: Bool = false) async -> Bool {
@@ -223,8 +291,12 @@ import Observation
         guard pendingMutation == nil || (retry && pendingMutation == mutation) else {
             error = "Retry the uncertain timer request before making another change."; return false
         }
+        let previousPending = pendingMutation
         pendingMutation = mutation
-        do { try persist() } catch { self.error = "Could not preserve the timer request: " + error.localizedDescription; return false }
+        do { try persist() } catch {
+            pendingMutation = previousPending // Not sent: this must not become an offline queued mutation.
+            self.error = "Could not preserve the timer request: " + error.localizedDescription; return false
+        }
         busy = true; requestInFlight = true
         let epoch = generation
         defer { if epoch == generation { busy = false; requestInFlight = false } }
@@ -232,28 +304,45 @@ import Observation
             let value = try await transport.timerMutation(mutation)
             guard epoch == generation, !Task.isCancelled else { return false }
             pendingMutation = nil
+            historyVersion += 1
             // Only an acknowledged explicit start/resume grants this controller heartbeat ownership.
             if !retry, mutation.action == .start || mutation.action == .resume,
                let active = value.active, active.deviceId == deviceId {
                 ownedSessionId = active.id; recoverySession = nil
             }
             apply(value)
-            if mutation.action == .stop, let stopped = value.sessions.first(where: { $0.id == mutation.sessionId }),
+            let affected = merge(value.sessions, value.affectedSessions ?? [])
+            if retry, mutation.action == .start || mutation.action == .resume,
+               let ended = (value.affectedSessions ?? []).first(where: {
+                   $0.deviceId == deviceId && $0.status == .stopped && $0.stopReason == .disconnected
+               }) {
+                recoverySession = ended
+            }
+            if mutation.action == .stop, let stopped = affected.first(where: { $0.id == mutation.sessionId }),
                stopped.status == .stopped, stopped.stopReason == .manual {
                 completionSession = stopped
                 if recoverySession?.id == stopped.id { recoverySession = nil }
             }
             if let recoverySession, mutation.sessionId == recoverySession.id,
                mutation.action == .edit || mutation.action == .delete || mutation.action == .split {
-                self.recoverySession = value.sessions.first { $0.id == recoverySession.id }
+                self.recoverySession = mutation.action == .delete ? nil : affected.first { $0.id == recoverySession.id }
+            }
+            if mutation.sessionId == taskChangedSession?.id, mutation.action != .stop { taskChangedSession = nil }
+            if mutation.action == .delete {
+                historySessions.removeAll { $0.id == mutation.sessionId }
+                if completionSession?.id == mutation.sessionId { completionSession = nil }
+            } else if let completionSession, let updated = affected.first(where: { $0.id == completionSession.id }) {
+                self.completionSession = updated
             }
             error = nil; saveCache()
-            if mutation.action == .start { await onTasksChanged?() }
             return true
         } catch {
             guard epoch == generation else { return false }
             if isDefinitiveRejection(error) {
-                pendingMutation = nil; self.error = error.localizedDescription; saveCache()
+                pendingMutation = nil
+                if let failure = error as? BtdError, failure == .unauthorized || failure == .forbidden {
+                    disconnected(error)
+                } else { self.error = error.localizedDescription; saveCache() }
             } else { disconnected(error) }
             return false
         }
@@ -280,17 +369,65 @@ import Observation
 
     private func apply(_ value: ProjectTimerState) {
         let previous = recoverySession ?? (active?.deviceId == deviceId ? active : nil)
-        state = value; active = value.active; sessions = Array(value.sessions.prefix(200))
+        let wasActive = active
+        stateVersion += 1
+        var bounded = value
+        bounded.sessions = Array(value.sessions.prefix(200))
+        state = bounded; active = value.active; sessions = bounded.sessions
+        let affected = merge(sessions, value.affectedSessions ?? [])
+        // Keep already loaded rows fresh even when a recent record later falls out of the poll.
+        let cachedIds = Set(historySessions.map(\.id))
+        historySessions = merge(historySessions, affected.filter { historyLoaded || cachedIds.contains($0.id) })
         serverOffset = value.serverNow.timeIntervalSince(now())
         heartbeatSeconds = max(1, value.heartbeatSeconds); leaseSeconds = max(heartbeatSeconds, value.leaseSeconds)
         online = true
         if let active, active.deviceId == deviceId, ownedSessionId != active.id { recoverySession = active }
-        else if let previous, let ended = sessions.first(where: { $0.id == previous.id && $0.status == .stopped }),
+        else if let previous, let ended = affected.first(where: { $0.id == previous.id && $0.status == .stopped }),
                 previous.id == recoverySession?.id || ended.stopReason == .disconnected {
             recoverySession = ended
         }
+        // A Done/deleted task ends its session at server observation; that is not a disconnect to correct.
+        if let wasActive, active?.id != wasActive.id,
+           let ended = affected.first(where: { $0.id == wasActive.id && $0.status == .stopped && $0.stopReason == .taskChanged }) {
+            taskChangedSession = ended
+            if recoverySession?.id == ended.id { recoverySession = nil }
+        }
         if ownedSessionId != active?.id { ownedSessionId = nil }
     }
+    private func resolveRecovery(_ previous: ProjectTimerSession, epoch: Int, version: Int) async {
+        guard let transport else { return }
+        do {
+            let session = try await transport.timerSession(id: previous.id)
+            guard epoch == generation, version == stateVersion, !Task.isCancelled,
+                  session.id == previous.id, session.deviceId == deviceId else { return }
+            // A lookup never grants heartbeat ownership, even if the record is still live.
+            if recoverySession?.id == previous.id || session.stopReason == .disconnected {
+                recoverySession = session
+            }
+            if historyLoaded || historySessions.contains(where: { $0.id == session.id }) {
+                historySessions = merge(historySessions, [session])
+            }
+            saveCache()
+        } catch {
+            guard epoch == generation, version == stateVersion else { return }
+            if let failure = error as? BtdError, failure == .server(404) {
+                if recoverySession?.id == previous.id { recoverySession = nil }
+                historySessions.removeAll { $0.id == previous.id }
+            } else { self.error = error.localizedDescription }
+            saveCache()
+        }
+    }
+
+    /// Stable newest-first ordering, deduplicating by id with the second source winning.
+    private func merge(_ older: [ProjectTimerSession], _ newer: [ProjectTimerSession]) -> [ProjectTimerSession] {
+        var records: [String: ProjectTimerSession] = [:]
+        for session in older { records[session.id] = session }
+        for session in newer { records[session.id] = session }
+        return records.values.sorted {
+            $0.startedAt == $1.startedAt ? $0.id > $1.id : $0.startedAt > $1.startedAt
+        }
+    }
+
     private func disconnected(_ failure: any Error) {
         online = false; ownedSessionId = nil; error = failure.localizedDescription
         if let active, active.deviceId == deviceId { recoverySession = active }
@@ -314,8 +451,9 @@ import Observation
         }
     }
     private func persist() throws {
-        let cache = Cache(scope: scope, deviceId: deviceId, state: state, pending: pendingMutation,
-                          completion: completionSession, recovery: recoverySession)
+        let cache = Cache(scope: scope, deviceId: deviceId, state: state, serverOffset: serverOffset, pending: pendingMutation,
+                          completion: completionSession, recovery: recoverySession, taskChanged: taskChangedSession, error: error,
+                          historySessions: historySessions, historyCursor: historyCursor, historyLoaded: historyLoaded)
         try BtdJSON.encoder().encode(cache).write(to: file, options: .atomic)
     }
     private func saveCache() {

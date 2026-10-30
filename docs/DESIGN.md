@@ -198,7 +198,7 @@ components:
 
 **Creative North Star: "The Glass Control Panel"**
 
-btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, Pomodoro, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
+btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, project timer, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
 
 The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
 
@@ -206,7 +206,7 @@ macOS and iOS share task controls, colors and screen styles through BtdUI. iOS u
 
 **Key Characteristics:**
 - The flat Linear Dark canvas is the only ground; it never moves or carries colour.
-- Glass is reserved for navigation and emphasis: the sidebar card, the Pomodoro card, the capture box, notices, switches and buttons. The page header sits directly on the ground.
+- Glass is reserved for navigation and emphasis: the sidebar card, the project timer card, the capture box, notices, switches and buttons. The page header sits directly on the ground.
 - Content (panels, figures, task cards, charts) sits on flat surfaces: an 18% black wash with a 7% hairline and no shadow.
 - Inside a surface, structure is hairlines and washes, never glass.
 - Colour carries meaning only: indigo for action and done, warm for urgency, cool for importance, green for doing, roster colours for tags.
@@ -217,7 +217,7 @@ macOS and iOS share task controls, colors and screen styles through BtdUI. iOS u
 A dim blue-plum ground under neutral glass, with the same small, strictly separated meaning colours as before.
 
 ### Primary
-- **Linear Indigo** (indigo): carried over. The one glass-prominent action per surface (the capture send arrow, Pomodoro Start), the done ring, the timer progress arc and running dot, the selected tag chip tint (55%), and the active nav item at 22% (nav-active).
+- **Linear Indigo** (indigo): carried over. The one glass-prominent action per surface (the capture send arrow, project timer Start or Stop), the done ring, the timer running indicator, the selected tag chip tint (55%), and the active nav item at 22% (nav-active).
 - **Interactive Violet** (violet-text): indigo as a stroke or text where it must read on glass; the selected calendar day's outline at 60%.
 
 ### Secondary
@@ -252,7 +252,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 **Character:** Carried over unchanged: one family at a working size, 510 for labels and 590 for titles and figures, nothing bolder. Numbers are tabular wherever they change.
 
 ### Hierarchy
-- **Dial** (510, 32px, tabular): the Pomodoro timer's face, inside its ring. The only type above 24px.
+- **Dial** (510, 32px, tabular): the project timer's elapsed time, without a countdown ring. The only type above 24px.
 - **Figure** (590, 24px, tabular): figure values and the screen-time total; the compact sidebar timer uses 24 at 510.
 - **Wordmark** (590, 18px): the name at the top of the sidebar card.
 - **Title** (590, 13px): window header, panel headers, board column names.
@@ -270,7 +270,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 
 An edge-to-edge window. A 218px sidebar column (12px side insets, 40px top to clear the traffic lights) holds three floating pieces stacked with 16px gaps: the nav card, the free-floating tag chips (6px gaps, wrapping), and the compact timer pinned to the bottom. Beside it, a floating 48px header (24px side inset, 40px from the top) sits over a scrolling page with a 24px gutter and a soft top scroll edge.
 
-Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (Pomodoro, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. Figure grids adapt at a 150px minimum per figure.
+Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (project timer, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. Figure grids adapt at a 150px minimum per figure.
 
 ## Elevation & Depth
 
@@ -292,7 +292,7 @@ Generous continuous corners that step down with size: panels and figures 20px, n
 
 ### Buttons
 Native glass, quiet by default.
-- **Primary:** system glass-prominent tinted indigo; one per surface (send arrow in capture, Start in Pomodoro).
+- **Primary:** system glass-prominent tinted indigo; one per surface (send arrow in capture, Start or Stop in the project timer).
 - **Neutral:** system glass tinted white 10% (search, reset, play in the compact timer, Today in Calendar).
 - **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion.
 
@@ -313,7 +313,7 @@ Native glass, quiet by default.
 ### Navigation
 - **Sidebar card:** a 20px glass card with the wordmark and date, then 34px items (18px SF Symbol, title); active gets the 22% indigo wash and full ink, inactive is silver.
 - **Switchers:** one shared `GlassSwitchBar` for task views, filters, date ranges,
-  Pomodoro modes, Words and Settings. A native regular Liquid Glass selection
+  Words and Settings. The project timer has no focus/break mode switcher. A native regular Liquid Glass selection
   lens moves between the segments using one stable effect identity. The track
   is a recessed wash with a quiet edge, never a second layer of glass. Labels
   belong to the glass view itself so the system keeps them above the material.
@@ -324,7 +324,7 @@ Native glass, quiet by default.
   floating header and scrolling ground. Sidebar Settings, Command comma, the
   app menu and menu bar action all use the same destination. Done or Escape
   returns to the previous page, retaining its view and filters. A category
-  sidebar groups Account, General, Pomodoro, Screen time, Sync, Security & API
+  sidebar groups Account, General, Project timer, Screen time, Sync, Security & API
   and About beside a full width detail pane. Account uses the verified username
   and an explicit session status; numeric database account ids are not labels.
 - **Toast:** a 40px capsule of regular glass at 20% black with Undo, bottom centre, gone after 5s.
@@ -339,8 +339,17 @@ Carried over: three rising bars (31%, 53%, 75% of the box), `level` lit in its v
 ### Task Row
 The shared line: a 40×40 hit area around the ring, title (strikethrough and quiet when done), importance bars, tag ribbon and name, due date in its urgency colour right-aligned. 40px, separated by 6% hairlines.
 
-### Pomodoro
-A panel with a mode switcher, a 112px ring (4px track at 9% white, indigo progress arc) around the dial, prominent Start, neutral reset. Its compact form is the clear-glass sidebar timer.
+### Project timer
+An elapsed `HH:MM:SS` dial with the current task title and explicit server state.
+The task is the project; tags retain their existing grouping meaning. There is no
+countdown ring, focus/break switcher, session target or reset action. The dashboard
+and compact glass sidebar card open one shared timer flow for selecting/creating
+a task, Pause/Resume, Stop, completion and work-session history. The menu bar opens
+the same flow and displays the same elapsed time. Offline/recovery views freeze at
+confirmed time and explain end correction rather than silently continuing.
+Session editing preserves pauses as separate work intervals and distinguishes
+intentional task time from screen activity. See [project-timer](PROJECT-TIMER.md)
+for the authoritative behavior.
 
 ## Do's and Don'ts
 

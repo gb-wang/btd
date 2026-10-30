@@ -11,13 +11,14 @@ struct ProjectTimerSheet: View {
     @State private var reopen: BtdTask?
     @State private var finishChildren: BtdTask?
     @State private var editing: ProjectTimerSession?
+    @State private var transitioning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Label("Project timer", systemImage: "timer").font(Typo.sn(18, .semibold))
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.glass)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.glass).disabled(transitioning || model.projectTimer?.busy == true)
             }
             if let timer = model.projectTimer {
                 timerContent(timer)
@@ -27,6 +28,7 @@ struct ProjectTimerSheet: View {
         }
         .padding(24).frame(width: 620).frame(minHeight: 380, maxHeight: 760)
         .font(Typo.sn(13)).foregroundStyle(Linear.ink).tint(Linear.indigo).background { Ground() }
+        .interactiveDismissDisabled(transitioning || model.projectTimer?.busy == true)
         .sheet(item: $editing) { session in
             if let timer = model.projectTimer { ProjectSessionEditor(timer: timer, session: session, tasks: model.tasks) }
         }
@@ -74,6 +76,8 @@ struct ProjectTimerSheet: View {
             completion(stopped, timer: timer)
         } else if let recovery = timer.recoverySession {
             recoveryContent(recovery, timer: timer)
+        } else if let changed = timer.taskChangedSession {
+            taskChangedContent(changed, timer: timer)
         } else {
             if let active = timer.active {
                 VStack(alignment: .leading, spacing: 12) {
@@ -96,6 +100,10 @@ struct ProjectTimerSheet: View {
                 }.padding(16).modifier(Surface())
             }
             if timer.active == nil || choosing { taskPicker(timer) }
+            if timer.active == nil, nextTask != nil || nextName != nil {
+                Button("Retry selected task") { requestStart(task: nextTask, text: nextName) }.buttonStyle(.glass)
+                    .disabled(!timer.online || timer.busy)
+            }
             sessions(timer)
         }
     }
@@ -126,7 +134,7 @@ struct ProjectTimerSheet: View {
                 Button("Create new task and start") { requestStart(text: query) }.buttonStyle(.glassProminent)
                     .accessibilityIdentifier("projectTimer.create")
             }
-        }.disabled(timer.busy || !timer.online)
+        }.disabled(timer.busy || !timer.online || transitioning)
     }
 
     private var matches: [BtdTask] {
@@ -187,15 +195,34 @@ struct ProjectTimerSheet: View {
         }.padding(16).modifier(Surface())
     }
 
+    private func taskChangedContent(_ session: ProjectTimerSession, timer: ProjectTimerModel) -> some View {
+        let task = model.tasks.first { $0.id == session.taskId && $0.deletedAt == nil }
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(task == nil ? "This task was deleted" : "This task was marked Done").font(Typo.sn(18, .semibold))
+            Text(task?.title ?? session.taskTitle)
+            Text(task == nil ? "The timer stopped when btd saw the deletion. \(session.display()) of recorded time is kept; move it to another task or keep it under the old title."
+                 : "The timer stopped when the task was marked Done. \(session.display()) is saved.")
+                .foregroundStyle(Linear.silver)
+            HStack {
+                if task == nil {
+                    Button("Keep as is") { timer.clearTaskChanged() }.buttonStyle(.glass)
+                    Button("Reassign time") { editing = session }.buttonStyle(.glassProminent).disabled(!timer.online)
+                } else {
+                    Button("OK") { timer.clearTaskChanged() }.buttonStyle(.glassProminent)
+                }
+            }
+        }.padding(16).modifier(Surface())
+    }
+
     private func sessions(_ timer: ProjectTimerModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recent sessions").font(Typo.sn(13, .semibold))
-            if timer.sessions.filter({ $0.status == .stopped }).isEmpty {
+            Text("Sessions").font(Typo.sn(13, .semibold))
+            if timer.allSessions.filter({ $0.status == .stopped }).isEmpty {
                 Text("Saved task time will appear here. Screen activity is counted separately.").font(Typo.sn(12)).foregroundStyle(Linear.silver)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(timer.sessions.filter { $0.status == .stopped }) { session in
+                        ForEach(timer.allSessions.filter { $0.status == .stopped }) { session in
                             Button { editing = session } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -212,21 +239,35 @@ struct ProjectTimerSheet: View {
                     }
                 }.frame(maxHeight: 180)
             }
+            if !timer.historyLoaded || timer.hasMoreHistory {
+                Button(timer.historyLoading ? "Loading history…" : timer.historyLoaded ? "Load older sessions" : "Browse session history") {
+                    Task { await timer.loadHistory() }
+                }.buttonStyle(.glass).disabled(!timer.online || timer.historyLoading)
+            }
         }
     }
 
     private func requestStart(task: BtdTask? = nil, text: String? = nil, reopenDone: Bool = false) {
-        guard let timer = model.projectTimer else { return }
+        guard let timer = model.projectTimer, !transitioning else { return }
         if timer.active != nil {
             nextTask = task; nextName = text
             Task { await stopAndReview(timer) }
         } else {
+            nextTask = task; nextName = text
+            transitioning = true
             Task {
+                defer { transitioning = false }
+                guard await model.flushTimerTaskChanges() else { return }
                 let success: Bool
-                if let task { success = await timer.start(task: task, reopenDone: reopenDone) }
-                else if let text { success = await timer.start(text: text) }
+                if let task {
+                    guard let current = model.tasks.first(where: { $0.id == task.id && $0.deletedAt == nil }) else {
+                        timer.error = "This task is no longer available. Choose another task."; return
+                    }
+                    if current.stage == .done && !reopenDone { reopen = current; return }
+                    success = await timer.start(task: current, reopenDone: reopenDone)
+                } else if let text { success = await timer.start(text: text) }
                 else { return }
-                if success { query = ""; choosing = false }
+                if success { query = ""; choosing = false; nextTask = nil; nextName = nil }
             }
         }
     }
@@ -247,8 +288,7 @@ struct ProjectTimerSheet: View {
     private func resolveCompletion() {
         model.projectTimer?.clearCompletion()
         let task = nextTask, name = nextName
-        nextTask = nil; nextName = nil
-        if let task { requestStart(task: task, reopenDone: task.stage == .done) }
+        if let task { requestStart(task: task) }
         else if let name { requestStart(text: name) }
     }
 }

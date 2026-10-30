@@ -9,8 +9,8 @@
 adaptive
 
 btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared
-package (`BtdKit`), each keeping a full local copy of the owner's tasks and
-syncing through the owner's server at `btd.gbwang.me`. The Mac is the main
+package (`BtdKit`), caching the owner's tasks for offline viewing and
+connecting to the authoritative server at `btd.gbwang.me`. The Mac is the main
 device. The thin online browser management client lives in `web/`. Native implementation
 lives in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. BtdKit also exports the shared
 `BtdUI` package product for task rows, stage rings, importance bars and screen styles. The rebuild
@@ -28,7 +28,7 @@ bkemo clients belong to the sibling reference checkout.
   2. Get a task down in one line and sort it later.
   3. Move work along: triage on the matrix, push cards across the board, break
      work into subtasks.
-  4. Focus on one thing with a Pomodoro timer.
+  4. Track intentional work with a task-linked project timer.
   5. See where the day's screen time went, and how well tasks are getting done.
 
 ## Product Purpose
@@ -54,7 +54,7 @@ graph.
 
 | Surface | What it is |
 | --- | --- |
-| **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the ranked task feed (Feed · Doing · All · Done), the Pomodoro timer and today's screen time. |
+| **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the ranked task feed (Feed · Doing · All · Done), the project timer and today's screen time. |
 | **Tasks** | The all-data view. One switcher: **List** (Overdue / Today / Upcoming / No date), **Matrix** (Eisenhower 2×2), **Board** (Backlog · To do · Doing · Done), **Calendar**, **Archive** (Done · Deleted, searchable). Tag chips act as projects; a recorded-date filter shows what was written when (the old Stream). |
 | **Calendar** | Month grid with each day's tasks, the selected day beside it. Google Calendar events join later, read-only. |
 | **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
@@ -104,11 +104,20 @@ editor restores it without changing the task content, stage or importance. See
   Importance is chosen and cool: `!` light violet, `!!` violet, `!!!` purple,
   drawn as one, two or three bars. Lists sort by urgency, then importance. The
   matrix treats urgency ≥ 1 as urgent and importance ≥ 1 as important.
-- **Local first, server required.** Each app keeps every task locally and works
-  fully offline after sign-in; edits queue and sync. The server is required
-  for sync, the daily screen-time report and Google Calendar. Conflicting
-  offline edits merge field by field; when both sides changed the same field,
-  the newer edit wins and the older one is kept in history.
+- **Server-centered, offline viewable.** Local caches keep tasks and reports
+  readable without a connection; offline-first editing is not the product goal.
+  The server is authoritative for task data, sync and project time. The project
+  timer requires online commands, enforces one active timer across devices and
+  ends disconnected sessions at their last confirmed heartbeat. Existing task
+  clients still retain a durable edit outbox as compatibility behavior; that
+  subsystem is not globally rewritten by the timer change. Conflicts merge
+  field by field; competing edits to one field keep the newer value and retain
+  the older one in history.
+- **The task is the project.** An elapsed timer chooses an existing task or
+  explicitly creates one through the shared capture grammar, then moves it to
+  Doing. Stop saves first and asks whether to mark it Done. Pauses, session
+  corrections and disconnect recovery do not change automatic screen recordings.
+  Full behavior and authority boundaries live in [project-timer](PROJECT-TIMER.md).
 - **Screen time is the Mac's.** btd records the frontmost app and window on
   the Mac (in-process, while btd runs) and uploads whole days. The iPhone app
   shows the Mac's screen time; it does not record the phone. Raw recorder files
@@ -171,10 +180,11 @@ editor restores it without changing the task content, stage or importance. See
 2. **Two things, done well.** Tasks and screen time. Supporting pieces
    (analytics, calendar, the timer) exist to serve those. Anything else is
    left out, not hidden behind a menu.
-3. **One task, many views.** List, matrix, board, calendar, archive and
-   analytics re-slice the same tasks; none of them owns a separate copy.
-4. **Local first.** Every view reads the local store, so it is instant and
-   works offline; the server is for sync, not for drawing the screen.
+3. **One task, many views.** List, matrix, board, calendar, archive, project
+   timer and analytics refer to the same tasks; tracking has no second project manager.
+4. **Server authority, cached views.** Reading cached data is instant and
+   available offline. Intentional work sessions require server acknowledgement,
+   so devices cannot independently create conflicting active timers.
 5. **Nothing lost.** Offline edits and conflicts are kept and shown honestly,
    never dropped silently.
 

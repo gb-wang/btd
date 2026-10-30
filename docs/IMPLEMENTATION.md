@@ -4,7 +4,23 @@ Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
-## Screen-time app categories, October 29 (after v0.2.1; not deployed)
+## v0.3.0 server-authoritative project timer, October 29
+
+The task-linked elapsed project timer replaces Pomodoro on Dashboard, sidebar,
+menu bar and iOS; behavior is defined in [project-timer](PROJECT-TIMER.md). The
+server owns one active session per account, closes disconnected sessions at the
+last confirmed heartbeat and stops sessions whose task becomes Done or deleted.
+Clients report those task-changed stops and offer reassignment for deleted tasks.
+This release also carries the screen-time category work below. Regenerating the
+classifier for that work had dropped its app-category memo, making unknown-app
+days about 30× slower to aggregate (the responsiveness check caught it). The
+generator now emits the memo, so regeneration keeps it.
+
+Validation before release: 277 TypeScript tests, typecheck, 117 native tests,
+Mac and iOS simulator builds and the targeted Mac timer UI regression pass.
+Real-device sleep/lock/network behavior is not established by these checks.
+
+## Screen-time app categories, October 29 (after v0.2.1; released in v0.3.0)
 
 The owner approved Readest as Reading & research, ThinkRail as Code and btd as
 Communication & planning, and requested Utilities for Finder and related tools.

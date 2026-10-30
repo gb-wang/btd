@@ -48,10 +48,21 @@ public struct ProjectTimerState: Codable, Equatable, Sendable {
     public var leaseSeconds: TimeInterval
     public var active: ProjectTimerSession?
     public var sessions: [ProjectTimerSession]
+    /// Current records touched by a mutation, including records outside the bounded recent window.
+    public var affectedSessions: [ProjectTimerSession]?
     public init(serverNow: Date, heartbeatSeconds: TimeInterval = 10, leaseSeconds: TimeInterval = 35,
-                active: ProjectTimerSession? = nil, sessions: [ProjectTimerSession] = []) {
+                active: ProjectTimerSession? = nil, sessions: [ProjectTimerSession] = [],
+                affectedSessions: [ProjectTimerSession]? = nil) {
         self.serverNow = serverNow; self.heartbeatSeconds = heartbeatSeconds; self.leaseSeconds = leaseSeconds
-        self.active = active; self.sessions = sessions
+        self.active = active; self.sessions = sessions; self.affectedSessions = affectedSessions
+    }
+}
+
+public struct ProjectTimerHistoryPage: Codable, Equatable, Sendable {
+    public var sessions: [ProjectTimerSession]
+    public var nextCursor: String?
+    public init(sessions: [ProjectTimerSession], nextCursor: String? = nil) {
+        self.sessions = sessions; self.nextCursor = nextCursor
     }
 }
 
@@ -107,6 +118,17 @@ public struct ProjectTimerMutation: Codable, Equatable, Sendable {
 
 @MainActor public protocol ProjectTimerTransport: Sendable {
     func timerState() async throws -> ProjectTimerState
+    func timerHistory(cursor: String?) async throws -> ProjectTimerHistoryPage
+    func timerSession(id: String) async throws -> ProjectTimerSession
     func timerMutation(_ mutation: ProjectTimerMutation) async throws -> ProjectTimerState
     func timerHeartbeat(sessionId: String, deviceId: String) async throws -> ProjectTimerState
+}
+
+public extension ProjectTimerTransport {
+    func timerHistory(cursor: String?) async throws -> ProjectTimerHistoryPage {
+        throw BtdError.rejected("This transport does not support timer history.")
+    }
+    func timerSession(id: String) async throws -> ProjectTimerSession {
+        throw BtdError.rejected("This transport does not support timer session lookup.")
+    }
 }

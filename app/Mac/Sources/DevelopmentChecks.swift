@@ -53,12 +53,12 @@ enum DevelopmentChecks {
         try check(model.completionCandidate?.id == parent.id, "Parent completion did not ask about subtasks")
         model.finishParent(children: true)
         try check(model.tasks.first(where: { $0.id == child.id })?.stage == .done, "Subtask completion failed")
-        var clock = PomodoroClock(); let start = Date(timeIntervalSince1970: 1000)
-        clock.toggle(at: start); clock.refresh(at: start.addingTimeInterval(1600))
-        try check(clock.completed && clock.focusSessions == 1 && clock.nextPhase == .shortBreak, "Timer sleep recovery failed")
-        clock.configure(focus: 40, shortBreak: 7, longBreak: 20)
-        try check(clock.remaining == 2400, "Timer settings failed")
-        print("Native smoke checks passed: capture, stages, search, delete, restore, subtask confirmation and Pomodoro.")
+        let start = Date(timeIntervalSince1970: 1000)
+        let session = ProjectTimerSession(id: UUID().uuidString, taskId: task.id, taskTitle: task.title, deviceId: "synthetic-device",
+            startedAt: start, endedAt: start.addingTimeInterval(180), status: .stopped, lastHeartbeatAt: start.addingTimeInterval(180),
+            segments: [.init(start: start, end: start.addingTimeInterval(60)), .init(start: start.addingTimeInterval(120), end: start.addingTimeInterval(180))], revision: 1)
+        try check(session.elapsed() == 120 && session.display() == "00:02:00", "Project timer counted paused time")
+        print("Native smoke checks passed: capture, stages, search, delete, restore, subtask confirmation and project timer elapsed time.")
     }
     static func reportLaunch(to path: String, model: AppModel) throws {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "btd" }),

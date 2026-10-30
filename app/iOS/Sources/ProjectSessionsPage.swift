@@ -13,7 +13,7 @@ struct MobileProjectSessions: View {
                 if !timer.online { Label("Offline · cached sessions are view only", systemImage: "wifi.slash").font(.caption).foregroundStyle(.secondary) }
             }
             Section("Work sessions") {
-                ForEach(timer.sessions.sorted { $0.startedAt > $1.startedAt }) { session in
+                ForEach(timer.allSessions.sorted { $0.startedAt > $1.startedAt }) { session in
                     NavigationLink(value: session.id) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(client.tasks.first { $0.id == session.taskId }?.title ?? session.taskTitle).font(.headline)
@@ -27,17 +27,24 @@ struct MobileProjectSessions: View {
                         }.padding(.vertical, 3)
                     }
                 }
-                if timer.sessions.isEmpty { ContentUnavailableView("No work sessions yet", systemImage: "timer", description: Text("Start a project timer from Dashboard.")) }
+                if timer.allSessions.isEmpty { ContentUnavailableView("No work sessions yet", systemImage: "timer", description: Text("Start a project timer from Dashboard.")) }
+            }
+            if !timer.historyLoaded || timer.hasMoreHistory {
+                Section {
+                    Button(timer.historyLoading ? "Loading history…" : timer.historyLoaded ? "Load older sessions" : "Browse session history") {
+                        Task { await timer.loadHistory() }
+                    }.disabled(!timer.online || timer.historyLoading)
+                }
             }
             if let error = timer.error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
         }
         .navigationTitle("Work sessions")
         .navigationDestination(for: String.self) { id in
-            if let session = timer.sessions.first(where: { $0.id == id }) {
+            if let session = timer.allSessions.first(where: { $0.id == id }) {
                 MobileProjectSessionPage(client: client, timer: timer, session: session)
             } else { ContentUnavailableView("Session unavailable", systemImage: "clock") }
         }
-        .refreshable { await timer.refresh() }
+        .refreshable { await timer.refresh(); await timer.loadHistory(reset: true) }
     }
 }
 

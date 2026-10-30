@@ -12,6 +12,8 @@ struct MobileShell: View {
     @State private var timer: ProjectTimerModel?
     @State private var timerScope = ""
     @State private var timerRoute: MobileTimerRoute?
+    @State private var presentedTimerScope = ""
+    @State private var presentedTaskChanged: String?
     @State private var shownRecovery = ""
 
     // The timer is owned here, never by a Dashboard redraw. Replacing the API or account
@@ -28,7 +30,7 @@ struct MobileShell: View {
         Group {
             if client.connected {
                 TabView(selection: $tab) {
-                    Tab("Dashboard", systemImage: "square.grid.2x2", value: "dashboard") { navigation("Dashboard") { MobileDashboard(client: client, open: open, openScreenTime: { tab = "screen" }, timer: scopedTimer, chooseProject: { timerRoute = .choose }) } }
+                    Tab("Dashboard", systemImage: "square.grid.2x2", value: "dashboard") { navigation("Dashboard") { MobileDashboard(client: client, open: open, openScreenTime: { tab = "screen" }, timer: scopedTimer, chooseProject: chooseProject) } }
                     Tab("Tasks", systemImage: "checklist", value: "tasks") { navigation("Tasks") { MobileTasks(client: client, open: open) } }
                     Tab("Calendar", systemImage: "calendar", value: "calendar") { navigation("Calendar") { MobileCalendar(client: client, open: open) } }
                     Tab("Screen time", systemImage: "chart.bar.xaxis", value: "screen") { navigation("Screen time") { MobileScreenTime(client: client).id(client.session?.key ?? "demo") } }
@@ -41,8 +43,8 @@ struct MobileShell: View {
                 }
             }
         }
-        .sheet(isPresented: $capture) { MobileCapture(client: client) }
-        .sheet(isPresented: $settings) {
+        .sheet(isPresented: $capture, onDismiss: presentTimerNotice) { MobileCapture(client: client) }
+        .sheet(isPresented: $settings, onDismiss: presentTimerNotice) {
             NavigationStack {
                 MobileSettings(client: client, timer: scopedTimer).navigationTitle("Settings")
                     .navigationDestination(for: MobileTimerDestination.self) { _ in sessionsPage }
@@ -52,7 +54,7 @@ struct MobileShell: View {
         .sheet(item: $timerRoute, onDismiss: timerSheetDismissed) { route in
             if let timer = scopedTimer { MobileProjectTimerFlow(client: client, timer: timer, route: route) }
         }
-        .sheet(item: $selected) { task in MobileTaskEditor(client: client, task: task) }
+        .sheet(item: $selected, onDismiss: presentTimerNotice) { task in MobileTaskEditor(client: client, task: task) }
         .alert("btd", isPresented: Binding(get: { client.error != nil }, set: { if !$0 { client.error = nil } })) {
             Button("OK") { client.error = nil }
         } message: { Text(client.error ?? "") }
@@ -70,9 +72,7 @@ struct MobileShell: View {
         .onChange(of: scopedTimer?.online) { _, _ in presentTimerNotice() }
         .onChange(of: scopedTimer?.completionSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: recoveryKey) { _, _ in presentTimerNotice() }
-        .onChange(of: capture) { _, showing in if !showing { presentTimerNotice() } }
-        .onChange(of: settings) { _, showing in if !showing { presentTimerNotice() } }
-        .onChange(of: selected?.id) { _, id in if id == nil { presentTimerNotice() } }
+        .onChange(of: scopedTimer?.taskChangedSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: client.completionCandidate?.id) { _, id in if id == nil { presentTimerNotice() } }
     }
     private func configureTimer() {
@@ -89,14 +89,28 @@ struct MobileShell: View {
         guard scenePhase == .active, !capture, !settings, selected == nil,
               client.completionCandidate == nil, timerRoute == nil,
               let timer = scopedTimer, timer.online else { return }
-        if let completion = timer.completionSession { timerRoute = .completion(completion) }
+        if let completion = timer.completionSession { presentTimer(.completion(completion)) }
         else if let recovery = timer.recoverySession, recoveryKey != shownRecovery {
-            shownRecovery = recoveryKey; timerRoute = .recovery(recovery)
-        }
+            shownRecovery = recoveryKey; presentTimer(.recovery(recovery))
+        } else if let changed = timer.taskChangedSession { presentTimer(.taskChanged(changed)) }
+    }
+    private func chooseProject() {
+        if let recovery = scopedTimer?.recoverySession {
+            shownRecovery = recoveryKey; presentTimer(.recovery(recovery))
+        } else { presentTimer(.choose) }
+    }
+    private func presentTimer(_ route: MobileTimerRoute) {
+        presentedTimerScope = timerScope; timerRoute = route
+        if case .taskChanged(let session) = route { presentedTaskChanged = session.id } else { presentedTaskChanged = nil }
     }
     private func timerSheetDismissed() {
+        // An old account's sheet dismissal must not clear a new account's notices.
+        guard timerScope == presentedTimerScope else { return }
         scopedTimer?.clearCompletion()
         scopedTimer?.clearRecovery()
+        // Only a notice that was actually shown is acknowledged by dismissal.
+        if let shown = presentedTaskChanged, scopedTimer?.taskChangedSession?.id == shown { scopedTimer?.clearTaskChanged() }
+        presentedTaskChanged = nil
         presentTimerNotice()
     }
     @ViewBuilder private var sessionsPage: some View {

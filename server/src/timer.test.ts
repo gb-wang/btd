@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { TaskDatabase } from './store';
 import { application } from './app';
 import { ScreenTimeDatabase } from './screenTime';
-import type { TimerSession, TimerState } from './timer';
+import type { TimerHistory, TimerSession, TimerState } from './timer';
 
 const op = () => crypto.randomUUID();
 let now: Date, store: TaskDatabase, app: ReturnType<typeof application>;
@@ -49,21 +49,58 @@ beforeEach(() => {
 });
 afterEach(() => store.close());
 
-test('all timer routes authenticate and use existing task scopes, over actual loopback HTTP', async () => {
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app });
-  try {
-    expect((await fetch(`http://127.0.0.1:${server.port}/api/v1/btd/timer/state`)).status).toBe(401);
-    const response = await fetch(`http://127.0.0.1:${server.port}/api/v1/btd/timer/state`, { headers: { Authorization: 'Bearer sk-demo-timer-1' } });
-    expect(await response.json()).toEqual({ serverNow: now.toISOString(), heartbeatSeconds: 10, leaseSeconds: 35, active: null, sessions: [] });
-  } finally { await server.stop(true); }
+test('all timer routes require read scope; all POSTs also require write, over actual loopback HTTP', async () => {
   store.mint(1, 'sk-demo-timer-read', undefined, ['tasks:read']);
   store.mint(1, 'sk-demo-timer-write', undefined, ['tasks:write']);
-  expect((await request('state', undefined, 'sk-demo-timer-read')).status).toBe(200);
-  expect((await request('state', undefined, 'sk-demo-timer-write')).status).toBe(403);
-  for (const route of ['start', 'heartbeat', 'pause', 'resume', 'stop', 'edit', 'split', 'delete']) {
-    expect((await request(route, {}, '')).status).toBe(401);
-    expect((await request(route, {}, 'sk-demo-timer-read')).status).toBe(403);
-  }
+  store.mint(1, 'sk-demo-timer-both', undefined, ['tasks:read', 'tasks:write']);
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app });
+  const http = (route: string, token = '', body?: unknown) => fetch(`http://127.0.0.1:${server.port}/api/v1/btd/timer/${route}`, {
+    method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    const session = await start();
+    for (const route of ['state', 'history', 'session?id=' + session.id]) {
+      expect((await http(route)).status).toBe(401);
+      expect((await http(route, 'sk-demo-timer-read')).status).toBe(200);
+      expect((await http(route, 'sk-demo-timer-write')).status).toBe(403);
+    }
+    for (const route of ['start', 'heartbeat', 'pause', 'resume', 'stop', 'edit', 'split', 'delete']) {
+      expect((await http(route, '', {})).status).toBe(401);
+      expect((await http(route, 'sk-demo-timer-read', {})).status).toBe(403);
+      expect((await http(route, 'sk-demo-timer-write', {})).status).toBe(403);
+    }
+    const authorized = async (route: string, body?: unknown): Promise<TimerState> => {
+      const response = await http(route, 'sk-demo-timer-both', body);
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      return response.json();
+    };
+    const state = await authorized('state');
+    expect(state).toEqual({ serverNow: now.toISOString(), heartbeatSeconds: 10, leaseSeconds: 35, active: session, sessions: [session] });
+    const controls = { sessionId: session.id, deviceId: session.deviceId };
+    expect((await authorized('heartbeat', controls)).affectedSessions).toHaveLength(1);
+    tick(2); await authorized('pause', { ...controls, operationId: op() });
+    tick(2); await authorized('resume', { ...controls, operationId: op() });
+    tick(2); const stopped = (await authorized('stop', { ...controls, operationId: op() })).affectedSessions![0];
+    const edited = (await authorized('edit', { operationId: op(), sessionId: session.id, expectedRevision: stopped.revision,
+      segments: [{ start: session.startedAt, end: now.toISOString() }] })).affectedSessions![0];
+    const split = await authorized('split', { operationId: op(), sessionId: session.id, expectedRevision: edited.revision,
+      at: new Date(Date.parse(session.startedAt) + 1000).toISOString() });
+    expect(split.affectedSessions).toHaveLength(2);
+    const deleted = split.affectedSessions![1];
+    expect((await authorized('delete', { operationId: op(), sessionId: deleted.id, expectedRevision: deleted.revision })).affectedSessions).toEqual([]);
+    const input = { operationId: op(), taskId: session.taskId, deviceId: session.deviceId };
+    expect((await http('start', 'sk-demo-timer-write', input)).status).toBe(403);
+    expect(store.timer.state(1).active).toBeNull();
+    const started = await authorized('start', input);
+    expect(started.affectedSessions).toEqual([started.active!]);
+    for (const route of ['state', 'history', 'session?id=' + started.active!.id]) {
+      const response = await http(route, 'sk-demo-timer-2');
+      expect(response.status).toBe(route.startsWith('session') ? 404 : 200);
+      if (!route.startsWith('session')) expect(await response.json()).toMatchObject({ sessions: [] });
+    }
+  } finally { await server.stop(true); }
 });
 
 test('start moves the existing task to Doing; one active includes paused; stop is cross-device and never completes', async () => {
@@ -149,7 +186,9 @@ test('pause/resume segments exclude paused time; heartbeats keep paused lease al
   const resume = { ...pause, operationId: op() };
   const resumed = (await success('resume', resume)).active!;
   expect(resumed.segments).toHaveLength(2); expect(resumed.segments[1]).toEqual({ start: now.toISOString(), end: null });
-  expect((await success('pause', pause)).active!.status).toBe('running');
+  const pauseReplay = await success('pause', pause);
+  expect(pauseReplay.active!.status).toBe('running');
+  expect(pauseReplay.affectedSessions).toEqual([resumed]);
   expect((await success('resume', resume)).active!.segments).toHaveLength(2);
   tick(5); const stop = { ...pause, operationId: op() };
   const stopped = await success('stop', stop);
@@ -187,6 +226,8 @@ test('replay after expiry returns fresh stopped state, and operation ids cannot 
   const first = (await success('start', input)).active!;
   tick(35); const replay = await success('start', input);
   expect(replay.active).toBeNull(); expect(replay.sessions).toHaveLength(1); expect(replay.sessions[0].id).toBe(first.id);
+  expect(replay.affectedSessions).toEqual(replay.sessions);
+  expect(replay.affectedSessions![0].stopReason).toBe('disconnected');
   expect((await request('start', { ...input, deviceId: 'synthetic-phone' })).status).toBe(409);
   expect(() => store.create(1, { operationId: input.operationId, title: 'Collision' })).toThrow('Operation id reused');
   const taskOp = op(); create({ operationId: taskOp });
@@ -323,6 +364,7 @@ test('sessions and operation replay persist across reinstantiate; neither runnin
     db.close(); tick(1); db = new TaskDatabase(path, () => now);
     const state = db.timer.start(1, input);
     expect(state.active).toBeNull(); expect(state.sessions[0]).toMatchObject({ id: first.id, stopReason: 'disconnected', endedAt: lastHeartbeat });
+    expect(state.affectedSessions).toEqual(state.sessions);
     expect(db.tasks(1)).toHaveLength(1); expect(db.task(1, first.taskId).stage).toBe('doing');
     const next = db.timer.start(1, { operationId: op(), taskId: first.taskId, deviceId: first.deviceId }).active!;
     tick(3); const paused = db.timer.action(1, 'pause', { operationId: op(), sessionId: next.id, deviceId: next.deviceId }).active!;
@@ -372,3 +414,147 @@ test('index runs expiry sweep without requests and shuts down cleanly', async ()
     child.kill('SIGTERM'); expect(await child.exited).toBe(0);
   } finally { child.kill(); await child.exited; db.close(); rmSync(folder, { recursive: true, force: true }); }
 }, 10000);
+
+/** Synthetic historical rows with tied starts exercise the full (started,id) keyset. */
+function seedHistory(count: number, taskId: string, account = 1): TimerSession[] {
+  const sessions: TimerSession[] = [];
+  store.db.transaction(() => {
+    for (let i = 0; i < count; i++) {
+      if (i % 5 === 0) tick(2);
+      const startedAt = now.toISOString(), endedAt = new Date(now.valueOf() + 1000).toISOString();
+      const session: TimerSession = { id: op(), taskId, taskTitle: 'Synthetic fallback', deviceId: 'synthetic-history',
+        startedAt, endedAt, lastHeartbeatAt: endedAt, status: 'stopped', stopReason: 'manual',
+        segments: [{ start: startedAt, end: endedAt }], revision: 2 };
+      store.db.query('INSERT INTO task_timer_sessions(account,id,snapshot,status,started) VALUES (?,?,?,?,?)')
+        .run(account, session.id, JSON.stringify(session), session.status, session.startedAt);
+      sessions.push(session);
+    }
+  })();
+  tick(2);
+  return sessions;
+}
+async function history(cursor?: string, token?: string): Promise<TimerHistory> {
+  const response = await request('history' + (cursor === undefined ? '' : '?cursor=' + encodeURIComponent(cursor)), undefined, token);
+  expect(response.status, await response.clone().text()).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  return response.json();
+}
+async function detail(id: string): Promise<TimerSession> {
+  const response = await request('session?id=' + id);
+  expect(response.status, await response.clone().text()).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  return (await response.json() as { session: TimerSession }).session;
+}
+
+test('history pages beyond 200 by stable descending start/id; detail reads older owner records and live titles', async () => {
+  const task = create(), sessions = seedHistory(405, task.portableId);
+  const expected = [...sessions].sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
+  const first = await history();
+  expect(first.sessions.map((s) => s.id)).toEqual(expected.slice(0, 200).map((s) => s.id));
+  expect(first.nextCursor).toBeString();
+  expect((await success('state')).sessions.map((s) => s.id)).toEqual(first.sessions.map((s) => s.id));
+  expect((await success('state')).affectedSessions).toBeUndefined();
+  // A new head cannot shift subsequent pages; the cursor does not require its boundary row to exist.
+  seedHistory(1, task.portableId);
+  const boundary = first.sessions.at(-1)!;
+  await success('delete', { operationId: op(), sessionId: boundary.id, expectedRevision: boundary.revision });
+  const second = await history(first.nextCursor!);
+  const third = await history(second.nextCursor!);
+  expect(second.sessions).toHaveLength(200); expect(third.sessions).toHaveLength(5); expect(third.nextCursor).toBeNull();
+  expect([...first.sessions, ...second.sessions, ...third.sessions].map((s) => s.id)).toEqual(expected.map((s) => s.id));
+  const oldest = expected.at(-1)!;
+  update(task.portableId, { title: 'Live title on old history' });
+  expect(await detail(oldest.id)).toMatchObject({ id: oldest.id, taskTitle: 'Live title on old history' });
+  expect((await history(second.nextCursor!)).sessions.every((s) => s.taskTitle === 'Live title on old history')).toBe(true);
+  expect((await request('session?id=' + oldest.id, undefined, 'sk-demo-timer-2')).status).toBe(404);
+  expect((await history(first.nextCursor!, 'sk-demo-timer-2')).sessions).toEqual([]);
+  seedHistory(1, create({}, 2).portableId, 2);
+  expect((await history(undefined, 'sk-demo-timer-2')).sessions).toHaveLength(1);
+  expect((await request('session?id=' + op())).status).toBe(404);
+  for (const query of ['', '?id=', '?id=not-a-uuid', '?id=' + encodeURIComponent("' OR 1=1 --")]) {
+    expect((await request('session' + query)).status).toBe(400);
+  }
+  expect((await request('session?id=' + boundary.id)).status).toBe(404);
+});
+
+test('history has no continuation for empty or exactly 200 rows', async () => {
+  expect(await history()).toEqual({ sessions: [], nextCursor: null });
+  seedHistory(200, create().portableId);
+  const page = await history();
+  expect(page.sessions).toHaveLength(200); expect(page.nextCursor).toBeNull();
+});
+
+test('history rejects malformed, oversized, noncanonical or unbounded cursor positions without accepting SQL', async () => {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const valid = { startedAt: now.toISOString(), id: op() };
+  const invalid = ['', 'a'.repeat(513), '!!!', "' OR 1=1 --", Buffer.from('not JSON').toString('base64url'),
+    encode(null), encode([]), encode({}), encode({ ...valid, extra: 'ignored?' }), encode({ ...valid, id: "' OR 1=1 --" }),
+    encode({ ...valid, startedAt: '2026-02-30T00:00:00.000Z' }), encode({ ...valid, startedAt: 'Infinity' }),
+    encode({ ...valid, startedAt: '2026-10-29T12:00:00Z' }), encode({ ...valid, startedAt: '9'.repeat(10000) }),
+    encode(valid) + '='];
+  for (const cursor of invalid) expect((await request('history?cursor=' + encodeURIComponent(cursor))).status).toBe(400);
+  expect(await history(encode(valid))).toEqual({ sessions: [], nextCursor: null });
+});
+
+test('mutation replay resolves durable affected IDs outside recent 200, returns fresh records and never resurrects deletes', async () => {
+  const task = create(), startInput = { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' };
+  const original = (await success('start', startInput)).active!;
+  tick(10);
+  const stopInput = { operationId: op(), sessionId: original.id, deviceId: 'synthetic-phone' };
+  const stopped = (await success('stop', stopInput)).affectedSessions![0];
+  seedHistory(205, task.portableId);
+  const current = (await success('start', { ...startInput, operationId: op() })).active!;
+  const replay = await success('stop', stopInput);
+  expect(replay.active!.id).toBe(current.id); expect(replay.sessions).toHaveLength(200);
+  expect(replay.sessions.some((s) => s.id === original.id)).toBe(false);
+  expect(replay.affectedSessions).toEqual([stopped]);
+  expect(replay.affectedSessions![0]).toMatchObject({ id: original.id, stopReason: 'manual' });
+  expect((await success('start', startInput)).affectedSessions).toEqual([stopped]);
+  const editInput = { operationId: op(), sessionId: original.id, expectedRevision: stopped.revision,
+    segments: [{ start: '2026-10-29T10:00:00Z', end: '2026-10-29T11:00:00Z' }] };
+  const edited = (await success('edit', editInput)).affectedSessions![0];
+  update(task.portableId, { title: 'Fresh affected title' });
+  expect((await success('stop', stopInput)).affectedSessions).toEqual([{ ...edited, taskTitle: 'Fresh affected title' }]);
+  const splitInput = { operationId: op(), sessionId: original.id, expectedRevision: edited.revision, at: '2026-10-29T10:30:00Z' };
+  const split = await success('split', splitInput);
+  expect(split.affectedSessions).toHaveLength(2);
+  expect(split.sessions.some((s) => split.affectedSessions!.some((affected) => s.id === affected.id))).toBe(false);
+  expect(split.affectedSessions![0].id).toBe(original.id);
+  const right = split.affectedSessions![1];
+  const rightEdit = { operationId: op(), sessionId: right.id, expectedRevision: right.revision,
+    segments: [{ start: '2026-10-29T10:30:00Z', end: '2026-10-29T10:59:00Z' }] };
+  const updatedRight = (await success('edit', rightEdit)).affectedSessions![0];
+  expect((await success('split', splitInput)).affectedSessions).toEqual([split.affectedSessions![0], updatedRight]);
+  const readIds = (operationId: string) => JSON.parse((store.db.query('SELECT result FROM operations WHERE account=1 AND id=?')
+    .get(operationId) as { result: string }).result).affectedSessionIds;
+  expect(readIds(startInput.operationId)).toEqual([original.id]);
+  expect(readIds(stopInput.operationId)).toEqual([original.id]);
+  expect(readIds(editInput.operationId)).toEqual([original.id]);
+  expect(readIds(splitInput.operationId)).toEqual([original.id, right.id]);
+  for (const session of [split.affectedSessions![0], updatedRight]) {
+    const deletion = { operationId: op(), sessionId: session.id, expectedRevision: session.revision };
+    expect((await success('delete', deletion)).affectedSessions).toEqual([]);
+    expect((await success('delete', deletion)).affectedSessions).toEqual([]);
+    expect(readIds(deletion.operationId)).toEqual([session.id]);
+    expect((await request('session?id=' + session.id)).status).toBe(404);
+  }
+  for (const [kind, input] of [['start', startInput], ['stop', stopInput], ['edit', editInput], ['split', splitInput]] as const) {
+    const retry = await success(kind, input);
+    expect(retry.active!.id).toBe(current.id); expect(retry.affectedSessions).toEqual([]);
+  }
+  expect(readIds(splitInput.operationId)).toEqual([original.id, right.id]);
+  expect((await request('stop', stopInput, 'sk-demo-timer-2')).status).toBe(404);
+  expect((await request('stop', { ...stopInput, deviceId: 'changed-fingerprint' })).status).toBe(409);
+});
+
+test('legacy timer operation results never infer affected sessions from recent state or request IDs', async () => {
+  const startInput = { operationId: op(), deviceId: 'synthetic-mac', createTask: { title: 'Legacy operation' } };
+  const session = (await success('start', startInput)).active!;
+  const stopInput = { operationId: op(), sessionId: session.id, deviceId: session.deviceId };
+  tick(5); await success('stop', stopInput);
+  for (const [kind, input] of [['start', startInput], ['stop', stopInput]] as const) {
+    store.db.query('UPDATE operations SET result=? WHERE account=1 AND id=?').run(JSON.stringify({ timer: true }), input.operationId);
+    const replay = await success(kind, input);
+    expect(replay.sessions).toHaveLength(1); expect(replay.affectedSessions).toEqual([]);
+  }
+});

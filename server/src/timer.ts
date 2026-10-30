@@ -18,6 +18,11 @@ const segmentInput = z.object({ start: instant, end: instant }).strict();
 const editInput = revisionInput.extend({ taskId: uuid.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
 const splitInput = revisionInput.extend({ at: instant }).strict();
 const deleteInput = revisionInput.strict();
+const historyPosition = z.object({
+  startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    .refine((s) => Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s),
+  id: uuid,
+}).strict();
 
 export type TimerSegment = { start: string; end: string | null };
 export type TimerSession = {
@@ -26,7 +31,8 @@ export type TimerSession = {
   lastHeartbeatAt: string; stopReason: null | 'manual' | 'disconnected' | 'taskChanged';
   segments: TimerSegment[]; revision: number;
 };
-export type TimerState = { serverNow: string; heartbeatSeconds: 10; leaseSeconds: 35; active: TimerSession | null; sessions: TimerSession[] };
+export type TimerState = { serverNow: string; heartbeatSeconds: 10; leaseSeconds: 35; active: TimerSession | null; sessions: TimerSession[]; affectedSessions?: TimerSession[] };
+export type TimerHistory = { sessions: TimerSession[]; nextCursor: string | null };
 type Row = { snapshot: string };
 
 /** Account-scoped task-work ledger, deliberately independent of raw screen activity.
@@ -40,7 +46,8 @@ export class TaskTimerDatabase {
       account INTEGER NOT NULL REFERENCES accounts(id),id TEXT NOT NULL,snapshot TEXT NOT NULL,
       status TEXT NOT NULL,started TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE UNIQUE INDEX IF NOT EXISTS task_timer_active ON task_timer_sessions(account) WHERE status != 'stopped';
-      CREATE INDEX IF NOT EXISTS task_timer_recent ON task_timer_sessions(account,started DESC);`);
+      CREATE INDEX IF NOT EXISTS task_timer_recent ON task_timer_sessions(account,started DESC);
+      CREATE INDEX IF NOT EXISTS task_timer_history ON task_timer_sessions(account,started DESC,id DESC);`);
     // A new server process must never implicitly resume work from its predecessor.
     store.db.transaction(() => {
       for (const row of this.activeRows()) this.finish(row.account, JSON.parse(row.snapshot), 'disconnected');
@@ -100,20 +107,61 @@ export class TaskTimerDatabase {
       active: activeRow ? this.title(account, JSON.parse(activeRow.snapshot)) : null,
       sessions: rows.map((r) => this.title(account, JSON.parse(r.snapshot))) };
   }
-  private mutate(account: number, kind: string, input: { operationId: string }, work: () => void): TimerState {
+  /** Read APIs share state polling's expiry and live-title semantics, but not its recent-200 bound. */
+  session(account: number, id: unknown): TimerSession {
+    const parsed = uuid.parse(id);
+    this.sweep(account);
+    return this.title(account, this.get(account, parsed));
+  }
+  /** Opaque, bounded keyset cursor; never an offset or SQL fragment. Equal starts sort by id DESC.
+   * Newer inserts do not shift later pages. Edits that change startedAt may change page membership.
+   */
+  history(account: number, cursor?: string): TimerHistory {
+    let position: z.infer<typeof historyPosition> | undefined;
+    if (cursor !== undefined) {
+      const encoded = z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/).parse(cursor);
+      try {
+        const bytes = Buffer.from(encoded, 'base64url');
+        if (bytes.toString('base64url') !== encoded) throw new Error('Noncanonical cursor');
+        position = historyPosition.parse(JSON.parse(bytes.toString('utf8')));
+      } catch { throw new HttpError(400, 'Invalid timer history cursor'); }
+    }
+    this.sweep(account);
+    const rows = (position
+      ? this.store.db.query(`SELECT snapshot FROM task_timer_sessions WHERE account=? AND (started < ? OR (started = ? AND id < ?))
+          ORDER BY started DESC,id DESC LIMIT 201`).all(account, position.startedAt, position.startedAt, position.id)
+      : this.store.db.query('SELECT snapshot FROM task_timer_sessions WHERE account=? ORDER BY started DESC,id DESC LIMIT 201').all(account)) as Row[];
+    const sessions = rows.slice(0, 200).map((r) => this.title(account, JSON.parse(r.snapshot)));
+    const last = sessions.at(-1);
+    return { sessions, nextCursor: rows.length > 200 && last
+      ? Buffer.from(JSON.stringify({ startedAt: last.startedAt, id: last.id })).toString('base64url') : null };
+  }
+  /** Affected IDs are durable operation metadata, never cached snapshots or inferred from recent state.
+   * Replies (including retries) resolve current account-owned records; deleted IDs stay recorded but
+   * produce no session. Legacy {timer:true} operations deliberately resolve to an empty array.
+   */
+  private affectedState(account: number, ids: string[]): TimerState {
+    const state = this.state(account);
+    return { ...state, affectedSessions: ids.flatMap((id) => {
+      const row = this.store.db.query('SELECT snapshot FROM task_timer_sessions WHERE account=? AND id=?').get(account, id) as Row | null;
+      return row ? [this.title(account, JSON.parse(row.snapshot))] : [];
+    }) };
+  }
+  private mutate(account: number, kind: string, input: { operationId: string }, work: () => string[]): TimerState {
     // Commit invalidation even if the requested action subsequently conflicts.
     this.sweep(account);
-    this.store.db.transaction(() => {
+    const ids = this.store.db.transaction(() => {
       const fingerprint = createHash('sha256').update(JSON.stringify({ kind: 'timer/' + kind, input })).digest('hex');
-      const old = this.store.db.query('SELECT fingerprint FROM operations WHERE account=? AND id=?').get(account, input.operationId) as { fingerprint: string } | null;
+      const old = this.store.db.query('SELECT fingerprint,result FROM operations WHERE account=? AND id=?').get(account, input.operationId) as { fingerprint: string; result: string } | null;
       if (old) {
         if (old.fingerprint !== fingerprint) throw new HttpError(409, 'Operation id reused for another request');
-        return;
+        return (JSON.parse(old.result) as { affectedSessionIds?: string[] }).affectedSessionIds ?? [];
       }
-      work();
-      this.store.db.query('INSERT INTO operations VALUES (?,?,?,?)').run(account, input.operationId, fingerprint, JSON.stringify({ timer: true }));
+      const affectedSessionIds = work();
+      this.store.db.query('INSERT INTO operations VALUES (?,?,?,?)').run(account, input.operationId, fingerprint, JSON.stringify({ timer: true, affectedSessionIds }));
+      return affectedSessionIds;
     })();
-    return this.state(account);
+    return this.affectedState(account, ids);
   }
   start(account: number, value: unknown) {
     const input = startInput.parse(value);
@@ -134,9 +182,10 @@ export class TaskTimerDatabase {
           task = result.task;
         }
       }
-      const now = this.store.now().toISOString();
-      this.save(account, { id: crypto.randomUUID(), taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId,
+      const now = this.store.now().toISOString(), id = crypto.randomUUID();
+      this.save(account, { id, taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId,
         startedAt: now, endedAt: null, status: 'running', lastHeartbeatAt: now, stopReason: null, segments: [{ start: now, end: null }], revision: 1 });
+      return [id];
     });
   }
   private ownedActive(account: number, id: string, device: string, crossDevice = false) {
@@ -153,13 +202,13 @@ export class TaskTimerDatabase {
       session.lastHeartbeatAt = this.store.now().toISOString(); session.revision++;
       this.save(account, session);
     })();
-    return this.state(account);
+    return this.affectedState(account, [input.sessionId]);
   }
   action(account: number, action: 'pause' | 'resume' | 'stop', value: unknown) {
     const input = actionInput.parse(value);
     return this.mutate(account, action, input, () => {
       const session = this.ownedActive(account, input.sessionId, input.deviceId, action === 'stop');
-      if (action === 'stop') { this.finish(account, session, 'manual'); return; }
+      if (action === 'stop') { this.finish(account, session, 'manual'); return [session.id]; }
       if (session.status !== (action === 'pause' ? 'running' : 'paused')) throw new HttpError(409, 'Timer is already ' + session.status);
       const now = this.store.now().toISOString();
       if (action === 'pause') session.segments.at(-1)!.end = now;
@@ -167,6 +216,7 @@ export class TaskTimerDatabase {
       session.status = action === 'pause' ? 'paused' : 'running';
       session.lastHeartbeatAt = now; session.revision++;
       this.save(account, session);
+      return [session.id];
     });
   }
   private stopped(account: number, input: { sessionId: string; expectedRevision: number }) {
@@ -208,6 +258,7 @@ export class TaskTimerDatabase {
       session.startedAt = session.segments[0]!.start; session.endedAt = session.segments.at(-1)!.end;
       session.lastHeartbeatAt = session.endedAt!; session.revision++;
       this.save(account, session);
+      return [session.id];
     });
   }
   split(account: number, value: unknown) {
@@ -224,7 +275,9 @@ export class TaskTimerDatabase {
       if (!left.length || !right.length) throw new HttpError(400, 'Split must leave work on both sides');
       const first = this.validateSegments(account, session.id, left), second = this.validateSegments(account, session.id, right);
       this.save(account, { ...session, segments: first, startedAt: first[0]!.start, endedAt: first.at(-1)!.end, lastHeartbeatAt: first.at(-1)!.end, revision: session.revision + 1 });
-      this.save(account, { ...session, id: crypto.randomUUID(), segments: second, startedAt: second[0]!.start, endedAt: second.at(-1)!.end, lastHeartbeatAt: second.at(-1)!.end, revision: 1 });
+      const id = crypto.randomUUID();
+      this.save(account, { ...session, id, segments: second, startedAt: second[0]!.start, endedAt: second.at(-1)!.end, lastHeartbeatAt: second.at(-1)!.end, revision: 1 });
+      return [session.id, id];
     });
   }
   delete(account: number, value: unknown) {
@@ -232,6 +285,7 @@ export class TaskTimerDatabase {
     return this.mutate(account, 'delete', input, () => {
       this.stopped(account, input);
       this.store.db.query('DELETE FROM task_timer_sessions WHERE account=? AND id=?').run(account, input.sessionId);
+      return [input.sessionId];
     });
   }
 }

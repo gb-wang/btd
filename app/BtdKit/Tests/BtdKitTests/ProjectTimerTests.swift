@@ -17,11 +17,20 @@ import Testing
     var heartbeats: [(String, String)] = []
     var mutations: [ProjectTimerMutation] = []
     var applied = Set<String>()
+    var affectedIds: [String: [String]] = [:]
+    var historyReads: [String?] = []
+    var sessionReads: [String] = []
+    var holdHistory = false
+    var heldHistory: CheckedContinuation<ProjectTimerHistoryPage, any Error>?
+    var holdSession = false
+    var heldSession: CheckedContinuation<ProjectTimerSession, any Error>?
     var readFailure: (any Error)?
     var heartbeatFailure: (any Error)?
     var mutationRejection: (any Error)?
     var loseMutationReply = false
     var heldRead: CheckedContinuation<ProjectTimerState, any Error>?
+    var heldMutation: CheckedContinuation<ProjectTimerState, any Error>?
+    var holdMutation = false
     var holdRead = false
     var created: ProjectTimerCreateTask?
     var taskStage: BtdStage = .backlog
@@ -37,7 +46,8 @@ import Testing
         mutations.append(mutation)
         if let mutationRejection { throw mutationRejection }
         sweep()
-        if applied.insert(mutation.operationId).inserted {
+        if !applied.contains(mutation.operationId) {
+            let previous = state.sessions
             switch mutation.action {
             case .start:
                 guard state.active == nil else { throw BtdError.server(409) }
@@ -65,12 +75,48 @@ import Testing
                 state.sessions[index].endedAt = mutation.segments!.last!.end
                 if let taskId = mutation.taskId { state.sessions[index].taskId = taskId }
                 state.sessions[index].revision += 1
-            case .split: break
+            case .split:
+                guard let index = state.sessions.firstIndex(where: { $0.id == mutation.sessionId }),
+                      state.sessions[index].revision == mutation.expectedRevision else { throw BtdError.server(409) }
+                let original = state.sessions[index], at = mutation.at!
+                var left = original, right = original
+                left.segments = original.segments.compactMap { segment in
+                    guard segment.start < at else { return nil }
+                    return .init(start: segment.start, end: min(segment.end!, at))
+                }
+                right.segments = original.segments.compactMap { segment in
+                    guard segment.end! > at else { return nil }
+                    return .init(start: max(segment.start, at), end: segment.end)
+                }
+                left.endedAt = left.segments.last!.end; left.revision += 1
+                right.id = UUID().uuidString; right.startedAt = right.segments.first!.start; right.revision = 1
+                state.sessions[index] = left; state.sessions.append(right)
             case .delete: state.sessions.removeAll { $0.id == mutation.sessionId }
             }
+            affectedIds[mutation.operationId] = state.sessions.filter { session in
+                previous.first(where: { $0.id == session.id }) != session
+            }.map(\.id)
+            applied.insert(mutation.operationId)
         }
         if loseMutationReply { loseMutationReply = false; throw URLError(.networkConnectionLost) }
-        return snapshot()
+        if holdMutation { return try await withCheckedThrowingContinuation { heldMutation = $0 } }
+        var reply = snapshot()
+        reply.affectedSessions = state.sessions.filter { affectedIds[mutation.operationId, default: []].contains($0.id) }
+        return reply
+    }
+    func timerHistory(cursor: String?) async throws -> ProjectTimerHistoryPage {
+        historyReads.append(cursor)
+        if holdHistory { return try await withCheckedThrowingContinuation { heldHistory = $0 } }
+        let offset = Int(cursor?.replacingOccurrences(of: "opaque:", with: "") ?? "0")!
+        let sorted = sortedSessions()
+        return .init(sessions: Array(sorted.dropFirst(offset).prefix(200)),
+                     nextCursor: sorted.count > offset + 200 ? "opaque:\(offset + 200)" : nil)
+    }
+    func timerSession(id: String) async throws -> ProjectTimerSession {
+        sessionReads.append(id)
+        if holdSession { return try await withCheckedThrowingContinuation { heldSession = $0 } }
+        guard let session = state.sessions.first(where: { $0.id == id }) else { throw BtdError.server(404) }
+        return session
     }
     func timerHeartbeat(sessionId: String, deviceId: String) async throws -> ProjectTimerState {
         heartbeats.append((sessionId, deviceId))
@@ -81,7 +127,25 @@ import Testing
         }
         return snapshot()
     }
-    func snapshot() -> ProjectTimerState { state.serverNow = time; return state }
+    func sortedSessions() -> [ProjectTimerSession] {
+        state.sessions.sorted { $0.startedAt == $1.startedAt ? $0.id > $1.id : $0.startedAt > $1.startedAt }
+    }
+    func snapshot() -> ProjectTimerState {
+        state.serverNow = time
+        var reply = state
+        reply.sessions = Array(sortedSessions().prefix(200))
+        return reply
+    }
+    func addHistory(_ count: Int, after date: Date? = nil) {
+        for index in 0..<count {
+            let start = (date ?? time).addingTimeInterval(Double(index + 1) * 100)
+            state.sessions.append(.init(id: UUID().uuidString, taskId: UUID().uuidString,
+                taskTitle: "Historical \(index)", deviceId: "peer", startedAt: start,
+                endedAt: start.addingTimeInterval(20), status: .stopped,
+                lastHeartbeatAt: start.addingTimeInterval(20), stopReason: .manual,
+                segments: [.init(start: start, end: start.addingTimeInterval(20))], revision: 1))
+        }
+    }
     func sweep() {
         if let active = state.active, time.timeIntervalSince(active.lastHeartbeatAt) >= 35 {
             end(at: active.lastHeartbeatAt, reason: .disconnected)
@@ -140,7 +204,9 @@ import Testing
     @Test func doneRequiresExplicitReopenAndSingleGlobalSlot() async {
         let f = TimerFixture(); defer { f.remove() }
         await f.model.refresh()
-        var task = BtdTask(title: "Done project"); task.stage = .done
+        var task = BtdTask(title: "Done project"); task.stage = .done; task.archivedAt = f.clock.date
+        var deleted = task; deleted.deletedAt = f.clock.date
+        #expect(await !f.model.start(task: deleted, reopenDone: true))
         #expect(await !f.model.start(task: task))
         #expect(f.server.mutations.isEmpty)
         #expect(await f.model.start(task: task, reopenDone: true))
@@ -204,6 +270,39 @@ import Testing
         f.model.clearRecovery(); #expect(f.model.recoverySession == nil)
     }
 
+    @Test func taskChangeStopKeepsTimeAndOffersReassignmentWithoutRecovery() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Project"))
+        f.clock.advance(10); await f.model.poll()
+        f.clock.advance(4); f.server.end(at: f.server.time, reason: .taskChanged)
+        await f.model.poll()
+        #expect(f.model.active == nil)
+        let ended = try #require(f.model.taskChangedSession)
+        #expect(ended.stopReason == .taskChanged)
+        #expect(ended.elapsed(at: f.server.time) == 14)
+        #expect(f.model.recoverySession == nil)
+        #expect(f.model.completionSession == nil)
+        let restarted = ProjectTimerModel(directory: f.folder, transport: f.server, deviceId: "device-a", now: { f.clock.date })
+        #expect(restarted.taskChangedSession?.id == ended.id)
+        let replacement = UUID().uuidString
+        #expect(await f.model.edit(session: ended, taskId: replacement, segments: ended.segments))
+        #expect(f.model.taskChangedSession == nil)
+        #expect(f.model.allSessions.first { $0.id == ended.id }?.taskId == replacement)
+    }
+
+    @Test func otherDevicesTaskChangeStopIsAlsoReported() async throws {
+        let f = TimerFixture(device: "device-b"); defer { f.remove() }
+        f.server.state.active = .init(id: UUID().uuidString, taskId: UUID().uuidString, taskTitle: "Elsewhere",
+            deviceId: "device-a", startedAt: f.server.time, lastHeartbeatAt: f.server.time,
+            segments: [.init(start: f.server.time)], revision: 1)
+        f.server.state.sessions = [f.server.state.active!]
+        await f.model.refresh()
+        f.clock.advance(5); f.server.end(at: f.server.time, reason: .taskChanged)
+        await f.model.refresh()
+        #expect(f.model.taskChangedSession?.taskTitle == "Elsewhere")
+        f.model.clearTaskChanged(); #expect(f.model.taskChangedSession == nil)
+    }
+
     @Test func reconnectBeforeLeaseRequiresExplicitContinue() async {
         let f = TimerFixture(); defer { f.remove() }
         await f.model.refresh(); #expect(await f.model.start(text: "Project"))
@@ -225,6 +324,7 @@ import Testing
 
     @Test func restartAndCachedOfflineStateNeverAdoptAndDirectoryIsScoped() async throws {
         let f = TimerFixture(); defer { f.remove() }
+        f.server.offset = 3600
         await f.model.refresh(); #expect(await f.model.start(text: "Project"))
         f.clock.advance(10); await f.model.poll()
         let offline = ProjectTimerModel(directory: f.folder, api: nil)
@@ -311,7 +411,11 @@ import Testing
         #expect(edited.elapsed(at: f.server.time.addingTimeInterval(100)) == 20)
         #expect(await f.model.split(session: edited, at: edited.startedAt.addingTimeInterval(5)))
         #expect(f.server.mutations.last?.expectedRevision == edited.revision)
-        #expect(await f.model.delete(session: edited))
+        let splitLeft = try #require(f.model.sessions.first { $0.id == edited.id })
+        #expect(f.model.sessions.count == 2)
+        #expect(await f.model.delete(session: splitLeft))
+        let splitRight = try #require(f.model.sessions.first)
+        #expect(await f.model.delete(session: splitRight))
         #expect(f.model.sessions.isEmpty)
     }
 
@@ -384,4 +488,352 @@ import Testing
         #expect(await !f.model.split(session: stopped, at: stopped.startedAt))
         #expect(f.server.mutations.count == count)
     }
+
+    @Test func taskRefreshDoesNotHoldBusyGuardOrStarveHeartbeats() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        var continuation: CheckedContinuation<Void, Never>?
+        f.model.onTasksChanged = { await withCheckedContinuation { continuation = $0 } }
+        await f.model.refresh()
+        let starting = Task { await f.model.start(text: "Slow task refresh") }
+        for _ in 0..<100 where continuation == nil { await Task.yield() }
+        let held = try #require(continuation)
+        #expect(!f.model.busy)
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.count == 1)
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.count == 2)
+        held.resume()
+        #expect(await starting.value)
+    }
+
+    @Test func expiredLostStartReplyRetryReturnsStoppedStateAndNeverOwnsLease() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); f.server.loseMutationReply = true
+        #expect(await !f.model.start(text: "Lost expired start"))
+        let pending = try #require(f.model.pendingMutation)
+        f.clock.advance(35)
+        await f.model.refresh()
+        #expect(f.model.active == nil)
+        #expect(await f.model.retryPendingMutation())
+        #expect(f.server.mutations.last == pending)
+        #expect(f.model.active == nil)
+        #expect(f.model.sessions.count == 1)
+        #expect(f.model.sessions.first?.stopReason == .disconnected)
+        #expect(f.model.completionSession == nil)
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.isEmpty)
+        #expect(!f.model.hasPendingMutation)
+    }
+
+    @Test func cachePreservesCompletionRecoveryErrorsClockAndFullSegments() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.offset = 3600
+        await f.model.refresh(); #expect(await f.model.start(text: "Cached project"))
+        f.clock.advance(10); #expect(await f.model.pause())
+        f.clock.advance(5); #expect(await f.model.resume())
+        f.clock.advance(8); #expect(await f.model.stop())
+        let stopped = try #require(f.model.completionSession)
+        f.server.readFailure = URLError(.notConnectedToInternet)
+        await f.model.refresh()
+        let failure = try #require(f.model.error)
+        let cached = ProjectTimerModel(directory: f.folder)
+        #expect(cached.error == failure)
+        #expect(cached.serverOffset == 3600)
+        #expect(cached.completionSession == stopped)
+        #expect(cached.sessions.first?.segments == stopped.segments)
+        #expect(cached.elapsed(for: stopped, at: f.clock.date) == 18)
+        cached.clearCompletion()
+        #expect(ProjectTimerModel(directory: f.folder).completionSession == nil)
+    }
+
+    @Test func pausedLeaseStillNeedsHeartbeatAndServerRestartRequiresCorrection() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Paused project"))
+        f.clock.advance(8); #expect(await f.model.pause())
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.count == 1)
+        #expect(f.model.elapsed() == 8)
+        // A fresh server process closes all active sessions at their last heartbeat.
+        f.server.end(at: f.server.state.active!.lastHeartbeatAt, reason: .disconnected)
+        await f.model.poll()
+        let recovery = try #require(f.model.recoverySession)
+        #expect(recovery.status == .stopped)
+        #expect(recovery.elapsed(at: f.server.time) == 8)
+        #expect(await !f.model.continueRecovery())
+        let cached = ProjectTimerModel(directory: f.folder)
+        #expect(cached.recoverySession == recovery)
+        cached.clearRecovery()
+        #expect(ProjectTimerModel(directory: f.folder).recoverySession == nil)
+    }
+
+    @Test(arguments: [408, 425, 429, 500])
+    func ambiguousHTTPFailuresRemainPendingWithoutAutomaticReplay(status: Int) async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); f.server.mutationRejection = BtdError.server(status)
+        #expect(await !f.model.start(text: "Uncertain request"))
+        let pending = try #require(f.model.pendingMutation)
+        #expect(!f.model.online)
+        f.server.mutationRejection = nil
+        await f.model.poll(); await f.model.poll()
+        #expect(f.server.mutations.count == 1)
+        #expect(await f.model.retryPendingMutation())
+        #expect(f.server.mutations.last == pending)
+        // Even a successful retry requires an explicit recovery decision.
+        #expect(f.model.recoverySession?.id == f.model.active?.id)
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.isEmpty)
+    }
+
+    @Test func liveRecoveryCannotBeDismissedAndOtherDeviceCannotContinueIt() async {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Own live recovery"))
+        f.server.readFailure = URLError(.networkConnectionLost); await f.model.refresh()
+        f.model.clearRecovery()
+        #expect(f.model.recoverySession != nil)
+        f.server.readFailure = nil; await f.model.refresh()
+        let clock = f.clock
+        let other = ProjectTimerModel(directory: f.folder.appendingPathComponent("peer"), transport: f.server,
+                                      deviceId: "peer", now: { clock.date })
+        await other.refresh()
+        #expect(await !other.continueRecovery())
+        #expect(f.server.heartbeats.isEmpty)
+        #expect(await f.model.continueRecovery())
+        #expect(f.model.recoverySession == nil)
+    }
+
+    @Test(arguments: [BtdError.unauthorized, BtdError.forbidden])
+    func definitiveAuthorizationFailureFreezesWithoutRetainingMutation(failure: BtdError) async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Authorization fixture"))
+        f.clock.advance(10); await f.model.poll()
+        f.clock.advance(5); f.server.mutationRejection = failure
+        #expect(await !f.model.pause())
+        #expect(!f.model.online && !f.model.hasPendingMutation)
+        #expect(f.model.elapsed() == 10)
+        #expect(f.model.recoverySession?.id == f.model.active?.id)
+        let restored = ProjectTimerModel(directory: f.folder)
+        #expect(restored.error == failure.localizedDescription)
+        #expect(restored.pendingMutation == nil)
+        let sent = f.server.mutations.count
+        #expect(await !f.model.stop())
+        #expect(f.server.mutations.count == sent)
+    }
+
+    @Test func cacheWriteFailureNeverSendsOrCreatesAnOfflineQueue() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh()
+        let file = f.folder.appendingPathComponent("project-timer.json")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        #expect(await !f.model.start(text: "Unpersistable request"))
+        #expect(f.model.online && !f.model.hasPendingMutation && !f.model.busy)
+        #expect(f.server.mutations.isEmpty)
+        try FileManager.default.removeItem(at: file)
+        #expect(await f.model.start(text: "Explicit new request"))
+        #expect(f.server.mutations.count == 1)
+    }
+
+    @Test func suspendedMutationReplyCannotAdoptOrClearPersistedUncertainty() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); f.server.holdMutation = true
+        let request = Task { await f.model.start(text: "Late start reply") }
+        for _ in 0..<100 where f.server.heldMutation == nil { await Task.yield() }
+        let held = try #require(f.server.heldMutation)
+        let pending = try #require(f.model.pendingMutation)
+        f.model.suspend()
+        held.resume(returning: f.server.snapshot())
+        #expect(await !request.value)
+        #expect(!f.model.online && !f.model.busy && f.model.active == nil)
+        #expect(f.model.pendingMutation == pending)
+        f.server.holdMutation = false
+        let clock = f.clock
+        let restarted = ProjectTimerModel(directory: f.folder, transport: f.server, now: { clock.date })
+        await restarted.poll()
+        #expect(restarted.recoverySession?.status == .running)
+        #expect(await restarted.retryPendingMutation())
+        #expect(f.server.mutations == [pending, pending])
+        f.clock.advance(10); await restarted.poll()
+        #expect(f.server.heartbeats.isEmpty)
+    }
+
+    @Test func legacyCacheWithoutOffsetOrErrorRemainsReadable() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Legacy cache"))
+        let file = f.folder.appendingPathComponent("project-timer.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json.removeValue(forKey: "serverOffset"); json.removeValue(forKey: "error")
+        json.removeValue(forKey: "historySessions"); json.removeValue(forKey: "historyCursor")
+        json.removeValue(forKey: "historyLoaded")
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let restored = ProjectTimerModel(directory: f.folder)
+        #expect(restored.active == f.model.active)
+        #expect(restored.serverOffset == 0 && restored.error == nil)
+        #expect(!restored.historyLoaded && restored.historySessions.isEmpty && restored.historyCursor == nil)
+        #expect(restored.recoverySession?.id == f.model.active?.id)
+        #expect(!restored.online)
+    }
+    @Test func paginatedHistoryMergesFreshRecentAndPersistsScopedCache() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.addHistory(405)
+        await f.model.refresh()
+        #expect(f.model.sessions.count == 200)
+        #expect(!f.model.historyLoaded && f.model.hasMoreHistory)
+        #expect(await f.model.loadHistory())
+        #expect(f.model.historyLoaded && f.model.historyCursor == "opaque:200")
+        #expect(f.model.allSessions.count == 200)
+        #expect(await f.model.loadHistory())
+        #expect(f.model.historySessions.count == 400)
+        #expect(await f.model.loadHistory())
+        #expect(f.model.allSessions.count == 405 && !f.model.hasMoreHistory)
+        #expect(f.server.historyReads == [nil, "opaque:200", "opaque:400"])
+        #expect(await f.model.loadHistory()) // exhausted is a no-op
+        #expect(f.server.historyReads.count == 3)
+        let latest = try #require(f.server.sortedSessions().first)
+        let index = try #require(f.server.state.sessions.firstIndex { $0.id == latest.id })
+        f.server.state.sessions[index].taskTitle = "Fresh recent title"
+        f.server.state.sessions[index].revision += 1
+        await f.model.refresh()
+        #expect(f.model.allSessions.first?.taskTitle == "Fresh recent title")
+        #expect(f.model.allSessions.count == 405)
+        let cached = ProjectTimerModel(directory: f.folder)
+        #expect(cached.historyLoaded && !cached.hasMoreHistory)
+        #expect(cached.allSessions == f.model.allSessions)
+        #expect(!cached.online)
+        let otherScope = ProjectTimerModel(directory: f.folder, transport: f.server, scope: "other")
+        #expect(!otherScope.historyLoaded && otherScope.historySessions.isEmpty)
+        // A reset replaces accumulated pages, removing remotely deleted old rows.
+        let oldest = try #require(f.model.allSessions.last)
+        f.server.state.sessions.removeAll { $0.id == oldest.id }
+        #expect(await f.model.loadHistory(reset: true))
+        #expect(f.model.historySessions.count == 200)
+        #expect(!f.model.allSessions.contains { $0.id == oldest.id })
+        #expect(f.model.hasMoreHistory)
+    }
+
+    @Test func oldHistoryEditSplitDeleteUseAffectedRecordsOutsideRecentWindow() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.addHistory(205)
+        await f.model.refresh()
+        #expect(await f.model.loadHistory())
+        #expect(await f.model.loadHistory())
+        let oldest = try #require(f.model.allSessions.last)
+        #expect(!f.model.sessions.contains { $0.id == oldest.id })
+        let reassigned = UUID().uuidString
+        let segments = [ProjectTimerSegment(start: oldest.startedAt, end: oldest.startedAt.addingTimeInterval(40))]
+        #expect(await f.model.edit(session: oldest, taskId: reassigned, segments: segments))
+        let edited = try #require(f.model.allSessions.first { $0.id == oldest.id })
+        #expect(edited.taskId == reassigned && edited.revision == oldest.revision + 1)
+        #expect(edited.segments == segments)
+        #expect(await f.model.split(session: edited, at: edited.startedAt.addingTimeInterval(10)))
+        let pieces = f.model.allSessions.filter { $0.taskId == reassigned }
+        #expect(pieces.count == 2)
+        #expect(pieces.reduce(0) { $0 + $1.elapsed(at: segments[0].end!) } == 40)
+        #expect(f.model.sessions.count == 200 && f.model.allSessions.count == 206)
+        for piece in pieces { #expect(await f.model.delete(session: piece)) }
+        #expect(!f.model.allSessions.contains { $0.taskId == reassigned })
+        #expect(ProjectTimerModel(directory: f.folder).allSessions == f.model.allSessions)
+    }
+
+    @Test func lostStopCompletionSurvivesMoreThan200NewerSessionsAndRestart() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Old stop"))
+        f.clock.advance(5); f.server.loseMutationReply = true
+        #expect(await !f.model.stop())
+        let pending = try #require(f.model.pendingMutation)
+        let id = try #require(pending.sessionId)
+        f.server.addHistory(205)
+        let clock = f.clock
+        let restarted = ProjectTimerModel(directory: f.folder, transport: f.server, now: { clock.date })
+        await restarted.refresh()
+        #expect(!restarted.sessions.contains { $0.id == id })
+        #expect(restarted.recoverySession?.status == .stopped)
+        #expect(f.server.sessionReads == [id])
+        #expect(restarted.completionSession == nil)
+        #expect(await restarted.retryPendingMutation())
+        #expect(restarted.completionSession?.id == id)
+        #expect(restarted.completionSession?.elapsed(at: f.server.time) == 5)
+        #expect(restarted.recoverySession == nil)
+        #expect(ProjectTimerModel(directory: f.folder).completionSession == restarted.completionSession)
+        #expect(f.server.heartbeats.isEmpty)
+    }
+
+    @Test func oldRecoveryLookupAndCorrectionsNeverAdoptLease() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Old disconnected"))
+        let id = try #require(f.model.active?.id)
+        f.clock.advance(10); await f.model.poll()
+        f.server.readFailure = URLError(.networkConnectionLost); await f.model.refresh()
+        f.server.readFailure = nil; f.clock.advance(40)
+        f.server.addHistory(205)
+        await f.model.refresh()
+        let ended = try #require(f.model.recoverySession)
+        #expect(ended.id == id && ended.status == .stopped && ended.stopReason == .disconnected)
+        #expect(!f.model.sessions.contains { $0.id == id })
+        #expect(f.server.sessionReads == [id])
+        let segments = [ProjectTimerSegment(start: ended.startedAt, end: ended.startedAt.addingTimeInterval(20))]
+        #expect(await f.model.edit(session: ended, segments: segments))
+        #expect(f.model.recoverySession?.segments == segments)
+        #expect(ProjectTimerModel(directory: f.folder).recoverySession == f.model.recoverySession)
+        let corrected = try #require(f.model.recoverySession)
+        #expect(await f.model.delete(session: corrected))
+        #expect(f.model.recoverySession == nil)
+        #expect(f.server.heartbeats.count == 1)
+    }
+
+    @Test func expiredLostStartAffectedRecordOffersRecoveryOutsideRecentWindow() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); f.server.loseMutationReply = true
+        #expect(await !f.model.start(text: "Expired lost start"))
+        f.clock.advance(40); f.server.sweep(); f.server.addHistory(205)
+        await f.model.refresh()
+        #expect(f.model.recoverySession == nil)
+        #expect(await f.model.retryPendingMutation())
+        #expect(f.model.recoverySession?.stopReason == .disconnected)
+        #expect(f.model.recoverySession?.status == .stopped)
+        #expect(f.model.active == nil && f.model.completionSession == nil)
+        #expect(f.server.heartbeats.isEmpty)
+    }
+
+    @Test func slowHistoryDoesNotStarveHeartbeatAndMutationInvalidatesItsPage() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Heartbeat during history"))
+        f.server.holdHistory = true
+        let request = Task { await f.model.loadHistory() }
+        for _ in 0..<100 where f.server.heldHistory == nil { await Task.yield() }
+        let held = try #require(f.server.heldHistory)
+        #expect(f.model.historyLoading && !f.model.busy)
+        f.clock.advance(10); await f.model.poll()
+        #expect(f.server.heartbeats.count == 1)
+        let stale = f.server.snapshot().sessions
+        #expect(await f.model.stop())
+        held.resume(returning: .init(sessions: stale))
+        #expect(await !request.value)
+        #expect(!f.model.historyLoading && !f.model.historyLoaded)
+        #expect(f.model.allSessions.first?.status == .stopped)
+        f.server.holdHistory = false
+        #expect(await f.model.loadHistory())
+    }
+
+    @Test func suspensionInvalidatesHistoryAndRecoveryLookupReplies() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh(); #expect(await f.model.start(text: "Late reads"))
+        let original = try #require(f.model.active)
+        f.server.end(at: f.server.time, reason: .disconnected); f.server.addHistory(205)
+        f.server.holdSession = true; f.server.holdHistory = true
+        let lookup = Task { await f.model.refresh() }
+        let history = Task { await f.model.loadHistory() }
+        for _ in 0..<100 where f.server.heldSession == nil || f.server.heldHistory == nil { await Task.yield() }
+        let heldLookup = try #require(f.server.heldSession)
+        let heldHistory = try #require(f.server.heldHistory)
+        f.model.suspend()
+        heldLookup.resume(returning: original)
+        heldHistory.resume(returning: .init(sessions: [original], nextCursor: "late"))
+        await lookup.value
+        #expect(await !history.value)
+        #expect(!f.model.historyLoading && !f.model.historyLoaded && !f.model.online)
+        #expect(f.model.historySessions.isEmpty && f.model.historyCursor == nil)
+        #expect(f.model.recoverySession == nil)
+        #expect(f.server.heartbeats.isEmpty)
+    }
+
 }
