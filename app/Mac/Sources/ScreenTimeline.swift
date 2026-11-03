@@ -24,9 +24,8 @@ struct ScreenTimeline: View {
             if day.spans.isEmpty {
                 ContentUnavailableView("No recorded activity", systemImage: "clock", description: Text("The timeline will appear as activity is recorded.")).frame(height: 330)
             } else {
-                ScrollViewReader { _ in
-                    ScrollView(.vertical) {
-                        ZStack(alignment: .topLeading) {
+                // The page is the only scroll view: the whole day shows at once.
+                ZStack(alignment: .topLeading) {
                             ForEach(Array(stride(from: first, through: last, by: 3600)), id: \.self) { hour in
                                 HStack(alignment: .top, spacing: 8) {
                                     Text(ScreenPalette.clock(hour, zone: day.timeZone)).font(Typo.sn(11)).foregroundStyle(Linear.silver).frame(width: 65, alignment: .trailing)
@@ -76,10 +75,8 @@ struct ScreenTimeline: View {
                                 .offset(y: (block.start - first) * scale)
                             }
                         }
-                        .frame(minHeight: height + 24, alignment: .topLeading)
+                        .frame(height: height + 24, alignment: .topLeading)
                         .padding(.trailing, 12).padding(.top, 12).padding(.bottom, 12)
-                    }.defaultScrollAnchor(.bottom).frame(height: 440)
-                }
                 HStack { Image(systemName: "cursorarrow"); Text("Select a block for apps, windows and websites.") }.font(Typo.sn(11)).foregroundStyle(Linear.silver).padding(12)
             }
         }

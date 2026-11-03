@@ -18,7 +18,8 @@ const fakeGoogle = (async (input: string, init?: RequestInit) => {
     { id: 'classes@example.com', summary: 'Classes', backgroundColor: '#b8659a' },
   ] });
   if (url.includes('/calendars/owner%40example.com/events')) return Response.json({ items: [
-    { id: 'e1', summary: 'Synthetic meeting', start: { dateTime: '2026-11-04T15:00:00-05:00' }, end: { dateTime: '2026-11-04T16:00:00-05:00' }, location: 'Room 1' },
+    { id: 'e1', summary: 'Synthetic meeting', start: { dateTime: '2026-11-04T15:00:00-05:00' }, end: { dateTime: '2026-11-04T16:00:00-05:00' }, location: 'Room 1',
+      description: '<p>Agenda:<br>one &amp; two</p>', hangoutLink: 'https://meet.google.com/synthetic' },
     { id: 'e2', status: 'cancelled', start: { date: '2026-11-05' }, end: { date: '2026-11-06' } },
   ] });
   if (url.includes('/calendars/classes%40example.com/events')) return Response.json({ items: [
@@ -54,8 +55,9 @@ describe('Google Calendar', () => {
     expect(JSON.stringify(status)).not.toContain('synthetic-refresh');
     const feed = google.events(1, '2026-11-01', '2026-11-30');
     expect(feed.events).toEqual([
-      { id: 'e1', calendarId: 'owner@example.com', title: 'Synthetic meeting', start: '2026-11-04T20:00:00.000Z', end: '2026-11-04T21:00:00.000Z', allDay: false, location: 'Room 1', link: null },
-      { id: 'e3', calendarId: 'classes@example.com', title: 'Synthetic holiday', start: '2026-11-11', end: '2026-11-12', allDay: true, location: null, link: null },
+      { id: 'e1', calendarId: 'owner@example.com', title: 'Synthetic meeting', start: '2026-11-04T20:00:00.000Z', end: '2026-11-04T21:00:00.000Z', allDay: false, location: 'Room 1', link: null,
+        description: 'Agenda:\none & two', meeting: 'https://meet.google.com/synthetic' },
+      { id: 'e3', calendarId: 'classes@example.com', title: 'Synthetic holiday', start: '2026-11-11', end: '2026-11-12', allDay: true, location: null, link: null, description: null, meeting: null },
     ]);
     expect(google.events(1, '2026-11-20', '2026-11-30').events).toEqual([]);
   });

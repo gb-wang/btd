@@ -125,7 +125,7 @@ struct MobileCalendar: View {
     }
 
     @ViewBuilder private var screenSection: some View {
-        let summary = feed?.screen[key], report = feed?.reports[key]
+        let summary = feed?.screen[key], report = feed?.reports[key]?.report
         if let summary, summary.total >= 60 {
             Section("Screen time") {
                 HStack {

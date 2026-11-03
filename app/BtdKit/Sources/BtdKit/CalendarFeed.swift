@@ -16,8 +16,13 @@ public struct CalendarEvent: Codable, Sendable, Identifiable, Hashable {
     public var allDay: Bool
     public var location: String?
     public var link: String?
-    public init(id: String, calendarId: String, title: String, start: String, end: String, allDay: Bool, location: String? = nil, link: String? = nil) {
+    public var description: String?
+    /// A Google Meet link, when the event has one.
+    public var meeting: String?
+    public init(id: String, calendarId: String, title: String, start: String, end: String, allDay: Bool, location: String? = nil, link: String? = nil,
+                description: String? = nil, meeting: String? = nil) {
         self.id = id; self.calendarId = calendarId; self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.location = location; self.link = link
+        self.description = description; self.meeting = meeting
     }
     public var startDate: Date? { allDay ? DayKey.date(from: start) : BtdJSON.date(start) }
     public var endDate: Date? { allDay ? DayKey.date(from: end) : BtdJSON.date(end) }
@@ -197,12 +202,19 @@ public extension BtdAPIClient {
     public private(set) var screen: [String: ScreenSummary] = [:]
     public private(set) var scores: [String: Int] = [:]
     public private(set) var briefs: [String: MorningBriefResponse] = [:]
-    public private(set) var reports: [String: ScreenDayReport] = [:]
+    public private(set) var reports: [String: ScreenReportResponse] = [:]
     public private(set) var error: String?
     public private(set) var loading = false
     @ObservationIgnored private let api: BtdAPIClient?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private var generation = 0
+    /// Selecting a day again within a minute uses what was already fetched.
+    @ObservationIgnored private var fetchedAt: [String: Date] = [:]
+    private func fresh(_ key: String) -> Bool {
+        if let at = fetchedAt[key], Date.now.timeIntervalSince(at) < 60 { return true }
+        fetchedAt[key] = .now
+        return false
+    }
 
     struct Snapshot: Codable {
         var events: CalendarEventsResponse?
@@ -213,7 +225,7 @@ public extension BtdAPIClient {
     public init(api: BtdAPIClient?, directory: URL?) { self.api = api; self.directory = directory }
 
     /// Demo and preview data, without a server.
-    public init(preview events: [CalendarEvent], sources: [CalendarSource], briefDays: [BriefDay], screen: [String: ScreenSummary], scores: [String: Int], briefs: [String: MorningBriefResponse] = [:], reports: [String: ScreenDayReport] = [:]) {
+    public init(preview events: [CalendarEvent], sources: [CalendarSource], briefDays: [BriefDay], screen: [String: ScreenSummary], scores: [String: Int], briefs: [String: MorningBriefResponse] = [:], reports: [String: ScreenReportResponse] = [:]) {
         api = nil; directory = nil
         self.events = events; self.sources = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) }); connected = !sources.isEmpty
         self.briefDays = Dictionary(uniqueKeysWithValues: briefDays.map { ($0.date, $0) }); self.screen = screen; self.scores = scores; self.briefs = briefs; self.reports = reports
@@ -266,13 +278,13 @@ public extension BtdAPIClient {
     /// The day report beside the selected day; the server writes it, so there is no offline copy.
     public func report(for day: Date) async {
         let key = DayKey.string(for: day)
-        guard let api, let value = try? await api.screenTimeReport(key) else { return }
-        reports[key] = value.report
+        guard let api, !fresh("report|" + key), let value = try? await api.screenTimeReport(key) else { return }
+        reports[key] = value
     }
 
     public func brief(for day: Date) async {
         let key = DayKey.string(for: day)
-        guard let api else { return }
+        guard let api, !fresh("brief|" + key) else { return }
         let file = directory?.appendingPathComponent("brief-\(key).json")
         if briefs[key] == nil, let file, let data = try? Data(contentsOf: file), let cached = try? BtdJSON.decoder().decode(MorningBriefResponse.self, from: data) { briefs[key] = cached }
         guard let value = try? await api.morningBrief(key) else { return }

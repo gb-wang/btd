@@ -20,7 +20,11 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 type Account = { refreshToken: string; email: string | null; connectedAt: string; syncedAt: string | null; error: string | null }
 type Calendar = { id: string; name: string; color: string; primary: boolean; enabled: boolean };
-export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null };
+export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null
+  /** Plain text: Google descriptions can hold HTML, which is reduced to text here. */
+  description?: string | null; meeting?: string | null };
+const plain = (html: string) => html.replace(/<br\s*\/?>|<\/p>|<\/li>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
 
 const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
@@ -151,7 +155,9 @@ export class GoogleCalendar {
             const allDay = !!item.start.date;
             events.push({ id: String(item.id), calendarId: calendar.id, title: String(item.summary ?? '(No title)').slice(0, 500), allDay,
               start: allDay ? item.start.date : new Date(item.start.dateTime).toISOString(), end: allDay ? item.end.date : new Date(item.end.dateTime).toISOString(),
-              location: item.location ? String(item.location).slice(0, 500) : null, link: typeof item.htmlLink === 'string' ? item.htmlLink : null });
+              location: item.location ? String(item.location).slice(0, 500) : null, link: typeof item.htmlLink === 'string' ? item.htmlLink : null,
+              description: typeof item.description === 'string' && item.description.trim() ? plain(item.description).slice(0, 4000) : null,
+              meeting: typeof item.hangoutLink === 'string' && item.hangoutLink.startsWith('https://') ? item.hangoutLink : null });
           }
           page = value.nextPageToken;
         } while (page);

@@ -25,7 +25,8 @@ enum CalendarPreview {
             }
             if weekday == 5 { events.append(CalendarEvent(id: "review\(offset)", calendarId: "personal", title: "Weekly review", start: at(offset, 19), end: at(offset, 20), allDay: false)) }
         }
-        events.append(CalendarEvent(id: "call", calendarId: "personal", title: "Design call", start: at(0, 13), end: at(0, 14), allDay: false))
+        events.append(CalendarEvent(id: "call", calendarId: "personal", title: "Design call", start: at(0, 13), end: at(0, 14), allDay: false, location: "Synthetic Library, Room 2",
+                                    link: "https://calendar.google.com", description: "Agenda:\nReview the calendar layout\nDecide on the brief sheet", meeting: "https://meet.google.com/synthetic"))
         events.append(CalendarEvent(id: "overlap", calendarId: "personal", title: "Office hours", start: at(0, 13, 30), end: at(0, 14, 30), allDay: false))
         events.append(CalendarEvent(id: "holiday", calendarId: "holidays", title: "Synthetic holiday", start: date(8), end: date(9), allDay: true))
         events.append(CalendarEvent(id: "trip", calendarId: "personal", title: "Weekend trip", start: date(4), end: date(6), allDay: true))
