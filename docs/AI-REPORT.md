@@ -1,8 +1,10 @@
 # AI day report plan
 
 Status: implemented and tested with a fake writer, November 2, 2026. The owner
-pastes an Anthropic key in web Settings → Security & API; `ANTHROPIC_API_KEY` in
-`config/server.env` remains a fallback. Without a key the server serves computed
+picks Anthropic or OpenRouter in web Settings → Security & API and pastes that
+provider's key; both run Claude Haiku 5.5 (`claude-haiku-5-5` on Anthropic,
+`anthropic/claude-haiku-5.5` on OpenRouter, same price). `ANTHROPIC_API_KEY` or
+`OPENROUTER_API_KEY` in `config/server.env` remains a fallback. Without a key the server serves computed
 reports and makes no API calls.
 
 Owner decisions: `claude-haiku-5-5`, a $2 monthly cap, window titles may be
@@ -109,6 +111,12 @@ the real API.
 3. Render the 20 imported historical reports. This needs their payload shape,
    which is only on the production server.
 4. Docs and the production env entry, with deployment only when authorized.
+
+## Past days
+
+Settings → Security & API → Past reports writes every recorded day in a range
+that has no report yet, in the background, within the monthly cap (about $0.002 a
+day). Imported reports are kept. Rewrite still redoes one day.
 
 ## Imported report shape
 

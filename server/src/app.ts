@@ -184,6 +184,12 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/screen-time/days' && request.method === 'POST') return json(screen.upload(owner, await body(request)));
       if (path === '/api/v1/screen-time/overview' && request.method === 'GET') return json(screen.overview(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
+      if (path === '/api/v1/screen-time/report/backfill' && request.method === 'GET') return json({ job: reports.backfillStatus(owner) });
+      if (path === '/api/v1/screen-time/report/backfill' && request.method === 'POST') {
+        const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+        const input = z.object({ from: day, to: day }).strict().parse(await body(request));
+        return json({ job: reports.startBackfill(owner, input.from, input.to) });
+      }
       if (path === '/api/v1/screen-time/reports' && request.method === 'GET') return json(screen.reports(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/screen-time/icons/known' && request.method === 'GET') return json(screen.knownIcons(owner));
       if (path === '/api/v1/screen-time/icons' && request.method === 'POST') return json(screen.putIcons(owner, await body(request)));

@@ -37,7 +37,7 @@ targets:
         PRODUCT_NAME: btd
         PRODUCT_BUNDLE_IDENTIFIER: me.gbwang.btd.ios
         'PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]': btd.gbwang.me
-        MARKETING_VERSION: '0.3.2'
+        MARKETING_VERSION: '0.3.3'
         CURRENT_PROJECT_VERSION: '1'
         INFOPLIST_FILE: iOS/Info.plist
         'INFOPLIST_FILE[sdk=macosx*]': Mac/Info.plist

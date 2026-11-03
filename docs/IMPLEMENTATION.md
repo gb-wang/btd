@@ -707,3 +707,30 @@ refusal), Mac preview, iOS simulator and Mac UI test builds. The web flow was
 exercised in the browser on a fresh local server: register, create a token, save
 a made-up key, read API Docs, at desktop and phone width. The Mac and iPhone
 sign-in screens were built but not viewed running, and the iOS UI test was not run.
+
+## v0.3.3 OpenRouter as a second AI provider, November 3, 2026
+
+The AI key setting now stores `{ provider, apiKey }` with provider `anthropic` or
+`openrouter`; keys saved earlier read as Anthropic. Settings offers both, a pasted
+key selects its provider by prefix, and the server rejects a key that does not
+match the chosen provider. `openRouterWriter` sends the same prompt to
+`anthropic/claude-haiku-5.5` on OpenRouter's chat completions API with a strict
+JSON schema (zod `toJSONSchema` of the same fields), `reasoning.effort: medium`
+and `usage.include`, then maps refusal, length and content filter finishes like
+Anthropic's stop reasons. The ledger records OpenRouter's reported cost; the cap
+reservation estimates input at three characters a token since OpenRouter has no
+counting endpoint. Tests use a fake `fetch`; no request reached OpenRouter. The
+panel was checked in the browser with a made-up key.
+
+## Past reports backfill, November 3, 2026
+
+Settings → Security & API → AI day reports has "Write past reports" for a date
+range (last 30 days preselected, a year at most). `POST /api/v1/screen-time/report/backfill`
+starts one in-memory job per account and returns at once; `GET` on the same path
+reports progress, which the page polls every two seconds. The job writes each
+finished, recorded day without a ready report, one at a time, skipping imported
+reports. It counts against the monthly cap and stops there, records failed days,
+and does not use the three rewrites a day. A server restart ends a running job;
+starting it again resumes, since written days are skipped. Tests cover skipping,
+the cap stop, failures, one job at a time and range limits with a fake writer;
+the browser check covered the control and the no-key error only.

@@ -31,8 +31,8 @@ if (demo) {
 }
 if (!store.accountCount()) console.log('No account yet: register the owner in the browser.');
 // Daily AI reports run only with a key in config/server.env; demo mode never calls the API.
-// The Anthropic key comes from Settings (or ANTHROPIC_API_KEY); demo mode never calls the API.
-const aiKeys = new AiKeys(store, demo ? null : process.env.ANTHROPIC_API_KEY || null);
+// The AI key comes from Settings (or ANTHROPIC_API_KEY / OPENROUTER_API_KEY); demo mode never calls an API.
+const aiKeys = new AiKeys(store, demo ? null : process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || null);
 const reports = new ScreenReports(new ScreenTimeDatabase(store), demo ? null : (id) => aiKeys.writer(id));
 const writeReports = async () => {
   for (const { id } of store.db.query('SELECT id FROM accounts').all() as { id: number }[]) {

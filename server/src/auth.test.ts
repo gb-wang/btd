@@ -8,8 +8,8 @@ import { ROUTES } from './openapi';
 import type { ReportWriter } from './screenReport';
 
 let now: Date, store: TaskDatabase, app: ReturnType<typeof application>, made: string[];
-const fakeWriter = (key: string): ReportWriter => ({ model: 'synthetic-model', price: { input: 0, output: 0 }, maxTokens: 1,
-  count: async () => 0, write: async () => { made.push(key); return { fields: null, stop: 'end_turn', inputTokens: 0, outputTokens: 0 }; } });
+const fakeWriter = (key: { provider: string; apiKey: string }): ReportWriter => ({ model: `synthetic-${key.provider}`, price: { input: 0, output: 0 }, maxTokens: 1,
+  count: async () => 0, write: async () => { made.push(key.apiKey); return { fields: null, stop: 'end_turn', inputTokens: 0, outputTokens: 0 }; } });
 
 function call(path: string, options: { body?: unknown; token?: string; platform?: string | null } = {}) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -92,12 +92,21 @@ describe('access tokens', () => {
 
   test('the AI key is stored from settings and never returned', async () => {
     const key = 'sk-ant-synthetic-' + 'x'.repeat(30) + 'ab12';
-    expect(await (await call('/api/v1/settings/ai-key', { token: web })).json()).toEqual({ configured: false, source: null, preview: null });
+    expect(await (await call('/api/v1/settings/ai-key', { token: web })).json()).toEqual({ configured: false, provider: null, source: null, preview: null });
     expect((await call('/api/v1/settings/ai-key', { token: web, body: { apiKey: 'not a key' } })).status).toBe(400);
-    const set = await (await call('/api/v1/settings/ai-key', { token: web, body: { apiKey: key } })).json();
-    expect(set).toEqual({ configured: true, source: 'settings', preview: '…ab12' });
+    // The chosen provider must match the key.
+    const mismatch = await call('/api/v1/settings/ai-key', { token: web, body: { provider: 'openrouter', apiKey: key } });
+    expect(mismatch.status).toBe(400);
+    expect((await mismatch.json()).error).toContain('OpenRouter');
+    const set = await (await call('/api/v1/settings/ai-key', { token: web, body: { provider: 'anthropic', apiKey: key } })).json();
+    expect(set).toEqual({ configured: true, provider: 'anthropic', source: 'settings', preview: '…ab12' });
     const settings = await (await call('/api/v1/screen-time/settings', { token: web })).json();
-    expect(settings).toMatchObject({ reportsAvailable: true, aiModel: 'synthetic-model' });
+    expect(settings).toMatchObject({ reportsAvailable: true, aiModel: 'synthetic-anthropic' });
+    // An OpenRouter key switches the writer; the provider is read from the prefix when left out.
+    const router = 'sk-or-v1-' + 'y'.repeat(40) + 'cd34';
+    expect(await (await call('/api/v1/settings/ai-key', { token: web, body: { apiKey: router } })).json()).toMatchObject({ provider: 'openrouter', preview: '…cd34' });
+    expect(await (await call('/api/v1/screen-time/settings', { token: web })).json()).toMatchObject({ aiModel: 'synthetic-openrouter' });
+    expect(await (await call('/api/v1/settings/ai-key', { token: web })).text()).not.toContain(router);
     for (const path of ['/api/v1/settings/ai-key', '/api/v1/screen-time/settings', '/api/v1/btd/tokens']) {
       expect(await (await call(path, { token: web })).text()).not.toContain(key);
     }

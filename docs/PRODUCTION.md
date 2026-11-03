@@ -120,8 +120,8 @@ events, 33 historical revisions, 22 recorder days containing 22,476 spans,
 preserved, together with the source durations; fresh uploads retain stricter
 validation. Existing reports are available through the authenticated
 `/api/v1/screen-time/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` route.
-Daily AI reports start once the owner saves an Anthropic key in web Settings →
-Security & API (or `ANTHROPIC_API_KEY` is in `config/server.env`); see
+Daily AI reports start once the owner saves an Anthropic or OpenRouter key in web
+Settings → Security & API (or `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` is in `config/server.env`); see
 docs/AI-REPORT.md. The production owner already exists, so web registration is
 closed there. Mac and iPhone sign in with access tokens made on the web. Their
 field shape was read from production, keys and types only, on November 2, 2026.

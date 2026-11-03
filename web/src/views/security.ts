@@ -1,12 +1,13 @@
 /**
- * Security & API: access tokens for apps and scripts, and the Anthropic key
- * for daily AI reports.
+ * Security & API: access tokens for apps and scripts, and the Anthropic or
+ * OpenRouter key for daily AI reports.
  *
  * Passwords only sign in here, in the browser. Every other client (the Mac
  * and iPhone apps, Raycast, a script) uses an access token made on this page.
  * A token's secret is shown once, right after it is created.
  */
-import type { AccessToken, AiKeyStatus } from '../api';
+import type { AccessToken, AiKeyStatus, AiProvider, BackfillJob } from '../api';
+import { keyOf } from '../tasks';
 import { el, mount, panel } from '../dom';
 import type { Store } from '../store';
 
@@ -121,7 +122,19 @@ function tokensPanel(store: Store): HTMLElement {
 function aiPanel(store: Store): HTMLElement {
   const { root } = panel('AI day reports');
   const status = el('p', { class: 'btd-muted', text: 'Checking…' });
+  const PROVIDERS: Record<AiProvider, { label: string; placeholder: string; site: string }> = {
+    anthropic: { label: 'Anthropic', placeholder: 'sk-ant-…', site: 'console.anthropic.com' },
+    openrouter: { label: 'OpenRouter', placeholder: 'sk-or-v1-…', site: 'openrouter.ai/keys' },
+  };
+  const provider = el('select', { class: 'btd-input', 'aria-label': 'Provider' },
+    (Object.keys(PROVIDERS) as AiProvider[]).map((p) => el('option', { value: p, text: PROVIDERS[p].label }))) as HTMLSelectElement;
   const key = el('input', { class: 'btd-input', type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+  const where = el('span', { class: 'btd-muted' });
+  const choose = (value: AiProvider) => { provider.value = value; key.placeholder = PROVIDERS[value].placeholder; where.textContent = 'Get a key at ' + PROVIDERS[value].site + '.'; };
+  provider.addEventListener('change', () => choose(provider.value as AiProvider));
+  // A pasted key picks its own provider when the prefix says which.
+  key.addEventListener('input', () => { if (key.value.startsWith('sk-or-')) choose('openrouter'); else if (key.value.startsWith('sk-ant-')) choose('anthropic'); });
+  choose('anthropic');
   const save = el('button', { class: 'btd-button is-primary', type: 'submit', text: 'Save key' }) as HTMLButtonElement;
   const remove = el('button', { class: 'btd-button', type: 'button', text: 'Remove key', hidden: true }) as HTMLButtonElement;
   const enabled = el('input', { type: 'checkbox' }) as HTMLInputElement;
@@ -131,15 +144,16 @@ function aiPanel(store: Store): HTMLElement {
   const fail = (e: unknown) => { error.textContent = message(e); error.style.display = 'block'; };
   const show = (value: AiKeyStatus) => {
     status.textContent = value.configured
-      ? `A key ending ${value.preview} is set${value.source === 'server' ? ' in the server environment' : ''}. It is never shown again or sent to apps.`
+      ? `${value.provider ? PROVIDERS[value.provider].label + ' key' : 'A key'} ending ${value.preview} is set${value.source === 'server' ? ' in the server environment' : ''}. It is never shown again or sent to apps.`
       : 'No key yet. Without one, reports are computed and no AI is used.';
+    if (value.provider) choose(value.provider);
     remove.hidden = value.source !== 'settings';
   };
   const loadSettings = async () => {
     const settings = await store.api.screenTimeSettings() as Record<string, unknown> | null;
     enabled.checked = settings?.aiReports !== false;
     cap.value = String(Number(settings?.aiMonthlyCapCents ?? 200) / 100);
-    spend.textContent = `Spent this month: $${(Number(settings?.aiSpentCents ?? 0) / 100).toFixed(2)} · model ${settings?.aiModel ?? 'claude-haiku-5-5'}`;
+    spend.textContent = `Spent this month: $${(Number(settings?.aiSpentCents ?? 0) / 100).toFixed(2)} · Claude Haiku 5.5${settings?.aiModel ? ' (' + settings.aiModel + ')' : ''}`;
   };
   void store.api.aiKey().then(show).catch(fail);
   void loadSettings().catch(fail);
@@ -148,22 +162,58 @@ function aiPanel(store: Store): HTMLElement {
     event.preventDefault(); error.style.display = 'none';
     if (!key.value.trim()) return;
     save.disabled = true;
-    try { show(await store.api.setAiKey(key.value.trim())); key.value = ''; await loadSettings(); }
+    try { show(await store.api.setAiKey(key.value.trim(), provider.value as AiProvider)); key.value = ''; await loadSettings(); }
     catch (e) { fail(e); } finally { save.disabled = false; }
-  } }, [key, save, remove]);
+  } }, [provider, key, save, remove]);
   remove.addEventListener('click', async () => {
-    if (!confirm('Remove the Anthropic key? Reports go back to computed words only.')) return;
+    if (!confirm('Remove the AI key? Reports go back to computed words only.')) return;
     try { show(await store.api.clearAiKey()); await loadSettings(); } catch (e) { fail(e); }
   });
   const update = async (change: Record<string, unknown>) => { try { await store.api.updateScreenTimeSettings(change); await loadSettings(); } catch (e) { fail(e); } };
   enabled.addEventListener('change', () => void update({ aiReports: enabled.checked }));
   cap.addEventListener('change', () => void update({ aiMonthlyCapCents: Math.round(Math.max(0, Math.min(100, Number(cap.value) || 0)) * 100) }));
 
+  // Past reports: a range the server works through in the background.
+  const day = (offset: number) => keyOf(new Date(Date.now() + offset * 86400000));
+  const from = el('input', { class: 'btd-input', type: 'date', value: day(-30), max: day(-1), 'aria-label': 'From' }) as HTMLInputElement;
+  const to = el('input', { class: 'btd-input', type: 'date', value: day(-1), max: day(-1), 'aria-label': 'To' }) as HTMLInputElement;
+  const start = el('button', { class: 'btd-button', type: 'button', text: 'Write past reports' }) as HTMLButtonElement;
+  const progress = el('p', { class: 'btd-muted' });
+  let polling: ReturnType<typeof setTimeout> | null = null;
+  const describe = (job: BackfillJob | null) => {
+    if (!job) { progress.textContent = 'Writes a report for each recorded day in the range that has none yet. About $0.002 a day, within the monthly cap.'; return; }
+    const counts = `${job.written} written, ${job.skipped} already had one${job.failed ? `, ${job.failed} failed (${job.failedDates.join(', ')})` : ''}`;
+    progress.textContent = job.running
+      ? `Writing ${job.current ?? '…'}: ${job.written + job.failed} of ${job.total} days done. ${counts}. You can leave this page.`
+      : job.stopped === 'cap' ? `Stopped at the monthly cap: ${counts}. Raise the cap or wait for next month.`
+      : `Done for ${job.from} to ${job.to}: ${counts}.`;
+    start.disabled = job.running;
+  };
+  const poll = async () => {
+    if (!root.isConnected && polling !== null) { polling = null; return; }
+    try {
+      const { job } = await store.api.backfill();
+      describe(job);
+      if (job?.running) polling = setTimeout(() => void poll(), 2000);
+      else { polling = null; void loadSettings(); }
+    } catch (e) { fail(e); polling = null; }
+  };
+  start.addEventListener('click', async () => {
+    error.style.display = 'none';
+    if (!from.value || !to.value) return;
+    try { describe((await store.api.startBackfill(from.value, to.value)).job); if (polling === null) polling = setTimeout(() => void poll(), 2000); }
+    catch (e) { fail(e); }
+  });
+  void poll();
+
   root.append(el('div', { class: 'btd-panel-body has-padding btd-settings-stack' }, [
-    el('p', { text: 'Claude writes each finished day\'s report after 4 am. Scores and badges stay computed. Get a key at console.anthropic.com.' }),
-    form, status,
+    el('p', { text: 'Claude Haiku 5.5 writes each finished day\'s report after 4 am, through Anthropic or OpenRouter. Scores and badges stay computed.' }),
+    form, where, status,
     el('label', { class: 'btd-row' }, [enabled, el('span', { text: 'Write a report every day' })]),
     el('label', { class: 'btd-row' }, [el('span', { text: 'Monthly cap ($)' }), cap, spend]),
+    el('h3', { class: 'btd-subhead', text: 'Past reports' }),
+    el('div', { class: 'btd-row' }, [el('span', { class: 'btd-muted', text: 'From' }), from, el('span', { class: 'btd-muted', text: 'to' }), to, start]),
+    progress,
     error,
   ]));
   return root;

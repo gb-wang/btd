@@ -23,7 +23,10 @@ export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'fa
 
 export type AccessToken = { id: string; preview: string; name: string; kind: 'session' | 'token'; scopes: string[]; createdAt: string | null
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
-export type AiKeyStatus = { configured: boolean; source: 'settings' | 'server' | null; preview: string | null };
+export type BackfillJob = { running: boolean; from: string; to: string; total: number; written: number; failed: number; skipped: number
+  stopped: 'cap' | null; current: string | null; failedDates: string[]; startedAt: string; finishedAt: string | null };
+export type AiProvider = 'anthropic' | 'openrouter';
+export type AiKeyStatus = { configured: boolean; provider: AiProvider | null; source: 'settings' | 'server' | null; preview: string | null };
 export type OpenApiOperation = { tags: string[]; summary: string; description: string; 'x-btd-scope': string | null
   parameters: { name: string; in: string; required: boolean; description?: string; example?: string }[]
   requestBody?: { content: Record<string, { schema: unknown }> } };
@@ -158,8 +161,11 @@ export class BtdClient {
   }
   revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
   aiKey(): Promise<AiKeyStatus> { return this.request<AiKeyStatus>('/api/v1/settings/ai-key'); }
-  setAiKey(apiKey: string): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key', { apiKey }); }
+  setAiKey(apiKey: string, provider: AiProvider): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key', { apiKey, provider }); }
   clearAiKey(): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key/clear', {}); }
+  /** Starts writing AI reports for past days in a range; the server works through them in the background. */
+  startBackfill(from: string, to: string): Promise<{ job: BackfillJob }> { return this.post('/api/v1/screen-time/report/backfill', { from, to }); }
+  backfill(): Promise<{ job: BackfillJob | null }> { return this.request('/api/v1/screen-time/report/backfill'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
   /** The server's OpenAPI document; public, so it also loads before sign-in. */
   openApi(): Promise<OpenApiDocument> { return this.request<OpenApiDocument>('/api/openapi.json'); }

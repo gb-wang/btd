@@ -527,7 +527,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.2;
+				MARKETING_VERSION = 0.3.3;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;
@@ -623,7 +623,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.2;
+				MARKETING_VERSION = 0.3.3;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;

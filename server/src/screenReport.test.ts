@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { TaskDatabase } from './store';
 import { ScreenTimeDatabase } from './screenTime';
-import { ScreenReports, type ReportWriter, type WriterReply } from './screenReport';
+import { ScreenReports, openRouterWriter, type ReportWriter, type WriterReply } from './screenReport';
 import { application } from './app';
 
 // The shared synthetic day (2026-10-25, America/New_York) both report engines test against.
@@ -186,5 +186,120 @@ describe('server day reports', () => {
       expect(settings).toMatchObject({ reportsAvailable: true, aiModel: 'claude-haiku-5-5', aiMonthlyCapCents: 200 });
       expect(settings.aiSpentCents).toBeGreaterThan(0);
     } finally { store.close(); }
+  });
+});
+
+describe('OpenRouter writer', () => {
+  const reply = (content: unknown, extra: Record<string, unknown> = {}) => new Response(JSON.stringify({
+    choices: [{ finish_reason: 'stop', message: { content: typeof content === 'string' ? content : JSON.stringify(content) }, ...extra }],
+    usage: { prompt_tokens: 4200, completion_tokens: 2100, cost: 0.00137 },
+  }), { status: 200 });
+
+  test('asks Claude Haiku 5.5 for strict JSON and records the reported cost', async () => {
+    const requests: { url: string; init: RequestInit }[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => { requests.push({ url, init }); return reply(prose(3)); }) as unknown as typeof fetch;
+    const { store, reports } = setup(openRouterWriter('sk-or-v1-synthetic', fetcher));
+    try {
+      const { report, status } = await reports.generate(1, input.date, 'daily');
+      expect(status).toBe('ready');
+      expect(report.headline).toBe('Code by day, Reddit by night');
+      expect(report.writtenBy).toBe('anthropic/claude-haiku-5.5');
+      expect(requests[0].url).toBe('https://openrouter.ai/api/v1/chat/completions');
+      expect((requests[0].init.headers as Record<string, string>).Authorization).toBe('Bearer sk-or-v1-synthetic');
+      const body = JSON.parse(String(requests[0].init.body));
+      expect(body).toMatchObject({ model: 'anthropic/claude-haiku-5.5', max_tokens: 8000, reasoning: { effort: 'medium' }, usage: { include: true } });
+      expect(body.response_format.json_schema.strict).toBe(true);
+      expect(body.response_format.json_schema.schema.additionalProperties).toBe(false);
+      expect(body.messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user']);
+      // The ledger keeps OpenRouter's own cost, not the price estimate.
+      expect((store.db.query('SELECT costUsd FROM aiUsage').get() as { costUsd: number }).costUsd).toBe(0.00137);
+    } finally { store.close(); }
+  });
+
+  test('refusals, truncation, bad JSON and HTTP errors keep computed words', async () => {
+    for (const make of [
+      () => reply(prose(3), { native_finish_reason: 'refusal' }),
+      () => reply(prose(3), { finish_reason: 'length' }),
+      () => reply('{not json'),
+      () => new Response('{"error":{"message":"synthetic"}}', { status: 402 }),
+    ]) {
+      const { store, reports } = setup(openRouterWriter('sk-or-v1-synthetic', (async () => make()) as unknown as typeof fetch));
+      try {
+        const { report, status, error } = await reports.generate(1, input.date, 'daily');
+        expect(status).toBe('failed');
+        expect(error).toBeTruthy();
+        expect(report.writtenBy).toBeNull();
+      } finally { store.close(); }
+    }
+  });
+});
+
+describe('past reports backfill', () => {
+  // Three more synthetic days after the fixture day, each shifted by whole days (no DST change in New York).
+  const withDays = (writer: ReportWriter | null) => {
+    const context = setup(writer, new Date((input.dayEnd + 4 * 86400) * 1000));
+    for (const offset of [1, 2, 3]) {
+      const shift = offset * 86400;
+      const date = new Date((input.dayStart + shift + 43200) * 1000).toLocaleDateString('en-CA', { timeZone: input.timeZone });
+      context.screen.upload(1, { ...upload, date, dayStart: input.dayStart + shift, dayEnd: input.dayEnd + shift,
+        spans: input.spans.map((s: { start: number; end: number }) => ({ ...s, start: s.start + shift, end: s.end + shift })) });
+    }
+    return context;
+  };
+
+  test('writes every past day without a report, skipping imported and finished ones', async () => {
+    const writer = new FakeWriter(() => ok());
+    const { store, reports } = withDays(writer);
+    try {
+      store.db.query('INSERT INTO screenReports(account,date,payload) VALUES (1,?,?)').run('2026-10-26', JSON.stringify({ date: '2026-10-26', status: 'ready', report: { title: 'Synthetic imported' } }));
+      const started = reports.startBackfill(1, '2026-10-01', '2026-10-31');
+      expect(started).toMatchObject({ running: true, total: 3, skipped: 1, written: 0 });
+      expect(started).not.toHaveProperty('done');
+      expect(JSON.parse(JSON.stringify(reports.backfillStatus(1)))).not.toHaveProperty('done');
+      await (reports as unknown as { jobs: Map<number, { done: Promise<void> }> }).jobs.get(1)!.done;
+      expect(reports.backfillStatus(1)).toMatchObject({ running: false, written: 3, failed: 0, stopped: null, current: null });
+      expect(writer.prompts).toHaveLength(3);
+      expect(reports.report(1, '2026-10-26').report.headline).toBe('Synthetic imported');
+      for (const date of ['2026-10-25', '2026-10-27', '2026-10-28']) expect(reports.report(1, date).status).toBe('ready');
+      // Backfill does not use the three rewrites a day.
+      for (let i = 0; i < 3; i++) await reports.generate(1, '2026-10-25', 'rewrite');
+      // A second run finds nothing left to write.
+      const again = reports.startBackfill(1, '2026-10-01', '2026-10-31');
+      expect(again).toMatchObject({ total: 0, skipped: 4 });
+    } finally { store.close(); }
+  });
+
+  test('stops at the monthly cap and records failures', async () => {
+    let calls = 0;
+    const writer = new FakeWriter(() => (++calls === 1 ? { ...ok(), stop: 'refusal' } : ok()));
+    const { store, screen, reports } = withDays(writer);
+    try {
+      const job = reports.startBackfill(1, '2026-10-25', '2026-10-28');
+      await (reports as unknown as { jobs: Map<number, { done: Promise<void> }> }).jobs.get(1)!.done;
+      expect(reports.backfillStatus(1)).toMatchObject({ written: 3, failed: 1, failedDates: ['2026-10-25'] });
+      expect(job.total).toBe(4);
+      store.db.query('DELETE FROM screenReports').run();
+      screen.updateSettings(1, { aiMonthlyCapCents: 0 });
+      reports.startBackfill(1, '2026-10-25', '2026-10-28');
+      await (reports as unknown as { jobs: Map<number, { done: Promise<void> }> }).jobs.get(1)!.done;
+      expect(reports.backfillStatus(1)).toMatchObject({ stopped: 'cap', written: 0 });
+    } finally { store.close(); }
+  });
+
+  test('one job at a time, valid ranges only, and only with a key', async () => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { store, reports } = withDays(new FakeWriter(async () => { await gate; return ok(); }));
+    try {
+      expect(() => reports.startBackfill(1, '2026-10-28', '2026-10-01')).toThrow('after the end');
+      expect(() => reports.startBackfill(1, '2025-01-01', '2026-10-31')).toThrow('a year or less');
+      reports.startBackfill(1, '2026-10-25', '2026-10-28');
+      expect(() => reports.startBackfill(1, '2026-10-25', '2026-10-28')).toThrow('already');
+      expect(reports.backfillStatus(1)?.current).toBe('2026-10-25');
+      release();
+      await (reports as unknown as { jobs: Map<number, { done: Promise<void> }> }).jobs.get(1)!.done;
+    } finally { store.close(); }
+    const { store: other, reports: none } = withDays(null);
+    try { expect(() => none.startBackfill(1, '2026-10-25', '2026-10-28')).toThrow('AI key'); } finally { other.close(); }
   });
 });
