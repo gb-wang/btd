@@ -37,6 +37,20 @@ accessibility, and the owner confirmed dragging works. Real sleep, lid, lock,
 backgrounding and network-return behavior, iOS on a device, and the iOS Live Activity
 remain open. No production connection, installation or deployment was performed.
 
+Deployed November 3: `scripts/deploy-server.sh` released `b208b20` to production.
+`/healthz` reports 0.5.0 at that clean revision, timer routes still require
+authorization, and the live OpenAPI document lists `timeZone` and `reason`.
+
+Follow-up: the iOS `btdTimerWidget` extension adds the Lock Screen and Dynamic Island Live
+Activity. `TimerActivityAttributes` is shared by the app and the extension. The app
+starts and updates the activity from the active session, and ends it on stop. Buttons are
+`btd://timer/resume` and `btd://timer/stop` links. They cancel the automatic resume, which
+now waits one second after a return so a link can claim it first. In an iOS 27 simulator
+against a local synthetic server, backgrounding paused the session as away and the Lock
+Screen showed the paused total. Resume continued the session, Stop saved it without an
+extra interval and asked Done/Not yet, and restarting the task continued the same session.
+BtdKit timer tests: 44 passing. A physical iPhone remains unverified.
+
 ## Capture parsing and inline editing, October 30
 
 Mac and browser capture now recognize common English dates before importance is

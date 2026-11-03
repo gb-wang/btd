@@ -240,9 +240,13 @@ import Observation
     public func returnFromAway() {
         returningFromAway = true; returnedAt = now()
     }
+    /// A Resume or Stop link opened the app: that action replaces the automatic resume.
+    public func cancelReturnFromAway() { returningFromAway = false; returnedAt = nil }
 
     private func resumeAfterAway() async {
         guard let returnedAt, now().timeIntervalSince(returnedAt) < 120 else { returningFromAway = false; return }
+        // A link that opened the app arrives just after it becomes active; let it cancel first.
+        guard now().timeIntervalSince(returnedAt) >= 1 else { return }
         // A pause sent just before sleep may be uncertain; its replay is idempotent.
         if let pendingMutation, pendingMutation.action == .pause, pendingMutation.reason == "away" {
             guard await retryPendingMutation() else { return }

@@ -26,12 +26,17 @@ targets:
         destinationFilters: [macOS]
       - path: iOS/Sources
         destinationFilters: [iOS]
+      - path: iOS/Shared
+        destinationFilters: [iOS]
       - path: Brand/AppIcon.icon
         buildPhase: resources
     dependencies:
       - package: BtdKit
       - package: BtdKit
         product: BtdUI
+      - target: btdTimerWidget
+        destinationFilters: [iOS]
+        embed: true
     settings:
       base:
         PRODUCT_NAME: btd
@@ -60,6 +65,25 @@ targets:
         'CODE_SIGN_IDENTITY[sdk=macosx*]': ''
     scheme:
       testTargets: [btdUITests]
+  # Lock Screen and Dynamic Island Live Activity for the project timer (iOS only).
+  btdTimerWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: iOS/Widget
+      - path: iOS/Shared
+    settings:
+      base:
+        PRODUCT_NAME: btdTimerWidget
+        PRODUCT_BUNDLE_IDENTIFIER: me.gbwang.btd.ios.timer
+        MARKETING_VERSION: '0.5.0'
+        CURRENT_PROJECT_VERSION: '1'
+        INFOPLIST_FILE: iOS/Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: '1,2'
+        SKIP_INSTALL: YES
+        DEVELOPMENT_TEAM: GZP9CK39AY
+        CODE_SIGN_STYLE: Automatic
   btdUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS, macOS]

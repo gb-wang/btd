@@ -15,6 +15,8 @@ struct MobileShell: View {
     @State private var presentedTimerScope = ""
     @State private var presentedTaskChanged: String?
     @State private var shownRecovery = ""
+    @State private var activities = TimerActivityController()
+    @State private var handlingLink = false
 
     // The timer is owned here, never by a Dashboard redraw. Replacing the API or account
     // invalidates its immutable transport and all old in-flight replies before reuse.
@@ -74,6 +76,7 @@ struct MobileShell: View {
                 let work = UIApplication.shared.beginBackgroundTask(withName: "Pause timer")
                 Task {
                     await timer.pauseForAway()
+                    await activities.update(timer) // The Lock Screen shows the paused total.
                     timer.suspend()
                     if work != .invalid { UIApplication.shared.endBackgroundTask(work) }
                 }
@@ -85,6 +88,8 @@ struct MobileShell: View {
         .onChange(of: scopedTimer?.completionSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: recoveryKey) { _, _ in presentTimerNotice() }
         .onChange(of: scopedTimer?.returningFromAway) { _, _ in presentTimerNotice() }
+        .modifier(TimerActivitySync(timer: scopedTimer, activities: activities, handling: $handlingLink,
+                                    openTimer: chooseProject, present: presentTimerNotice))
         .onChange(of: scopedTimer?.taskChangedSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: client.completionCandidate?.id) { _, id in if id == nil { presentTimerNotice() } }
     }
@@ -101,7 +106,7 @@ struct MobileShell: View {
     private func presentTimerNotice() {
         guard scenePhase == .active, !capture, !settings, selected == nil,
               client.completionCandidate == nil, timerRoute == nil,
-              let timer = scopedTimer, timer.online, !timer.returningFromAway else { return }
+              let timer = scopedTimer, timer.online, !timer.returningFromAway, !handlingLink else { return }
         if let completion = timer.completionSession { presentTimer(.completion(completion)) }
         else if let recovery = timer.recoverySession, recoveryKey != shownRecovery {
             shownRecovery = recoveryKey; presentTimer(.recovery(recovery))

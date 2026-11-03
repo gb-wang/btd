@@ -64,7 +64,11 @@ two-lane timeline and tabbed lists, with rules in Settings › Screen time.
   and dragging in the session editor (the synthetic check could not focus the sheet).
 - [x] iOS: backgrounding pauses as away and returning resumes within 30 minutes; the form
   editor blocks overlaps with other sessions; timer copy describes pausing.
-- [ ] iOS Lock Screen Live Activity, and acceptance on a physical iPhone.
+- [x] iOS Lock Screen and Dynamic Island Live Activity (`btdTimerWidget` extension):
+  task, ticking or paused total, and Resume/Stop links that open btd. Checked in the
+  iOS 27 simulator against a local synthetic server: background pause, Lock Screen
+  display, Resume, Stop with the completion question, and same-day continuation.
+- [ ] Acceptance on a physical iPhone (signing the extension with the owner's team).
 - [ ] Mac Screen time, Activity details and Settings wired to real data; web
   Settings rules; Tasks chips, Analytics and AI report by project; rule suggestions.
 

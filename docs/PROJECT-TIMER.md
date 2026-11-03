@@ -42,7 +42,10 @@ whether to resume or stop. A manual pause is never resumed automatically.
 Idle time (awake, no input) is kept while the timer runs. After 15 minutes idle,
 the Mac's return offers to keep or exclude that stretch. Exclusion choices are cached
 per account and subtracted from saved work segments when Stop is acknowledged. Screen
-activity is untouched. iOS backgrounding pausing like sleep, with a Live Activity, is planned.
+activity is untouched. On iOS, backgrounding pauses as away and returning resumes the same way.
+A Lock Screen and Dynamic Island Live Activity shows the task and its running or paused total.
+Its Resume and Stop buttons open btd, which performs the action (Stop then asks Done or Not yet).
+A link cancels the automatic resume on return, which waits one second for it.
 
 Another device may stop a session, but cannot heartbeat, pause or resume it as its owner. A restarted client does not adopt heartbeat ownership automatically; resuming grants it. Task Done/deletion/purge stops the session at server observation time without trusting an offline editedAt. When the session was paused as away, that stop ends where the pause began. Clients that saw it active report that stop (any device) as a task-changed notice, not a disconnect recovery. Done is acknowledged. A deleted task keeps its time under the fallback title and offers reassignment through the session editor. iOS dismissal acknowledges only a notice it showed; the Mac keeps it in the timer sheet until acknowledged.
 

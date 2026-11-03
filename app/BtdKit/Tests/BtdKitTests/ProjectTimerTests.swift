@@ -261,6 +261,8 @@ import Testing
         f.model.returnFromAway()
         #expect(f.model.returningFromAway)
         await f.model.poll()
+        #expect(f.model.active?.status == .paused) // Waits a moment for a link to cancel it.
+        f.clock.advance(2); await f.model.poll()
         #expect(!f.model.returningFromAway)
         #expect(f.model.active?.id == id)
         #expect(f.model.active?.status == .running)
@@ -278,7 +280,7 @@ import Testing
         f.server.pausesOnExpiry = true
         await f.model.refresh(); #expect(await f.model.start(text: "Project"))
         f.clock.advance(31 * 60)
-        f.model.returnFromAway(); await f.model.poll()
+        f.model.returnFromAway(); f.clock.advance(2); await f.model.poll()
         #expect(f.model.active?.status == .paused)
         #expect(f.model.recoverySession?.id == f.model.active?.id)
         #expect(f.server.mutations.last?.action == .start)
@@ -286,10 +288,23 @@ import Testing
         #expect(f.model.active?.status == .running)
         #expect(await f.model.pause())
         f.clock.advance(60)
-        f.model.returnFromAway(); await f.model.poll()
+        f.model.returnFromAway(); f.clock.advance(2); await f.model.poll()
         #expect(f.model.active?.status == .paused)
         #expect(f.model.active?.pauseReason == .manual)
         #expect(f.server.mutations.last?.action == .pause)
+    }
+
+    @Test func aLinkCancelsTheAutomaticResume() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.pausesOnExpiry = true
+        await f.model.refresh(); #expect(await f.model.start(text: "Project"))
+        f.clock.advance(60)
+        f.model.returnFromAway(); f.model.cancelReturnFromAway()
+        f.clock.advance(2); await f.model.poll()
+        #expect(f.model.active?.status == .paused)
+        #expect(f.server.mutations.last?.action == .start)
+        #expect(await f.model.stop())
+        #expect(f.model.completionSession?.segments.count == 1) // No sliver interval before the stop.
     }
 
     @Test func lockPausesAsAwayAndStartSendsTheLocalTimeZone() async throws {
@@ -306,7 +321,7 @@ import Testing
         #expect(f.model.active?.pauseReason == .away)
         #expect(await !f.model.pauseForAway()) // Already paused: nothing to send.
         f.clock.advance(120)
-        f.model.returnFromAway(); await f.model.poll()
+        f.model.returnFromAway(); f.clock.advance(2); await f.model.poll()
         #expect(f.model.active?.status == .running)
     }
 
