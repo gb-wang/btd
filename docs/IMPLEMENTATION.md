@@ -671,3 +671,39 @@ limit, the daily schedule, imported reports and the HTTP routes. No test or chec
 called the Anthropic API. Web was checked in the browser at desktop and phone
 width against a local demo server with one synthetic day; Mac and iOS builds pass
 but their sheets were not viewed in a running app.
+
+## v0.3.2 access tokens, API docs and token-only apps, November 2, 2026
+
+Password sign-in (`/api/auth/login`, `/api/v1/user/login`) and the new
+`/api/auth/register` answer only requests marked `X-Btd-Platform: web`; others get
+403 pointing to access tokens. The header is a client convention, not a security
+boundary: anyone holding the password can still sign in from a browser. The point
+is that the apps never ask for or store a password. Registration works only while
+the server has no account. `sessions` gained `name`, `kind`, `created` and
+`lastUsed` (written at most every five minutes). Tokens are named, carry chosen
+scopes (never wider than the creating token's), and expire after 30, 90 or 365
+days or never. Platforms do not restrict tokens.
+
+The Anthropic key is set from web Settings and stored in `settings` as `ai-key`;
+`AiKeys` builds one writer per key, so `ScreenReports` looks a writer up per
+account. `server/src/openapi.ts` lists every route with its scope, query
+parameters and body schema (zod `toJSONSchema` of the real contract and timer
+schemas) and serves OpenAPI 3.1 publicly at `/api/openapi.json`; a test reads
+`app.ts` and fails when a served route is missing from the list or vice versa.
+Web Settings now has General, Security & API (tokens, create form with presets,
+the once-shown secret, AI key, cap and spend) and API Docs (grouped, filterable,
+each route with scope, parameters, body schema and a curl example).
+
+Mac and iPhone sign in with server address and access token only, link to the web
+to create one, and list tokens by name. Signing prefers `Apple Development:
+GUANBO WANG` and the Xcode spec sets `DEVELOPMENT_TEAM: GZP9CK39AY`. Because the
+certificate name changes, macOS asks once more for Accessibility and browser
+Automation after the first build signed with it.
+
+Checked: 303 Bun tests (7 new for registration, platform refusal, tokens, scope
+limits, expiry, the AI key and OpenAPI coverage), typecheck, the local HTTP suite
+with Swift (131 tests, including token sign-in, revocation and native password
+refusal), Mac preview, iOS simulator and Mac UI test builds. The web flow was
+exercised in the browser on a fresh local server: register, create a token, save
+a made-up key, read API Docs, at desktop and phone width. The Mac and iPhone
+sign-in screens were built but not viewed running, and the iOS UI test was not run.

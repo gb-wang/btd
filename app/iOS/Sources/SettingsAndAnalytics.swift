@@ -6,13 +6,13 @@ struct MobileSettings: View {
     @Bindable var client: TaskClient
     var timer: ProjectTimerModel? = nil
     @State private var server = "https://btd.gbwang.me"
-    @State private var username = ""
-    @State private var password = ""
     @State private var token = ""
-    @State private var useToken = false
     @State private var switching = false
     @State private var tokens: [BtdTokenInfo] = []
-    @State private var issued: String?
+    private var webSettings: URL? {
+        let base = client.session?.server ?? (try? ServerAddress.normalize(server))
+        return base.flatMap { URL(string: "#settings", relativeTo: $0) }
+    }
     var body: some View {
         List {
             Section {
@@ -26,20 +26,16 @@ struct MobileSettings: View {
             if !client.demo && (client.session == nil || client.api == nil || client.sync?.state == .needsReauthentication || switching) {
                 Section {
                     TextField("Server", text: $server).textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("login.server")
-                    Toggle("Use an access token", isOn: $useToken)
-                    if useToken { SecureField("Access token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled() }
-                    else {
-                        TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("login.username")
-                        SecureField("Password", text: $password).textContentType(.password).accessibilityIdentifier("login.password")
-                    }
+                    SecureField("Access token (btd_…)", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("login.token")
                     Button(client.signingIn ? "Signing in…" : "Sign in") {
                         Task {
-                            await client.connect(server: server, username: username, password: password, token: useToken ? token : "")
-                            password = ""; token = ""; if client.error == nil { switching = false }
+                            await client.connect(server: server, token: token)
+                            token = ""; if client.error == nil { switching = false }
                         }
-                    }.disabled(client.demo || client.signingIn || server.isEmpty || (useToken ? token.isEmpty : username.isEmpty || password.isEmpty)).accessibilityIdentifier("login.submit")
+                    }.disabled(client.demo || client.signingIn || server.isEmpty || token.isEmpty).accessibilityIdentifier("login.submit")
+                    if let web = webSettings { Link("Create a token on the web", destination: web) }
                     if switching { Button("Cancel") { switching = false } }
-                } header: { Text("Sign in") } footer: { Text("Tasks and edits stay on this device and work offline after sign in. Use HTTPS for your server.") }
+                } header: { Text("Sign in") } footer: { Text("Sign in on the web, open Settings → Security & API and create an access token with the Mac or iPhone app preset, then paste it here. Tasks stay on this device and work offline.") }
             }
             if client.connected {
                 Section("Sync") {
@@ -60,18 +56,15 @@ struct MobileSettings: View {
                     Section("Security & API") {
                         ForEach(tokens) { item in
                             HStack {
-                                VStack(alignment: .leading) { Text(item.current ? "This session" : "Token \(item.preview)"); Text("Expires \(item.expiresAt.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary) }
+                                VStack(alignment: .leading) {
+                                    Text((item.name ?? "Token \(item.preview)") + (item.current ? " · this iPhone" : ""))
+                                    Text(item.expiresAt.map { "Expires " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "Never expires").font(.caption).foregroundStyle(.secondary)
+                                }
                                 Spacer()
                                 Button("Revoke", role: .destructive) { Task { await revoke(item) } }
                             }
                         }
-                        Button("Create access token") {
-                            Task {
-                                do { issued = try await client.api?.createToken().token; await loadTokens() }
-                                catch { client.error = error.localizedDescription }
-                            }
-                        }
-                        if let issued { Text(issued).font(.caption.monospaced()).textSelection(.enabled); Text("Copy this token now. It is shown only once.").font(.caption).foregroundStyle(.secondary) }
+                        if let web = webSettings { Link("Create tokens on the web", destination: web) }
                     }
                 }
                 if !client.demo {
@@ -87,7 +80,7 @@ struct MobileSettings: View {
                 Text("Tasks and Mac screen time. GPLv3. Derived work credits Blinko and bkemo.").font(.caption).foregroundStyle(.secondary)
             }
         }.task(id: "\(client.session?.key ?? "signedout")|\(client.api != nil)") {
-            tokens = []; issued = nil
+            tokens = []
             server = client.session?.server.absoluteString ?? server
             #if DEBUG
             if CommandLine.arguments.contains("--ui-test"), let synthetic = Bundle.main.infoDictionary?["BTDSyntheticServerURL"] as? String, synthetic.hasPrefix("http://127.0.0.1:") { server = synthetic }

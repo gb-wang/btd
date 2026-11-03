@@ -4,14 +4,17 @@ import { HttpError } from './contract';
 import { Words } from './terms';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports, type ReportWriter } from './screenReport';
-import { TaskDatabase, TOKEN_SCOPES } from './store';
+import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
+import { AiKeys } from './aiKey';
+import { openApiDocument } from './openapi';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys } = {}) {
   const build = options.build ?? DEVELOPMENT_BUILD;
-  const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer ?? null);
+  const aiKeys = options.aiKeys ?? new AiKeys(store, null);
+  const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer !== undefined ? options.writer : (account) => aiKeys.writer(account));
   const screen = reports.screen;
   const words = new Words(store);
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -46,6 +49,17 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         store.db.query('SELECT 1').get();
         return json({ ok: true, protocol: 1, epoch: store.epoch, build });
       }
+      if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, url.origin));
+      if (path === '/api/auth/status' && request.method === 'GET') return json({ registrationOpen: store.accountCount() === 0, passwordSignIn: 'web' });
+      // Passwords are for the browser only: apps and scripts sign in with an access token created on the web.
+      const fromWeb = (request.headers.get('x-btd-platform') ?? '').toLowerCase() === 'web';
+      if ((path === '/api/auth/login' || path === '/api/v1/user/login' || path === '/api/auth/register') && request.method === 'POST' && !fromWeb) {
+        throw new HttpError(403, 'Sign in on the web, then create an access token in Settings → Security & API for this app');
+      }
+      if (path === '/api/auth/register' && request.method === 'POST') {
+        const input = z.object({ name: z.string().trim().min(1).max(100), password: z.string().min(10).max(500) }).strict().parse(await body(request));
+        return json(await store.register(input.name, input.password));
+      }
       if ((path === '/api/auth/login' || path === '/api/v1/user/login') && request.method === 'POST') {
         const input = z.object({ name: z.string().optional(), username: z.string().optional(), password: z.string().min(1) }).parse(await body(request));
         return json(await store.login(input.username ?? input.name ?? '', input.password));
@@ -65,7 +79,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       const account = store.authenticate(token), owner = account.id;
       let scope: string | null = null;
-      if (path.startsWith('/api/v1/btd/tokens')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
+      if (path === '/api/v1/btd/tokens/scopes') scope = null;
+      else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/files')) scope = request.method === 'GET' ? 'files:read' : 'files:write';
       else if (path.startsWith('/api/v1/btd/') || path === '/api/v1/note/events') scope = request.method === 'GET' || path.endsWith('/changes') ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/analytics/')) scope = request.method === 'GET' ? 'analytics:read' : 'settings:write';
@@ -81,12 +96,17 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
       if (path === '/api/v1/user/detail' && request.method === 'GET') return json({ id: owner, name: account.name });
       if (path === '/api/v1/btd/tokens' && request.method === 'GET') return json(store.tokens(owner,token));
+      if (path === '/api/v1/btd/tokens/scopes' && request.method === 'GET') return json(TOKEN_SCOPES.map((name) => ({ name, description: TOKEN_SCOPE_INFO[name] })));
       if (path === '/api/v1/btd/tokens/create' && request.method === 'POST') {
-        const input = z.object({scopes:z.array(z.enum(TOKEN_SCOPES)).optional()}).parse(await body(request));
-        const scopes = input.scopes ?? account.scopes;
+        const input = z.object({ name: z.string().trim().min(1).max(80).optional(), scopes: z.array(z.enum(TOKEN_SCOPES)).min(1).optional(),
+          expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]).optional() }).strict().parse(await body(request));
+        const scopes = [...new Set(input.scopes ?? account.scopes)];
         if (scopes.some((s) => !account.scopes.includes(s))) throw new HttpError(403,'Cannot grant a scope this token does not hold');
-        return json(store.createToken(owner,scopes));
+        return json(store.createToken(owner, scopes, { name: input.name, days: input.expiresInDays }));
       }
+      if (path === '/api/v1/settings/ai-key' && request.method === 'GET') return json(aiKeys.status(owner));
+      if (path === '/api/v1/settings/ai-key' && request.method === 'POST') return json(aiKeys.set(owner, await body(request)));
+      if (path === '/api/v1/settings/ai-key/clear' && request.method === 'POST') return json(aiKeys.clear(owner));
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
       }

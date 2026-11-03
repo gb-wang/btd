@@ -16,7 +16,8 @@ identity="${BTD_SIGNING_IDENTITY:-}"
 if [ "$environment" = production ] && [ -z "$identity" ]; then
   identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Developer ID Application:/ {print $2; exit}')
   if [ -z "$identity" ]; then
-    identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development:/ {print $2; exit}')
+    identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development: GUANBO WANG/ { print $2; exit }')
+    if [ -z "$identity" ]; then identity=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development:/ { print $2; exit }'); fi
   fi
 fi
 if [ "$environment" = production ] && { [ -z "$identity" ] || [ "$identity" = - ]; }; then

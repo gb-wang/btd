@@ -357,6 +357,7 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					5BAA75BF66E9605DED72B09F = {
+						DevelopmentTeam = GZP9CK39AY;
 						ProvisioningStyle = Automatic;
 					};
 					8D295A0EF1BCFB5DFEE78B19 = {
@@ -516,6 +517,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_STYLE[sdk=macosx*]" = Manual;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = GZP9CK39AY;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -525,7 +527,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.1;
+				MARKETING_VERSION = 0.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;
@@ -611,6 +613,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				"CODE_SIGN_STYLE[sdk=macosx*]" = Manual;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = GZP9CK39AY;
 				"ENABLE_APP_SANDBOX[sdk=macosx*]" = NO;
 				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -620,7 +623,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.1;
+				MARKETING_VERSION = 0.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;

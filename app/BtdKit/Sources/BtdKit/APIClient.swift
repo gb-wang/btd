@@ -97,12 +97,19 @@ public struct WriteResult: Codable, Sendable {
 public struct BtdTokenInfo: Codable, Sendable, Identifiable {
     public var id: String
     public var preview: String
-    public var expiresAt: Date
+    public var name: String?
+    /// "session" for a web sign-in, "token" for an access token.
+    public var kind: String?
+    public var scopes: [String]?
+    public var lastUsedAt: Date?
+    /// nil never expires.
+    public var expiresAt: Date?
     public var current: Bool
 }
 public struct CreatedBtdToken: Codable, Sendable {
     public var token: String
-    public var expiresAt: Date
+    public var name: String?
+    public var expiresAt: Date?
 }
 public struct AuditPage: Codable, Sendable {
     public var `protocol`: Int
@@ -164,11 +171,6 @@ nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
         return value
     }
     public func account() async throws -> Account { try await request("user/detail") }
-    public static func login(server: URL, username: String, password: String) async throws -> Login {
-        let config = try BtdSession(server: server, account: "login")
-        let client = BtdAPIClient(configuration: config, token: "")
-        return try await client.request("user/login", body: ["name": .string(username), "password": .string(password)])
-    }
     public func changes(cursor: Int) async throws -> ChangesPage {
         let value: ChangesPage = try await request("btd/changes", body: ["cursor": .number(Double(cursor)), "limit": .number(500)])
         try check(value.protocol); return value
@@ -269,7 +271,12 @@ nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
         try await request("analytics/term-settings", body: change)
     }
     public func tokens() async throws -> [BtdTokenInfo] { try await request("btd/tokens") }
-    public func createToken() async throws -> CreatedBtdToken { try await request("btd/tokens/create",body:[:]) }
+    /// Apps and scripts sign in with access tokens; the web is where they are usually made.
+    public func createToken(name: String, scopes: [String]? = nil, days: Int? = 365) async throws -> CreatedBtdToken {
+        var body: [String: JSONValue] = ["name": .string(name), "expiresInDays": days.map { .number(Double($0)) } ?? .null]
+        if let scopes { body["scopes"] = .array(scopes.map(JSONValue.string)) }
+        return try await request("btd/tokens/create", body: body)
+    }
     public func revokeToken(_ id: String) async throws {
         let _: [String: Bool] = try await request("btd/tokens/revoke",body:["id":.string(id)])
     }

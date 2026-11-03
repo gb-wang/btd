@@ -1,0 +1,149 @@
+import { z } from 'zod';
+import { createInput, linkInput, taskInput, updateInput } from './contract';
+import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
+import { actionInput, deleteInput, editInput, heartbeatInput, splitInput, startInput } from './timer';
+import type { BuildInfo } from '../../shared/lib/buildInfo';
+
+/**
+ * The btd REST API as OpenAPI 3.1, served at /api/openapi.json and rendered
+ * by the web API Docs page. `ROUTES` lists every route app.ts serves; a test
+ * reads app.ts and fails when a route is missing here.
+ */
+type Param = { name: string; description: string; required?: boolean; example?: string };
+export type RouteDoc = {
+  method: 'GET' | 'POST'; path: string; tag: string; summary: string
+  /** The scope a token needs; null for public routes, 'any' for any valid token. */
+  scope: (typeof TOKEN_SCOPES)[number] | 'any' | null
+  query?: Param[]; body?: Record<string, unknown>; bodyType?: string; response?: string
+};
+
+const schema = (value: z.ZodType) => {
+  try { const { $schema: _s, ...rest } = z.toJSONSchema(value, { unrepresentable: 'any' }) as Record<string, unknown>; return rest; }
+  catch { return { type: 'object' }; }
+};
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
+const day = (name = 'date'): Param => ({ name, description: 'Local day, YYYY-MM-DD', required: true, example: '2026-11-01' });
+
+export const ROUTES: RouteDoc[] = [
+  // Public
+  { method: 'GET', path: '/api/version', tag: 'Server', summary: 'Server version, build number and Git revision', scope: null },
+  { method: 'GET', path: '/healthz', tag: 'Server', summary: 'Health check with protocol and build', scope: null },
+  { method: 'GET', path: '/api/openapi.json', tag: 'Server', summary: 'This OpenAPI document', scope: null },
+  { method: 'GET', path: '/api/auth/status', tag: 'Auth', summary: 'Whether registration is open and where password sign-in works', scope: null },
+  { method: 'POST', path: '/api/auth/register', tag: 'Auth', summary: 'Register the owner (only while the server has no account; web only)', scope: null,
+    body: obj({ name: str('Account name'), password: str('At least 10 characters') }, ['name', 'password']), response: 'A 30 day web session token' },
+  { method: 'POST', path: '/api/auth/login', tag: 'Auth', summary: 'Password sign-in (web only; apps and scripts use access tokens)', scope: null,
+    body: obj({ username: str('Account name'), password: str('Password') }, ['username', 'password']), response: 'A 30 day web session token' },
+  { method: 'POST', path: '/api/v1/user/login', tag: 'Auth', summary: 'Alias of /api/auth/login (web only)', scope: null,
+    body: obj({ name: str('Account name'), password: str('Password') }, ['name', 'password']) },
+  // Account
+  { method: 'GET', path: '/api/auth/profile', tag: 'Auth', summary: 'The signed in account and token expiry', scope: 'any' },
+  { method: 'POST', path: '/api/auth/logout', tag: 'Auth', summary: 'Revoke the token used for this request', scope: 'any' },
+  { method: 'GET', path: '/api/v1/user/detail', tag: 'Auth', summary: 'Account id and name', scope: 'any' },
+  // Access tokens
+  { method: 'GET', path: '/api/v1/btd/tokens', tag: 'Access tokens', summary: 'List sessions and access tokens', scope: 'settings:read' },
+  { method: 'GET', path: '/api/v1/btd/tokens/scopes', tag: 'Access tokens', summary: 'List token scopes and what each allows', scope: 'any' },
+  { method: 'POST', path: '/api/v1/btd/tokens/create', tag: 'Access tokens', summary: 'Create a named access token; the secret is returned once', scope: 'settings:write',
+    body: obj({ name: str('Shown in the token list, e.g. "MacBook" or "Raycast"'), scopes: { type: 'array', items: { enum: [...TOKEN_SCOPES] } },
+      expiresInDays: { type: ['integer', 'null'], enum: [30, 90, 365, null], description: 'null never expires' } }, ['name', 'scopes']) },
+  { method: 'POST', path: '/api/v1/btd/tokens/revoke', tag: 'Access tokens', summary: 'Revoke a session or access token by id', scope: 'settings:write',
+    body: obj({ id: str('Token id from the list (64 hex characters)') }, ['id']) },
+  // Settings
+  { method: 'GET', path: '/api/v1/settings/ai-key', tag: 'Settings', summary: 'Whether an Anthropic API key is set; the key itself is never returned', scope: 'settings:read' },
+  { method: 'POST', path: '/api/v1/settings/ai-key', tag: 'Settings', summary: 'Set the Anthropic API key for daily AI reports', scope: 'settings:write',
+    body: obj({ apiKey: str('sk-ant-…') }, ['apiKey']) },
+  { method: 'POST', path: '/api/v1/settings/ai-key/clear', tag: 'Settings', summary: 'Remove the stored Anthropic API key', scope: 'settings:write' },
+  // Tasks
+  { method: 'GET', path: '/api/v1/btd/tasks', tag: 'Tasks', summary: 'Bootstrap: every task, paged by id', scope: 'tasks:read',
+    query: [{ name: 'afterId', description: 'Last task id from the previous page' }, { name: 'limit', description: '1 to 500, default 500' }] },
+  { method: 'POST', path: '/api/v1/btd/changes', tag: 'Tasks', summary: 'Changes after a cursor', scope: 'tasks:read',
+    body: obj({ cursor: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 500 } }) },
+  { method: 'GET', path: '/api/v1/btd/task', tag: 'Tasks', summary: 'One task by portable id', scope: 'tasks:read',
+    query: [{ name: 'portableId', description: 'Task UUID', required: true }] },
+  { method: 'POST', path: '/api/v1/btd/task/create', tag: 'Tasks', summary: 'Create a task', scope: 'tasks:write', body: schema(createInput) },
+  { method: 'POST', path: '/api/v1/btd/task/update', tag: 'Tasks', summary: 'Update a task at an expected revision', scope: 'tasks:write', body: schema(updateInput) },
+  { method: 'POST', path: '/api/v1/btd/task/delete', tag: 'Tasks', summary: 'Move a task to the trash', scope: 'tasks:write', body: schema(taskInput) },
+  { method: 'POST', path: '/api/v1/btd/task/restore', tag: 'Tasks', summary: 'Restore a task from the trash', scope: 'tasks:write', body: schema(taskInput) },
+  { method: 'POST', path: '/api/v1/btd/task/link', tag: 'Tasks', summary: 'Make a task a subtask of another', scope: 'tasks:write', body: schema(linkInput) },
+  { method: 'POST', path: '/api/v1/btd/task/unlink', tag: 'Tasks', summary: 'Remove a parent link', scope: 'tasks:write', body: schema(linkInput) },
+  { method: 'GET', path: '/api/v1/btd/history', tag: 'Tasks', summary: 'Task events and revisions after a cursor', scope: 'tasks:read',
+    query: [{ name: 'cursor', description: 'Last sequence number seen' }] },
+  { method: 'POST', path: '/api/v1/btd/history', tag: 'Tasks', summary: 'Upload task events and revisions recorded offline', scope: 'tasks:write',
+    body: obj({ events: { type: 'array' }, revisions: { type: 'array' } }) },
+  { method: 'GET', path: '/api/v1/note/events', tag: 'Tasks', summary: 'Server-sent events: "dirty" whenever tasks change', scope: 'tasks:read', response: 'text/event-stream' },
+  // Files
+  { method: 'POST', path: '/api/v1/btd/files', tag: 'Files', summary: 'Upload an attachment (raw body)', scope: 'files:write', bodyType: 'application/octet-stream',
+    query: [{ name: 'name', description: 'File name', required: true }, { name: 'operationId', description: 'Idempotency key' }] },
+  { method: 'GET', path: '/api/v1/btd/files/{id}', tag: 'Files', summary: 'Download an attachment', scope: 'files:read', response: 'application/octet-stream' },
+  // Project timer
+  { method: 'GET', path: '/api/v1/btd/timer/state', tag: 'Project timer', summary: 'The running timer, if any', scope: 'tasks:read' },
+  { method: 'GET', path: '/api/v1/btd/timer/history', tag: 'Project timer', summary: 'Past sessions, newest first', scope: 'tasks:read', query: [{ name: 'cursor', description: 'Page cursor' }] },
+  { method: 'GET', path: '/api/v1/btd/timer/session', tag: 'Project timer', summary: 'One session', scope: 'tasks:read', query: [{ name: 'id', description: 'Session id', required: true }] },
+  { method: 'POST', path: '/api/v1/btd/timer/start', tag: 'Project timer', summary: 'Start a timer on a task, or on a new task', scope: 'tasks:write',
+    body: schema(startInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/heartbeat', tag: 'Project timer', summary: 'Keep the running timer leased to this device', scope: 'tasks:write', body: schema(heartbeatInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/pause', tag: 'Project timer', summary: 'Pause', scope: 'tasks:write', body: schema(actionInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/resume', tag: 'Project timer', summary: 'Resume', scope: 'tasks:write', body: schema(actionInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/stop', tag: 'Project timer', summary: 'Stop and record the session', scope: 'tasks:write', body: schema(actionInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/edit', tag: 'Project timer', summary: 'Edit a recorded session', scope: 'tasks:write', body: schema(editInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/split', tag: 'Project timer', summary: 'Split a recorded session', scope: 'tasks:write', body: schema(splitInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/delete', tag: 'Project timer', summary: 'Delete a recorded session', scope: 'tasks:write', body: schema(deleteInput) },
+  // Analytics
+  { method: 'GET', path: '/api/v1/analytics/terms', tag: 'Analytics', summary: 'Word frequency in task titles', scope: 'analytics:read',
+    query: [{ name: 'range', description: '30d, 90d, 1y or all', required: true }, { name: 'scope', description: 'open, done or all', required: true },
+      { name: 'tag', description: 'Only tasks with this tag' }, { name: 'utcOffsetMinutes', description: 'Client time zone offset' }] },
+  { method: 'POST', path: '/api/v1/analytics/term-settings', tag: 'Analytics', summary: 'Hide, merge or rename words', scope: 'settings:write', body: { type: 'object' } },
+  // Screen time
+  { method: 'GET', path: '/api/v1/screen-time/devices', tag: 'Screen time', summary: 'Macs that upload screen time', scope: 'screentime:read' },
+  { method: 'GET', path: '/api/v1/screen-time/day', tag: 'Screen time', summary: 'One day: summary, spans, time blocks and insights', scope: 'screentime:read', query: [day()] },
+  { method: 'GET', path: '/api/v1/screen-time/overview', tag: 'Screen time', summary: 'Daily summaries for a range', scope: 'screentime:read', query: [day('from'), day('to')] },
+  { method: 'GET', path: '/api/v1/screen-time/report', tag: 'Screen time', summary: 'The day report: computed, with AI prose once written', scope: 'screentime:read', query: [day()] },
+  { method: 'POST', path: '/api/v1/screen-time/report/rewrite', tag: 'Screen time', summary: 'Write the day report prose again (three a day)', scope: 'screentime:write',
+    body: obj({ date: str('YYYY-MM-DD') }, ['date']) },
+  { method: 'GET', path: '/api/v1/screen-time/reports', tag: 'Screen time', summary: 'Stored reports for a range, as saved', scope: 'screentime:read', query: [day('from'), day('to')] },
+  { method: 'POST', path: '/api/v1/screen-time/days', tag: 'Screen time', summary: 'Upload one whole recorded day (replaces that device and day)', scope: 'screentime:write',
+    body: obj({ deviceId: str('Stable device id'), deviceName: str('Device name'), trackerVersion: str('Recorder version'), date: str('YYYY-MM-DD'),
+      timeZone: str('IANA zone'), dayStart: { type: 'integer' }, dayEnd: { type: 'integer' }, spans: { type: 'array', items: { type: 'object' } } },
+      ['deviceId', 'deviceName', 'trackerVersion', 'date', 'timeZone', 'dayStart', 'dayEnd', 'spans']) },
+  { method: 'GET', path: '/api/v1/screen-time/settings', tag: 'Screen time', summary: 'Recorder settings, AI report settings and this month\'s AI spend', scope: 'settings:read' },
+  { method: 'POST', path: '/api/v1/screen-time/settings', tag: 'Screen time', summary: 'Change recorder and AI report settings', scope: 'settings:write',
+    body: obj({ idleMinutes: { type: 'integer' }, recordTitles: { type: 'boolean' }, recordWebsites: { type: 'boolean' }, excludedApps: { type: 'array', items: { type: 'string' } },
+      dailyGoalMinutes: { type: ['integer', 'null'] }, focusGoalMinutes: { type: ['integer', 'null'] }, syncIntervalMinutes: { type: 'integer' },
+      aiReports: { type: 'boolean' }, aiMonthlyCapCents: { type: 'integer', minimum: 0, maximum: 10000 } }) },
+  { method: 'GET', path: '/api/v1/screen-time/icons/known', tag: 'Screen time', summary: 'Bundle ids that already have an icon', scope: 'screentime:read' },
+  { method: 'POST', path: '/api/v1/screen-time/icons', tag: 'Screen time', summary: 'Upload app icons as base64 PNG by bundle id', scope: 'screentime:write', body: { type: 'object', additionalProperties: { type: 'string' } } },
+  { method: 'POST', path: '/api/v1/screen-time/icons/get', tag: 'Screen time', summary: 'App icons as base64 PNG', scope: 'screentime:read',
+    body: obj({ bundleIds: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, ['bundleIds']) },
+];
+
+export function openApiDocument(build: BuildInfo, server = '/') {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const route of ROUTES) {
+    const security = route.scope === null ? [] : [{ bearer: [] }];
+    const scopeNote = route.scope === null ? 'Public.' : route.scope === 'any' ? 'Any valid token.' : `Needs \`${route.scope}\`.`;
+    paths[route.path] ??= {};
+    paths[route.path][route.method.toLowerCase()] = {
+      tags: [route.tag], summary: route.summary, description: scopeNote, security, 'x-btd-scope': route.scope,
+      parameters: [
+        ...(route.path.includes('{id}') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }] : []),
+        ...(route.query ?? []).map((p) => ({ name: p.name, in: 'query', required: !!p.required, description: p.description, schema: { type: 'string' }, ...(p.example ? { example: p.example } : {}) })),
+      ],
+      ...(route.body || route.bodyType ? { requestBody: { required: true, content: { [route.bodyType ?? 'application/json']: { schema: route.body ?? { type: 'string', format: 'binary' } } } } } : {}),
+      responses: {
+        200: { description: route.response ?? 'JSON', content: { [route.response?.includes('/') ? route.response : 'application/json']: {} } },
+        ...(route.scope === null ? {} : { 401: { description: 'Missing, expired or revoked token' }, 403: { description: 'The token lacks this scope' } }),
+      },
+    };
+  }
+  return {
+    openapi: '3.1.0',
+    info: { title: 'btd API', version: build.version, description: 'Tasks and screen time. Authenticate with `Authorization: Bearer <token>` using an access token created in Settings → Security & API.' },
+    servers: [{ url: server }],
+    components: {
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An access token from Settings → Security & API' } },
+      'x-btd-scopes': Object.entries(TOKEN_SCOPE_INFO).map(([name, description]) => ({ name, description })),
+    },
+    paths,
+  };
+}

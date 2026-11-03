@@ -8,6 +8,20 @@ import { z } from 'zod';
 import { TaskTimerDatabase } from './timer';
 
 export const TOKEN_SCOPES = ['tasks:read','tasks:write','files:read','files:write','analytics:read','settings:read','settings:write','screentime:read','screentime:write'] as const;
+/** What each scope allows, shown when a token is created and in the API docs. */
+export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
+  'tasks:read': 'List, read and follow tasks, their history and the project timer.',
+  'tasks:write': 'Create, edit, complete, link, delete and restore tasks; drive the project timer.',
+  'files:read': 'Download task attachments.',
+  'files:write': 'Upload task attachments.',
+  'analytics:read': 'Read task analytics and word frequency.',
+  'settings:read': 'Read settings, access tokens and whether an AI key is set. Secrets stay hidden.',
+  'settings:write': 'Change settings, create and revoke access tokens, and set the AI key.',
+  'screentime:read': 'Read Mac screen time, day reports, devices and app icons.',
+  'screentime:write': 'Upload screen time days and app icons, and rewrite day reports.',
+};
+/** Tokens that never expire are stored with this date. */
+const NEVER = '9999-12-31T00:00:00.000Z';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const derivePassword = promisify(pbkdf2);
 export type Write = { protocol: number; ok: true; task: BtdTask; replayed: boolean; successor?: BtdTask } | { protocol: number; ok: false; conflict: BtdTask };
@@ -36,6 +50,10 @@ export class TaskDatabase {
       CREATE TABLE IF NOT EXISTS settings(account INTEGER NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(account,key));`);
     const sessionColumns = this.db.query('PRAGMA table_info(sessions)').all() as { name: string }[];
     if (!sessionColumns.some((c) => c.name === 'scopes')) this.db.exec("ALTER TABLE sessions ADD COLUMN scopes TEXT NOT NULL DEFAULT 'all'");
+    // Named access tokens: sessions from a web sign-in are kind 'session'.
+    for (const [column, type] of [['name', 'TEXT'], ['kind', "TEXT NOT NULL DEFAULT 'session'"], ['created', 'TEXT'], ['lastUsed', 'TEXT']] as const) {
+      if (!sessionColumns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE sessions ADD COLUMN ${column} ${type}`);
+    }
     const columns = this.db.query('PRAGMA table_info(files)').all() as { name: string }[];
     if (!columns.some((c) => c.name === 'operation')) this.db.exec('ALTER TABLE files ADD COLUMN operation TEXT');
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS files_operation ON files(account,operation)');
@@ -59,28 +77,53 @@ export class TaskDatabase {
       if (valid) this.db.query('UPDATE accounts SET password=? WHERE id=?').run(await Bun.password.hash(password), owner.id);
     } else if (owner) valid = await Bun.password.verify(password, owner.password);
     if (!owner || !valid) throw new HttpError(401, 'Invalid credentials');
+    return this.session(owner);
+  }
+  /** A web session after a password sign-in or registration. */
+  private session(owner: { id: number; name: string }) {
     const token = `btd_${crypto.randomUUID()}${crypto.randomUUID()}`;
     const expires = new Date(this.now().valueOf() + 30 * 86400000).toISOString();
-    this.mint(owner.id, token, expires);
+    this.mint(owner.id, token, expires, TOKEN_SCOPES, { name: 'Web browser', kind: 'session' });
     return { id: owner.id, name: owner.name, token, expires, user: { id: owner.id, name: owner.name } };
   }
-  mint(account: number, token: string, expires = new Date(this.now().valueOf() + 30 * 86400000).toISOString(), scopes: readonly string[] = TOKEN_SCOPES) {
-    this.db.query('INSERT INTO sessions(hash,account,expires,scopes) VALUES (?,?,?,?) ON CONFLICT(hash) DO UPDATE SET account=excluded.account,expires=excluded.expires,scopes=excluded.scopes').run(hash(token), account, expires, JSON.stringify(scopes));
+  accountCount() { return (this.db.query('SELECT COUNT(*) n FROM accounts').get() as { n: number }).n; }
+  /** btd is single tenant: the first visitor on the web registers the owner, then registration closes. */
+  async register(name: string, password: string) {
+    if (this.accountCount() > 0) throw new HttpError(409, 'Registration is closed. Sign in instead.');
+    const id = await this.addAccount(name, password);
+    return this.session({ id, name });
+  }
+  mint(account: number, token: string, expires = new Date(this.now().valueOf() + 30 * 86400000).toISOString(), scopes: readonly string[] = TOKEN_SCOPES,
+    label: { name?: string; kind?: 'session' | 'token' } = {}) {
+    this.db.query(`INSERT INTO sessions(hash,account,expires,scopes,name,kind,created) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(hash) DO UPDATE SET account=excluded.account,expires=excluded.expires,scopes=excluded.scopes,name=excluded.name,kind=excluded.kind`)
+      .run(hash(token), account, expires, JSON.stringify(scopes), label.name ?? null, label.kind ?? 'token', this.now().toISOString());
   }
   authenticate(token: string) {
-    const row = this.db.query('SELECT a.id,a.name,s.expires,s.scopes FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.hash=?').get(hash(token)) as { id: number; name: string; expires: string; scopes: string } | null;
+    const row = this.db.query('SELECT a.id,a.name,s.hash,s.expires,s.scopes,s.kind,s.lastUsed FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.hash=?').get(hash(token)) as { id: number; name: string; hash: string; expires: string; scopes: string; kind: string; lastUsed: string | null } | null;
     if (!row || Date.parse(row.expires) <= this.now().valueOf()) throw new HttpError(401, 'Sign in again');
-    return { ...row, scopes: row.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(row.scopes) as string[] };
+    // Last use is coarse (five minutes) so reads do not write on every request.
+    const now = this.now();
+    if (!row.lastUsed || now.valueOf() - Date.parse(row.lastUsed) > 300000) this.db.query('UPDATE sessions SET lastUsed=? WHERE hash=?').run(now.toISOString(), row.hash);
+    const { hash: _hash, lastUsed: _used, ...account } = row;
+    return { ...account, scopes: row.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(row.scopes) as string[] };
   }
   logout(token: string) { this.db.query('DELETE FROM sessions WHERE hash=?').run(hash(token)); }
   tokens(account: number, current: string) {
-    return (this.db.query('SELECT hash,expires FROM sessions WHERE account=? AND expires>?').all(account,this.now().toISOString()) as { hash: string; expires: string }[])
-      .map((r) => ({ id:r.hash,preview:r.hash.slice(0,8),expiresAt:r.expires,current:r.hash===hash(current) }));
+    return (this.db.query('SELECT hash,name,kind,scopes,expires,created,lastUsed FROM sessions WHERE account=? AND expires>? ORDER BY created IS NULL, created, rowid')
+      .all(account, this.now().toISOString()) as { hash: string; name: string | null; kind: string; scopes: string; expires: string; created: string | null; lastUsed: string | null }[])
+      .map((r) => ({ id: r.hash, preview: r.hash.slice(0, 8), name: r.name ?? (r.kind === 'session' ? 'Web browser' : 'Access token'), kind: r.kind,
+        scopes: r.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(r.scopes) as string[], createdAt: r.created, lastUsedAt: r.lastUsed,
+        expiresAt: r.expires === NEVER ? null : r.expires, current: r.hash === hash(current) }));
   }
   revoke(account: number, id: string) { this.db.query('DELETE FROM sessions WHERE account=? AND hash=?').run(account,id); return {ok:true}; }
-  createToken(account: number, scopes: readonly string[] = TOKEN_SCOPES) {
-    const token = 'btd_' + crypto.randomUUID() + crypto.randomUUID();
-    this.mint(account,token,undefined,scopes); return {token,expiresAt:new Date(this.now().valueOf()+30*86400000).toISOString()};
+  /** A named access token for an app, a device or a script. `days` null never expires. */
+  createToken(account: number, scopes: readonly string[] = TOKEN_SCOPES, options: { name?: string; days?: number | null } = {}) {
+    const token = 'btd_' + crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+    const days = options.days === undefined ? 90 : options.days;
+    const expires = days === null ? NEVER : new Date(this.now().valueOf() + days * 86400000).toISOString();
+    this.mint(account, token, expires, scopes, { name: options.name ?? 'Access token', kind: 'token' });
+    return { token, id: hash(token), name: options.name ?? 'Access token', scopes: [...scopes], expiresAt: days === null ? null : expires };
   }
   tasks(account: number): BtdTask[] {
     return (this.db.query('SELECT snapshot FROM tasks WHERE account=? ORDER BY id').all(account) as { snapshot: string }[]).map((r) => readTask(r.snapshot));

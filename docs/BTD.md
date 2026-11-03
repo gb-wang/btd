@@ -82,8 +82,13 @@ scope are in [implementation evidence](IMPLEMENTATION.md).
   Rewrite (three a day), usage ledger and a $2 monthly cap reserved before each call.
   Imported bkemo reports render with their own words, score and badges. Tested with a
   fake writer only.
-- [ ] Production AI reports: `ANTHROPIC_API_KEY` in `config/server.env` and a deploy.
-  Without the key the server serves computed reports and makes no API calls.
+- [ ] Production AI reports: the owner saves an Anthropic key in web Settings.
+  Without a key the server serves computed reports and makes no API calls.
+- [x] Accounts and API: web registration while no account exists; passwords sign
+  in only from the web; named access tokens with scopes and 30 day, 90 day, 1 year
+  or no expiry; Mac and iPhone sign in with a token only. `/api/openapi.json`
+  documents every route (a test fails when one is missing) and web Settings shows
+  it as API Docs. Signing uses the GUANBO WANG team (`GZP9CK39AY`).
 
 ## T2: BtdKit
 

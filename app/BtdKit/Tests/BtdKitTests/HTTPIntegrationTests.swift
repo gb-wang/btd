@@ -231,12 +231,22 @@ import Testing
         do { _ = try await unauthorized.bootstrap(); Issue.record("Invalid credentials were accepted") }
         catch { #expect(error as? BtdError == .unauthorized) }
     }
-    @Test func passwordAuthenticationAndFileRoundTrip() async throws {
+    @Test func accessTokenAuthenticationAndFileRoundTrip() async throws {
         let url = try localServer()
-        let login = try await BtdAPIClient.login(server: url, username: "synthetic-owner", password: "synthetic-password")
-        let config = try BtdSession(server: url, account: String(login.id))
-        let api = BtdAPIClient(configuration: config, token: login.token)
-        #expect(try await api.account().id == login.id)
+        // Apps never send passwords: the server refuses password sign-in from a native platform.
+        var refused = URLRequest(url: url.appendingPathComponent("api/v1/user/login"))
+        refused.httpMethod = "POST"; refused.setValue("application/json", forHTTPHeaderField: "Content-Type"); refused.setValue("macos", forHTTPHeaderField: "X-Btd-Platform")
+        refused.httpBody = Data(#"{"name":"synthetic-owner","password":"synthetic-password"}"#.utf8)
+        let (_, response) = try await URLSession.shared.data(for: refused)
+        #expect((response as? HTTPURLResponse)?.statusCode == 403)
+        // A named token made with the synthetic demo token signs this client in.
+        let demo = BtdAPIClient(configuration: try BtdSession(server: url, account: "1"), token: "sk-demo-phase2")
+        let created = try await demo.createToken(name: "Synthetic Mac", days: 30)
+        #expect(created.name == "Synthetic Mac" && created.expiresAt != nil)
+        let config = try BtdSession(server: url, account: "1")
+        let api = BtdAPIClient(configuration: config, token: created.token)
+        #expect(try await api.account().id == 1)
+        #expect(try await api.tokens().contains { $0.name == "Synthetic Mac" && $0.current })
         let bytes = Data("Synthetic attachment contents".utf8)
         let attachment = try await api.upload(data: bytes, name: "test attachment.txt", contentType: "text/plain")
         #expect(try await api.download(attachment) == bytes)
@@ -248,7 +258,9 @@ import Testing
         #expect(try store.task(task.id)?.calendarEventId == task.calendarEventId)
         let other = try TaskStore(), second = SyncEngine(store: other, api: api); await second.sync()
         #expect(try other.task(task.id)?.attachments == [attachment])
-        do { _ = try await BtdAPIClient.login(server: url, username: "synthetic-owner", password: "wrong"); Issue.record("Wrong password accepted") }
+        let id = try #require(try await api.tokens().first { $0.current }?.id)
+        try await demo.revokeToken(id)
+        do { _ = try await api.bootstrap(); Issue.record("A revoked token was accepted") }
         catch { #expect(error as? BtdError == .unauthorized) }
     }
     @Test func twoDevicesPreserveDatesMergeFieldsAndSyncHistory() async throws {

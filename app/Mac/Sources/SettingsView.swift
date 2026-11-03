@@ -7,15 +7,11 @@ struct SettingsView: View {
     @State private var category: SettingsCategory = .account
     @State private var changingAccount = false
     @State private var server = ""
-    @State private var username = ""
-    @State private var password = ""
     @State private var token = ""
-    @State private var usePassword = false
     @State private var signingIn = false
     @State private var launchAtLogin = false
     @State private var shortcut = 0
     @State private var tokens: [BtdTokenInfo] = []
-    @State private var issuedToken: String?
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             ScrollView {
@@ -124,28 +120,13 @@ struct SettingsView: View {
                         .textFieldStyle(.plain).labelsHidden().frame(width: 240)
                 }
                 GlassHairline()
-                GlassRow(label: "Sign in with") {
-                    GlassSwitchBar(title: "Sign in with", selection: $usePassword, options: [
-                        GlassSwitchOption(value: false, label: "Access token"),
-                        GlassSwitchOption(value: true, label: "Username and password"),
-                    ])
+                GlassRow(label: "Access token") {
+                    SecureField("btd_…", text: $token).textFieldStyle(.plain).labelsHidden().frame(width: 240)
+                        .accessibilityIdentifier("login.token")
                 }
                 GlassHairline()
-                if usePassword {
-                    GlassRow(label: "Username") {
-                        TextField("Username", text: $username).textFieldStyle(.plain).labelsHidden().frame(width: 240)
-                    }
-                    GlassHairline()
-                    GlassRow(label: "Password") {
-                        SecureField("Password", text: $password).textFieldStyle(.plain).labelsHidden().frame(width: 240)
-                    }
-                } else {
-                    GlassRow(label: "Access token") {
-                        SecureField("Access token", text: $token).textFieldStyle(.plain).labelsHidden().frame(width: 240)
-                    }
-                    GlassHairline()
-                    GlassNote("Use a token with task read and write permissions. Account identity is verified with your server.")
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                GlassRow(label: "No token yet?", detail: "Sign in on the web, open Settings → Security & API and create one with the Mac or iPhone app preset.") {
+                    Button("Open on the web") { openWebSettings() }.buttonStyle(.glass)
                 }
                 GlassHairline()
                 GlassRow(label: needsSignIn ? "Session expired" : "Connect your account") {
@@ -154,11 +135,11 @@ struct SettingsView: View {
                     Button(signingIn ? "Signing in…" : "Sign in") {
                         signingIn = true
                         Task {
-                            await model.connect(server: server, token: token, username: username, password: password, usePassword: usePassword)
-                            password = ""; token = ""; signingIn = false
+                            await model.connect(server: server, token: token)
+                            token = ""; signingIn = false
                         }
                     }.buttonStyle(.glassProminent).tint(Linear.indigo)
-                        .disabled(signingIn || model.demo || server.isEmpty)
+                        .disabled(signingIn || model.demo || server.isEmpty || token.isEmpty)
                 }
                 if model.demo { GlassNote("Demo mode keeps changes in memory.").padding(16) }
                 if let error = model.error { Text(error).foregroundStyle(.orange).textSelection(.enabled).padding(16) }
@@ -181,32 +162,15 @@ struct SettingsView: View {
         FloatingPanel(title: "Access tokens", count: tokens.count) {
             VStack(spacing: 0) {
                 ForEach(tokens) { item in
-                    GlassRow(label: item.current ? "This device" : "Token \(item.preview)",
-                             detail: item.expiresAt.formatted(date: .abbreviated, time: .omitted)) {
+                    GlassRow(label: (item.name ?? "Token \(item.preview)") + (item.current ? " · this Mac" : ""),
+                             detail: "\(item.preview) · " + (item.expiresAt.map { "expires " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "never expires")) {
                         Button("Revoke") { Task { await revoke(item) } }
                             .buttonStyle(.glass).tint(.clear)
                     }
                     GlassHairline()
                 }
-                GlassRow(label: "Create token") {
-                    Button("Create token") {
-                        Task {
-                            do {
-                                guard let api else { return }
-                                issuedToken = try await api.createToken().token
-                                tokens = try await api.tokens()
-                            } catch { model.error = error.localizedDescription }
-                        }
-                    }
-                    .buttonStyle(.glass).tint(.clear)
-                }
-                if let issuedToken {
-                    GlassHairline()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(issuedToken).textSelection(.enabled).font(.system(.caption, design: .monospaced))
-                        GlassNote("Copy this token now. The server stores only its hash.")
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
+                GlassRow(label: "Create token", detail: "Tokens are created on the web, where you choose a name, scopes and expiry.") {
+                    Button("Open on the web") { openWebSettings() }.buttonStyle(.glass)
                 }
             }
         }
@@ -323,6 +287,10 @@ struct SettingsView: View {
     }
 
     private var api: BtdAPIClient? { model.api }
+    private func openWebSettings() {
+        let base = model.session?.server ?? (try? ServerAddress.normalize(server.isEmpty ? AppPreferences.productionServer : server))
+        if let base, let url = URL(string: "#settings", relativeTo: base) { NSWorkspace.shared.open(url) }
+    }
 
     private func revoke(_ token: BtdTokenInfo) async {
         do {

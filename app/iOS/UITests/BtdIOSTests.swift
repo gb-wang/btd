@@ -54,8 +54,8 @@ import XCTest
         XCTAssertTrue(server.waitForExistence(timeout: 10))
         let address = server.value as? String ?? ""
         guard address.hasPrefix("http://127.0.0.1:") else { throw XCTSkip("Run bun run test:ios for the isolated synthetic server") }
-        app.textFields["login.username"].tap(); app.textFields["login.username"].typeText("synthetic-owner")
-        app.secureTextFields["login.password"].tap(); app.secureTextFields["login.password"].typeText("synthetic-password")
+        // Apps sign in with an access token; the isolated demo server mints this synthetic one.
+        app.secureTextFields["login.token"].tap(); app.secureTextFields["login.token"].typeText("sk-demo-phase2")
         app.buttons["login.submit"].tap()
         XCTAssertTrue(app.buttons["Add task"].waitForExistence(timeout: 20))
         app.buttons["Add task"].tap()

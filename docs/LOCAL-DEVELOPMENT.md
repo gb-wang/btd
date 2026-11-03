@@ -13,13 +13,16 @@ bun run web:build
 BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run server/src/index.ts
 ```
 
-Synthetic login: `synthetic-owner` / `synthetic-password`. The fixture bearer
-`sk-demo-phase2` exists only with `BTD_LOCAL_DEMO=1`; normal mode never provisions
-it. The browser bundle is served from `web/dist`; rebuild it after browser changes.
+Synthetic web login: `synthetic-owner` / `synthetic-password`. Passwords only
+sign in from the browser; the Mac and iPhone apps sign in with an access token.
+Locally use the fixture bearer `sk-demo-phase2`, which exists only with
+`BTD_LOCAL_DEMO=1`, or create one in the browser under Settings → Security & API.
+The browser bundle is served from `web/dist`; rebuild it after browser changes.
 
-For a local instance without fixture credentials, set BTD_OWNER_NAME and
-BTD_OWNER_PASSWORD instead of BTD_LOCAL_DEMO. They provision the first owner;
-changing the environment does not reset an existing account password.
+For a local instance without fixture credentials, leave out BTD_LOCAL_DEMO. With
+no account yet, the first browser visit registers the owner and registration
+then closes. BTD_OWNER_NAME and BTD_OWNER_PASSWORD still provision the owner at
+startup instead; changing them does not reset an existing account password.
 The database and local runtime files are ignored by Git. Never copy production
 credentials or real databases into a test environment.
 
@@ -117,7 +120,9 @@ records screen time or asks for Accessibility and browser Automation.
 
 macOS stores each privacy grant against the bundle identifier and the code
 signing requirement (`certificate leaf[subject.CN]`, currently
-`Apple Development: Yuan Lin (5L7AP54366)`). As long as both stay the same, a
+`Apple Development: GUANBO WANG (RNM36JKGV7)`, team `GZP9CK39AY`; November 2026 moved
+from Yuan Lin's certificate, so Accessibility and browser Automation were granted
+again once). As long as both stay the same, a
 grant survives every update and is not asked for again. A grant is lost when:
 
 - the bundle identifier changes (each identifier is its own row in

@@ -1,0 +1,170 @@
+/**
+ * Security & API: access tokens for apps and scripts, and the Anthropic key
+ * for daily AI reports.
+ *
+ * Passwords only sign in here, in the browser. Every other client (the Mac
+ * and iPhone apps, Raycast, a script) uses an access token made on this page.
+ * A token's secret is shown once, right after it is created.
+ */
+import type { AccessToken, AiKeyStatus } from '../api';
+import { el, mount, panel } from '../dom';
+import type { Store } from '../store';
+
+const EXPIRY: { label: string; value: 30 | 90 | 365 | null }[] = [
+  { label: '30 days', value: 30 }, { label: '90 days', value: 90 }, { label: '1 year', value: 365 }, { label: 'Never', value: null },
+];
+const date = (value: string | null) => value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export function securityView(store: Store): HTMLElement {
+  const root = el('div', { class: 'btd-settings-stack' });
+  root.append(tokensPanel(store), aiPanel(store));
+  return root;
+}
+
+function tokensPanel(store: Store): HTMLElement {
+  const list = el('div', { class: 'btd-panel-body' }, [el('div', { class: 'btd-muted has-padding', text: 'Loading tokens…' })]);
+  const created = el('div', { class: 'btd-token-created', hidden: true });
+  const { root, header } = panel('Access tokens');
+  const count = el('span', { class: 'btd-panel-count' });
+  header.insertBefore(count, header.children[1] ?? null);
+
+  async function load() {
+    try {
+      const tokens = await store.api.tokens();
+      count.textContent = String(tokens.length);
+      mount(list, ...tokens.map((token) => tokenRow(token)));
+    } catch (error) { mount(list, el('div', { class: 'btd-empty', text: message(error) })); }
+  }
+  function tokenRow(token: AccessToken) {
+    const revoke = el('button', { class: 'btd-button', type: 'button', text: token.current ? 'Sign out' : 'Revoke' }) as HTMLButtonElement;
+    revoke.addEventListener('click', async () => {
+      if (!confirm(token.current ? 'Revoke this browser session and sign out?' : `Revoke "${token.name}"? Apps using it stop syncing.`)) return;
+      revoke.disabled = true;
+      try { await store.api.revokeToken(token.id); if (token.current) await store.signOut(); else await load(); }
+      catch (error) { revoke.disabled = false; alert(message(error)); }
+    });
+    const all = token.scopes.length >= 9;
+    return el('div', { class: 'btd-token-row' }, [
+      el('div', { class: 'btd-token-main' }, [
+        el('div', {}, [el('strong', { text: token.name }), token.current ? el('span', { class: 'btd-token-badge', text: 'This browser' }) : null,
+          token.kind === 'session' ? el('span', { class: 'btd-token-badge is-quiet', text: 'Web session' }) : null]),
+        el('div', { class: 'btd-muted', text: `${token.preview} · created ${date(token.createdAt)} · last used ${token.lastUsedAt ? date(token.lastUsedAt) : 'never'} · ${token.expiresAt ? 'expires ' + date(token.expiresAt) : 'never expires'}` }),
+        el('div', { class: 'btd-token-scopes' }, all ? [el('code', { text: 'all scopes' })] : token.scopes.map((s) => el('code', { text: s }))),
+      ]),
+      revoke,
+    ]);
+  }
+
+  // Create form.
+  const name = el('input', { class: 'btd-input', type: 'text', placeholder: 'Token name, e.g. "MacBook Air", "iPhone", "Raycast"', maxlength: '80' }) as HTMLInputElement;
+  const scopesBox = el('div', { class: 'btd-scope-grid' });
+  const expiry = el('select', { class: 'btd-input' }, EXPIRY.map((e) => el('option', { value: String(e.value), text: e.label }))) as HTMLSelectElement;
+  expiry.value = '365';
+  const error = el('p', { class: 'btd-error', style: 'display:none' });
+  const submit = el('button', { class: 'btd-button is-primary', type: 'submit', text: 'Create token' }) as HTMLButtonElement;
+  const presets = el('div', { class: 'btd-row' }, [
+    el('span', { class: 'btd-muted', text: 'Presets' }),
+    preset('Mac or iPhone app', null), preset('Read only', (s) => s.endsWith(':read')), preset('Tasks only', (s) => s.startsWith('tasks:')),
+  ]);
+  function preset(label: string, pick: ((scope: string) => boolean) | null) {
+    return el('button', { class: 'btd-button is-quiet', type: 'button', text: label, onclick: () => {
+      for (const box of scopesBox.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) box.checked = pick ? pick(box.value) : true;
+    } });
+  }
+  void store.api.tokenScopes().then((scopes) => mount(scopesBox, ...scopes.map((scope) => el('label', { class: 'btd-scope' }, [
+    el('input', { type: 'checkbox', value: scope.name, checked: true }),
+    el('span', {}, [el('code', { text: scope.name }), el('span', { class: 'btd-muted', text: scope.description })]),
+  ])))).catch((e) => mount(scopesBox, el('div', { class: 'btd-error', text: message(e) })));
+
+  const form = el('form', { class: 'btd-token-form', onsubmit: async (event: Event) => {
+    event.preventDefault();
+    error.style.display = 'none';
+    const scopes = [...scopesBox.querySelectorAll<HTMLInputElement>('input:checked')].map((box) => box.value);
+    if (!name.value.trim() || !scopes.length) { error.textContent = 'Name the token and choose at least one scope.'; error.style.display = 'block'; return; }
+    submit.disabled = true;
+    try {
+      const token = await store.api.createToken({ name: name.value.trim(), scopes, expiresInDays: expiry.value === 'null' ? null : Number(expiry.value) as 30 | 90 | 365 });
+      name.value = '';
+      showCreated(token.name, token.token);
+      await load();
+    } catch (e) { error.textContent = message(e); error.style.display = 'block'; }
+    finally { submit.disabled = false; }
+  } }, [
+    el('h3', { class: 'btd-subhead', text: 'Create access token' }),
+    name, presets, scopesBox,
+    el('div', { class: 'btd-row' }, [el('span', { class: 'btd-muted', text: 'Expires' }), expiry, el('div', { class: 'btd-header-spacer' }), submit]),
+    error,
+  ]);
+
+  function showCreated(label: string, secret: string) {
+    const value = el('input', { class: 'btd-input btd-token-secret', type: 'text', readonly: true, value: secret }) as HTMLInputElement;
+    const copy = el('button', { class: 'btd-button', type: 'button', text: 'Copy' });
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(secret); copy.textContent = 'Copied'; } catch { value.select(); }
+    });
+    mount(created,
+      el('strong', { text: `"${label}" is ready. Copy it now: it is not shown again.` }),
+      el('div', { class: 'btd-row' }, [value, copy]),
+      el('p', { class: 'btd-muted', text: `On the Mac or iPhone: Settings → Sign in, enter ${location.origin} and paste this token. Scripts send it as Authorization: Bearer <token>.` }),
+      el('button', { class: 'btd-button is-quiet', type: 'button', text: 'Done', onclick: () => { created.hidden = true; mount(created); } }),
+    );
+    created.hidden = false;
+    value.select();
+  }
+
+  root.append(list, el('div', { class: 'btd-panel-body has-padding' }, [created, form]));
+  void load();
+  return root;
+}
+
+function aiPanel(store: Store): HTMLElement {
+  const { root } = panel('AI day reports');
+  const status = el('p', { class: 'btd-muted', text: 'Checking…' });
+  const key = el('input', { class: 'btd-input', type: 'password', placeholder: 'sk-ant-…', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+  const save = el('button', { class: 'btd-button is-primary', type: 'submit', text: 'Save key' }) as HTMLButtonElement;
+  const remove = el('button', { class: 'btd-button', type: 'button', text: 'Remove key', hidden: true }) as HTMLButtonElement;
+  const enabled = el('input', { type: 'checkbox' }) as HTMLInputElement;
+  const cap = el('input', { class: 'btd-input btd-input-short', type: 'number', min: '0', max: '100', step: '0.5' }) as HTMLInputElement;
+  const spend = el('span', { class: 'btd-muted' });
+  const error = el('p', { class: 'btd-error', style: 'display:none' });
+  const fail = (e: unknown) => { error.textContent = message(e); error.style.display = 'block'; };
+  const show = (value: AiKeyStatus) => {
+    status.textContent = value.configured
+      ? `A key ending ${value.preview} is set${value.source === 'server' ? ' in the server environment' : ''}. It is never shown again or sent to apps.`
+      : 'No key yet. Without one, reports are computed and no AI is used.';
+    remove.hidden = value.source !== 'settings';
+  };
+  const loadSettings = async () => {
+    const settings = await store.api.screenTimeSettings() as Record<string, unknown> | null;
+    enabled.checked = settings?.aiReports !== false;
+    cap.value = String(Number(settings?.aiMonthlyCapCents ?? 200) / 100);
+    spend.textContent = `Spent this month: $${(Number(settings?.aiSpentCents ?? 0) / 100).toFixed(2)} · model ${settings?.aiModel ?? 'claude-haiku-5-5'}`;
+  };
+  void store.api.aiKey().then(show).catch(fail);
+  void loadSettings().catch(fail);
+
+  const form = el('form', { class: 'btd-row', onsubmit: async (event: Event) => {
+    event.preventDefault(); error.style.display = 'none';
+    if (!key.value.trim()) return;
+    save.disabled = true;
+    try { show(await store.api.setAiKey(key.value.trim())); key.value = ''; await loadSettings(); }
+    catch (e) { fail(e); } finally { save.disabled = false; }
+  } }, [key, save, remove]);
+  remove.addEventListener('click', async () => {
+    if (!confirm('Remove the Anthropic key? Reports go back to computed words only.')) return;
+    try { show(await store.api.clearAiKey()); await loadSettings(); } catch (e) { fail(e); }
+  });
+  const update = async (change: Record<string, unknown>) => { try { await store.api.updateScreenTimeSettings(change); await loadSettings(); } catch (e) { fail(e); } };
+  enabled.addEventListener('change', () => void update({ aiReports: enabled.checked }));
+  cap.addEventListener('change', () => void update({ aiMonthlyCapCents: Math.round(Math.max(0, Math.min(100, Number(cap.value) || 0)) * 100) }));
+
+  root.append(el('div', { class: 'btd-panel-body has-padding btd-settings-stack' }, [
+    el('p', { text: 'Claude writes each finished day\'s report after 4 am. Scores and badges stay computed. Get a key at console.anthropic.com.' }),
+    form, status,
+    el('label', { class: 'btd-row' }, [enabled, el('span', { text: 'Write a report every day' })]),
+    el('label', { class: 'btd-row' }, [el('span', { text: 'Monthly cap ($)' }), cap, spend]),
+    error,
+  ]));
+  return root;
+}

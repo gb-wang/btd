@@ -1,10 +1,13 @@
 /**
- * Settings: the server, the session and the account.
+ * Settings: General (the server, the session and the account), Security & API
+ * (access tokens and the AI key) and API Docs.
  *
- * The session is kept in the browser for thirty days, so this panel says
- * when it runs out and offers a way to end it early.
+ * The session is kept in the browser for thirty days, so General says when
+ * it runs out and offers a way to end it early.
  */
-import { el, panel } from '../dom';
+import { el, mount, panel } from '../dom';
+import { securityView } from './security';
+import { apiDocsView } from './apidocs';
 import type { Store } from '../store';
 import { daysLeft, SESSION_DAYS } from '../session';
 import { WEB_BUILD, type UpdateState } from '../updates';
@@ -22,14 +25,47 @@ const updateLabel = () => ({ checking: 'Checking for updates', current: 'Up to d
   available: 'Update ready. Refreshing when idle with no draft.', offline: 'Update check unavailable. Retrying automatically.',
   retry: 'Update ready. Reload this tab when you are ready.' })[updates.status];
 
+type Tab = 'general' | 'security' | 'docs';
+const TABS: { id: Tab; label: string }[] = [{ id: 'general', label: 'General' }, { id: 'security', label: 'Security & API' }, { id: 'docs', label: 'API Docs' }];
+let tab: Tab = 'general';
+// Security and API Docs load from the server and hold form input, so they
+// survive the re-renders a task refresh causes; a new session builds them again.
+const pages = new Map<string, HTMLElement>();
+
 export function settingsView(store: Store): HTMLElement {
   const root = el('div', { class: 'btd-main' });
+  const content = el('div', { class: 'btd-settings-stack' });
+  const select = (next: Tab) => {
+    tab = next;
+    for (const button of tabs.querySelectorAll<HTMLButtonElement>('button')) button.classList.toggle('is-active', button.dataset.tab === next);
+    mount(content, next === 'general' ? generalView(store) : cached(store, next));
+  };
+  const tabs = el('div', { class: 'btd-segmented', role: 'tablist' }, TABS.map((t) => el('button', {
+    type: 'button', role: 'tab', 'data-tab': t.id, class: t.id === tab ? 'is-active' : null, text: t.label, onclick: () => select(t.id),
+  })));
+  root.append(el('div', { class: 'btd-header' }, [el('h1', { text: 'Settings' }), el('div', { class: 'btd-header-spacer' }), tabs]), content);
+  select(tab);
+  return root;
+}
+
+function cached(store: Store, which: 'security' | 'docs'): HTMLElement {
+  const key = `${which}|${store.current.session?.token ?? ''}`;
+  let page = pages.get(key);
+  if (!page) {
+    for (const old of [...pages.keys()]) if (old.startsWith(which + '|')) pages.delete(old);
+    page = which === 'security' ? securityView(store) : apiDocsView(store, () => {
+      const button = document.querySelector<HTMLButtonElement>('[data-tab="security"]');
+      button?.click();
+    });
+    pages.set(key, page);
+  }
+  return page;
+}
+
+function generalView(store: Store): HTMLElement {
+  const root = el('div', { class: 'btd-settings-stack' });
   const state = store.current;
   const session = state.session;
-
-  root.append(el('div', { class: 'btd-header' }, [
-    el('h1', { text: 'Settings' }),
-  ]));
 
   const accountBody = el('div', { class: 'btd-panel-body has-padding' }, [
     el('table', { class: 'btd-table' }, [

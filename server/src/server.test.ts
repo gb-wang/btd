@@ -16,7 +16,7 @@ function create(title = 'Synthetic task', fields: Record<string, unknown> = {}) 
 }
 async function request(path: string, body?: unknown, token = 'sk-demo-test') {
   return app(new Request(`http://127.0.0.1${path}`, { method: body === undefined ? 'GET' : 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Btd-Platform': 'web' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
 }
 beforeEach(() => {
   now = new Date('2026-10-27T12:00:00Z'); store = new TaskDatabase(':memory:', () => now);

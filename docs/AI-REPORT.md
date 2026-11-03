@@ -1,8 +1,9 @@
 # AI day report plan
 
-Status: implemented and tested with a fake writer, November 2, 2026. Production
-needs `ANTHROPIC_API_KEY` in `config/server.env` and a deploy; until then the
-server serves computed reports and makes no API calls.
+Status: implemented and tested with a fake writer, November 2, 2026. The owner
+pastes an Anthropic key in web Settings → Security & API; `ANTHROPIC_API_KEY` in
+`config/server.env` remains a fallback. Without a key the server serves computed
+reports and makes no API calls.
 
 Owner decisions: `claude-haiku-5-5`, a $2 monthly cap, window titles may be
 sent, automatic daily reports, and imported reports render in their own shape.
@@ -81,11 +82,12 @@ is a setting, so switching later is a config change.
 
 ## Safety and privacy
 
-- `ANTHROPIC_API_KEY` lives only in the server's `config/server.env` (mode 600).
-  Clients never see it, and nothing about it enters the repository.
-- Window titles and site names leave the server for Anthropic. A setting picks
-  what is sent: categories and app names only, plus sites, or plus titles.
-  Excluded apps never appear.
+- The key set in Settings is stored in the server database (`settings`, key
+  `ai-key`), inside the mode 600 data directory and its backups. Reads return
+  only whether a key is set and its last four characters; no client, token list
+  or settings response contains it. Changing it takes effect on the next report.
+- Window titles and site names leave the server for Anthropic, as the owner
+  chose. Excluded apps are never recorded, so they never appear.
 - The prompt treats titles as data. They can contain arbitrary text, so the
   output schema allows prose only and the server ignores anything else.
 - `stop_reason: "refusal"` or `max_tokens` stores a failed status and keeps the

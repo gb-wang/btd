@@ -1166,3 +1166,52 @@ body {
   .btd-report-notes { grid-template-columns: 1fr; }
   .btd-report-sky-frame { height: 220px; }
 }
+
+/* ── Settings: Security & API, API Docs ───────────────────────────────── */
+
+[hidden] { display: none !important; }
+.btd-settings-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.btd-input { height: 32px; padding: 0 10px; border: 1px solid var(--hairline-header); border-radius: 8px; background: rgba(0, 0, 0, 0.2); color: var(--ink); font: inherit; font-size: 13px; min-width: 0; }
+.btd-input:focus { outline: 2px solid var(--indigo); outline-offset: 0; }
+.btd-input-short { width: 80px; }
+select.btd-input { padding-right: 24px; }
+.btd-subhead { margin: 0; font-size: 14px; font-weight: 590; }
+.btd-token-row { display: flex; gap: 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--hairline-row); }
+.btd-token-main { flex: 1; display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.btd-token-main .btd-muted { font-size: 12px; overflow-wrap: anywhere; }
+.btd-token-badge { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--nav-active); color: var(--ink); font-size: 11px; }
+.btd-token-badge.is-quiet { background: var(--glass-button-tint); color: var(--ink-silver); }
+.btd-token-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
+.btd-token-scopes code, .btd-scope code { padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); font-size: 11px; }
+.btd-token-form { display: grid; gap: 12px; }
+.btd-token-form > .btd-input { width: 100%; }
+.btd-scope-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.btd-scope { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--hairline-row); border-radius: 10px; cursor: pointer; }
+.btd-scope:has(input:checked) { border-color: var(--indigo); background: rgba(94, 106, 210, 0.1); }
+.btd-scope > span { display: grid; gap: 4px; justify-items: start; font-size: 12px; }
+.btd-token-created { display: grid; gap: 10px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--status-doing); border-radius: 10px; background: rgba(39, 166, 68, 0.08); }
+.btd-token-created[hidden] { display: none; }
+.btd-token-secret { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.btd-docs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.btd-docs-title { margin: 0; font-size: 24px; font-weight: 590; }
+.btd-docs code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.btd-docs a { color: var(--violet-text); }
+.btd-docs-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btd-docs-base { padding: 6px 10px; border: 1px solid var(--hairline-header); border-radius: 8px; }
+.btd-docs-filter { width: min(280px, 100%); }
+.btd-docs-group { margin: 14px 0 8px; font-size: 16px; font-weight: 590; }
+.btd-endpoint { margin-bottom: 6px; border: 1px solid var(--hairline-row); border-radius: 10px; background: rgba(255, 255, 255, 0.015); }
+.btd-endpoint summary { display: flex; gap: 12px; align-items: center; padding: 10px 14px; cursor: pointer; list-style: none; flex-wrap: wrap; }
+.btd-endpoint summary::-webkit-details-marker { display: none; }
+.btd-endpoint-path { color: var(--ink); overflow-wrap: anywhere; }
+.btd-endpoint-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 4px 14px 14px; font-size: 13px; }
+.btd-endpoint-body p { margin: 0; }
+.btd-method { min-width: 48px; padding: 3px 8px; border-radius: 6px; font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.btd-method.is-get { border: 1px solid rgba(39, 166, 68, 0.5); color: #4cc46b; background: rgba(39, 166, 68, 0.1); }
+.btd-method.is-post { border: 1px solid rgba(242, 153, 74, 0.5); color: var(--urgency-today); background: rgba(242, 153, 74, 0.1); }
+.btd-code { margin: 0; padding: 12px; overflow: auto; border-radius: 8px; background: rgba(0, 0, 0, 0.35); color: var(--ink-silver); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+
+@media (max-width: 720px) {
+  .btd-token-row { flex-direction: column; align-items: stretch; }
+  .btd-endpoint summary .btd-muted { flex-basis: 100%; }
+}

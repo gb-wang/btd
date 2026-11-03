@@ -30,6 +30,8 @@ case "$(git remote get-url origin)" in
 esac
 identity="${BTD_SIGNING_IDENTITY:-}"
 if [ -z "$identity" ]; then identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application:/ {print $2; exit}'); fi
+# Prefer the owner's team (GUANBO WANG) over any other development certificate.
+if [ -z "$identity" ]; then identity=$(security find-identity -v -p codesigning | awk '/Apple Development: GUANBO WANG/ {print $2; exit}'); fi
 if [ -z "$identity" ]; then identity=$(security find-identity -v -p codesigning | awk '/Apple Development:/ {print $2; exit}'); fi
 test -n "$identity" && test "$identity" != - || { echo 'A signing certificate is required.' >&2; exit 1; }
 export BTD_SIGNING_IDENTITY="$identity"

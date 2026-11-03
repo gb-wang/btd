@@ -21,6 +21,15 @@ export type BtdWriteResult = BtdWrite | BtdConflict;
 
 export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'failed' | 'capped' | 'pending' | 'off'; error: string | null };
 
+export type AccessToken = { id: string; preview: string; name: string; kind: 'session' | 'token'; scopes: string[]; createdAt: string | null
+  lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
+export type AiKeyStatus = { configured: boolean; source: 'settings' | 'server' | null; preview: string | null };
+export type OpenApiOperation = { tags: string[]; summary: string; description: string; 'x-btd-scope': string | null
+  parameters: { name: string; in: string; required: boolean; description?: string; example?: string }[]
+  requestBody?: { content: Record<string, { schema: unknown }> } };
+export type OpenApiDocument = { info: { title: string; version: string; description: string }; servers: { url: string }[]
+  paths: Record<string, Record<string, OpenApiOperation>>; components: { 'x-btd-scopes': { name: string; description: string }[] } };
+
 export class BtdApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -126,6 +135,34 @@ export class BtdClient {
       expiresAt: data.expires ? Date.parse(data.expires) : null,
     };
   }
+
+  /** Whether this server still needs its owner registered. */
+  async authStatus(): Promise<{ registrationOpen: boolean }> {
+    return this.request<{ registrationOpen: boolean }>('/api/auth/status');
+  }
+
+  /** Registers the owner; only works while the server has no account. */
+  async register(username: string, password: string): Promise<Session> {
+    const data = await this.post<{ token: string; user?: { name?: string }; expires?: string }>('/api/auth/register', { name: username, password });
+    if (!data?.token) throw new BtdApiError(401, 'The server did not return a token.');
+    this.setToken(data.token);
+    return { token: data.token, name: data.user?.name ?? username, expiresAt: data.expires ? Date.parse(data.expires) : null };
+  }
+
+  // ── Access tokens and keys ─────────────────────────────────────────────
+
+  tokens(): Promise<AccessToken[]> { return this.request<AccessToken[]>('/api/v1/btd/tokens'); }
+  tokenScopes(): Promise<{ name: string; description: string }[]> { return this.request('/api/v1/btd/tokens/scopes'); }
+  createToken(input: { name: string; scopes: string[]; expiresInDays: 30 | 90 | 365 | null }): Promise<AccessToken & { token: string }> {
+    return this.post('/api/v1/btd/tokens/create', input);
+  }
+  revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
+  aiKey(): Promise<AiKeyStatus> { return this.request<AiKeyStatus>('/api/v1/settings/ai-key'); }
+  setAiKey(apiKey: string): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key', { apiKey }); }
+  clearAiKey(): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key/clear', {}); }
+  updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
+  /** The server's OpenAPI document; public, so it also loads before sign-in. */
+  openApi(): Promise<OpenApiDocument> { return this.request<OpenApiDocument>('/api/openapi.json'); }
 
   /** Checks a token and reads the account's name. */
   async profile(): Promise<{ name: string | null }> {

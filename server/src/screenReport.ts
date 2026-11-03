@@ -76,7 +76,10 @@ type Day = ReturnType<ScreenTimeDatabase['day']>;
 
 export class ScreenReports {
   private running = new Set<string>();
-  constructor(readonly screen: ScreenTimeDatabase, readonly writer: ReportWriter | null = null) {
+  private readonly writerFor: (account: number) => ReportWriter | null;
+  /** `writer` is one writer, or a lookup per account (the key set in Settings). */
+  constructor(readonly screen: ScreenTimeDatabase, writer: ReportWriter | null | ((account: number) => ReportWriter | null) = null) {
+    this.writerFor = typeof writer === 'function' ? writer : () => writer;
     screen.store.db.exec(`CREATE TABLE IF NOT EXISTS aiUsage(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,at TEXT NOT NULL,date TEXT NOT NULL,
       model TEXT NOT NULL,inputTokens INTEGER NOT NULL,outputTokens INTEGER NOT NULL,costUsd REAL NOT NULL,reason TEXT NOT NULL)`);
   }
@@ -86,8 +89,9 @@ export class ScreenReports {
   /** Settings fields the clients show next to the screen time settings. */
   status(account: number) {
     const settings = this.screen.settings(account);
-    return { aiReports: settings.aiReports, aiMonthlyCapCents: settings.aiMonthlyCapCents, reportsAvailable: !!this.writer,
-      aiModel: this.writer?.model ?? null, aiSpentCents: Math.round(this.monthSpend(account) * 10000) / 100 };
+    const writer = this.writerFor(account);
+    return { aiReports: settings.aiReports, aiMonthlyCapCents: settings.aiMonthlyCapCents, reportsAvailable: !!writer,
+      aiModel: writer?.model ?? null, aiSpentCents: Math.round(this.monthSpend(account) * 10000) / 100 };
   }
 
   monthSpend(account: number, at = this.now()) {
@@ -121,7 +125,7 @@ export class ScreenReports {
     const day = this.screen.day(account, date);
     const report = this.computed(account, date, day);
     const stored = this.stored(account, date);
-    const status = stored?.status ?? (this.writer && this.screen.settings(account).aiReports ? 'pending' : 'off');
+    const status = stored?.status ?? (this.writerFor(account) && this.screen.settings(account).aiReports ? 'pending' : 'off');
     if (stored?.status === 'ready' && stored.report) {
       if (stored.report.format === 'btd-ai') applyAi(report, stored.report);
       else applyLegacy(report, stored);
@@ -131,8 +135,8 @@ export class ScreenReports {
 
   /** Writes one day's prose. `rewrite` is the owner's button; the daily run passes false. */
   async generate(account: number, date: string, reason: 'daily' | 'rewrite') {
-    const writer = this.writer;
-    if (!writer) throw new HttpError(409, 'AI reports are not configured on this server');
+    const writer = this.writerFor(account);
+    if (!writer) throw new HttpError(409, 'Add an Anthropic API key in Settings to write AI reports');
     const key = `${account}|${date}`;
     if (this.running.has(key)) throw new HttpError(409, 'This report is already being written');
     this.running.add(key);
@@ -186,7 +190,7 @@ export class ScreenReports {
    * three attempts; a capped day waits for the next month.
    */
   async tick(account: number) {
-    if (!this.writer || !this.screen.settings(account).aiReports) return [];
+    if (!this.writerFor(account) || !this.screen.settings(account).aiReports) return [];
     const now = this.now().getTime() / 1000;
     const from = new Date((now - 4 * 86400) * 1000).toISOString().slice(0, 10), to = new Date(now * 1000).toISOString().slice(0, 10);
     const days = this.db.query('SELECT date, MAX(json_extract(payload, \'$.dayEnd\')) dayEnd FROM screenDays WHERE account=? AND date>=? AND date<=? GROUP BY date ORDER BY date')

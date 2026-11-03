@@ -9,15 +9,15 @@ export const LEASE_SECONDS = 35;
 const uuid = z.string().uuid();
 const deviceId = z.string().trim().min(1).max(200);
 const capture = createInput.pick({ title: true, notes: true, tags: true, due: true, repeat: true, importance: true, parentIds: true, childIds: true }).strict();
-const startInput = operation.extend({ deviceId, taskId: uuid.optional(), createTask: capture.optional(), reopenDone: z.boolean().optional() }).strict()
+export const startInput = operation.extend({ deviceId, taskId: uuid.optional(), createTask: capture.optional(), reopenDone: z.boolean().optional() }).strict()
   .refine((v) => Number(!!v.taskId) + Number(!!v.createTask) === 1, 'Choose exactly one of taskId and createTask');
-const actionInput = operation.extend({ sessionId: uuid, deviceId }).strict();
-const heartbeatInput = z.object({ sessionId: uuid, deviceId }).strict();
-const revisionInput = operation.extend({ sessionId: uuid, expectedRevision: z.number().int().positive() });
+export const actionInput = operation.extend({ sessionId: uuid, deviceId }).strict();
+export const heartbeatInput = z.object({ sessionId: uuid, deviceId }).strict();
+export const revisionInput = operation.extend({ sessionId: uuid, expectedRevision: z.number().int().positive() });
 const segmentInput = z.object({ start: instant, end: instant }).strict();
-const editInput = revisionInput.extend({ taskId: uuid.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
-const splitInput = revisionInput.extend({ at: instant }).strict();
-const deleteInput = revisionInput.strict();
+export const editInput = revisionInput.extend({ taskId: uuid.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
+export const splitInput = revisionInput.extend({ at: instant }).strict();
+export const deleteInput = revisionInput.strict();
 const historyPosition = z.object({
   startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     .refine((s) => Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s),

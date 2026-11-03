@@ -179,7 +179,8 @@ enum Page: String, CaseIterable, Identifiable {
         notice = "Using \(ServerAddress.canonical(server)). Sign in to connect."
         error = nil
     }
-    func connect(server: String, token: String, username: String, password: String, usePassword: Bool) async {
+    /// The Mac signs in with an access token made on the web; passwords only work in the browser.
+    func connect(server: String, token: String) async {
         guard !demo else { error = "Demo mode does not connect to a server."; return }
         sessionGeneration += 1
         let generation = sessionGeneration
@@ -188,8 +189,7 @@ enum Page: String, CaseIterable, Identifiable {
             guard !AppPreferences.isProduction || ServerAddress.canonical(url) == AppPreferences.productionServer else {
                 throw BtdError.rejected("This production app connects to https://btd.gbwang.me.")
             }
-            var bearer = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            if usePassword { bearer = try await BtdAPIClient.login(server: url, username: username, password: password).token }
+            let bearer = token.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !bearer.isEmpty else { throw BtdError.unauthorized }
             let temporary = try BtdSession(server: url, account: "verifying")
             let identity = try await BtdAPIClient(configuration: temporary, token: bearer).account()

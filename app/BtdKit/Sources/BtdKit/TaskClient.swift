@@ -59,13 +59,15 @@ import Observation
         }
     }
     public func suspend() { runner?.cancel(); runner = nil; sync?.stop() }
-    public func connect(server: String, username: String, password: String, token: String = "") async {
+    /// Apps sign in with an access token created on the web (Settings → Security & API).
+    public func connect(server: String, token: String) async {
         guard !demo, !signingIn else { return }
         signingIn = true; defer { signingIn = false }
         generation += 1; let request = generation
         do {
             let url = try ServerAddress.normalize(server)
-            let bearer = token.isEmpty ? try await BtdAPIClient.login(server: url, username: username, password: password).token : token
+            let bearer = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bearer.isEmpty else { throw BtdError.unauthorized }
             let provisional = try BtdSession(server: url, account: "verify")
             let identity = try await BtdAPIClient(configuration: provisional, token: bearer).account()
             let saved = try BtdSession(server: url, account: String(identity.id))

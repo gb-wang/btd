@@ -3,7 +3,8 @@ import { resolve, dirname } from 'node:path';
 import { application } from './app';
 import { TaskDatabase } from './store';
 import { ScreenTimeDatabase } from './screenTime';
-import { ScreenReports, anthropicWriter } from './screenReport';
+import { ScreenReports } from './screenReport';
+import { AiKeys } from './aiKey';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -20,16 +21,24 @@ const store = new TaskDatabase(path);
 const demo = process.env.BTD_LOCAL_DEMO === '1';
 const name = process.env.BTD_OWNER_NAME ?? (demo ? 'synthetic-owner' : '');
 const password = process.env.BTD_OWNER_PASSWORD ?? (demo ? 'synthetic-password' : '');
-const existing = store.db.query('SELECT id FROM accounts WHERE name=?').get(name) as { id: number } | null;
-if (!existing && (!name || !password)) throw new Error('Provision an owner before startup, or set BTD_OWNER_NAME and BTD_OWNER_PASSWORD.');
-const account = existing?.id ?? await store.addAccount(name, password);
+// With no account and no BTD_OWNER_* provisioning, the owner registers on the web first.
+const existing = name ? store.db.query('SELECT id FROM accounts WHERE name=?').get(name) as { id: number } | null : null;
+if (!existing && name && password) await store.addAccount(name, password);
 if (demo) {
+  const account = (store.db.query('SELECT id FROM accounts WHERE name=?').get(name) as { id: number }).id;
   try { store.authenticate('sk-demo-phase2'); }
-  catch { store.mint(account, 'sk-demo-phase2'); }
+  catch { store.mint(account, 'sk-demo-phase2', undefined, undefined, { name: 'Synthetic demo token', kind: 'token' }); }
 }
+if (!store.accountCount()) console.log('No account yet: register the owner in the browser.');
 // Daily AI reports run only with a key in config/server.env; demo mode never calls the API.
-const reports = new ScreenReports(new ScreenTimeDatabase(store), process.env.ANTHROPIC_API_KEY && !demo ? anthropicWriter() : null);
-const writeReports = () => reports.tick(account).catch(() => console.error('btd daily report run failed'));
+// The Anthropic key comes from Settings (or ANTHROPIC_API_KEY); demo mode never calls the API.
+const aiKeys = new AiKeys(store, demo ? null : process.env.ANTHROPIC_API_KEY || null);
+const reports = new ScreenReports(new ScreenTimeDatabase(store), demo ? null : (id) => aiKeys.writer(id));
+const writeReports = async () => {
+  for (const { id } of store.db.query('SELECT id FROM accounts').all() as { id: number }[]) {
+    await reports.tick(id).catch(() => console.error('btd daily report run failed'));
+  }
+};
 store.lifecycle();
 const timer = setInterval(() => { store.lifecycle(); void writeReports(); }, 60 * 60 * 1000);
 const firstReports = setTimeout(() => void writeReports(), 60 * 1000);
@@ -38,7 +47,7 @@ const timerExpiry = setInterval(() => {
   catch { console.error('btd timer expiry sweep failed'); }
 }, 1000);
 const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3000), maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports }) });
+  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); store.close(); process.exit(0); });

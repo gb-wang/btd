@@ -48,7 +48,7 @@ try {
   reader.releaseLock();
   if (await child.exited) throw new Error('iOS UI tests failed');
   if (!offline || !restored) throw new Error('Offline/reconnect handshake was not exercised');
-  const login = await fetch(endpoint+'/api/v1/user/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'synthetic-owner',password:'synthetic-password'})}).then(r=>r.json());
+  const login = { token: 'sk-demo-phase2' };
   for (let attempt = 0; attempt < 30; attempt++) {
     const snapshot = await fetch(endpoint+'/api/v1/btd/tasks',{headers:{Authorization:`Bearer ${login.token}`}}).then(r=>r.json());
     const names = ['Persisted iPhone fixture','Queued offline iPhone fixture'];

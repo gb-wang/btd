@@ -113,6 +113,27 @@ export class Store {
     }
   }
 
+  /** Registers the owner on a fresh server, then signs in like signIn. */
+  async register(username: string, password: string, endpoint: string): Promise<void> {
+    const generation = ++this.generation;
+    this.set({ loading: true, error: null });
+    const base = endpoint.trim() || this.client.baseUrl;
+    const fresh = new BtdClient(base);
+    try {
+      const session = await fresh.register(username, password);
+      if (generation !== this.generation) return;
+      const stored = newStoredSession(session, base);
+      writeSession(stored);
+      this.client = fresh;
+      this.set({ session: stored, loading: false });
+      await this.refresh();
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.set({ loading: false, error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+  }
+
   /** Signs out and forgets the token. */
   async signOut(): Promise<void> {
     const previous = this.client;

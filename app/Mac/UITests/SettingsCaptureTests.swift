@@ -19,12 +19,11 @@ import XCTest
         XCTAssertEqual(mainWindow.frame, originalFrame)
         XCTAssertFalse(app.textFields["taskSearch"].exists)
 
-        app.buttons["Sign in with.Username and password"].click()
-        XCTAssertTrue(app.textFields["Username"].exists)
-        XCTAssertTrue(app.secureTextFields["Password"].exists)
-        app.buttons["Sign in with.Access token"].click()
-        XCTAssertTrue(app.secureTextFields["Access token"].exists)
+        // The Mac signs in with an access token only; passwords work on the web.
+        XCTAssertTrue(app.secureTextFields["login.token"].exists)
         XCTAssertFalse(app.textFields["Username"].exists)
+        XCTAssertFalse(app.secureTextFields["Password"].exists)
+        XCTAssertTrue(app.buttons["Open on the web"].exists)
         let attachment = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         attachment.name = "settings in main window"
         attachment.lifetime = .keepAlways
