@@ -16,7 +16,7 @@ struct CalendarPage: View {
     }
     private var selectedTasks: [BtdTask] { tasks.filter { $0.isActive && $0.due == LineTasks.dateKey(selected) } }
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
+        HStack(alignment: .top, spacing: 16) {
             FloatingPanel(title: month.formatted(.dateTime.month(.wide).year()), trailing: {
                 HStack {
                     Button { shift(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous month")

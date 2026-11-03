@@ -47,10 +47,10 @@ struct FloatingPanel<Content: View, Trailing: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(title).font(Typo.sn(13, .semibold))
-                if let count { Text("\(count)").foregroundStyle(Linear.silver).monospacedDigit() }
+                if let count { Text("\(count)").foregroundStyle(Linear.quiet).monospacedDigit() }
                 Spacer()
                 trailing
-            }.padding(.horizontal, 16).frame(height: 42)
+            }.padding(.horizontal, 16).frame(height: 44)
             Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
             content
         }.clipShape(RoundedRectangle(cornerRadius: 16)).modifier(Surface())
@@ -171,7 +171,7 @@ struct GlassField<Content: View>: View {
             Spacer(minLength: 12)
             content
                 .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.vertical, 4)
                 .modifier(FieldGlass(opaque: opaque))
         }
         .padding(.horizontal, 16)
@@ -183,10 +183,10 @@ private struct FieldGlass: ViewModifier {
     let opaque: Bool
     func body(content: Content) -> some View {
         if opaque {
-            content.background(Linear.elevated, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.white.opacity(0.12)))
+            content.background(Linear.elevated, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.12)))
         } else {
-            content.glassEffect(.clear.tint(.black.opacity(0.22)), in: RoundedRectangle(cornerRadius: 9))
+            content.glassEffect(.clear.tint(.black.opacity(0.22)), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

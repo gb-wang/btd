@@ -3,14 +3,16 @@ import { join, resolve } from 'node:path';
 import { HttpError } from './contract';
 import { Words } from './terms';
 import { ScreenTimeDatabase } from './screenTime';
+import { ScreenReports, type ReportWriter } from './screenReport';
 import { TaskDatabase, TOKEN_SCOPES } from './store';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null } = {}) {
   const build = options.build ?? DEVELOPMENT_BUILD;
-  const screen = new ScreenTimeDatabase(store);
+  const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer ?? null);
+  const screen = reports.screen;
   const words = new Words(store);
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
@@ -150,8 +152,16 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/screen-time/devices' && request.method === 'GET') return json(screen.devices(owner));
       if (path === '/api/v1/screen-time/day' && request.method === 'GET') return json(screen.day(owner, url.searchParams.get('date') ?? ''));
-      if (path === '/api/v1/screen-time/settings' && request.method === 'GET') return json(screen.settings(owner));
-      if (path === '/api/v1/screen-time/settings' && request.method === 'POST') return json(screen.updateSettings(owner, await body(request)));
+      if (path === '/api/v1/screen-time/settings' && request.method === 'GET') return json({ ...screen.settings(owner), ...reports.status(owner) });
+      if (path === '/api/v1/screen-time/settings' && request.method === 'POST') { screen.updateSettings(owner, await body(request)); return json({ ...screen.settings(owner), ...reports.status(owner) }); }
+      if (path === '/api/v1/screen-time/report' && request.method === 'GET') {
+        const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
+        return json(reports.report(owner, date));
+      }
+      if (path === '/api/v1/screen-time/report/rewrite' && request.method === 'POST') {
+        const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict().parse(await body(request));
+        return json(await reports.generate(owner, date, 'rewrite'));
+      }
       if (path === '/api/v1/screen-time/days' && request.method === 'POST') return json(screen.upload(owner, await body(request)));
       if (path === '/api/v1/screen-time/overview' && request.method === 'GET') return json(screen.overview(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/screen-time/reports' && request.method === 'GET') return json(screen.reports(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));

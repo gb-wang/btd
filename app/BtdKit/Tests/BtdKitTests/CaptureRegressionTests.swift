@@ -15,7 +15,7 @@ struct CaptureRegressionTests {
         let now = try #require(LineTasks.date(fromKey: "2026-10-27")) // Tuesday
         let cases: [(String, String)] = [
             ("today", "2026-10-27"), ("tonight", "2026-10-27"), ("tomorrow", "2026-10-28"),
-            ("tmrw", "2026-10-28"), ("fri", "2026-10-30"), ("by friday", "2026-10-30"),
+            ("tmr", "2026-10-28"), ("tmrw", "2026-10-28"), ("Tmr", "2026-10-28"), ("fri", "2026-10-30"), ("by friday", "2026-10-30"),
             ("on sat", "2026-10-31"), ("next week", "2026-11-02"), ("next fri", "2026-11-06"),
             ("this friday", "2026-10-30"), ("weekend", "2026-10-31"), ("next weekend", "2026-11-07"),
             ("next month", "2026-11-01"), ("in 3 days", "2026-10-30"), ("in three days", "2026-10-30"),

@@ -16,7 +16,7 @@ struct MobileSettings: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 9) {
+                VStack(spacing: 8) {
                     Image(systemName: "person.crop.circle.fill").font(.system(size: 58)).foregroundStyle(.secondary)
                     Text(client.accountName ?? "Your btd account").font(.title2.weight(.semibold))
                     Text(client.demo ? "Synthetic preview" : client.session == nil ? "Signed out" : client.api == nil || client.sync?.state == .needsReauthentication ? "Sign in required" : "Signed in").foregroundStyle(.secondary)

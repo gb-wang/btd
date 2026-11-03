@@ -37,6 +37,7 @@
 		6D5B561AFA16E88C2866E4DA /* BtdIOSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6F95914E0105C083EDD225D /* BtdIOSTests.swift */; platformFilters = (ios, ); };
 		73D7DBCC5ADE59776FC78C69 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = E39D222B9FE1B303FBABCC97 /* AppPreferences.swift */; platformFilters = (macos, ); };
 		7627FA01F4D2E2D5BD50BEFA /* ProjectSessionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551138468DACF81A4DF4D3B1 /* ProjectSessionEditor.swift */; platformFilters = (macos, ); };
+		774D4FBE43175F454E6ED8B8 /* MobileDayReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD69D6E560A7BF2EF68B9594 /* MobileDayReport.swift */; platformFilters = (ios, ); };
 		804BF1E599F95DF67FB409FB /* OFL-SNPro.txt in Resources */ = {isa = PBXBuildFile; fileRef = 490BE777684323B3384CF1CB /* OFL-SNPro.txt */; platformFilters = (macos, ); };
 		84AF1CA2D21DB95614C75FF6 /* ProjectTimerInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73C5FE177FBDCEC47A027844 /* ProjectTimerInteractionTests.swift */; platformFilters = (macos, ); };
 		89CC191B817728CD677DE8DB /* BtdUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ACA36AF5D0B5FABE2AE657 /* BtdUITests.swift */; platformFilters = (macos, ); };
@@ -44,6 +45,7 @@
 		973815DE33163FF8E4AA645C /* SettingsCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F088982EF5AAB8FB1E8CF2 /* SettingsCaptureTests.swift */; platformFilters = (macos, ); };
 		9A76743814A9B19E2E72B75D /* ScreenRankings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41F74CBEA69CEB4BD6447EC6 /* ScreenRankings.swift */; platformFilters = (macos, ); };
 		9E13E432D56A0922D4D82AC0 /* BtdUI in Frameworks */ = {isa = PBXBuildFile; productRef = 3491017B562184C4EF787FF3 /* BtdUI */; };
+		A6B912F67841F4AAA9B835E4 /* ScreenDayReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F3F1C36C5C648E7D51244C3 /* ScreenDayReportView.swift */; platformFilters = (macos, ); };
 		BBDB65340A1305D4D399DE6A /* BtdKit in Frameworks */ = {isa = PBXBuildFile; productRef = F2CA09B60006BE69750A59D6 /* BtdKit */; };
 		BC471DE53B93D841EA9DE86A /* ScreenTimePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928E84EF4F68C483586A2603 /* ScreenTimePreview.swift */; platformFilters = (macos, ); };
 		BE963C14BCD31BECF1D7C6B9 /* CaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 400C34B4BF7142C62FA24EB5 /* CaptureView.swift */; platformFilters = (macos, ); };
@@ -92,6 +94,7 @@
 		466724A11A128BEC1FFC3C7A /* BtdIOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BtdIOSApp.swift; sourceTree = "<group>"; };
 		490BE777684323B3384CF1CB /* OFL-SNPro.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-SNPro.txt"; sourceTree = "<group>"; };
 		4BD344A57AD44CE45787DAA5 /* ScreenTimeStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeStyle.swift; sourceTree = "<group>"; };
+		4F3F1C36C5C648E7D51244C3 /* ScreenDayReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenDayReportView.swift; sourceTree = "<group>"; };
 		5280CFC58DDFAD5899E2D4DD /* ProjectSessionEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSessionEditor.swift; sourceTree = "<group>"; };
 		53A9E11D12F7DCA9AE368BF3 /* ScreenTimePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimePage.swift; sourceTree = "<group>"; };
 		53CC9FCB6E36026C00F9F25B /* ScreenTimeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeModel.swift; sourceTree = "<group>"; };
@@ -133,6 +136,7 @@
 		ED02E8458D70F979AD8F1847 /* ScreenTimeInteractionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeInteractionTests.swift; sourceTree = "<group>"; };
 		F3A8F9BC2F9435574A23DC59 /* ProjectTimerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTimerSheet.swift; sourceTree = "<group>"; };
 		FD0FF1B4CB2EA29E0BC46C62 /* ScreenUsageChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenUsageChart.swift; sourceTree = "<group>"; };
+		FD69D6E560A7BF2EF68B9594 /* MobileDayReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileDayReport.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -205,6 +209,7 @@
 				F3A8F9BC2F9435574A23DC59 /* ProjectTimerSheet.swift */,
 				764F045F49F75A2BBDE1BD87 /* ProjectWorkTimeline.swift */,
 				CA6343A32BD4DE34E82E2DE3 /* RecorderPermissions.swift */,
+				4F3F1C36C5C648E7D51244C3 /* ScreenDayReportView.swift */,
 				41F74CBEA69CEB4BD6447EC6 /* ScreenRankings.swift */,
 				D8D81CEB951043B9A726090D /* ScreenTimeline.swift */,
 				53CC9FCB6E36026C00F9F25B /* ScreenTimeModel.swift */,
@@ -253,6 +258,7 @@
 			isa = PBXGroup;
 			children = (
 				466724A11A128BEC1FFC3C7A /* BtdIOSApp.swift */,
+				FD69D6E560A7BF2EF68B9594 /* MobileDayReport.swift */,
 				D020DAFA757B54A2317739E8 /* MobileShell.swift */,
 				5280CFC58DDFAD5899E2D4DD /* ProjectSessionEditor.swift */,
 				B9E4A988A4BC2BD79496D43C /* ProjectSessionsPage.swift */,
@@ -415,6 +421,7 @@
 				3AD8187C002B242DA97409F8 /* FocusTracker.swift in Sources */,
 				3901D89B951124BA7E9EFC1A /* Glass.swift in Sources */,
 				3E912A0616632D680E314FB0 /* LaunchOptions.swift in Sources */,
+				774D4FBE43175F454E6ED8B8 /* MobileDayReport.swift in Sources */,
 				34E4C90FAF9423D47BFA273C /* MobileShell.swift in Sources */,
 				64F7DD7DDA396F8750A0C0EB /* NativeServices.swift in Sources */,
 				C51556A1547FDC8F1E6B5E82 /* PomodoroClock.swift in Sources */,
@@ -427,6 +434,7 @@
 				54BA1931667FAEE27DF2D242 /* ProjectTimerSheet.swift in Sources */,
 				5A6C1668A8A70F6EED3381AE /* ProjectWorkTimeline.swift in Sources */,
 				DF0CC0A35ECAAE3437BE1212 /* RecorderPermissions.swift in Sources */,
+				A6B912F67841F4AAA9B835E4 /* ScreenDayReportView.swift in Sources */,
 				9A76743814A9B19E2E72B75D /* ScreenRankings.swift in Sources */,
 				C3DBCB35BB9A383AD8D8AADC /* ScreenTimeModel.swift in Sources */,
 				2A25CB08102D2033B8824574 /* ScreenTimePage.swift in Sources */,
@@ -517,7 +525,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;
@@ -612,7 +620,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;

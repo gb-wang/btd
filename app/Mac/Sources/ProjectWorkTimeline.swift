@@ -33,14 +33,14 @@ struct ProjectWorkTimeline: View {
                             result + (day.breakdown(from: interval.start.timeIntervalSince1970, to: (interval.end ?? interval.start).timeIntervalSince1970)?.total ?? 0)
                         }
                         let elapsed = work.reduce(0.0) { $0 + ($1.end ?? $1.start).timeIntervalSince($1.start) }
-                        HStack(spacing: 14) {
-                            VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(tasks.first(where: { $0.id == session.taskId })?.title ?? session.taskTitle).lineLimit(1)
                                 Text("\(ScreenPalette.clock(max(session.startedAt, bounds.start).timeIntervalSince1970, zone: day.timeZone))–\(ScreenPalette.clock(min(session.endedAt ?? timer.serverDate(), bounds.end).timeIntervalSince1970, zone: day.timeZone))")
                                     .font(Typo.sn(11)).foregroundStyle(Linear.silver)
                             }
                             Spacer()
-                            VStack(alignment: .trailing, spacing: 5) {
+                            VStack(alignment: .trailing, spacing: 4) {
                                 Text("\(ScreenPalette.duration(elapsed)) task time").monospacedDigit()
                                 Text("\(ScreenPalette.duration(screen)) screen activity in these intervals").font(Typo.sn(11)).foregroundStyle(Linear.silver)
                             }

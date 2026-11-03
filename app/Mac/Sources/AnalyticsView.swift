@@ -20,7 +20,7 @@ struct AnalyticsView: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Task snapshots and synced completion events").font(Typo.sn(11)).foregroundStyle(Linear.silver)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
                 metric("Completion", "\(tasks.isEmpty ? 0 : done.count * 100 / tasks.count)%")
@@ -34,7 +34,7 @@ struct AnalyticsView: View {
                     BarMark(x: .value("Day", day.id, unit: .day), y: .value("Tasks", day.done)).foregroundStyle(Linear.indigo).position(by: .value("Type", "Done"))
                 }.chartForegroundStyleScale(["Created": Linear.silver, "Done": Linear.indigo]).frame(height: 210).padding(20)
             }
-            HStack(alignment: .top, spacing: 18) {
+            HStack(alignment: .top, spacing: 16) {
                 FloatingPanel(title: "By tag") {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(Set(tasks.flatMap(\.tags))).sorted(), id: \.self) { tag in

@@ -175,6 +175,10 @@ export class Store {
   }
 
   /** A view reads this snapshot; only explicit navigation or refresh fetches it. */
+  /** One day's report; the dialog holds it, not the store. */
+  screenReport(date: string) { return this.client.screenTimeReport(date); }
+  rewriteScreenReport(date: string) { return this.client.rewriteScreenTimeReport(date); }
+
   refreshScreenTime(now = new Date()): Promise<void> {
     if (!this.state.session) return Promise.resolve();
     if (this.screenRequest) return this.screenRequest;

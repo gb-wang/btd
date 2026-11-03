@@ -13,7 +13,7 @@ struct TaskRow: View {
                       progress: children.isEmpty ? nil : "\(children.filter { $0.stage == .done }.count)/\(children.count)",
                       onOpen: { model.selected = task }, onAdvance: { model.move(task, to: task.stage.next) }) {
             Menu { actions } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 20).accessibilityLabel("Task actions")
-        }.font(Typo.sn(12)).padding(.leading, CGFloat(indent * 18)).padding(.horizontal, 14)
+        }.font(Typo.sn(12)).padding(.leading, CGFloat(indent * 18)).padding(.horizontal, 16)
             .contentShape(Rectangle()).contextMenu { actions }.focusable()
             .onKeyPress { press in
                 guard let number = Int(press.characters), (1...4).contains(number) else { return .ignored }
@@ -48,7 +48,7 @@ struct TasksView: View {
         }
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             GlassSwitchBar(title: "Task view", selection: $model.taskView,
                            labels: ["List", "Matrix", "Board", "Calendar", "Archive"], expands: true)
                 .frame(maxWidth: 570).accessibilityIdentifier("taskViewPicker")
@@ -72,7 +72,7 @@ struct TasksView: View {
         }
     }
     private var list: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             ForEach(["Overdue", "Today", "Upcoming", "No date", "Done"], id: \.self) { group in
                 let items = tasks.filter { section($0) == group }
                 if !items.isEmpty { FloatingPanel(title: group, count: items.count) { rows(items) } }
@@ -107,7 +107,7 @@ struct TasksView: View {
         }
     }
     private var board: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 12) {
             ForEach(BtdStage.allCases) { stage in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { StageRing(stage: stage); Text(stage.title); Spacer(); Text("\(tasks.filter { $0.stage == stage }.count)").foregroundStyle(Linear.silver) }.padding(4)
@@ -129,7 +129,7 @@ struct TasksView: View {
         }
     }
     private var matrix: some View {
-        LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 18) {
+        LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 16) {
             ForEach(0..<4) { quadrant in
                 let title = ["Urgent · important", "Important", "Urgent", "Neither"][quadrant]
                 let items = tasks.filter { task in

@@ -252,7 +252,7 @@ nonisolated final class CaptureBlockAttachment: NSTextAttachment {
         // above deliberately counts this full canonical UTF-16 length.
         self.source = " " + source.trimmingCharacters(in: .whitespacesAndNewlines) + " "
         super.init(data: nil, ofType: nil)
-        let font = NSFont(name: "SNPro-Medium", size: 11.5) ?? .systemFont(ofSize: 11.5, weight: .medium)
+        let font = NSFont(name: "SNPro-Medium", size: 12) ?? .systemFont(ofSize: 12, weight: .medium)
         var dated = BtdTask(title: "Capture")
         dated.due = kind == "due" && source != "due:none" ? String(source.dropFirst(4)) : nil
         let color = NSColor(kind == "due" ? (Priority.urgency(dated.urgency()) ?? Linear.silver) : Priority.importance(source.filter { $0 == "!" }.count))

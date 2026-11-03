@@ -245,6 +245,14 @@ nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
         guard TaskGrammar.validDay(from), TaskGrammar.validDay(to) else { throw BtdError.invalidTask }
         return try await request("screen-time/overview?from=\(from)&to=\(to)")
     }
+    public func screenTimeReport(_ date: String) async throws -> ScreenReportResponse {
+        guard TaskGrammar.validDay(date) else { throw BtdError.invalidTask }
+        return try await request("screen-time/report?date=\(date)")
+    }
+    public func rewriteScreenTimeReport(_ date: String) async throws -> ScreenReportResponse {
+        guard TaskGrammar.validDay(date) else { throw BtdError.invalidTask }
+        return try await request("screen-time/report/rewrite", body: ["date": .string(date)])
+    }
     public func knownScreenIcons() async throws -> [String] { try await request("screen-time/icons/known") }
     public func uploadScreenIcons(_ icons: [String: String]) async throws {
         let body = Dictionary(uniqueKeysWithValues: icons.map { ($0.key, JSONValue.string($0.value)) })

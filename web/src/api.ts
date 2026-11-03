@@ -11,12 +11,15 @@
  */
 import { BTD_PROTOCOL_VERSION } from '@btd/shared/protocol';
 import type { BtdTask } from '@btd/shared/types';
+import type { ScreenDayReport } from '@btd/shared/screen-report';
 
 export const BTD_PLATFORM = 'web';
 
 export type BtdConflict = { ok: false; conflict: BtdTask };
 export type BtdWrite = { ok: true; task: BtdTask; replayed: boolean; successor?: BtdTask };
 export type BtdWriteResult = BtdWrite | BtdConflict;
+
+export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'failed' | 'capped' | 'pending' | 'off'; error: string | null };
 
 export class BtdApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -276,6 +279,18 @@ export class BtdClient {
     }
   }
 
+  /** The day report: computed on the server, with AI prose when it has been written. */
+  async screenTimeReport(date: string): Promise<DayReportResponse> {
+    const value = await this.request<DayReportResponse>('/api/v1/screen-time/report', { query: { date } });
+    if (!value?.report || !Array.isArray(value.report.periods) || !Array.isArray(value.report.curve)) throw new BtdApiError(502, 'The report response is invalid.');
+    return value;
+  }
+
+  /** Asks the server to write the day's prose again (three times a day at most). */
+  async rewriteScreenTimeReport(date: string): Promise<DayReportResponse> {
+    return this.request<DayReportResponse>('/api/v1/screen-time/report/rewrite', { method: 'POST', body: JSON.stringify({ date }) });
+  }
+
   /** The Macs that record screen time and when they last uploaded. */
   async screenTimeDevices(): Promise<{ id: number; name: string; connected: boolean; lastUploadAt: string | null }[]> {
     const devices = await this.request<{ id: number; name: string; connected: boolean; lastUploadAt: string | null }[]>(
@@ -307,13 +322,13 @@ export class BtdClient {
 
     // The server itself: a task list that comes back is the server working.
     let tasks: BtdTask[] | null = null;
-    let serverDetail = 'No answer.';
+    let serverDetail = 'No answer';
     let serverStatus: HealthPart['status'] = 'bad';
     try {
       const page = await this.bootstrapTasks();
       tasks = page.tasks;
       serverStatus = 'ok';
-      serverDetail = `Server reachable, protocol ${BTD_PROTOCOL_VERSION}.`;
+      serverDetail = `Server reachable, protocol ${BTD_PROTOCOL_VERSION}`;
     } catch (error) {
       serverDetail = error instanceof BtdApiError ? `${error.status}: ${error.message}` : String(error);
     }
@@ -333,7 +348,7 @@ export class BtdClient {
         id: 'auth',
         name: 'Sign-in',
         status: 'ok',
-        detail: name ? `Signed in as ${name}.` : 'Token accepted.',
+        detail: name ? `Signed in as ${name}` : 'Token accepted',
         value: null,
         action: null,
       });
@@ -356,7 +371,7 @@ export class BtdClient {
         id: 'tasks',
         name: 'Tasks',
         status: overdue > 0 ? 'warn' : 'ok',
-        detail: overdue > 0 ? `${overdue} overdue.` : 'Nothing overdue.',
+        detail: overdue > 0 ? `${overdue} overdue` : 'Nothing overdue',
         value: `${open.length} open`,
         action: '/tasks',
       });
@@ -371,7 +386,7 @@ export class BtdClient {
           id: 'screentime',
           name: 'Screen time',
           status: 'unknown',
-          detail: 'No Mac is recording yet.',
+          detail: 'No Mac is recording yet',
           value: null,
           action: '/settings',
         });
@@ -383,8 +398,8 @@ export class BtdClient {
           name: 'Screen time',
           status: stale ? 'warn' : 'ok',
           detail: stale
-            ? `${devices.map((d) => d.name).join(', ')} has not uploaded today.`
-            : `${recording.map((d) => d.name).join(', ')} uploaded recently.`,
+            ? `${devices.map((d) => d.name).join(', ')} has not uploaded today`
+            : `${recording.map((d) => d.name).join(', ')} uploaded recently`,
           value: today ? formatDuration(today.totalSeconds) : null,
           action: '/screentime',
         });
@@ -408,7 +423,7 @@ export class BtdClient {
         id: 'settings',
         name: 'Settings',
         status: settings === null ? 'unknown' : 'ok',
-        detail: settings === null ? 'Settings are unavailable.' : typeof goal === 'number' ? `Daily goal ${goal} minutes.` : 'Loaded.',
+        detail: settings === null ? 'Settings are unavailable' : typeof goal === 'number' ? `Daily goal ${goal} minutes` : 'Loaded',
         value: settings === null ? null : typeof goal === 'number' ? `${goal} min` : 'Ready',
         action: '/settings',
       });

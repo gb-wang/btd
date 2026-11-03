@@ -9,7 +9,7 @@
 import type { BtdTask } from '@btd/shared/types';
 import { parseCapture } from '@btd/shared/capture';
 import { createCaptureEditor } from '../captureEditor';
-import { el, figure, mount, panel } from '../dom';
+import { el, figure, figureLead, mount, panel } from '../dom';
 import type { HealthPart, HealthReport } from '../api';
 import { formatDuration } from '../api';
 import type { Store } from '../store';
@@ -25,21 +25,25 @@ export function dashboardView(store: Store, now: Date): HTMLElement {
 
   const counts = countTasks(state.tasks, now);
   root.append(el('div', { class: 'btd-figures' }, [
-    figure('Overdue', counts.overdue, counts.overdue ? 'Needs a new date' : 'All clear', {
-      tone: counts.overdue ? 'overdue' : undefined,
-      onClick: () => store.navigate('tasks'),
-    }),
-    figure('Due today', counts.today, counts.today ? 'Today' : 'Nothing today', {
-      tone: counts.today ? 'today' : undefined,
-      onClick: () => store.navigate('tasks'),
-    }),
+    figureLead([
+      figure('Overdue', counts.overdue, counts.overdue ? 'Needs a new date' : 'All clear', {
+        tone: counts.overdue ? 'overdue' : undefined,
+        onClick: () => store.navigate('tasks'),
+        inset: true,
+      }),
+      figure('Due today', counts.today, counts.today ? 'Today' : 'Nothing today', {
+        tone: counts.today ? 'today' : undefined,
+        onClick: () => store.navigate('tasks'),
+        inset: true,
+      }),
+    ]),
     figure('Doing', counts.doing, counts.doing ? 'In progress' : 'Nothing moving', {
       onClick: () => store.navigate('tasks'),
     }),
-    figure('Done this week', counts.doneThisWeek, 'Finished in seven days'),
     figure('Open', counts.open, `${counts.backlog} in backlog`, {
       onClick: () => store.navigate('tasks'),
     }),
+    figure('Done this week', counts.doneThisWeek, 'Finished in seven days'),
   ]));
 
   root.append(captureBox(store));
@@ -64,7 +68,7 @@ export function healthPanel(health: HealthReport | null, store: Store): HTMLElem
 
   const body = parts.length
     ? el('div', { class: 'btd-health-grid' }, parts.map((part) => healthRow(part, store)))
-    : el('div', { class: 'btd-panel-note', text: health ? 'No parts answered.' : 'Reading the parts…' });
+    : el('div', { class: 'btd-panel-note', text: health ? 'No parts answered' : 'Reading the parts…' });
 
   const { root } = panel('Health', { action: summary });
   root.append(body);

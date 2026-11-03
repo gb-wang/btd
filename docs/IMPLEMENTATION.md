@@ -626,3 +626,48 @@ Receipts: `/tmp/btd-priority-final-tests.log`,
 `/tmp/btd-ios-background-final-ui.log`, `/tmp/btd-hidden-scores-mac-ui.log`,
 `/tmp/btd-reuse-final-mac-build.log`, `/tmp/btd-reuse-final-device-build.log`
 and `/tmp/btd-reuse-final-mac-smoke.log`.
+
+## Screen time day report and badges, November 2, 2026
+
+`ScreenDayReport` (BtdKit) turns one recorded day into the report opened from the
+Mac Insights panel. The score is 55 points of focus share, 25 for the longest focus
+(full at 90 minutes) and 20 for calm switching (zero at 60 switches an hour). Periods
+are sittings split by 30 minute breaks, with periods under ten active minutes merged
+and at most six kept; the best period weighs score by up to an hour of activity.
+"Your usual" is the median of at least three earlier cached days of 30 minutes or
+more. Tasks done count Done tasks finished that day. Badges are rules over the same
+facts, recomputed every time, so nothing new is stored or synced. The footer states
+that no AI wrote the report. Historical imported AI reports are not rendered.
+
+`ScreenReportTests` cover periods, scoring order, persona, headline, notes, the badge
+catalog partition, the usual median and an empty day. The iPhone capture footer
+now shows what the grammar recognized instead of sample tokens, and `tmr`/`Tmr` join
+the date regression cases. Mac preview and iOS simulator builds pass; the report
+sheet was not visually inspected in a running app.
+
+## v0.3.1 server day report and AI prose, November 2, 2026
+
+The report engine now lives in `shared/lib/screenReport.ts`, a line for line port
+of BtdKit's `ScreenDayReport`. `Fixtures/screen-report.json` holds one synthetic
+day and the expected report; both the Bun and Swift tests assert it, including the
+curve. `GET /api/v1/screen-time/report` returns the computed report with stored
+prose applied; `POST .../report/rewrite` writes it again. Mac and iPhone decode
+that response and fall back to the Swift engine offline; the web Screen time page
+opens it as a dialog with day navigation.
+
+`ScreenReports` writes prose with `claude-haiku-5-5` through `messages.parse` and a
+zod output schema, then checks lengths and counts again. Scores, figures, curve
+and badges are never taken from the model. The prompt carries per-period apps,
+window titles and sites, never raw spans. The hourly lifecycle timer writes each
+finished day of the last four once its next local day passes 4 am; failures retry
+up to three attempts, a capped day waits for the next month. Each call reserves
+its worst case cost (counted input plus `max_tokens` output) against the monthly
+cap before it is made, and `aiUsage` records actual tokens and cost.
+
+Earlier settings rows stored a fixed `aiReports: false`; rows without
+`aiMonthlyCapCents` now ignore it, so daily reports default on. Tests use a fake
+writer: prose overlay, refusal, malformed and wrong-count replies, cap, rewrite
+limit, the daily schedule, imported reports and the HTTP routes. No test or check
+called the Anthropic API. Web was checked in the browser at desktop and phone
+width against a local demo server with one synthetic day; Mac and iOS builds pass
+but their sheets were not viewed in a running app.

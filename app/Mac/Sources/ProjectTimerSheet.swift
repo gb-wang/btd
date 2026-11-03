@@ -15,7 +15,7 @@ struct ProjectTimerSheet: View {
     @State private var excludedCompletion: ProjectTimerSession?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Label("Project timer", systemImage: "timer").font(Typo.sn(18, .semibold))
                 Spacer()
@@ -179,7 +179,7 @@ struct ProjectTimerSheet: View {
     }
 
     private func recoveryContent(_ session: ProjectTimerSession, timer: ProjectTimerModel) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Review interrupted timer").font(Typo.sn(18, .semibold))
             Text(session.taskTitle)
             Text("Timing stops at the last confirmed connection. Correct the end if you kept working; nothing resumes automatically.")
@@ -199,7 +199,7 @@ struct ProjectTimerSheet: View {
 
     private func taskChangedContent(_ session: ProjectTimerSession, timer: ProjectTimerModel) -> some View {
         let task = model.tasks.first { $0.id == session.taskId && $0.deletedAt == nil }
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             Text(task == nil ? "This task was deleted" : "This task was marked Done").font(Typo.sn(18, .semibold))
             Text(task?.title ?? session.taskTitle)
             Text(task == nil ? "The timer stopped when btd saw the deletion. \(session.display()) of recorded time is kept; move it to another task or keep it under the old title."

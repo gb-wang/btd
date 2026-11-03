@@ -13,12 +13,25 @@ struct MobileCapture: View {
         guard let arrow = TaskGrammar.arrow(text).arrow else { return [] }
         return Array(client.tasks.filter { $0.deletedAt == nil && (arrow.query.isEmpty || $0.title.localizedCaseInsensitiveContains(arrow.query)) }.prefix(8))
     }
+    /// What the grammar recognized so far. An empty field shows guidance in a
+    /// sentence, never sample tokens that read like the task's own metadata.
+    private var recognized: String {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let task = try? TaskGrammar.capture(text).task else {
+            return "Write dates in words, like tomorrow or next fri. Add ! to !!! for importance and #tags."
+        }
+        var parts = [task.stage.title]
+        if let due = task.due { parts.append("Due " + LineTasks.dueLabel(due)) }
+        if task.importance > 0 { parts.append(String(repeating: "!", count: task.importance)) }
+        if let rule = task.repeat { parts.append("Repeats " + rule) }
+        parts += task.tags.map { "#" + $0 }
+        return parts.joined(separator: "  ·  ")
+    }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Add a task", text: $text, axis: .vertical).lineLimit(3...7).focused($focused).accessibilityIdentifier("captureField")
-                } footer: { Text("due:fri  ·  !!  ·  #tag  ·  every:1w  ·  new task -> parent") }
+                } footer: { Text(recognized) }
                 if let related {
                     Section("Related task") { HStack { Text(related.title); Spacer(); Button("Clear") { self.related = nil } } }
                 } else if !matches.isEmpty {
@@ -94,7 +107,7 @@ struct MobileTaskEditor: View {
                     LabeledContent("Captured", value: task.recordedAt.formatted(date: .abbreviated, time: .shortened))
                     if history.isEmpty { Text("No earlier versions").foregroundStyle(.secondary) }
                     ForEach(history) { entry in
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(entry.reason).font(.subheadline)
                             Text(entry.at.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                             if let snapshot = entry.snapshot { Text(snapshot.title).font(.caption) }

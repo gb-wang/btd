@@ -120,7 +120,10 @@ events, 33 historical revisions, 22 recorder days containing 22,476 spans,
 preserved, together with the source durations; fresh uploads retain stricter
 validation. Existing reports are available through the authenticated
 `/api/v1/screen-time/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` route.
-No new AI report generation or paid integration is configured.
+No new AI report generation or paid integration is configured yet. Daily AI
+reports start once `ANTHROPIC_API_KEY` is added to `config/server.env` and the
+service restarts on a build that includes them; see docs/AI-REPORT.md. Their
+field shape was read from production, keys and types only, on November 2, 2026.
 
 An independent verifier compared all task fields, attachment and icon hashes,
 every recorder span and historical report against the encrypted source, checked

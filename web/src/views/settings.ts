@@ -27,7 +27,7 @@ export function settingsView(store: Store): HTMLElement {
   const state = store.current;
   const session = state.session;
 
-  root.append(el('div', { class: 'btd-header btd-glass' }, [
+  root.append(el('div', { class: 'btd-header' }, [
     el('h1', { text: 'Settings' }),
   ]));
 
@@ -95,7 +95,7 @@ export function settingsView(store: Store): HTMLElement {
       ]))),
     ]));
   } else {
-    healthBody.append(el('div', { class: 'btd-muted', text: 'No health reading yet.' }));
+    healthBody.append(el('div', { class: 'btd-muted', text: 'No health reading yet' }));
   }
 
   return root;

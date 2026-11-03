@@ -4,12 +4,8 @@
 name: btd
 description: A calm native control panel for one person's tasks and screen time, on a flat Linear Dark canvas, with Liquid Glass kept for navigation and emphasis.
 colors:
-  ground-dusk: "#1b2340"
-  ground-ink: "#12152a"
-  ground-plum: "#231c30"
-  ground-teal: "#0f1c22"
-  ground-floor: "#0d101c"
-  ground-lift: "#8c98e6"
+  ground-ink: "#111319"
+  ground-floor: "#0c0d11"
   glass-shade: "rgba(255, 255, 255, 0.04)"
   glass-shade-airy: "rgba(255, 255, 255, 0.02)"
   glass-button-tint: "rgba(255, 255, 255, 0.10)"
@@ -100,20 +96,21 @@ typography:
     lineHeight: 1.3
 rounded:
   bar: "2px"
-  nav-item: "9px"
-  day-cell: "10px"
-  card: "14px"
+  nav-item: "8px"
+  control: "8px"
+  day-cell: "8px"
+  card: "12px"
   header: "16px"
-  note-card: "18px"
-  panel: "20px"
+  note-card: "16px"
+  panel: "16px"
   pill: "9999px"
 spacing:
-  chip-gap: "6px"
+  chip-gap: "4px"
   sm: "8px"
   md: "12px"
-  board-gap: "14px"
+  board-gap: "12px"
   panel-inset: "16px"
-  section: "18px"
+  section: "16px"
   page: "24px"
 components:
   button-primary:
@@ -230,7 +227,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 - **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure, -utilities): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else. Utilities uses a muted blue-gray, distinct from Other's warm neutral; it is a neutral activity category, not focus or distraction. Existing category colors keep their meaning.
 
 ### Neutral
-- **Ground** (ground-dusk top-left, ground-plum top-right, ground-ink centre, ground-teal bottom-left, ground-floor bottom): the nine-point mesh; a 7% radial lift of ground-lift sits behind the figure row and a 22% black falloff darkens the floor.
+- **Ground** (ground-ink, ground-floor): Mac and iOS use the flat Linear Dark canvas. The browser uses one near-neutral ink tone shifting to ground-floor from top to bottom. No hue washes, no mesh, no motion.
 - **Glass shade** (glass-shade on panels, glass-shade-airy on clear pieces): the only tint a surface glass gets. Glass buttons tint white instead (glass-button-tint).
 - **Hairlines**: hairline-header under a panel header, hairline-row between task rows.
 - **Washes**: column-wash for board columns and calendar day cells (8% when a day is selected), column-wash-target while a card is dragged over a column.
@@ -264,13 +261,15 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 - **Caption** (400, 11px): timer status, chart axes, side counts. 11px is the floor.
 
 ### Named Rules
+**The Sentence Case Rule.** Labels, table headers and section names are sentence case with no added tracking. Decorative emoji never lead a label; emoji appear only as day-report content (badges, period marks).
+
 **The Small Type Rule.** Working type tops out at 24px; the timer dial (32px) is the single exception. Hierarchy comes from weight, ink and hairlines, not size.
 
 ## Layout
 
 An edge-to-edge window. A 218px sidebar column (12px side insets, 40px top to clear the traffic lights) holds three floating pieces stacked with 16px gaps: the nav card, the free-floating tag chips (6px gaps, wrapping), and the compact timer pinned to the bottom. Beside it, a floating 48px header (24px side inset, 40px from the top) sits over a scrolling page with a 24px gutter and a soft top scroll edge.
 
-Rhythm: 18px between sections and side-by-side panels, 12px between figures and in figure grids, 14px between board columns, 16px inside panels. Rows are 40px, panel headers 42px, nav items 34px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (project timer, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. Figure grids adapt at a 150px minimum per figure.
+Rhythm sits on a 4px grid: 16px between sections and side-by-side panels, 12px between figures, in figure grids and between board columns, 16px inside panels. Rows are 40px, panel headers 44px, nav items 32px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (project timer, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. The figure row is not a row of equal cards: Overdue and Due today share one wide lead card (two columns, 24px figures, split by a hairline), followed by three compact cards (20px figures). Below 900px the lead spans the full width above the three compact cards.
 
 ## Elevation & Depth
 
@@ -286,7 +285,7 @@ Depth is material, not tone. Glass pieces sit on the canvas, separated by refrac
 
 ## Shapes
 
-Generous continuous corners that step down with size: panels and figures 20px, note-style cards 18px, the header and capture box 16px, board cards 14px, calendar day cells 10px, nav items 9px. Chips, buttons, the search field and the toast are full capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
+Continuous corners that step down with size, with nested corners equal to the outer corner minus the padding between them: panels, figures and the capture box 16px, board cards and the toast 12px, calendar day cells, nav items, fields and browser buttons 8px. Native glass buttons and the native switch bar keep the system capsule; in the browser, buttons, fields, tag chips and the segmented control are 8px, not capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
 
 ## Components
 
@@ -354,7 +353,7 @@ for the authoritative behavior.
 ## Do's and Don'ts
 
 ### Do:
-- **Do** float only navigation and emphasis pieces as glass, with the Float shadow and its size's corner (20 / 18 / 16 / 14); content goes on flat panels.
+- **Do** float only navigation and emphasis pieces as glass, with the Float shadow and its size's corner (16 / 12 / 8); content goes on flat panels.
 - **Do** keep the ground a flat Linear Dark canvas.
 - **Do** give every glass surface a solid fallback (fallback-panel, 12% edge) under Reduce Transparency.
 - **Do** use neutral glass buttons tinted white 10% everywhere except the one primary action.

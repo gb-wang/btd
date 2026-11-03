@@ -91,7 +91,7 @@ public struct NativeTaskRow<Trailing: View>: View {
                 .buttonStyle(.plain).frame(minWidth: compact ? 44 : 0, minHeight: compact ? 44 : 0)
                 .accessibilityLabel("\(task.stage.title): \(task.title)").accessibilityHint("Move to \(task.stage.next.title)")
             Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(task.title).strikethrough(task.stage == .done).foregroundStyle(task.stage == .done ? .secondary : .primary)
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                     if compact { metadata }
@@ -105,7 +105,7 @@ public struct NativeTaskRow<Trailing: View>: View {
         }.frame(minHeight: compact ? 52 : 40).contentShape(Rectangle())
     }
     private var metadata: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             if let due = task.due { Text(LineTasks.dueLabel(due)).foregroundStyle(TaskColors.urgency(task.urgency()) ?? .secondary).lineLimit(1) }
             if task.repeat != nil { Image(systemName: "repeat").foregroundStyle(.secondary).accessibilityLabel("Repeating task") }
             if let tag = task.tags.first { Text("#\(tag)").foregroundStyle(.secondary).lineLimit(1) }

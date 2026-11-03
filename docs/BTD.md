@@ -74,8 +74,16 @@ scope are in [implementation evidence](IMPLEMENTATION.md).
 - [x] Authorized production service, HTTPS/Nginx, private data permissions,
   consistent daily backups and verified restore of the transferred snapshot.
   Legacy writer retirement and long term operational acceptance remain open.
-- [ ] External daily AI report integration and its spending cap. Reports are explicitly
-  unavailable; deterministic local insights do not masquerade as AI output.
+- [x] Day report on Mac, iPhone and web: score, persona, headline, activity curve,
+  figures, periods, notes for tomorrow and an 11 badge catalog. The server computes it
+  (`shared/lib/screenReport.ts`); BtdKit's Swift port matches a shared fixture and
+  serves offline. Badges are derived per day, not stored. See docs/AI-REPORT.md.
+- [x] Daily AI prose with `claude-haiku-5-5`: written after 4 am for each finished day,
+  Rewrite (three a day), usage ledger and a $2 monthly cap reserved before each call.
+  Imported bkemo reports render with their own words, score and badges. Tested with a
+  fake writer only.
+- [ ] Production AI reports: `ANTHROPIC_API_KEY` in `config/server.env` and a deploy.
+  Without the key the server serves computed reports and makes no API calls.
 
 ## T2: BtdKit
 

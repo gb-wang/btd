@@ -6,7 +6,7 @@
  * a copy of anything; each one re-slices the same list.
  */
 import type { BtdTask } from '@btd/shared/types';
-import { el, panel } from '../dom';
+import { el, figure, figureLead, panel } from '../dom';
 import type { Store } from '../store';
 import {
   countTasks, openTasks, quadrantTasks, STAGE_LABEL, tagCounts, tasksInStage,
@@ -26,11 +26,13 @@ export function tasksView(store: Store, now: Date, mode: TaskMode): HTMLElement 
   const counts = countTasks(filtered, now);
 
   root.append(el('div', { class: 'btd-figures' }, [
-    figureCell('Overdue', counts.overdue, counts.overdue ? 'Needs a new date' : 'All clear', counts.overdue ? 'overdue' : undefined),
-    figureCell('Due today', counts.today, counts.today ? 'Today' : 'Nothing today', counts.today ? 'today' : undefined),
-    figureCell('Doing', counts.doing, counts.doing ? 'In progress' : 'Nothing moving'),
-    figureCell('Open', counts.open, `${counts.backlog} in backlog`),
-    figureCell('Done this week', counts.doneThisWeek, 'Finished in seven days'),
+    figureLead([
+      figure('Overdue', counts.overdue, counts.overdue ? 'Needs a new date' : 'All clear', { tone: counts.overdue ? 'overdue' : undefined, inset: true }),
+      figure('Due today', counts.today, counts.today ? 'Today' : 'Nothing today', { tone: counts.today ? 'today' : undefined, inset: true }),
+    ]),
+    figure('Doing', counts.doing, counts.doing ? 'In progress' : 'Nothing moving'),
+    figure('Open', counts.open, `${counts.backlog} in backlog`),
+    figure('Done this week', counts.doneThisWeek, 'Finished in seven days'),
   ]));
 
   const switcher = el('div', { class: 'btd-segmented' });
@@ -59,7 +61,7 @@ export function tasksView(store: Store, now: Date, mode: TaskMode): HTMLElement 
     }));
   }
 
-  root.append(el('div', { class: 'btd-header btd-glass' }, [
+  root.append(el('div', { class: 'btd-header' }, [
     el('h1', { text: 'Tasks' }),
     el('div', { class: 'btd-header-spacer' }),
     switcher,
@@ -72,14 +74,6 @@ export function tasksView(store: Store, now: Date, mode: TaskMode): HTMLElement 
   return root;
 }
 
-function figureCell(label: string, value: number, detail: string, tone?: string): HTMLElement {
-  return el('div', { class: 'btd-figure btd-glass' }, [
-    el('div', { class: 'btd-figure-label', text: label }),
-    el('div', { class: `btd-figure-value${tone ? ` is-${tone}` : ''}`, text: String(value) }),
-    el('div', { class: 'btd-figure-detail', text: detail }),
-  ]);
-}
-
 /** List: Due, Open and All, each a panel of task rows. */
 function listPanels(store: Store, tasks: BtdTask[], now: Date): HTMLElement {
   const root = el('div', { class: 'btd-main' });
@@ -89,9 +83,9 @@ function listPanels(store: Store, tasks: BtdTask[], now: Date): HTMLElement {
   const open = openTasks(tasks, now);
   const all = tasks.filter((t) => !t.deletedAt).sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
 
-  root.append(rowsPanel('Due', due, store, now, 'Nothing has a date yet.'));
-  root.append(rowsPanel('Open', open, store, now, 'Nothing open.'));
-  root.append(rowsPanel('All', all, store, now, 'No tasks yet.'));
+  root.append(rowsPanel('Due', due, store, now, 'Nothing has a date yet'));
+  root.append(rowsPanel('Open', open, store, now, 'Nothing open'));
+  root.append(rowsPanel('All', all, store, now, 'No tasks yet'));
 
   return root;
 }

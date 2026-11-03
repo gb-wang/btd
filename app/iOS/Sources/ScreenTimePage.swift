@@ -9,6 +9,7 @@ struct MobileScreenTime: View {
     @State private var date = Date.now
     @State private var range = 1
     @State private var ranking = "Apps"
+    @State private var showingReport = false
     init(client: TaskClient) {
         self.client = client
         _reader = State(initialValue: ScreenTimeReader(directory: client.accountDirectory))
@@ -23,6 +24,7 @@ struct MobileScreenTime: View {
                 Text("Recorded on your Mac. This iPhone displays its synced activity.").font(.caption).foregroundStyle(.secondary)
                 if reader.loading { ProgressView() }
                 if let error = reader.error { Text(error).font(.caption).foregroundStyle(.secondary) }
+                if range == 1 { Button("Open day report") { showingReport = true }.accessibilityIdentifier("screen.openReport") }
             }
             if let summary, summary.total > 0 {
                 Section("Categories") {
@@ -49,7 +51,7 @@ struct MobileScreenTime: View {
                                 ForEach(detail?.windows ?? []) { item in HStack { Text(item.label); Spacer(); Text(ScreenStyle.duration(item.seconds)).foregroundStyle(.secondary) } }
                                 ForEach(detail?.domains ?? []) { item in HStack { Text(item.label); Spacer(); Text(ScreenStyle.duration(item.seconds)).foregroundStyle(.secondary) } }
                             } label: {
-                                VStack(alignment: .leading, spacing: 5) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text("\(ScreenStyle.clock(block.start, zone: day.timeZone)) · \(ScreenStyle.duration(block.activeSeconds))").font(.caption).foregroundStyle(.secondary)
                                     Text(block.summary).font(.subheadline)
                                 }
@@ -62,6 +64,7 @@ struct MobileScreenTime: View {
                 ContentUnavailableView("No Mac activity yet", systemImage: "chart.bar.xaxis", description: Text("Record activity in btd on your Mac, then sync."))
             }
         }.task(id: "\(DayKey.string(for: date))|\(range)|\(client.session?.key ?? "demo")") { await load() }
+            .sheet(isPresented: $showingReport) { MobileDayReport(client: client, date: date, day: reader.day) }
             .refreshable { await load() }
     }
     @ViewBuilder private func chart(_ summary: ScreenSummary) -> some View {

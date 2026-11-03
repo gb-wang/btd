@@ -8,5 +8,5 @@ export type BuildInfo = {
 };
 
 declare const __BTD_BUILD__: BuildInfo | undefined;
-export const DEVELOPMENT_BUILD: BuildInfo = { version: '0.3.0', buildNumber: 0, buildId: 'development', builtAt: null, revision: null, dirty: true };
+export const DEVELOPMENT_BUILD: BuildInfo = { version: '0.3.1', buildNumber: 0, buildId: 'development', builtAt: null, revision: null, dirty: true };
 export const BUILD: BuildInfo = typeof __BTD_BUILD__ === 'undefined' ? DEVELOPMENT_BUILD : __BTD_BUILD__;

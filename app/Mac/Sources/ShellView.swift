@@ -97,8 +97,8 @@ struct ShellView: View {
                     Button { model.settingsPresented = false; model.page = page } label: {
                         Label(page.rawValue, systemImage: page.symbol)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
-                    }.buttonStyle(.plain).background(!model.settingsPresented && model.page == page ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+                    }.buttonStyle(.plain).background(!model.settingsPresented && model.page == page ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityIdentifier("nav.\(page.id)")
                         .help("\(page.rawValue) (⌃\(page.shortcut.character))")
                 }
@@ -106,10 +106,10 @@ struct ShellView: View {
                 Button { model.settingsPresented = true } label: {
                     Label("Settings", systemImage: "gearshape")
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
+                        .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .background(model.settingsPresented ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                .background(model.settingsPresented ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("nav.settings")
                 .help("Settings (⌃6 or ⌘,)")
             }.padding(8).modifier(FloatingGlass())
@@ -142,7 +142,7 @@ struct ShellView: View {
                     .buttonStyle(.glass).tint(.clear).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("settings.done")
             } else {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Linear.silver)
                     TextField("Search tasks", text: $model.search).textFieldStyle(.plain)
                         .focused($searchFocused).accessibilityIdentifier("taskSearch")

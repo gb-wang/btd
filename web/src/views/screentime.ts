@@ -8,6 +8,7 @@ import { el, figure, panel } from '../dom';
 import { formatDuration } from '../api';
 import type { Store } from '../store';
 import { keyOf } from '../tasks';
+import { openDayReport } from './report';
 
 type Span = { start: number; end: number; bundleId: string; appName: string; title?: string | null };
 
@@ -16,9 +17,10 @@ export function screenTimeView(store: Store, now: Date): HTMLElement {
   const snapshot = store.current.screenTime;
   const today = snapshot?.date ?? keyOf(now);
 
-  root.append(el('div', { class: 'btd-header btd-glass' }, [
+  root.append(el('div', { class: 'btd-header' }, [
     el('h1', { text: 'Screen time' }),
     el('div', { class: 'btd-header-spacer' }),
+    el('button', { class: 'btd-button is-primary', type: 'button', text: 'Day report', onclick: () => openDayReport(store) }),
     el('button', {
       class: 'btd-button',
       type: 'button',
@@ -43,7 +45,7 @@ export function screenTimeView(store: Store, now: Date): HTMLElement {
     const day = snapshot.day;
     body.replaceChildren();
     if (!day) {
-      body.append(el('div', { class: 'btd-empty', text: 'The Mac has not recorded today yet.' }));
+      body.append(el('div', { class: 'btd-empty', text: 'The Mac has not recorded today yet' }));
       return root;
     }
     body.append(el('div', { class: 'btd-figures' }, [

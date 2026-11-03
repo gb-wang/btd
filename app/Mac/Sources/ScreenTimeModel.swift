@@ -140,6 +140,28 @@ import BtdKit
               let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]), png.count <= 256 * 1024 else { return nil }
         return png.base64EncodedString()
     }
+    /// The server's report for a day, or the same report computed here when offline.
+    func report(date: Date, day: ScreenDay, tasksDone: Int) async -> ScreenReportResponse {
+        if let api, !demo {
+            if let response = try? await api.screenTimeReport(DayKey.string(for: date)) { return response }
+        }
+        let local = ScreenDayReport(day: day, history: await history(before: date), tasksDone: tasksDone)
+        return ScreenReportResponse(report: local, status: "off", error: api == nil || demo ? nil : "Offline: computed on this Mac")
+    }
+    func rewriteReport(date: Date) async throws -> ScreenReportResponse {
+        guard let api else { throw BtdError.invalidTask }
+        return try await api.rewriteScreenTimeReport(DayKey.string(for: date))
+    }
+    /// Earlier cached days, for the day report's "your usual".
+    func history(before date: Date, days: Int = 14) async -> [Double] {
+        guard let previous = Calendar.current.date(byAdding: .day, value: -1, to: date) else { return [] }
+        #if DEBUG
+        if demo {
+            return (0..<days).compactMap { offset in Calendar.current.date(byAdding: .day, value: -offset, to: previous).flatMap { ScreenTimePreview.day($0).summary?.total } }
+        }
+        #endif
+        return await repository.snapshot(date: previous, days: days).overview.days.map(\.summary.total)
+    }
     func load(date: Date, days: Int) async {
         #if DEBUG
         if demo {

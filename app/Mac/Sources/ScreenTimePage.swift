@@ -8,6 +8,7 @@ struct ScreenTimePage: View {
         nonmutating set { model.screenDate = newValue }
     }
     private var range: Int { model.screenRange }
+    @State private var report: ScreenReportResponse?
     private var category: String? {
         get { model.screenCategory }
         nonmutating set { model.screenCategory = newValue }
@@ -15,7 +16,7 @@ struct ScreenTimePage: View {
 
     var body: some View {
         if let screen = model.screenTime {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 controls(screen)
                 if let note = screen.permissionNote { Text(note).foregroundStyle(.orange) }
                 if let error = screen.error { Text(error).foregroundStyle(Linear.silver) }
@@ -31,11 +32,11 @@ struct ScreenTimePage: View {
                         ProjectWorkTimeline(timer: timer, tasks: model.tasks, date: date, day: day)
                     }
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 18) {
+                        HStack(alignment: .top, spacing: 16) {
                             chartsAndRankings(summary, day: day, screen: screen).frame(minWidth: 470, maxWidth: .infinity)
                             timeline(day).frame(minWidth: 340, maxWidth: 450)
                         }
-                        VStack(spacing: 18) {
+                        VStack(spacing: 16) {
                             chartsAndRankings(summary, day: day, screen: screen)
                             timeline(day)
                         }
@@ -43,6 +44,12 @@ struct ScreenTimePage: View {
                 }
             }
             .task(id: "\(DayKey.string(for: date))-\(range)") { await screen.load(date: date, days: range) }
+            .sheet(isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } })) {
+                if let report {
+                    ScreenDayReportView(response: report, title: date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
+                        rewrite: report.status == "off" ? nil : { [date] in try await model.screenTime?.rewriteReport(date: date) })
+                }
+            }
             .onChange(of: range) { _, _ in category = nil }
             .onChange(of: date) { _, _ in category = nil }
         } else { Text("Sign in to view screen time.") }
@@ -84,7 +91,7 @@ struct ScreenTimePage: View {
         }
     }
     private func metric(_ title: String, _ value: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title).font(Typo.sn(12)).foregroundStyle(Linear.silver)
             Text(value).font(Typo.sn(value.count > 12 ? 16 : 24, .medium)).monospacedDigit().lineLimit(2)
             Text(detail).font(Typo.sn(11)).foregroundStyle(Linear.silver).lineLimit(2)
@@ -96,7 +103,7 @@ struct ScreenTimePage: View {
         return FloatingPanel(title: "Categories", trailing: {
             if category != nil { Button("Show all") { category = nil }.buttonStyle(.plain) }
         }) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 if keys.isEmpty { Text("No recorded activity in this period.").foregroundStyle(Linear.silver) }
                 else {
                     GeometryReader { geometry in
@@ -118,7 +125,7 @@ struct ScreenTimePage: View {
                                     RoundedRectangle(cornerRadius: 2).fill(ScreenPalette.color(key)).frame(width: 9, height: 9)
                                     Text(ScreenPalette.label(key))
                                     Text(ScreenPalette.duration(counts[key] ?? 0)).foregroundStyle(Linear.silver).monospacedDigit()
-                                }.font(Typo.sn(12)).padding(.vertical, 5).padding(.horizontal, 6)
+                                }.font(Typo.sn(12)).padding(.vertical, 4).padding(.horizontal, 6)
                                     .contentShape(Rectangle())
                                     .background(category == key ? .white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
                             }.buttonStyle(.plain).accessibilityIdentifier("screen.category.\(key)")
@@ -137,8 +144,12 @@ struct ScreenTimePage: View {
         }
     }
     @ViewBuilder private func insights(_ day: ScreenDay, summary: ScreenSummary?) -> some View {
-        if range == 1 && !day.insights.isEmpty {
-            FloatingPanel(title: "Insights", trailing: { Text("From recorded activity").font(Typo.sn(11)).foregroundStyle(Linear.silver) }) {
+        if range == 1 && day.summary != nil {
+            FloatingPanel(title: "Insights", trailing: {
+                Text("From recorded activity").font(Typo.sn(11)).foregroundStyle(Linear.silver)
+                Button("Open day report") { Task { await openReport(day) } }.font(Typo.sn(12, .medium)).foregroundStyle(Linear.violetText)
+                    .buttonStyle(.plain).accessibilityIdentifier("screen.openReport")
+            }) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), alignment: .topLeading)], alignment: .leading, spacing: 16) {
                     ForEach(day.insights) { insight in
                         VStack(alignment: .leading, spacing: 6) {
@@ -150,8 +161,13 @@ struct ScreenTimePage: View {
             }
         }
     }
+    private func openReport(_ day: ScreenDay) async {
+        let calendar = Calendar.current
+        let done = model.tasks.filter { $0.deletedAt == nil && $0.stage == .done && $0.finishedAt.map { calendar.isDate($0, inSameDayAs: date) } == true }.count
+        report = await model.screenTime?.report(date: date, day: day, tasksDone: done)
+    }
     private func chartsAndRankings(_ summary: ScreenSummary?, day: ScreenDay, screen: ScreenTimeModel) -> some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             FloatingPanel(title: range == 1 ? "Hour by hour" : "Recent days") {
                 ScreenUsageChart(buckets: buckets(summary, screen: screen), day: range == 1 ? day : nil, category: category, hourly: range == 1)
             }

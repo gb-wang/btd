@@ -72,7 +72,7 @@ struct CaptureView: View {
                 }
                 Text("⌘↵").foregroundStyle(Linear.quiet)
             }.font(Typo.sn(11)).foregroundStyle(Linear.silver)
-        }.padding(14).modifier(FloatingGlass(radius: 16))
+        }.padding(12).modifier(FloatingGlass(radius: 16))
         .task { if autofocus { focusRequest += 1 } }
         .onReceive(NotificationCenter.default.publisher(for: .btdFocusCapture)) { _ in
             if autofocus {

@@ -66,7 +66,7 @@ struct MobileDashboard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text("\(count)").font(.title2.weight(.semibold)).foregroundStyle(color).monospacedDigit()
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
     }
 }
 

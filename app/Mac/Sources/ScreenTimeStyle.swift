@@ -9,7 +9,7 @@ struct ScreenCategoryLine: View {
     let category: String
     let seconds: Double
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2).fill(ScreenPalette.color(category)).frame(width: 9, height: 9)
             Text(ScreenPalette.label(category))
             Spacer(minLength: 12)
@@ -24,7 +24,7 @@ struct ScreenBreakdownView: View {
     var showsApps = true
     var width: CGFloat = 300
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack { Text(title).font(Typo.sn(13, .semibold)); Spacer(); Text(ScreenPalette.duration(summary?.total ?? 0)).monospacedDigit() }
             ForEach(ScreenPalette.keys(summary?.categories ?? [:]), id: \.self) { key in
                 ScreenCategoryLine(category: key, seconds: summary?.categories[key] ?? 0)
@@ -38,7 +38,7 @@ struct ScreenBreakdownView: View {
             }
             if summary?.total == 0 { Text("No recorded activity").foregroundStyle(Linear.silver) }
         }
-        .padding(14).frame(width: width)
+        .padding(12).frame(width: width)
         .foregroundStyle(Linear.ink)
         .background(Linear.elevated, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.16)) }

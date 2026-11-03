@@ -20,7 +20,7 @@ struct ScreenRankings: View {
             LazyVStack(spacing: 4) {
                 ForEach(items) { item in
                     Button { selected = item } label: {
-                        HStack(spacing: 9) {
+                        HStack(spacing: 8) {
                             ScreenAppIcon(bundleID: item.bundleId)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.label).lineLimit(list == "Windows" ? 2 : 1).foregroundStyle(Linear.ink)
@@ -34,7 +34,7 @@ struct ScreenRankings: View {
                         }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                             .background(alignment: .leading) {
                                 GeometryReader { geometry in
-                                    RoundedRectangle(cornerRadius: 7).fill(ScreenPalette.color(item.category).opacity(0.18))
+                                    RoundedRectangle(cornerRadius: 8).fill(ScreenPalette.color(item.category).opacity(0.18))
                                         .frame(width: geometry.size.width * min(1, item.seconds / max(1, items.first?.seconds ?? 1)))
                                 }
                             }

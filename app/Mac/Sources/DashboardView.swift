@@ -5,20 +5,26 @@ struct DashboardView: View {
     @Bindable var model: AppModel
     @State private var figureFilter: String?
     var body: some View {
-        VStack(spacing: 18) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 130), spacing: 12), count: 5), spacing: 12) {
-                figure("Overdue", value: "\(model.filtered.filter { $0.isActive && $0.urgency() == 3 }.count)", detail: "Needs attention", color: Priority.urgency(3))
-                figure("Due today", value: "\(model.filtered.filter { $0.isActive && $0.urgency() == 2 }.count)", detail: Date.now.formatted(.dateTime.weekday(.wide)))
-                figure("Doing", value: "\(model.filtered.filter { $0.isActive && $0.stage == .doing }.count)", detail: "In progress")
-                figure("Done this week", value: "\(doneThisWeek)", detail: "Tasks completed")
-                figure("Screen time", value: "\(Int(model.screenTime?.todaySeconds ?? 0)/3600)h \(Int(model.screenTime?.todaySeconds ?? 0)%3600/60)m", detail: model.screenTime?.enabled == true ? "Recording on this Mac" : "Recording is off")
+        VStack(spacing: 16) {
+            // One wide lead for what needs attention, then three compact figures.
+            Grid(horizontalSpacing: 12) {
+                GridRow {
+                    HStack(spacing: 0) {
+                        figure("Overdue", value: "\(model.filtered.filter { $0.isActive && $0.urgency() == 3 }.count)", detail: "Needs attention", color: Priority.urgency(3), lead: true)
+                        Rectangle().fill(Linear.hairlineSoft).frame(width: 1)
+                        figure("Due today", value: "\(model.filtered.filter { $0.isActive && $0.urgency() == 2 }.count)", detail: Date.now.formatted(.dateTime.weekday(.wide)), lead: true)
+                    }.fixedSize(horizontal: false, vertical: true).modifier(Surface()).gridCellColumns(2)
+                    figure("Doing", value: "\(model.filtered.filter { $0.isActive && $0.stage == .doing }.count)", detail: "In progress")
+                    figure("Done this week", value: "\(doneThisWeek)", detail: "Tasks completed")
+                    figure("Screen time", value: "\(Int(model.screenTime?.todaySeconds ?? 0)/3600)h \(Int(model.screenTime?.todaySeconds ?? 0)%3600/60)m", detail: model.screenTime?.enabled == true ? "Recording on this Mac" : "Recording is off")
+                }
             }
             CaptureView(model: model)
-            HStack(alignment: .top, spacing: 18) {
+            HStack(alignment: .top, spacing: 16) {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     DashboardTasks(model: model, figureFilter: $figureFilter, now: context.date)
                 }
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     ProjectTimerView(model: model)
                     todayScreenTime
                 }.frame(width: 290)
@@ -70,13 +76,15 @@ struct DashboardView: View {
         let start = Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
         return model.filtered.filter { $0.deletedAt == nil && $0.stage == .done && ($0.finishedAt ?? .distantPast) >= start }.count
     }
-    private func figure(_ title: String, value: String, detail: String, color: Color? = nil) -> some View {
+    /// A figure. The lead figures share one surface and read larger; the rest are compact cards.
+    private func figure(_ title: String, value: String, detail: String, color: Color? = nil, lead: Bool = false) -> some View {
         Button { if title == "Screen time" { model.page = .screenTime } else { figureFilter = title } } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(Typo.sn(12, .medium)).foregroundStyle(Linear.silver)
-                Text(value).font(Typo.sn(24, .semibold)).monospacedDigit().foregroundStyle(color ?? Linear.ink)
+                Text(value).font(Typo.sn(lead ? 24 : 20, .semibold)).monospacedDigit().foregroundStyle(color ?? Linear.ink)
                 Text(detail).font(Typo.sn(11)).foregroundStyle(Linear.quiet)
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(16).modifier(Surface())
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(lead ? 20 : 16)
+                .modifier(OptionalSurface(on: !lead)).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("dashboard.figure.\(title)")
     }
 }
@@ -114,5 +122,12 @@ struct ProjectTimerView: View {
                 if !compact { Text("Server required · One timer across devices").font(Typo.sn(11)).foregroundStyle(Linear.silver) }
             }
         }.padding(16).modifier(FloatingGlass(airy: compact))
+    }
+}
+
+private struct OptionalSurface: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.modifier(Surface()) } else { content }
     }
 }

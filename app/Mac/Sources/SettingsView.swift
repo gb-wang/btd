@@ -28,7 +28,7 @@ struct SettingsView: View {
             }.frame(width: 208)
             Divider().overlay(.white.opacity(0.06))
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(category.rawValue).font(Typo.sn(24, .semibold))
                         Text(category.detail).foregroundStyle(Linear.silver)
@@ -64,7 +64,7 @@ struct SettingsView: View {
     }
 
     private func categoryGroup(_ title: String, _ values: [SettingsCategory]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title).font(Typo.sn(11, .medium)).foregroundStyle(Linear.quiet).padding(.horizontal, 10).padding(.bottom, 4)
             ForEach(values) { value in
                 Button { category = value } label: {
@@ -76,8 +76,8 @@ struct SettingsView: View {
                             if value == .account { Text(accountStatus).font(Typo.sn(11)).foregroundStyle(Linear.silver) }
                         }
                         Spacer(minLength: 0)
-                    }.padding(.horizontal, 10).padding(.vertical, 9).contentShape(Rectangle())
-                        .background(value == category ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                    }.padding(.horizontal, 10).padding(.vertical, 8).contentShape(Rectangle())
+                        .background(value == category ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).accessibilityIdentifier("settings.category.\(value.id)")
                     .accessibilityAddTraits(value == category ? [.isSelected] : [])
             }
@@ -90,7 +90,7 @@ struct SettingsView: View {
         return model.session == nil ? "Signed out" : "Signed in"
     }
     private var account: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             VStack(spacing: 10) {
                 Image(systemName: "person.crop.circle.fill").font(.system(size: 58, weight: .light)).foregroundStyle(Linear.silver)
                 Text(model.accountName ?? (model.demo ? "Demo account" : model.session == nil ? "Welcome to btd" : "Your btd account"))
@@ -99,7 +99,7 @@ struct SettingsView: View {
                     .foregroundStyle(needsSignIn ? .orange : Linear.silver)
                     .accessibilityElement(children: .ignore).accessibilityLabel(accountStatus).accessibilityIdentifier("settings.accountStatus")
                 if let session = model.session { Text(session.server.host() ?? session.server.absoluteString).foregroundStyle(Linear.quiet) }
-            }.frame(maxWidth: .infinity).padding(.vertical, 14)
+            }.frame(maxWidth: .infinity).padding(.vertical, 12)
             if model.session != nil && !changingAccount && !needsSignIn {
                 FloatingPanel(title: "Server and account") {
                     VStack(spacing: 0) {

@@ -74,7 +74,12 @@ test('screen time settings and icons remain account scoped', () => {
     screen.updateSettings(1,{ idleMinutes: 10, recordTitles: true });
     expect(screen.settings(1).idleMinutes).toBe(10); expect(screen.settings(2).recordTitles).toBe(false);
     expect(() => screen.putIcons(1,{ test: Buffer.from('not a PNG').toString('base64') })).toThrow('PNG');
-    expect(screen.settings(1).reportsAvailable).toBe(false);
+    expect(screen.settings(1)).toMatchObject({ aiReports: true, aiMonthlyCapCents: 200 });
+    // A row saved by an earlier build carries a fixed aiReports: false, not the owner's choice.
+    db.db.query('UPDATE settings SET value=? WHERE account=1').run(JSON.stringify({ idleMinutes: 10, aiReports: false, reportsAvailable: false }));
+    expect(screen.settings(1)).toMatchObject({ idleMinutes: 10, aiReports: true });
+    expect(screen.updateSettings(1, { aiReports: false })).toMatchObject({ aiReports: false, aiMonthlyCapCents: 200 });
+    expect(screen.settings(1)).not.toHaveProperty('reportsAvailable');
   } finally { db.close(); }
 });
 test('attachment upload retry returns one stable file id', () => {

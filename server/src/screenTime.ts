@@ -7,7 +7,19 @@ const span = z.object({ start: z.number().finite(), end: z.number().finite(), bu
 const key = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const screenDayInput = z.object({ deviceId: z.string().min(1).max(200), deviceName: z.string().min(1).max(200), trackerVersion: z.string().max(100), date: key,
   timeZone: z.string().max(100), dayStart: z.number().int(), dayEnd: z.number().int(), spans: z.array(span).max(50000) });
-const settingsSchema = z.object({ idleMinutes: z.number().int().min(1).max(60).optional(), recordTitles: z.boolean().optional(), recordWebsites: z.boolean().optional(), excludedApps: z.array(z.string().max(500)).max(100).optional(), dailyGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), focusGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), syncIntervalMinutes: z.number().int().min(1).max(60).optional() }).strict();
+const settingsSchema = z.object({ idleMinutes: z.number().int().min(1).max(60).optional(), recordTitles: z.boolean().optional(), recordWebsites: z.boolean().optional(), excludedApps: z.array(z.string().max(500)).max(100).optional(), dailyGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), focusGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), syncIntervalMinutes: z.number().int().min(1).max(60).optional(),
+  aiReports: z.boolean().optional(), aiMonthlyCapCents: z.number().int().min(0).max(10000).optional() }).strict();
+/**
+ * Earlier builds saved a fixed `aiReports: false` and `reportsAvailable` with
+ * every settings change. Only a row that also carries the cap holds the
+ * owner's own AI choice.
+ */
+function stored(value: string | undefined): Record<string, unknown> {
+  if (!value) return {};
+  const { reportsAvailable: _available, ...row } = JSON.parse(value) as Record<string, unknown>;
+  if (!('aiMonthlyCapCents' in row)) delete row.aiReports;
+  return row;
+}
 export class ScreenTimeDatabase {
   constructor(readonly store: TaskDatabase) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS screenDevices(id INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,device TEXT NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,lastUpload TEXT,connected INTEGER NOT NULL DEFAULT 1,UNIQUE(account,device));
@@ -88,10 +100,13 @@ export class ScreenTimeDatabase {
   }
   settings(account: number) {
     const row = this.store.db.query('SELECT value FROM settings WHERE account=? AND key=?').get(account, 'screen-time') as { value: string } | null;
-    return { syncIntervalMinutes: 5, idleMinutes: 5, recordTitles: false, recordWebsites: false, excludedApps: [] as string[], dailyGoalMinutes: null, focusGoalMinutes: null, ...(row ? JSON.parse(row.value) : {}), aiReports: false, reportsAvailable: false };
+    return { syncIntervalMinutes: 5, idleMinutes: 5, recordTitles: false, recordWebsites: false, excludedApps: [] as string[], dailyGoalMinutes: null, focusGoalMinutes: null,
+      // Daily AI reports default on at a $2 monthly cap; they run only where the server has an API key.
+      aiReports: true, aiMonthlyCapCents: 200, ...stored(row?.value) } as { syncIntervalMinutes: number; idleMinutes: number; recordTitles: boolean; recordWebsites: boolean; excludedApps: string[]; dailyGoalMinutes: number | null; focusGoalMinutes: number | null; aiReports: boolean; aiMonthlyCapCents: number };
   }
   updateSettings(account: number, value: unknown) {
-    const next = { ...this.settings(account), ...settingsSchema.parse(value) };
+    const { reportsAvailable: _r, aiModel: _m, aiSpentCents: _s, ...current } = this.settings(account) as Record<string, unknown>;
+    const next = { ...current, ...settingsSchema.parse(value) };
     this.store.db.query('INSERT INTO settings VALUES (?,?,?) ON CONFLICT(account,key) DO UPDATE SET value=excluded.value').run(account, 'screen-time', JSON.stringify(next)); return next;
   }
   knownIcons(account: number) { return (this.store.db.query('SELECT bundle FROM screenIcons WHERE account=?').all(account) as { bundle: string }[]).map((r) => r.bundle); }

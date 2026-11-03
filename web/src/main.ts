@@ -8,7 +8,7 @@
  * The client is thin on purpose (D3). It fetches, it writes, it shows. The
  * full local copy and the offline queue live in the native apps.
  */
-import { el, mount } from './dom';
+import { el, icon, mount, type IconName } from './dom';
 import { Store, parseRoute } from './store';
 import { dashboardView } from './views/dashboard';
 import { loginView } from './views/login';
@@ -29,11 +29,11 @@ function sidebar(now: Date): HTMLElement {
   const counts = countTasks(state.tasks, now);
 
   const nav = el('nav', { class: 'btd-nav' });
-  const items: { route: typeof state.route; label: string; glyph: string; count: number | null }[] = [
-    { route: 'dashboard', label: 'Dashboard', glyph: '◉', count: null },
-    { route: 'tasks', label: 'Tasks', glyph: '☰', count: counts.open },
-    { route: 'screentime', label: 'Screen time', glyph: '◐', count: null },
-    { route: 'settings', label: 'Settings', glyph: '⚙', count: null },
+  const items: { route: typeof state.route; label: string; icon: IconName; count: number | null }[] = [
+    { route: 'dashboard', label: 'Dashboard', icon: 'dashboard', count: null },
+    { route: 'tasks', label: 'Tasks', icon: 'tasks', count: counts.open },
+    { route: 'screentime', label: 'Screen time', icon: 'screentime', count: null },
+    { route: 'settings', label: 'Settings', icon: 'settings', count: null },
   ];
   for (const item of items) {
     nav.append(el('button', {
@@ -43,7 +43,7 @@ function sidebar(now: Date): HTMLElement {
         store.navigate(item.route);
       },
     }, [
-      el('span', { class: 'btd-nav-glyph', 'aria-hidden': 'true', text: item.glyph }),
+      icon(item.icon),
       el('span', { text: item.label }),
       item.count !== null ? el('span', { class: 'btd-nav-count', text: String(item.count) }) : null,
     ]));
@@ -55,7 +55,7 @@ function sidebar(now: Date): HTMLElement {
       el('p', { class: 'btd-date', text: todayLabel(now) }),
       nav,
     ]),
-    el('div', { class: 'btd-glass', style: 'padding:12px;border-radius:20px' }, [tagChips(store)]),
+    el('div', { class: 'btd-tag-card btd-glass' }, [tagChips(store)]),
   ]);
 }
 
