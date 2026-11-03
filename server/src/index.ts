@@ -8,6 +8,7 @@ import { AiKeys } from './aiKey';
 import { Briefs, claudeCurator } from './brief/brief';
 import { briefConfig } from './brief/sources';
 import { GoogleCalendar, googleConfig } from './google';
+import { ServerConfig } from './serverConfig';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -42,11 +43,14 @@ const writeReports = async () => {
     await reports.tick(id).catch(() => console.error('btd daily report run failed'));
   }
 };
-// The morning brief runs `claude -p` only when BRIEF_ENABLED=1; demo mode never does.
-const brief = briefConfig();
-const briefs = new Briefs(store, brief, !demo && process.env.BRIEF_ENABLED === '1' ? claudeCurator(brief) : null, fetch, path);
+// Google and brief settings come from Settings in the browser, with server.env as the fallback.
+// The morning brief runs `claude -p` only once it is turned on; demo mode never does.
+const serverConfig = new ServerConfig(store);
+const brief = () => briefConfig(serverConfig.environment('brief'));
+const briefs = new Briefs(store, brief, { resolve: () => { const config = brief(); return !demo && config.enabled ? claudeCurator(config) : null; } }, fetch, path);
 const publicUrl = process.env.BTD_PUBLIC_URL ?? (process.env.NODE_ENV === 'production' ? 'https://btd.gbwang.me' : `http://127.0.0.1:${process.env.PORT ?? 3000}`);
-const google = new GoogleCalendar(store, demo ? null : googleConfig(publicUrl));
+const google = new GoogleCalendar(store, () => demo ? null : googleConfig(publicUrl, serverConfig.environment('google')), fetch,
+  publicUrl.replace(/\/$/, '') + '/api/google/callback');
 const minutely = setInterval(() => {
   void briefs.tick().catch(() => console.error('btd morning brief run failed'));
   void google.tick();
@@ -59,7 +63,7 @@ const timerExpiry = setInterval(() => {
   catch { console.error('btd timer expiry sweep failed'); }
 }, 1000);
 const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3000), maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys, briefs, google }) });
+  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys, briefs, google, serverConfig }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); store.close(); process.exit(0); });

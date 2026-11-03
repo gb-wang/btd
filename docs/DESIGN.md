@@ -351,6 +351,9 @@ Session editing preserves pauses as separate work intervals and distinguishes
 intentional task time from screen activity. See [project-timer](PROJECT-TIMER.md)
 for the authoritative behavior.
 
+### Browser settings
+A 200px category rail (sentence-case group labels at 11/590 quiet, 32px items, the active one on the 22% indigo wash) beside one page: an 18/590 title with a one-line description, then grouped flat surfaces of rows. A row is the label (13/510) and help (12 quiet, 60ch) on the left and its control on the right, 56px minimum, split by 6% hairlines. Below 560px of row width the control drops to its own full-width line. Toggles are 36×20 switches (indigo when on) on native checkboxes; values from the server environment carry a small "from server.env" badge; secrets show only "Set · ends abcd".
+
 ### Calendar
 Month cells are 122px washes (8px corners): the date (today on an indigo disc), the brief's weather glyph and high in silver (forecasts at 70%), up to four 15px rows (event dot, title, start time when the cell is at least 132px wide; stage ring and title for tasks; finished tasks quiet and struck through), "+N more", and for past days a footer over a 5% hairline with screen time and the score dot. Week is a 44px-per-hour grid with a 3px category strip on each day's left edge and an indigo now line. The 340px inspector switches Day and Brief with the shared switch bar; sections are 16px inset with 12/590 titles and hairlines between them. The brief keeps btd's own tokens: the daily accent palette was dropped.
 

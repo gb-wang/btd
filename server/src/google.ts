@@ -28,11 +28,14 @@ export class GoogleCalendar {
   private states = new Map<string, { account: number; expires: number }>();
   private access = new Map<number, { token: string; expires: number }>();
   private syncing = new Map<number, Promise<void>>();
-  constructor(readonly store: TaskDatabase, readonly config: GoogleConfig, readonly fetcher: Fetch = fetch) {
+  /** `config` may be a function, so a client saved in Settings applies without a restart. */
+  constructor(readonly store: TaskDatabase, private readonly configSource: GoogleConfig | (() => GoogleConfig), readonly fetcher: Fetch = fetch,
+    readonly redirectUri: string | null = null) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS googleEvents(account INTEGER NOT NULL,calendar TEXT NOT NULL,id TEXT NOT NULL,startDay TEXT NOT NULL,endDay TEXT NOT NULL,payload TEXT NOT NULL,
       PRIMARY KEY(account,calendar,id));
       CREATE INDEX IF NOT EXISTS googleEvents_days ON googleEvents(account,startDay)`);
   }
+  get config(): GoogleConfig { return typeof this.configSource === 'function' ? this.configSource() : this.configSource; }
   private now() { return this.store.now(); }
   private setting<T>(account: number, key: string): T | null {
     const row = this.store.db.query('SELECT value FROM settings WHERE account=? AND key=?').get(account, key) as { value: string } | null;
@@ -47,13 +50,13 @@ export class GoogleCalendar {
   /** The refresh token is never returned. */
   status(account: number) {
     const linked = this.linked(account);
-    return { configured: !!this.config, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
+    return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
       error: linked?.error ?? null, calendars: this.calendars(account) };
   }
 
   /** The consent URL; its state is good for ten minutes and one use. */
   connect(account: number) {
-    if (!this.config) throw new HttpError(409, 'Google Calendar is not set up on this server (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)');
+    if (!this.config) throw new HttpError(409, 'Add the Google client ID and secret in Settings › Calendar first');
     const state = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('hex');
     for (const [key, value] of this.states) if (value.expires < Date.now()) this.states.delete(key);
     this.states.set(state, { account, expires: Date.now() + 10 * 60 * 1000 });

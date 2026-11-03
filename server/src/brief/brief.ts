@@ -42,12 +42,13 @@ export type Curator = (prompt: string, bundle: Bundle) => Promise<unknown>;
 export type BuildState = { date: string; status: 'running' | 'ok' | 'failed'; stage: string; detail: string; startedAt: string; finishedAt: string | null; attempts: number };
 
 /** Runs the Claude Code CLI against the owner's subscription, as the daily service did. */
-export function claudeCurator(config: BriefConfig, binary = process.env.BRIEF_CLAUDE_BIN || 'claude'): Curator {
+export function claudeCurator(config: BriefConfig): Curator {
   return async (prompt, input) => {
     // In -p mode an API key in the environment would be used and billed per token; the
     // subscription token (CLAUDE_CODE_OAUTH_TOKEN) must be the only credential.
-    const { ANTHROPIC_API_KEY: _key, ANTHROPIC_AUTH_TOKEN: _token, OPENROUTER_API_KEY: _router, ...env } = process.env;
-    const child = Bun.spawn([binary, '-p', prompt, '--output-format', 'json', '--json-schema', SCHEMA,
+    const { ANTHROPIC_API_KEY: _key, ANTHROPIC_AUTH_TOKEN: _token, OPENROUTER_API_KEY: _router, ...rest } = process.env;
+    const env = config.claudeToken ? { ...rest, CLAUDE_CODE_OAUTH_TOKEN: config.claudeToken } : rest;
+    const child = Bun.spawn([config.claudeBin, '-p', prompt, '--output-format', 'json', '--json-schema', SCHEMA,
       '--allowedTools', 'WebSearch,WebFetch', '--permission-mode', 'auto', '--permission-prompts', 'none', '--model', config.model],
     { stdin: new Blob([JSON.stringify(input)]), stdout: 'pipe', stderr: 'pipe', env });
     const timeout = setTimeout(() => child.kill(), 15 * 60 * 1000);
@@ -74,9 +75,16 @@ type Component = { status: 'ok' | 'degraded' | 'down' | 'skipped' | 'pending'; t
 export class Briefs {
   private running: Promise<BuildState> | null = null;
   private healthCache: { at: number; value: unknown } | null = null;
-  constructor(readonly store: TaskDatabase, readonly config: BriefConfig, readonly curator: Curator | null,
+  /** Config and curator may be functions, so settings saved in the browser apply to the next run. */
+  constructor(readonly store: TaskDatabase, private readonly configSource: BriefConfig | (() => BriefConfig),
+    private readonly curatorSource: Curator | null | { resolve: () => Curator | null },
     readonly fetcher: Fetch = fetch, readonly databasePath: string | null = null) {
     store.db.exec('CREATE TABLE IF NOT EXISTS briefs(date TEXT PRIMARY KEY,payload TEXT NOT NULL,builtAt TEXT NOT NULL,source TEXT NOT NULL)');
+  }
+  get config(): BriefConfig { return typeof this.configSource === 'function' ? this.configSource() : this.configSource; }
+  get curator(): Curator | null {
+    const source = this.curatorSource;
+    return source && typeof source === 'object' ? source.resolve() : source;
   }
   get enabled() { return this.curator !== null; }
   private now() { return this.store.now(); }
@@ -139,9 +147,10 @@ export class Briefs {
 
   /** Builds today's brief; concurrent calls share one run. */
   build(): Promise<BuildState> {
-    if (!this.curator) return Promise.resolve(this.setState({ date: localDay(this.now(), this.config.timeZone).date, status: 'failed', stage: 'init',
-      detail: 'Morning briefs are off on this server (set BRIEF_ENABLED=1)', startedAt: this.now().toISOString(), finishedAt: this.now().toISOString(), attempts: 0 }));
-    this.running ??= this.run(this.curator).finally(() => { this.running = null; });
+    const curator = this.curator;
+    if (!curator) return Promise.resolve(this.setState({ date: localDay(this.now(), this.config.timeZone).date, status: 'failed', stage: 'init',
+      detail: 'Morning briefs are off. Turn them on in Settings › Morning brief.', startedAt: this.now().toISOString(), finishedAt: this.now().toISOString(), attempts: 0 }));
+    this.running ??= this.run(curator).finally(() => { this.running = null; });
     return this.running;
   }
   get building() { return this.running !== null; }
@@ -249,12 +258,12 @@ export class Briefs {
   private async claudeVersion(): Promise<Component> {
     if (!this.enabled) return { status: 'skipped', tier: 'required', detail: 'briefs are off' };
     try {
-      const child = Bun.spawn([process.env.BRIEF_CLAUDE_BIN || 'claude', '--version'], { stdout: 'pipe', stderr: 'ignore' });
+      const child = Bun.spawn([this.config.claudeBin, '--version'], { stdout: 'pipe', stderr: 'ignore' });
       const timeout = setTimeout(() => child.kill(), 10_000);
       const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
       clearTimeout(timeout);
       if (code !== 0) return { status: 'down', tier: 'required', detail: 'claude --version failed' };
-      const auth = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'oauth_token' : 'login';
+      const auth = this.config.claudeToken ? 'oauth_token' : 'login';
       return { status: 'ok', tier: 'required', detail: output.trim().slice(0, 80), auth };
     } catch { return { status: 'down', tier: 'required', detail: 'claude not on PATH' }; }
   }

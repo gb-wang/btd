@@ -37,14 +37,11 @@ and the iPhone show the same events and no client stores Google credentials.
 2. Create an **OAuth client ID** of type **Web application** with the
    authorized redirect URI `https://btd.gbwang.me/api/google/callback`
    (locally `http://127.0.0.1:3000/api/google/callback`).
-3. Add to `config/server.env` and restart the server:
-
-   ```sh
-   GOOGLE_CLIENT_ID=…apps.googleusercontent.com
-   GOOGLE_CLIENT_SECRET=…
-   # Optional; the redirect URI is built from it. Production defaults to https://btd.gbwang.me.
-   BTD_PUBLIC_URL=https://btd.gbwang.me
-   ```
+3. In btd on the web open Settings › Calendar, copy the redirect URI shown
+   there into the client, and save the client ID and secret. No restart is
+   needed. (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in
+   `config/server.env` still work as a fallback; `BTD_PUBLIC_URL` sets the
+   redirect URI's origin and stays in the environment.)
 
 4. On the Mac open Settings › Calendar › Connect Google Calendar, approve in the
    browser, and close the tab. Switch calendars on or off in the same place.
@@ -67,7 +64,11 @@ build is retried twice, 30 minutes apart, and sends an ntfy alert when
 `NTFY_URL` is set. The daily accent palette, the public page, the archive index
 and the morning push were dropped.
 
-`config/server.env`:
+Every setting is in btd on the web, Settings › Morning brief: the schedule,
+the Claude token, model and binary, the reader description, weather location,
+FreshRSS, Spotify and ntfy. Secrets are write only. A value saved there wins;
+the environment variables below remain a fallback and show as "from
+server.env":
 
 ```sh
 BRIEF_ENABLED=1                     # off unless set; demo mode never runs it

@@ -96,3 +96,10 @@ describe('Google Calendar', () => {
     expect((await unconfigured(new Request('http://127.0.0.1/api/v1/google/connect', { method: 'POST', headers: { Authorization: 'Bearer sk-demo-all' }, body: '{}' }))).status).toBe(409);
   });
 });
+
+test('the privacy page is public', async () => {
+  const response = await application(store)(new Request('http://127.0.0.1/privacy'));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Content-Type')).toContain('text/html');
+  expect(await response.text()).toContain('Limited Use');
+});

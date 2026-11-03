@@ -31,6 +31,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/version', tag: 'Server', summary: 'Server version, build number and Git revision', scope: null },
   { method: 'GET', path: '/healthz', tag: 'Server', summary: 'Health check with protocol and build', scope: null },
   { method: 'GET', path: '/api/openapi.json', tag: 'Server', summary: 'This OpenAPI document', scope: null },
+  { method: 'GET', path: '/privacy', tag: 'Server', summary: 'The public privacy page, linked from the Google consent screen', scope: null, response: 'text/html' },
   { method: 'GET', path: '/api/brief/health', tag: 'Morning brief', summary: 'Brief component status for a status tracker; always 200, `status` carries the signal', scope: null },
   { method: 'GET', path: '/api/google/callback', tag: 'Calendar', summary: 'Google OAuth redirect; shows a page to close', scope: null, response: 'text/html' },
   { method: 'GET', path: '/api/auth/status', tag: 'Auth', summary: 'Whether registration is open and where password sign-in works', scope: null },
@@ -56,6 +57,10 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/settings/ai-key', tag: 'Settings', summary: 'Whether an AI key is set and for which provider; the key itself is never returned', scope: 'settings:read' },
   { method: 'POST', path: '/api/v1/settings/ai-key', tag: 'Settings', summary: 'Set the Anthropic or OpenRouter key for daily AI reports (Claude Haiku 5.5 either way)', scope: 'settings:write',
     body: obj({ provider: { enum: ['anthropic', 'openrouter'], description: 'Optional; read from the key prefix when left out' }, apiKey: str('sk-ant-… or sk-or-…') }, ['apiKey']) },
+  { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar or morning brief settings: values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
+    query: [{ name: 'group', description: 'google or brief', required: true }] },
+  { method: 'POST', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Change Google Calendar or morning brief settings; null clears a saved value back to the server environment', scope: 'settings:write',
+    body: obj({ group: { enum: ['google', 'brief'] }, values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number', 'null'] } } }, ['group', 'values']) },
   { method: 'POST', path: '/api/v1/settings/ai-key/clear', tag: 'Settings', summary: 'Remove the stored AI key', scope: 'settings:write' },
   // Tasks
   { method: 'GET', path: '/api/v1/btd/tasks', tag: 'Tasks', summary: 'Bootstrap: every task, paged by id', scope: 'tasks:read',

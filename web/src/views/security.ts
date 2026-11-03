@@ -9,6 +9,7 @@
 import type { AccessToken, AiKeyStatus, AiProvider, BackfillJob } from '../api';
 import { keyOf } from '../tasks';
 import { el, mount, panel } from '../dom';
+import { settingGroup, settingRow } from './serversettings';
 import type { Store } from '../store';
 
 const EXPIRY: { label: string; value: 30 | 90 | 365 | null }[] = [
@@ -23,7 +24,7 @@ export function securityView(store: Store): HTMLElement {
   return root;
 }
 
-function tokensPanel(store: Store): HTMLElement {
+export function tokensPanel(store: Store): HTMLElement {
   const list = el('div', { class: 'btd-panel-body' }, [el('div', { class: 'btd-muted has-padding', text: 'Loading tokens…' })]);
   const created = el('div', { class: 'btd-token-created', hidden: true });
   const { root, header } = panel('Access tokens');
@@ -45,7 +46,7 @@ function tokensPanel(store: Store): HTMLElement {
       try { await store.api.revokeToken(token.id); if (token.current) await store.signOut(); else await load(); }
       catch (error) { revoke.disabled = false; alert(message(error)); }
     });
-    const all = token.scopes.length >= 9;
+    const all = token.scopes.length >= 12;
     return el('div', { class: 'btd-token-row' }, [
       el('div', { class: 'btd-token-main' }, [
         el('div', {}, [el('strong', { text: token.name }), token.current ? el('span', { class: 'btd-token-badge', text: 'This browser' }) : null,
@@ -119,9 +120,9 @@ function tokensPanel(store: Store): HTMLElement {
   return root;
 }
 
-function aiPanel(store: Store): HTMLElement {
-  const { root } = panel('AI day reports');
-  const status = el('p', { class: 'btd-muted', text: 'Checking…' });
+export function aiPanel(store: Store): HTMLElement {
+  const root = el('div', { class: 'btd-settings-stack' });
+  const status = el('span', { text: 'Checking…' });
   const PROVIDERS: Record<AiProvider, { label: string; placeholder: string; site: string }> = {
     anthropic: { label: 'Anthropic', placeholder: 'sk-ant-…', site: 'console.anthropic.com' },
     openrouter: { label: 'OpenRouter', placeholder: 'sk-or-v1-…', site: 'openrouter.ai/keys' },
@@ -137,9 +138,9 @@ function aiPanel(store: Store): HTMLElement {
   choose('anthropic');
   const save = el('button', { class: 'btd-button is-primary', type: 'submit', text: 'Save key' }) as HTMLButtonElement;
   const remove = el('button', { class: 'btd-button', type: 'button', text: 'Remove key', hidden: true }) as HTMLButtonElement;
-  const enabled = el('input', { type: 'checkbox' }) as HTMLInputElement;
+  const enabled = el('input', { type: 'checkbox', role: 'switch', class: 'btd-switch', 'aria-label': 'Write a report every day' }) as HTMLInputElement;
   const cap = el('input', { class: 'btd-input btd-input-short', type: 'number', min: '0', max: '100', step: '0.5' }) as HTMLInputElement;
-  const spend = el('span', { class: 'btd-muted' });
+  const spend = el('span');
   const error = el('p', { class: 'btd-error', style: 'display:none' });
   const fail = (e: unknown) => { error.textContent = message(e); error.style.display = 'block'; };
   const show = (value: AiKeyStatus) => {
@@ -158,7 +159,7 @@ function aiPanel(store: Store): HTMLElement {
   void store.api.aiKey().then(show).catch(fail);
   void loadSettings().catch(fail);
 
-  const form = el('form', { class: 'btd-row', onsubmit: async (event: Event) => {
+  const form = el('form', { class: 'btd-setting-inline', onsubmit: async (event: Event) => {
     event.preventDefault(); error.style.display = 'none';
     if (!key.value.trim()) return;
     save.disabled = true;
@@ -178,7 +179,7 @@ function aiPanel(store: Store): HTMLElement {
   const from = el('input', { class: 'btd-input', type: 'date', value: day(-30), max: day(-1), 'aria-label': 'From' }) as HTMLInputElement;
   const to = el('input', { class: 'btd-input', type: 'date', value: day(-1), max: day(-1), 'aria-label': 'To' }) as HTMLInputElement;
   const start = el('button', { class: 'btd-button', type: 'button', text: 'Write past reports' }) as HTMLButtonElement;
-  const progress = el('p', { class: 'btd-muted' });
+  const progress = el('span');
   let polling: ReturnType<typeof setTimeout> | null = null;
   const describe = (job: BackfillJob | null) => {
     if (!job) { progress.textContent = 'Writes a report for each recorded day in the range that has none yet. About $0.002 a day, within the monthly cap.'; return; }
@@ -206,15 +207,23 @@ function aiPanel(store: Store): HTMLElement {
   });
   void poll();
 
-  root.append(el('div', { class: 'btd-panel-body has-padding btd-settings-stack' }, [
-    el('p', { text: 'Claude Haiku 5.5 writes each finished day\'s report after 4 am, through Anthropic or OpenRouter. Scores and badges stay computed.' }),
-    form, where, status,
-    el('label', { class: 'btd-row' }, [enabled, el('span', { text: 'Write a report every day' })]),
-    el('label', { class: 'btd-row' }, [el('span', { text: 'Monthly cap ($)' }), cap, spend]),
-    el('h3', { class: 'btd-subhead', text: 'Past reports' }),
-    el('div', { class: 'btd-row' }, [el('span', { class: 'btd-muted', text: 'From' }), from, el('span', { class: 'btd-muted', text: 'to' }), to, start]),
-    progress,
+  const help = (...parts: (Node | string)[]) => el('p', { class: 'btd-setting-help' }, parts);
+  key.classList.add('btd-setting-input');
+  cap.classList.add('btd-setting-input', 'is-short');
+  const keyRow = settingRow('API key', null, form, { wide: true });
+  keyRow.querySelector('.btd-setting-text')?.append(help(status, ' ', where));
+  const capRow = settingRow('Monthly cap', null, el('div', { class: 'btd-setting-inline' }, [el('span', { class: 'btd-muted', text: '$' }), cap]));
+  capRow.querySelector('.btd-setting-text')?.append(help(spend));
+  const pastRow = settingRow('Write past reports', null, el('div', { class: 'btd-setting-inline' }, [from, el('span', { class: 'btd-muted', text: 'to' }), to, start]), { wide: true });
+  pastRow.querySelector('.btd-setting-text')?.append(help(progress));
+  root.append(
+    settingGroup('Provider', [keyRow]),
+    settingGroup('Daily reports', [
+      settingRow('Write a report every day', 'Claude Haiku 5.5 writes each finished day\'s report after 4 am. Scores and badges stay computed.', enabled),
+      capRow,
+    ]),
+    settingGroup('Past days', [pastRow]),
     error,
-  ]));
+  );
   return root;
 }

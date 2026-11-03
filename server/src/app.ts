@@ -11,11 +11,13 @@ import { Briefs } from './brief/brief';
 import { briefConfig } from './brief/sources';
 import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
+import { ServerConfig } from './serverConfig';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig } = {}) {
+  const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
   const build = options.build ?? DEVELOPMENT_BUILD;
@@ -58,6 +60,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, url.origin));
       if (path === '/api/brief/health' && request.method === 'GET') {
         return Response.json(await briefs.health(), { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+      }
+      if (path === '/privacy' && request.method === 'GET') {
+        return new Response(Bun.file(new URL('./pages/privacy.html', import.meta.url)), { headers: { 'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
       }
       if (path === '/api/google/callback' && request.method === 'GET') return await google.callback(url);
       if (path === '/api/auth/status' && request.method === 'GET') return json({ registrationOpen: store.accountCount() === 0, passwordSignIn: 'web' });
@@ -119,6 +125,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/settings/ai-key' && request.method === 'GET') return json(aiKeys.status(owner));
       if (path === '/api/v1/settings/ai-key' && request.method === 'POST') return json(aiKeys.set(owner, await body(request)));
+      if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
+      if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
       if (path === '/api/v1/settings/ai-key/clear' && request.method === 'POST') return json(aiKeys.clear(owner));
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));

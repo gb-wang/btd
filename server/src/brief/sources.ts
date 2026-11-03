@@ -4,6 +4,11 @@
  * null or an empty list and the brief still builds.
  */
 export type BriefConfig = {
+  /** Briefs are written only when the owner turns them on. */
+  enabled: boolean
+  claudeBin: string
+  /** The subscription token for claude -p; null uses the CLI's own login. */
+  claudeToken: string | null
   timeZone: string
   /** Weather is skipped without a location. */
   lat: string | null
@@ -20,6 +25,9 @@ export type BriefConfig = {
 export function briefConfig(env: Record<string, string | undefined> = process.env): BriefConfig {
   const hour = Number(env.BRIEF_BUILD_HOUR ?? 8);
   return {
+    enabled: env.BRIEF_ENABLED === '1' || env.BRIEF_ENABLED === 'true',
+    claudeBin: env.BRIEF_CLAUDE_BIN || 'claude',
+    claudeToken: env.CLAUDE_CODE_OAUTH_TOKEN || null,
     timeZone: env.BRIEF_TZ || 'America/New_York',
     lat: env.BRIEF_LAT || null, lon: env.BRIEF_LON || null,
     buildHour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : 8,
