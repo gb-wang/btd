@@ -18,7 +18,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     categoryGroup("YOU", [.account])
                     categoryGroup("APP", [.general, .focus])
-                    categoryGroup("SYSTEM", [.screenTime, .sync])
+                    categoryGroup("SYSTEM", [.screenTime, .calendar, .sync])
                     categoryGroup("DATA", [.security, .about])
                 }.padding(16)
             }.frame(width: 208)
@@ -36,6 +36,7 @@ struct SettingsView: View {
                     case .screenTime:
                         if let screen = model.screenTime { screenTime(screen) }
                         else { Text("Sign in to configure recording for this Mac.") }
+                    case .calendar: CalendarSettingsPanel(model: model)
                     case .sync:
                         if let sync = model.sync { syncPanel(sync) }
                         else { FloatingPanel(title: "Sync is disconnected") { GlassNote("Sign in from Account to connect. Local data stays on this Mac.").padding(16) } }
@@ -53,6 +54,7 @@ struct SettingsView: View {
             do { tokens = try await api.tokens() } catch { model.error = error.localizedDescription }
         }
         .onAppear {
+            if model.settingsOpensCalendar { category = .calendar; model.settingsOpensCalendar = false }
             model.screenTime?.refreshPermissions()
             server = model.session?.server.absoluteString ?? model.launchServer ?? ""
             shortcut = model.shortcut; launchAtLogin = model.native.launchAtLogin
@@ -303,12 +305,12 @@ struct SettingsView: View {
 }
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", general = "General", focus = "Project timer", screenTime = "Screen time", sync = "Sync", security = "Security & API", about = "About"
+    case account = "Account", general = "General", focus = "Project timer", screenTime = "Screen time", calendar = "Calendar", sync = "Sync", security = "Security & API", about = "About"
     var id: String { String(describing: self) }
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"; case .general: "gearshape"; case .focus: "timer"
-        case .screenTime: "chart.bar.xaxis"; case .sync: "arrow.triangle.2.circlepath"; case .security: "key"; case .about: "info.circle"
+        case .screenTime: "chart.bar.xaxis"; case .calendar: "calendar"; case .sync: "arrow.triangle.2.circlepath"; case .security: "key"; case .about: "info.circle"
         }
     }
     var detail: String {
@@ -317,6 +319,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "Capture shortcuts and how btd starts."
         case .focus: "Track intentional work against your tasks."
         case .screenTime: "Recording and privacy on this Mac."
+        case .calendar: "Google Calendar events and the morning brief."
         case .sync: "Background sync and changes waiting to upload."
         case .security: "Manage access tokens for your devices."
         case .about: "Version, local storage and credits."

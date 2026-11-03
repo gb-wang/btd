@@ -224,6 +224,7 @@ A dim blue-plum ground under neutral glass, with the same small, strictly separa
 - **Urgency, warm, automatic** (urgency-soon, urgency-today, urgency-overdue): open rings, due dates, the Overdue figure, the 6px dot on a tag chip showing its most pressing task, and the List group headings. Never on done tasks.
 - **Importance, cool, chosen** (importance-1, -2, -3): only as three rising bars.
 - **Tag roster** (tag-1 to tag-7): a 3px capsule ribbon beside a tag name, and the tint of that tag's clear-glass chip (26%, 35% in the header filter chip).
+- **Calendar colours** (from Google): a 6–8px dot before an event title, and the 24% fill with a 55% edge of a Week event block. Titles stay in ink; calendar colour never tints text or a whole cell.
 - **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure, -utilities): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else. Utilities uses a muted blue-gray, distinct from Other's warm neutral; it is a neutral activity category, not focus or distraction. Existing category colors keep their meaning.
 
 ### Neutral
@@ -349,6 +350,9 @@ confirmed time and explain end correction rather than silently continuing.
 Session editing preserves pauses as separate work intervals and distinguishes
 intentional task time from screen activity. See [project-timer](PROJECT-TIMER.md)
 for the authoritative behavior.
+
+### Calendar
+Month cells are 122px washes (8px corners): the date (today on an indigo disc), the brief's weather glyph and high in silver (forecasts at 70%), up to four 15px rows (event dot, title, start time when the cell is at least 132px wide; stage ring and title for tasks; finished tasks quiet and struck through), "+N more", and for past days a footer over a 5% hairline with screen time and the score dot. Week is a 44px-per-hour grid with a 3px category strip on each day's left edge and an indigo now line. The 340px inspector switches Day and Brief with the shared switch bar; sections are 16px inset with 12/590 titles and hairlines between them. The brief keeps btd's own tokens: the daily accent palette was dropped.
 
 ## Do's and Don'ts
 

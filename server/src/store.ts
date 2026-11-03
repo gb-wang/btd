@@ -7,7 +7,7 @@ import { createInput, updateInput, taskInput, linkInput, eventSchema, historySch
 import { z } from 'zod';
 import { TaskTimerDatabase } from './timer';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','files:read','files:write','analytics:read','settings:read','settings:write','screentime:read','screentime:write'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','files:read','files:write','analytics:read','settings:read','settings:write','screentime:read','screentime:write','calendar:read','brief:read','brief:write'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'List, read and follow tasks, their history and the project timer.',
@@ -19,6 +19,9 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'settings:write': 'Change settings, create and revoke access tokens, and set the AI key.',
   'screentime:read': 'Read Mac screen time, day reports, devices and app icons.',
   'screentime:write': 'Upload screen time days and app icons, and rewrite day reports.',
+  'calendar:read': 'Read Google Calendar events and the per-day calendar; each day includes only what the token\'s other scopes allow.',
+  'brief:read': 'Read morning briefs and their weather by day.',
+  'brief:write': 'Save a morning brief for a day, or build today\'s now.',
 };
 /** Tokens that never expire are stored with this date. */
 const NEVER = '9999-12-31T00:00:00.000Z';
@@ -58,8 +61,25 @@ export class TaskDatabase {
     if (!columns.some((c) => c.name === 'operation')) this.db.exec('ALTER TABLE files ADD COLUMN operation TEXT');
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS files_operation ON files(account,operation)');
     this.db.query('INSERT OR IGNORE INTO meta VALUES (?,?)').run('epoch', crypto.randomUUID());
+    this.grantCalendarScopes();
     this.epoch = (this.db.query('SELECT value FROM meta WHERE key=?').get('epoch') as { value: string }).value;
     this.timer = new TaskTimerDatabase(this);
+  }
+  /**
+   * Calendar and brief routes first shipped under tasks:read and settings:write. Tokens
+   * made before their own scopes existed keep exactly that access, once.
+   */
+  private grantCalendarScopes() {
+    if (this.db.query('SELECT 1 FROM meta WHERE key=?').get('scopes-calendar')) return;
+    this.db.transaction(() => {
+      for (const row of this.db.query("SELECT hash,scopes FROM sessions WHERE scopes!='all'").all() as { hash: string; scopes: string }[]) {
+        const scopes = new Set(JSON.parse(row.scopes) as string[]);
+        if (scopes.has('tasks:read')) { scopes.add('calendar:read'); scopes.add('brief:read'); }
+        if (scopes.has('settings:write')) scopes.add('brief:write');
+        this.db.query('UPDATE sessions SET scopes=? WHERE hash=?').run(JSON.stringify([...scopes]), row.hash);
+      }
+      this.db.query('INSERT INTO meta VALUES (?,?)').run('scopes-calendar', '1');
+    })();
   }
   close() { this.db.close(); }
   async addAccount(name: string, password: string): Promise<number> {

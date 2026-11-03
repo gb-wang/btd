@@ -56,7 +56,7 @@ graph.
 | --- | --- |
 | **Dashboard** | Figures (overdue, due today, doing, done this week, Mac screen time), the capture box, the ranked task feed (Feed · Doing · All · Done), the project timer and today's screen time. |
 | **Tasks** | The all-data view. One switcher: **List** (Overdue / Today / Upcoming / No date), **Matrix** (Eisenhower 2×2), **Board** (Backlog · To do · Doing · Done), **Calendar**, **Archive** (Done · Deleted, searchable). Tag chips act as projects; a recorded-date filter shows what was written when (the old Stream). |
-| **Calendar** | Month grid with each day's tasks, the selected day beside it. Google Calendar events join later, read-only. |
+| **Calendar** | Month and Week (Mac) over tasks, read-only Google Calendar events, the morning brief's weather and each day's screen time and report score; the selected day beside it with its agenda, screen time and the full brief. See [calendar](CALENDAR.md). |
 | **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
 | **Analytics** | About tasks only: created vs done, completion and on-time rates, time to done, overdue age, by tag and by quadrant, completion heatmap, Words. |
 | **Menu bar (Mac)** | Control Q shows or hides the main window globally. Today's screen time and the timer; btd keeps running there when the window closes, so recording continues. |
@@ -148,7 +148,8 @@ editor restores it without changing the task content, stage or importance. See
   after a lost reply or server failure. Retrying unchanged input replays that
   operation; successful captures and edited input start a new operation. This is
   not a durable browser offline queue.
-- The only AI feature is the daily screen-time report, with its spending cap.
+- The AI features are the daily screen-time report, with its spending cap, and
+  the morning brief, written by `claude -p` on the owner's subscription.
 - Single-tenant. No multi-user provisioning, public signup or marketing site.
 - Derived from Blinko under GPLv3; credit stays with upstream.
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createInput, linkInput, taskInput, updateInput } from './contract';
 import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
+import { curatedSchema } from './brief/brief';
 import { actionInput, deleteInput, editInput, heartbeatInput, splitInput, startInput } from './timer';
 import type { BuildInfo } from '../../shared/lib/buildInfo';
 
@@ -30,6 +31,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/version', tag: 'Server', summary: 'Server version, build number and Git revision', scope: null },
   { method: 'GET', path: '/healthz', tag: 'Server', summary: 'Health check with protocol and build', scope: null },
   { method: 'GET', path: '/api/openapi.json', tag: 'Server', summary: 'This OpenAPI document', scope: null },
+  { method: 'GET', path: '/api/brief/health', tag: 'Morning brief', summary: 'Brief component status for a status tracker; always 200, `status` carries the signal', scope: null },
+  { method: 'GET', path: '/api/google/callback', tag: 'Calendar', summary: 'Google OAuth redirect; shows a page to close', scope: null, response: 'text/html' },
   { method: 'GET', path: '/api/auth/status', tag: 'Auth', summary: 'Whether registration is open and where password sign-in works', scope: null },
   { method: 'POST', path: '/api/auth/register', tag: 'Auth', summary: 'Register the owner (only while the server has no account; web only)', scope: null,
     body: obj({ name: str('Account name'), password: str('At least 10 characters') }, ['name', 'password']), response: 'A 30 day web session token' },
@@ -118,6 +121,22 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/screen-time/icons', tag: 'Screen time', summary: 'Upload app icons as base64 PNG by bundle id', scope: 'screentime:write', body: { type: 'object', additionalProperties: { type: 'string' } } },
   { method: 'POST', path: '/api/v1/screen-time/icons/get', tag: 'Screen time', summary: 'App icons as base64 PNG', scope: 'screentime:read',
     body: obj({ bundleIds: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, ['bundleIds']) },
+  // Morning brief
+  { method: 'GET', path: '/api/v1/brief', tag: 'Morning brief', summary: 'One day\'s brief (null when none) with build status', scope: 'brief:read', query: [day()] },
+  { method: 'POST', path: '/api/v1/brief', tag: 'Morning brief', summary: 'Save a brief for a day, replacing that day\'s brief', scope: 'brief:write', body: schema(curatedSchema.extend({ date: z.string() })),
+    response: 'The stored brief' },
+  { method: 'GET', path: '/api/v1/brief/days', tag: 'Morning brief', summary: 'Weather and mood line per day; the two days after the newest brief are forecasts', scope: 'brief:read', query: [day('from'), day('to')] },
+  { method: 'POST', path: '/api/v1/brief/build', tag: 'Morning brief', summary: 'Build today\'s brief now, in the background', scope: 'brief:write' },
+  // Calendar
+  { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, weather, mood, screen time and score (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
+    query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the brief time zone', example: 'America/New_York' }] },
+  { method: 'GET', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Google Calendar events from enabled calendars, overlapping a range of local days', scope: 'calendar:read', query: [day('from'), day('to')] },
+  { method: 'GET', path: '/api/v1/google/status', tag: 'Calendar', summary: 'Whether Google Calendar is set up and connected, and its calendars', scope: 'settings:read' },
+  { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser', scope: 'settings:write' },
+  { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar', scope: 'settings:write',
+    body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' } }, ['id', 'enabled']) },
+  { method: 'POST', path: '/api/v1/google/sync', tag: 'Calendar', summary: 'Refresh calendars and events now', scope: 'settings:write' },
+  { method: 'POST', path: '/api/v1/google/disconnect', tag: 'Calendar', summary: 'Revoke Google access and remove cached events', scope: 'settings:write' },
 ];
 
 export function openApiDocument(build: BuildInfo, server = '/') {

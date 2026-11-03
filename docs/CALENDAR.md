@@ -1,0 +1,141 @@
+# Calendar
+
+The Calendar page puts four things on one grid: tasks, Google Calendar events,
+the morning brief and each day's screen time. The Mac has Month and Week; the
+iPhone has a compact month with the selected day below it.
+
+## What a day shows
+
+- **Month cell:** the date, the brief's weather glyph and high, then rows:
+  events (calendar colour dot, title, start time when the cell is wide enough),
+  open tasks due that day (stage ring), and tasks finished that day (quiet,
+  struck through). Overflow becomes "+N more". Past days and today end with a
+  footer: recorded screen time and the day report score (green 70+, yellow 45+,
+  orange below).
+- **Week:** an hour grid with timed events as blocks (overlaps share the
+  column), an all-day row for all-day events and tasks due, and a 3px strip on
+  each day's left edge coloured by screen-time category, hour by hour, so the
+  planned and the recorded day sit side by side. A line marks now.
+- **Inspector › Day:** weather and the brief's mood line, Schedule (events open
+  in Google Calendar), Tasks with an add field that sets `due:` to the day, and
+  Screen time (total, category bar, top three categories, the report headline
+  and a link to the full day report).
+- **Inspector › Brief:** the whole morning brief for that day.
+
+Weather for the two days after the newest brief comes from its forecast and is
+drawn quieter.
+
+## Google Calendar (read only)
+
+The server holds the OAuth client and the owner's refresh token, so the Mac
+and the iPhone show the same events and no client stores Google credentials.
+
+1. In Google Cloud Console create a project, enable the **Google Calendar API**,
+   configure the OAuth consent screen (External, the owner as a test user is
+   enough for one person) and add the scope
+   `https://www.googleapis.com/auth/calendar.readonly`.
+2. Create an **OAuth client ID** of type **Web application** with the
+   authorized redirect URI `https://btd.gbwang.me/api/google/callback`
+   (locally `http://127.0.0.1:3000/api/google/callback`).
+3. Add to `config/server.env` and restart the server:
+
+   ```sh
+   GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=…
+   # Optional; the redirect URI is built from it. Production defaults to https://btd.gbwang.me.
+   BTD_PUBLIC_URL=https://btd.gbwang.me
+   ```
+
+4. On the Mac open Settings › Calendar › Connect Google Calendar, approve in the
+   browser, and close the tab. Switch calendars on or off in the same place.
+
+The server keeps one month back and three months ahead of events from the
+enabled calendars and refreshes that window every 15 minutes, or when a client
+opens the calendar and its copy is older. Recurring events are expanded by
+Google. Disconnect revokes the grant and deletes the cached events. A revoked
+grant shows "Connect again" in Settings. Demo mode never contacts Google.
+
+## Morning brief
+
+The former daily service (`~/services/daily`, daily.gbwang.me) now runs inside
+the btd server. From the build hour each day the server gathers weather (NWS),
+Hacker News, GitHub trending, FreshRSS unread items and a Spotify track, hands
+the bundle to `claude -p` with WebSearch and WebFetch to research news and
+indie products and write the prose, validates the result against
+`server/src/brief/schema.json`, and stores one brief per local day. A failed
+build is retried twice, 30 minutes apart, and sends an ntfy alert when
+`NTFY_URL` is set. The daily accent palette, the public page, the archive index
+and the morning push were dropped.
+
+`config/server.env`:
+
+```sh
+BRIEF_ENABLED=1                     # off unless set; demo mode never runs it
+CLAUDE_CODE_OAUTH_TOKEN=…           # the subscription token from `claude setup-token`
+BRIEF_CLAUDE_BIN=/home/ubuntu/.local/bin/claude
+BRIEF_MODEL=sonnet
+BRIEF_TZ=America/New_York
+BRIEF_BUILD_HOUR=8
+BRIEF_LAT=…                         # weather is skipped without a location
+BRIEF_LON=…
+NWS_USER_AGENT=(btd, owner@example.com)
+BRIEF_READER=One or two sentences about who reads the brief and what they care about.
+FRESHRSS_URL= FRESHRSS_USER= FRESHRSS_API_PASS=      # optional
+SPOTIFY_CLIENT_ID= SPOTIFY_CLIENT_SECRET=            # optional
+NTFY_URL= NTFY_TOKEN=                                # optional, failure alerts only
+```
+
+The curator removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
+`OPENROUTER_API_KEY` from its environment so `claude -p` bills the
+subscription, never the API key used for day reports.
+
+`GET /api/brief/health` is public and keeps the daily service's contract for a
+status tracker: always HTTP 200, a rolled-up `status` of `ok`, `degraded` or
+`down`, and per-component status (nws, hackernews, github, freshrss, spotify,
+ntfy, claude_cli, today, disk). Probes run at most every five minutes.
+
+### Importing the old archive
+
+Each archived page embeds its brief as JSON. On the server, with btd stopped or
+running (SQLite WAL), import once:
+
+```sh
+bun scripts/brief-import.ts --database /home/ubuntu/services/btd/data/server.sqlite /home/ubuntu/services/daily/www/archive
+```
+
+Days already in btd are skipped unless `--replace` is given.
+
+### Retiring the daily service
+
+After the first successful btd build: stop and disable `daily-brief.timer` and
+`daily-health.timer`, remove the `daily.gbwang.me` nginx site and DNS record,
+and point any status tracker at `https://btd.gbwang.me/api/brief/health`. Keep
+`~/services/daily` until the import has been checked.
+
+## API
+
+All under `/api/v1`, with a bearer token from Settings › Security & API. The
+calendar and brief have their own scopes; tokens created before they existed
+were given `calendar:read` and `brief:read` where they held `tasks:read`, and
+`brief:write` where they held `settings:write`, so nothing lost access.
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, done} (tasks:read), `events` (calendar:read), `weather` and `mood` (brief:read), `screenTime` and `score` (screentime:read). `included` lists them. |
+| `GET calendar/events?from&to` | calendar:read | Events from enabled calendars overlapping those days (UTC instants) |
+| `GET brief?date` | brief:read | One brief, or null, with build status |
+| `GET brief/days?from&to` | brief:read | Weather and mood line per day, forecasts marked |
+| `POST brief` | brief:write | Save a brief for `date`, replacing that day's (same fields as the schema) |
+| `POST brief/build` | brief:write | Build today's brief now, in the background |
+| `GET google/status` | settings:read | Connected, account, calendars; never the token |
+| `POST google/connect` | settings:write | A consent URL to open in a browser |
+| `POST google/calendars` | settings:write | `{id, enabled}` |
+| `POST google/sync` · `POST google/disconnect` | settings:write | |
+
+```sh
+curl -H "Authorization: Bearer $BTD_TOKEN" \
+  "https://btd.gbwang.me/api/v1/calendar/days?from=2026-11-02&to=2026-11-08&timeZone=America/New_York"
+```
+
+The full contract, with every field, is in the web client's API docs
+(`/api/openapi.json`).

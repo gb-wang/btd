@@ -33,3 +33,12 @@ Sibling source paths are for study only and require adaptation before porting.
 
 These ports retain GPLv3 licensing and Blinko upstream credit. No runtime activity,
 credentials, databases, backups or personal data were copied from bkemo.
+
+## Morning brief port on November 3, 2026
+
+The owner's daily service (`~/services/daily` on the btd host) was ported into
+`server/src/brief/`: fetch-sources.sh became `sources.ts`, build-brief.sh and
+healthcheck.sh became `brief.ts`, and its curation prompt and output schema were
+kept with the reader description moved to `BRIEF_READER` and the accent palette
+removed. `scripts/brief-import.ts` reads its archive pages. No `.env`, tokens,
+archived briefs or logs were copied into the repository; tests use synthetic briefs.

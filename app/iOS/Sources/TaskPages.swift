@@ -116,19 +116,3 @@ struct MobileTasks: View {
         }.searchable(text: $search, prompt: "Search tasks").refreshable { await client.syncNow() }
     }
 }
-
-struct MobileCalendar: View {
-    @Bindable var client: TaskClient
-    let open: (BtdTask) -> Void
-    @State private var date = Date.now
-    var body: some View {
-        List {
-            Section { DatePicker("Date", selection: $date, displayedComponents: .date).datePickerStyle(.graphical) }
-            Section(date.formatted(date: .abbreviated, time: .omitted)) {
-                let tasks = client.tasks.filter { $0.isActive && $0.due == DayKey.string(for: date) }
-                if tasks.isEmpty { Text("No tasks due").foregroundStyle(.secondary) }
-                ForEach(tasks) { MobileTaskRow(client: client, task: $0, open: open) }
-            }
-        }
-    }
-}

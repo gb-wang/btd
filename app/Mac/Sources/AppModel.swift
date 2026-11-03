@@ -37,10 +37,13 @@ enum Page: String, CaseIterable, Identifiable {
     var sync: SyncEngine?
     var screenTime: ScreenTimeModel?
     var words: WordsModel?
+    var calendar: CalendarModel?
     var projectTimer: ProjectTimerModel?
     var timerAway: ProjectTimerAwayReview?
     var timerPresented = false
     var settingsPresented = false
+    /// Opens Settings at Calendar the next time it appears.
+    var settingsOpensCalendar = false
     var pendingCount = 0
     var completionCandidate: BtdTask?
     let demo: Bool
@@ -92,6 +95,9 @@ enum Page: String, CaseIterable, Identifiable {
             }
             refresh()
             if demo { screenTime = ScreenTimeModel(directory: FileManager.default.temporaryDirectory, api: nil, demo: true) }
+            #if DEBUG
+            if demo { calendar = CalendarPreview.model() }
+            #endif
             #if DEBUG
             if let requested = DevelopmentChecks.page { page = requested }
             #endif
@@ -173,7 +179,7 @@ enum Page: String, CaseIterable, Identifiable {
         if let session, launch.matches(session) { return }
         // A different server means a different account and a different local
         // store. Show an empty, signed out app and keep the saved session.
-        session = nil; accountName = nil; api = nil; store = nil; sync?.stop(); syncTask?.cancel(); sync = nil
+        session = nil; accountName = nil; api = nil; store = nil; sync?.stop(); syncTask?.cancel(); sync = nil; calendar = nil
         pendingCount = 0
         tasks = []; taskEvents = []; taskOpenedAt = [:]; selected = nil
         notice = "Using \(ServerAddress.canonical(server)). Sign in to connect."
@@ -218,7 +224,7 @@ enum Page: String, CaseIterable, Identifiable {
         do {
             if let session { try TokenKeychain.remove(for: session) }
             projectTimer?.suspend(); projectTimer = nil; timerAway = nil; timerPresented = false
-            screenTime?.stop(); screenTime = nil; words = nil
+            screenTime?.stop(); screenTime = nil; words = nil; calendar = nil
             sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil; accountName = nil; api = nil
             preferences.removeObject(forKey: "session")
             tasks = []; taskOpenedAt = [:]; selected = nil; pendingCount = 0
@@ -245,6 +251,7 @@ enum Page: String, CaseIterable, Identifiable {
             }
         }
         sync = engine; engine.start()
+        calendar = CalendarModel(api: api, directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("calendar"))
         projectTimer?.suspend()
         let timer = ProjectTimerModel(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"), api: api)
         timer.onTasksChanged = { [weak self, weak engine] in

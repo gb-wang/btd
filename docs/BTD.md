@@ -214,7 +214,12 @@ Active native paths are app/BtdKit/, app/Mac/ and app/iOS/. The earlier apple/ d
 
 - [ ] Retire old clients after owner acceptance and a recovery checkpoint.
 - [ ] Remove legacy compatibility and complete infrastructure rename.
-- [ ] Add Google Calendar events and task links after external account setup.
+- [x] Google Calendar events (read only, server OAuth) in Month, Week and the day
+  inspector on Mac, and the compact month on iPhone. Synthetic tests only; the
+  owner's Google OAuth client and production connection are not set up yet.
+- [x] Morning brief ported from the daily service into the server, with archive
+  import and the health endpoint. Not deployed; the daily service still runs.
+- [ ] Task links to calendar events.
 
 ## Validation
 

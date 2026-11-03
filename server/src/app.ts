@@ -7,11 +7,17 @@ import { ScreenReports, type ReportWriter } from './screenReport';
 import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
 import { AiKeys } from './aiKey';
 import { openApiDocument } from './openapi';
+import { Briefs } from './brief/brief';
+import { briefConfig } from './brief/sources';
+import { GoogleCalendar } from './google';
+import { calendarDays } from './calendarDays';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar } = {}) {
+  const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
+  const google = options.google ?? new GoogleCalendar(store, null);
   const build = options.build ?? DEVELOPMENT_BUILD;
   const aiKeys = options.aiKeys ?? new AiKeys(store, null);
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer !== undefined ? options.writer : (account) => aiKeys.writer(account));
@@ -50,6 +56,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json({ ok: true, protocol: 1, epoch: store.epoch, build });
       }
       if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, url.origin));
+      if (path === '/api/brief/health' && request.method === 'GET') {
+        return Response.json(await briefs.health(), { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+      }
+      if (path === '/api/google/callback' && request.method === 'GET') return await google.callback(url);
       if (path === '/api/auth/status' && request.method === 'GET') return json({ registrationOpen: store.accountCount() === 0, passwordSignIn: 'web' });
       // Passwords are for the browser only: apps and scripts sign in with an access token created on the web.
       const fromWeb = (request.headers.get('x-btd-platform') ?? '').toLowerCase() === 'web';
@@ -84,6 +94,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/btd/files')) scope = request.method === 'GET' ? 'files:read' : 'files:write';
       else if (path.startsWith('/api/v1/btd/') || path === '/api/v1/note/events') scope = request.method === 'GET' || path.endsWith('/changes') ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/analytics/')) scope = request.method === 'GET' ? 'analytics:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
+      else if (path.startsWith('/api/v1/calendar/')) scope = 'calendar:read';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
       if (scope && !account.scopes.includes(scope)) throw new HttpError(403,'This token lacks ' + scope);
@@ -197,6 +210,30 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const input = z.object({ bundleIds: z.array(z.string()).max(100) }).parse(await body(request));
         return json(Object.fromEntries(input.bundleIds.flatMap((id) => { const bytes = screen.icon(owner,id); return bytes ? [[id,Buffer.from(bytes).toString('base64')]] : []; })));
       }
+      if (path === '/api/v1/brief' && request.method === 'GET') {
+        const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
+        return json({ brief: briefs.get(date), ...briefs.status() });
+      }
+      if (path === '/api/v1/brief' && request.method === 'POST') return json({ brief: briefs.put(await body(request)) });
+      if (path === '/api/v1/brief/days' && request.method === 'GET') {
+        const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+        return json({ days: briefs.days(day.parse(url.searchParams.get('from') ?? ''), day.parse(url.searchParams.get('to') ?? '')) });
+      }
+      if (path === '/api/v1/brief/build' && request.method === 'POST') {
+        if (!briefs.enabled) throw new HttpError(409, 'Morning briefs are off on this server');
+        void briefs.build();
+        return json(briefs.status());
+      }
+      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, briefs, screen }, owner, account.scopes, url.searchParams));
+      if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
+      if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
+      if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
+      if (path === '/api/v1/google/calendars' && request.method === 'POST') return json(google.setCalendar(owner, await body(request)));
+      if (path === '/api/v1/google/sync' && request.method === 'POST') {
+        await google.sync(owner, true).catch(() => {});
+        return json(google.status(owner));
+      }
+      if (path === '/api/v1/google/disconnect' && request.method === 'POST') return json(await google.disconnect(owner));
       throw new HttpError(404, 'Route not found');
     } catch (error) {
       if (error instanceof z.ZodError) return json({ error: 'Invalid request', issues: error.issues.map((i) => ({ path: i.path, message: i.message })) }, 400);

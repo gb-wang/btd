@@ -318,6 +318,8 @@ nonisolated public final class BtdAPIClient: BtdTransport, Sendable {
         }
         return request
     }
+    @concurrent func get<T: Decodable & Sendable>(_ path: String) async throws -> T { try await request(path) }
+    @concurrent func post<T: Decodable & Sendable>(_ path: String, body: [String: JSONValue]) async throws -> T { try await request(path, body: body) }
     @concurrent private func request<T: Decodable & Sendable>(_ path: String, body: [String: JSONValue]? = nil) async throws -> T {
         let (data, response) = try await session.data(for: makeRequest(path, body: body))
         try validate(response)
