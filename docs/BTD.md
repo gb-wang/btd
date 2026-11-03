@@ -41,6 +41,33 @@ Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 Authoritative behavior: [project-timer](PROJECT-TIMER.md). Current receipts and
 scope are in [implementation evidence](IMPLEMENTATION.md).
 
+## Projects and attribution (planned, November 3)
+
+Design: [projects](PROJECTS.md). Layout chosen from the synthetic Mac demo:
+two-lane timeline and tabbed lists, with rules in Settings › Screen time.
+
+- [x] Synthetic Mac demo of attribution, the two-lane timeline, tabbed lists, Activity
+  details, drag-to-assign and the Settings rules preview (debug preview build only).
+- [ ] Promoted tags as projects: color, archive, primary project per task.
+- [ ] Server rules with date ranges, attribution precedence and union totals;
+  shared TypeScript matching with a Swift fixture port.
+- [ ] Recorder signals: page paths, Obsidian note, open documents, git repo;
+  15 minute idle default; idle-kept time while a timer runs or a rule allows it.
+- [x] Timer revision (server and Mac): a lapsed lease or restart pauses as away at the last
+  heartbeat; 8 hour pause limit; one session per task per local day; lock pauses
+  and wake/unlock resumes within 30 minutes; 15 minute idle default; timeline
+  session editor. Synthetic server tests (27 timer) and BtdKit controller tests
+  (43 timer) pass and the preview builds.
+- [ ] Deploy the server before installing these clients: an older server rejects the
+  new `timeZone` start field and the `away` pause reason as unknown keys.
+- [ ] Timer acceptance on a real Mac: actual sleep, lid, lock and network return,
+  and dragging in the session editor (the synthetic check could not focus the sheet).
+- [x] iOS: backgrounding pauses as away and returning resumes within 30 minutes; the form
+  editor blocks overlaps with other sessions; timer copy describes pausing.
+- [ ] iOS Lock Screen Live Activity, and acceptance on a physical iPhone.
+- [ ] Mac Screen time, Activity details and Settings wired to real data; web
+  Settings rules; Tasks chips, Analytics and AI report by project; rule suggestions.
+
 ## T0: shared contract
 
 - [x] Task schema, stages, lifecycle helpers, arrows, cycle rules, classifier and fixtures.

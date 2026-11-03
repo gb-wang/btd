@@ -29,6 +29,9 @@ import Observation
     public let directory: URL
     public var onTasksChanged: (@MainActor () async -> Void)?
     public var hasPendingMutation: Bool { pendingMutation != nil }
+    /// The owner is back from sleep or lock; resume an away pause shortly before this limit.
+    public private(set) var returningFromAway = false
+    public var awayResumeLimit: TimeInterval = 30 * 60
 
     @ObservationIgnored private let transport: (any ProjectTimerTransport)?
     @ObservationIgnored private let now: @MainActor () -> Date
@@ -43,6 +46,7 @@ import Observation
     @ObservationIgnored private var stateVersion = 0
     @ObservationIgnored private var historyVersion = 0
     @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var returnedAt: Date?
 
     private struct Cache: Codable {
         var scope: String?
@@ -172,6 +176,7 @@ import Observation
     public func poll() async {
         let epoch = generation
         await refresh()
+        if returningFromAway { await resumeAfterAway() }
         guard epoch == generation, !suspended, online, !requestInFlight, !busy, pendingMutation == nil,
               let active, active.deviceId == deviceId, ownedSessionId == active.id,
               now().addingTimeInterval(serverOffset).timeIntervalSince(active.lastHeartbeatAt) >= heartbeatSeconds else { return }
@@ -200,7 +205,8 @@ import Observation
             error = "This task is no longer available."; return false
         }
         guard active == nil else { error = "Stop the current timer before starting another project."; return false }
-        return await performAndNotify(.init(action: .start, deviceId: deviceId, taskId: task.id, reopenDone: reopenDone))
+        return await performAndNotify(.init(action: .start, deviceId: deviceId, taskId: task.id, reopenDone: reopenDone,
+                                            timeZone: TimeZone.current.identifier))
     }
 
     @discardableResult public func start(text: String) async -> Bool {
@@ -218,6 +224,37 @@ import Observation
             error = "Only this device can pause its running timer."; return false
         }
         return await perform(.init(action: .pause, deviceId: deviceId, sessionId: active.id))
+    }
+
+    /// Screen lock: pause this device's running session as away. Sleep needs no request,
+    /// since the lapsed lease pauses at the last heartbeat.
+    @discardableResult public func pauseForAway() async -> Bool {
+        returningFromAway = false; returnedAt = nil
+        guard let active, active.status == .running, active.deviceId == deviceId, ownedSessionId == active.id else { return false }
+        return await perform(.init(action: .pause, deviceId: deviceId, sessionId: active.id, reason: "away"))
+    }
+
+    /// Wake or unlock. The next polls (at most a few seconds apart) resume an away pause younger
+    /// than `awayResumeLimit`, retrying for two minutes while the network returns. Older pauses
+    /// wait for the owner.
+    public func returnFromAway() {
+        returningFromAway = true; returnedAt = now()
+    }
+
+    private func resumeAfterAway() async {
+        guard let returnedAt, now().timeIntervalSince(returnedAt) < 120 else { returningFromAway = false; return }
+        // A pause sent just before sleep may be uncertain; its replay is idempotent.
+        if let pendingMutation, pendingMutation.action == .pause, pendingMutation.reason == "away" {
+            guard await retryPendingMutation() else { return }
+        }
+        guard online, !busy, !requestInFlight else { return }
+        guard let active, active.deviceId == deviceId, active.status == .paused, active.pauseReason == .away,
+              let pausedAt = active.pausedAt else { returningFromAway = false; return }
+        returningFromAway = false
+        guard now().addingTimeInterval(serverOffset).timeIntervalSince(pausedAt) <= awayResumeLimit else {
+            recoverySession = active; saveCache(); return // Ask the owner instead.
+        }
+        if await resume() { recoverySession = nil; saveCache() }
     }
     @discardableResult public func resume() async -> Bool {
         guard let active, active.status == .paused, active.deviceId == deviceId else {

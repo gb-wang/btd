@@ -53,17 +53,9 @@ struct ShellView: View {
                     .padding(12).modifier(FloatingGlass(radius: 24)).padding(20)
             }
         }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
-            if let timer = model.projectTimer, timer.active?.deviceId == timer.deviceId { model.timerAway?.begin(session: timer.active) }
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in
-            if let timer = model.projectTimer, timer.active?.deviceId == timer.deviceId { model.timerAway?.begin(session: timer.active) }
-        }
+        .modifier(TimerLifecycle(model: model))
         .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
-        .onChange(of: model.projectTimer?.recoverySession?.id) { _, value in
-            if value != nil { model.timerPresented = true }
-        }
         .onChange(of: model.projectTimer?.taskChangedSession?.id) { _, value in
             if value != nil { model.timerPresented = true }
         }
@@ -182,6 +174,29 @@ struct ShellView: View {
             Button("Close") { commands = false }.keyboardShortcut(.cancelAction)
         }.padding(24).frame(width: 360)
     }
+}
+
+/// Lock and user switching pause the timer as away; sleep needs no request because the lapsed
+/// lease pauses at the last heartbeat. Waking or unlocking resumes a recent away pause.
+private struct TimerLifecycle: ViewModifier {
+    @Bindable var model: AppModel
+    func body(content: Content) -> some View {
+        content
+            .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsLocked"))) { _ in away() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in away() }
+            .onReceive(DistributedNotificationCenter.default().publisher(for: .init("com.apple.screenIsUnlocked"))) { _ in back() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in back() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)) { _ in back() }
+            .onChange(of: model.projectTimer?.recoverySession?.id) { _, value in
+                // An away pause being resumed on return is not something to review.
+                if value != nil, model.projectTimer?.returningFromAway != true { model.timerPresented = true }
+            }
+            .onChange(of: model.projectTimer?.returningFromAway) { _, value in
+                if value == false, model.projectTimer?.recoverySession != nil { model.timerPresented = true }
+            }
+    }
+    private func away() { Task { await model.projectTimer?.pauseForAway() } }
+    private func back() { model.projectTimer?.returnFromAway() }
 }
 
 private struct MainWindowReader: NSViewRepresentable {

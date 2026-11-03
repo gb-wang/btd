@@ -9,6 +9,8 @@ public struct ProjectTimerSegment: Codable, Equatable, Sendable {
 public struct ProjectTimerSession: Codable, Equatable, Sendable, Identifiable {
     public enum Status: String, Codable, Sendable { case running, paused, stopped }
     public enum StopReason: String, Codable, Sendable { case manual, disconnected, taskChanged }
+    /// `away` covers sleep, lock and a lapsed lease; the owner may resume it on return.
+    public enum PauseReason: String, Codable, Sendable { case manual, away }
     public var id: String
     public var taskId: String
     public var taskTitle: String
@@ -18,17 +20,20 @@ public struct ProjectTimerSession: Codable, Equatable, Sendable, Identifiable {
     public var status: Status
     public var lastHeartbeatAt: Date
     public var stopReason: StopReason?
+    public var pauseReason: PauseReason?
     public var segments: [ProjectTimerSegment]
     public var revision: Int
 
     public init(id: String, taskId: String, taskTitle: String, deviceId: String, startedAt: Date,
                 endedAt: Date? = nil, status: Status = .running, lastHeartbeatAt: Date,
-                stopReason: StopReason? = nil, segments: [ProjectTimerSegment], revision: Int) {
+                stopReason: StopReason? = nil, pauseReason: PauseReason? = nil, segments: [ProjectTimerSegment], revision: Int) {
         self.id = id; self.taskId = taskId; self.taskTitle = taskTitle; self.deviceId = deviceId
         self.startedAt = startedAt; self.endedAt = endedAt; self.status = status
-        self.lastHeartbeatAt = lastHeartbeatAt; self.stopReason = stopReason
+        self.lastHeartbeatAt = lastHeartbeatAt; self.stopReason = stopReason; self.pauseReason = pauseReason
         self.segments = segments; self.revision = revision
     }
+    /// When the current pause began, for a paused session.
+    public var pausedAt: Date? { status == .paused ? segments.last?.end ?? lastHeartbeatAt : nil }
 
     /// `at` is server time. Use the model's helper for clock offset and offline/recovery freezing.
     public func elapsed(at: Date = .now) -> TimeInterval {
@@ -101,13 +106,18 @@ public struct ProjectTimerMutation: Codable, Equatable, Sendable {
     public let reopenDone: Bool?
     public let segments: [ProjectTimerSegment]?
     public let at: Date?
+    /// Pause only: "away" for sleep or lock.
+    public let reason: String?
+    /// Start only: lets the server continue the task's session from the same local day.
+    public let timeZone: String?
     public init(action: Action, operationId: String = UUID().uuidString.lowercased(), deviceId: String? = nil,
                 sessionId: String? = nil, expectedRevision: Int? = nil, taskId: String? = nil,
                 createTask: ProjectTimerCreateTask? = nil, reopenDone: Bool? = nil,
-                segments: [ProjectTimerSegment]? = nil, at: Date? = nil) {
+                segments: [ProjectTimerSegment]? = nil, at: Date? = nil, reason: String? = nil, timeZone: String? = nil) {
         self.action = action; self.operationId = operationId; self.deviceId = deviceId
         self.sessionId = sessionId; self.expectedRevision = expectedRevision; self.taskId = taskId
         self.createTask = createTask; self.reopenDone = reopenDone; self.segments = segments; self.at = at
+        self.reason = reason; self.timeZone = timeZone
     }
     public func body() throws -> [String: JSONValue] {
         var value = try JSONValue.object(self)

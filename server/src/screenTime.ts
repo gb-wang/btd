@@ -100,7 +100,7 @@ export class ScreenTimeDatabase {
   }
   settings(account: number) {
     const row = this.store.db.query('SELECT value FROM settings WHERE account=? AND key=?').get(account, 'screen-time') as { value: string } | null;
-    return { syncIntervalMinutes: 5, idleMinutes: 5, recordTitles: false, recordWebsites: false, excludedApps: [] as string[], dailyGoalMinutes: null, focusGoalMinutes: null,
+    return { syncIntervalMinutes: 5, idleMinutes: 15, recordTitles: false, recordWebsites: false, excludedApps: [] as string[], dailyGoalMinutes: null, focusGoalMinutes: null,
       // Daily AI reports default on at a $2 monthly cap; they run only where the server has an API key.
       aiReports: true, aiMonthlyCapCents: 200, ...stored(row?.value) } as { syncIntervalMinutes: number; idleMinutes: number; recordTitles: boolean; recordWebsites: boolean; excludedApps: string[]; dailyGoalMinutes: number | null; focusGoalMinutes: number | null; aiReports: boolean; aiMonthlyCapCents: number };
   }

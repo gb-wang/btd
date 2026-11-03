@@ -116,11 +116,16 @@ editor restores it without changing the task content, stage or importance. See
   subsystem is not globally rewritten by the timer change. Conflicts merge
   field by field; competing edits to one field keep the newer value and retain
   the older one in history.
-- **The task is the project.** An elapsed timer chooses an existing task or
-  explicitly creates one through the shared capture grammar, then moves it to
-  Doing. Stop saves first and asks whether to mark it Done. Pauses, session
-  corrections and disconnect recovery do not change automatic screen recordings.
-  Full behavior and authority boundaries live in [project-timer](PROJECT-TIMER.md).
+- **Tasks belong to projects; a project is a tag.** Promoting a tag makes it a
+  project with a color, rules and an archive state; other tags stay labels
+  (planned). An elapsed timer chooses an existing task or explicitly creates one
+  through the shared capture grammar, then moves it to Doing. Starting the same task
+  again that day continues its session. Sleep, lock and lid close pause the timer, and
+  returning within 30 minutes resumes it. Stop saves first and asks whether to mark it
+  Done. Sessions are edited by dragging on a timeline. Corrections never change
+  automatic screen recordings. Project time is planned to combine timer, rule-matched
+  and hand-assigned screen time, counting each minute once. See
+  [project-timer](PROJECT-TIMER.md) and [projects](PROJECTS.md).
 - **Screen time is the Mac's.** btd records the frontmost app and window on
   the Mac (in-process, while btd runs) and uploads whole days. The iPhone app
   shows the Mac's screen time; it does not record the phone. Raw recorder files
@@ -185,7 +190,8 @@ editor restores it without changing the task content, stage or importance. See
    (analytics, calendar, the timer) exist to serve those. Anything else is
    left out, not hidden behind a menu.
 3. **One task, many views.** List, matrix, board, calendar, archive, project
-   timer and analytics refer to the same tasks; tracking has no second project manager.
+   timer and analytics refer to the same tasks. A project is a promoted tag, not a
+   second project manager: renaming it renames the tag everywhere.
 4. **Server authority, cached views.** Reading cached data is instant and
    available offline. Intentional work sessions require server acknowledgement,
    so devices cannot independently create conflicting active timers.

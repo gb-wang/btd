@@ -36,6 +36,9 @@ struct SettingsView: View {
                     case .screenTime:
                         if let screen = model.screenTime { screenTime(screen) }
                         else { Text("Sign in to configure recording for this Mac.") }
+                        #if DEBUG
+                        if model.demo { DemoScreenTimeSettings() }
+                        #endif
                     case .calendar: CalendarSettingsPanel(model: model)
                     case .sync:
                         if let sync = model.sync { syncPanel(sync) }

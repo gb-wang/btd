@@ -53,7 +53,7 @@ struct ProjectWorkTimeline: View {
                 }
             }
         }
-        .sheet(item: $editing) { session in ProjectSessionEditor(timer: timer, session: session, tasks: tasks) }
+        .sheet(item: $editing) { session in ProjectSessionEditor(timer: timer, session: session, tasks: tasks, day: day) }
     }
     private func clipped(_ session: ProjectTimerSession) -> [ProjectTimerSegment] {
         let closed = session.segments.reduce(0.0) { $0 + max(0, ($1.end ?? $1.start).timeIntervalSince($1.start)) }

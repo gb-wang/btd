@@ -196,38 +196,72 @@ test('pause/resume segments exclude paused time; heartbeats keep paused lease al
   expect(stopped.sessions[0].segments[1].end).toBe(now.toISOString());
 });
 
-test('heartbeat boundary is inclusive at 35 seconds and late heartbeats/actions never revive stale sessions', async () => {
+test('lease expiry is inclusive at 35 seconds and pauses at the last heartbeat; late heartbeats never revive work', async () => {
   const session = await start(); tick(34.999);
   const heartbeat = (await success('heartbeat', { sessionId: session.id, deviceId: session.deviceId })).active!;
   expect(heartbeat.lastHeartbeatAt).toBe(now.toISOString());
   tick(35);
-  expect((await request('heartbeat', { sessionId: session.id, deviceId: session.deviceId })).status).toBe(409);
-  const stopped = (await success('state')).sessions[0];
-  expect(stopped).toMatchObject({ status: 'stopped', stopReason: 'disconnected', endedAt: heartbeat.lastHeartbeatAt });
-  expect(stopped.segments[0].end).toBe(heartbeat.lastHeartbeatAt);
-  for (const kind of ['resume', 'pause', 'stop']) expect((await request(kind, { operationId: op(), sessionId: session.id, deviceId: session.deviceId })).status).toBe(409);
-  expect((await start()).id).not.toBe(session.id);
+  const late = (await success('heartbeat', { sessionId: session.id, deviceId: session.deviceId })).active!;
+  expect(late).toMatchObject({ id: session.id, status: 'paused', pauseReason: 'away', endedAt: null, stopReason: null });
+  expect(late.segments).toEqual([{ start: session.startedAt, end: heartbeat.lastHeartbeatAt }]);
+  expect((await request('resume', { operationId: op(), sessionId: session.id, deviceId: 'synthetic-phone' })).status).toBe(403);
+  expect((await request('pause', { operationId: op(), sessionId: session.id, deviceId: session.deviceId })).status).toBe(409);
+  tick(5); const resumed = (await action('resume', session)).active!;
+  expect(resumed).toMatchObject({ status: 'running', pauseReason: null });
+  expect(resumed.segments.at(-1)).toEqual({ start: now.toISOString(), end: null });
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: create().portableId })).status).toBe(409);
 });
 
-test('GET refreshes expired leases, cuts at last heartbeat not deadline; paused expiry preserves closed segments', async () => {
+test('manual pause is marked manual; a pause of 8 hours stops the session where the pause began', async () => {
+  const session = await start(); tick(20);
+  const paused = (await action('pause', session)).active!;
+  expect(paused).toMatchObject({ status: 'paused', pauseReason: 'manual' });
+  const away = (await action('resume', session)).active!; tick(30);
+  expect((await action('pause', away, { reason: 'away' })).active!.pauseReason).toBe('away');
+  const pausedAt = now.toISOString();
+  expect((await request('pause', { operationId: op(), sessionId: session.id, deviceId: session.deviceId, reason: 'lunch' })).status).toBe(400);
+  tick(8 * 3600 - 1); expect((await success('state')).active!.status).toBe('paused');
+  tick(1); const state = await success('state');
+  expect(state.active).toBeNull();
+  expect(state.sessions[0]).toMatchObject({ id: session.id, status: 'stopped', stopReason: 'disconnected', endedAt: pausedAt, pauseReason: null });
+});
+
+test('starting a task again the same local day continues that day\'s session; another day or no time zone starts anew', async () => {
+  const task = create(), begin = (fields: Record<string, unknown> = {}) => success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId, timeZone: 'America/New_York', ...fields });
+  const first = (await begin()).active!; tick(600);
+  await action('stop', first); tick(1800);
+  const continued = (await begin({ deviceId: 'synthetic-phone' })).active!;
+  expect(continued).toMatchObject({ id: first.id, status: 'running', endedAt: null, stopReason: null, deviceId: 'synthetic-phone' });
+  expect(continued.segments).toHaveLength(2); expect(continued.segments[1]).toEqual({ start: now.toISOString(), end: null });
+  expect(continued.revision).toBeGreaterThan(first.revision);
+  tick(60); await action('stop', continued);
+  // 12:00Z on Oct 29 is the same New York day until 04:00Z on Oct 30.
+  tick(16 * 3600);
+  const nextDay = (await begin()).active!;
+  expect(nextDay.id).not.toBe(first.id); tick(5); await action('stop', nextDay);
+  const untimed = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId })).active!;
+  expect(untimed.id).not.toBe(nextDay.id);
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId, timeZone: 'Mars/Olympus' })).status).toBe(400);
+});
+
+test('GET pauses expired leases at the last heartbeat, not the deadline; paused sessions do not lease-expire', async () => {
   const session = await start(); tick(10);
   const heartbeat = (await success('heartbeat', { sessionId: session.id, deviceId: session.deviceId })).active!;
   tick(100); const expired = await success('state');
-  expect(expired.active).toBeNull(); expect(expired.sessions[0].endedAt).toBe(heartbeat.lastHeartbeatAt);
+  expect(expired.active).toMatchObject({ id: session.id, status: 'paused', pauseReason: 'away' });
+  expect(expired.active!.segments[0].end).toBe(heartbeat.lastHeartbeatAt);
+  await action('stop', session);
   const next = await start(); tick(5); const paused = (await action('pause', next)).active!;
-  tick(10); await success('heartbeat', { sessionId: next.id, deviceId: next.deviceId }); const last = now.toISOString();
-  tick(35); store.timer.sweep();
-  const stopped = store.timer.state(1).sessions.find((s) => s.id === next.id)!;
-  expect(stopped.endedAt).toBe(last); expect(stopped.segments).toEqual(paused.segments);
+  tick(3600); store.timer.sweep();
+  expect(store.timer.state(1).active).toMatchObject({ id: next.id, status: 'paused', pauseReason: 'manual', segments: paused.segments });
 });
 
 test('replay after expiry returns fresh stopped state, and operation ids cannot cross requests or CRUD namespaces', async () => {
   const task = create(), input = { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' };
   const first = (await success('start', input)).active!;
   tick(35); const replay = await success('start', input);
-  expect(replay.active).toBeNull(); expect(replay.sessions).toHaveLength(1); expect(replay.sessions[0].id).toBe(first.id);
-  expect(replay.affectedSessions).toEqual(replay.sessions);
-  expect(replay.affectedSessions![0].stopReason).toBe('disconnected');
+  expect(replay.active).toMatchObject({ id: first.id, status: 'paused', pauseReason: 'away' });
+  expect(replay.sessions).toHaveLength(1); expect(replay.affectedSessions).toEqual(replay.sessions);
   expect((await request('start', { ...input, deviceId: 'synthetic-phone' })).status).toBe(409);
   expect(() => store.create(1, { operationId: input.operationId, title: 'Collision' })).toThrow('Operation id reused');
   const taskOp = op(); create({ operationId: taskOp });
@@ -250,8 +284,9 @@ test('state and sweep detect missing/changed tasks even outside normal task writ
   const first = await start(); tick(4);
   store.db.query('DELETE FROM tasks WHERE account=? AND portable=?').run(1, first.taskId);
   expect((await success('state')).sessions[0]).toMatchObject({ taskTitle: first.taskTitle, endedAt: now.toISOString(), stopReason: 'taskChanged' });
+  // A lapsed lease pauses at the last heartbeat first, so the Done stop ends there too.
   const second = await start(); tick(35); update(second.taskId, { stage: 'done' });
-  expect(store.timer.state(1).sessions[0]).toMatchObject({ endedAt: second.startedAt, stopReason: 'disconnected' });
+  expect(store.timer.state(1).sessions[0]).toMatchObject({ endedAt: second.startedAt, stopReason: 'taskChanged' });
 });
 
 test('manual stop leaves repeat/subtask completion to existing task update flow, which creates exactly one successor', async () => {
@@ -352,7 +387,7 @@ test('split at an interior instant conserves duration; invalid boundaries, live 
   expect((await request('delete', { ...base, operationId: op() })).status).toBe(409);
 });
 
-test('sessions and operation replay persist across reinstantiate; neither running nor paused sessions resume after restart', async () => {
+test('sessions and operation replay persist across reinstantiate; restart pauses running work and never resumes it', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'btd-timer-restart-'));
   let db: TaskDatabase | undefined;
   try {
@@ -363,14 +398,15 @@ test('sessions and operation replay persist across reinstantiate; neither runnin
     tick(10); db.timer.heartbeat(1, { sessionId: first.id, deviceId: first.deviceId }); const lastHeartbeat = now.toISOString();
     db.close(); tick(1); db = new TaskDatabase(path, () => now);
     const state = db.timer.start(1, input);
-    expect(state.active).toBeNull(); expect(state.sessions[0]).toMatchObject({ id: first.id, stopReason: 'disconnected', endedAt: lastHeartbeat });
+    expect(state.active).toMatchObject({ id: first.id, status: 'paused', pauseReason: 'away', endedAt: null });
+    expect(state.active!.segments).toEqual([{ start: first.startedAt, end: lastHeartbeat }]);
     expect(state.affectedSessions).toEqual(state.sessions);
     expect(db.tasks(1)).toHaveLength(1); expect(db.task(1, first.taskId).stage).toBe('doing');
+    db.timer.action(1, 'stop', { operationId: op(), sessionId: first.id, deviceId: first.deviceId });
     const next = db.timer.start(1, { operationId: op(), taskId: first.taskId, deviceId: first.deviceId }).active!;
     tick(3); const paused = db.timer.action(1, 'pause', { operationId: op(), sessionId: next.id, deviceId: next.deviceId }).active!;
     db.close(); db = new TaskDatabase(path, () => now);
-    const stopped = db.timer.state(1).sessions.find((s) => s.id === next.id)!;
-    expect(stopped.status).toBe('stopped'); expect(stopped.segments).toEqual(paused.segments);
+    expect(db.timer.state(1).active).toMatchObject({ id: next.id, status: 'paused', pauseReason: 'manual', segments: paused.segments });
   } finally { db?.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 
@@ -386,7 +422,7 @@ test('state bounds recent sessions to 200 newest and includes a separately queri
   expect(state.sessions.map((s) => s.startedAt)).toEqual(state.sessions.map((s) => s.startedAt).sort().reverse());
 });
 
-test('index runs expiry sweep without requests and shuts down cleanly', async () => {
+test('index runs the lease sweep without requests and shuts down cleanly', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'btd-timer-process-'));
   const path = join(folder, 'synthetic.sqlite');
   const db = new TaskDatabase(path); provision(db);
@@ -408,9 +444,9 @@ test('index runs expiry sweep without requests and shuts down cleanly', async ()
     for (let i = 0; i < 40; i++) {
       await Bun.sleep(100);
       snapshot = JSON.parse((db.db.query('SELECT snapshot FROM task_timer_sessions WHERE account=1 AND id=?').get(session.id) as { snapshot: string }).snapshot);
-      if (snapshot.status === 'stopped') break;
+      if (snapshot.status === 'paused') break;
     }
-    expect(snapshot).toMatchObject({ status: 'stopped', stopReason: 'disconnected', endedAt: stale });
+    expect(snapshot).toMatchObject({ status: 'paused', pauseReason: 'away', endedAt: null, segments: [{ start: stale, end: stale }] });
     child.kill('SIGTERM'); expect(await child.exited).toBe(0);
   } finally { child.kill(); await child.exited; db.close(); rmSync(folder, { recursive: true, force: true }); }
 }, 10000);

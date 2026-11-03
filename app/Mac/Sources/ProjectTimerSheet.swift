@@ -31,7 +31,7 @@ struct ProjectTimerSheet: View {
         .font(Typo.sn(13)).foregroundStyle(Linear.ink).tint(Linear.indigo).background { Ground() }
         .interactiveDismissDisabled(transitioning || model.projectTimer?.busy == true)
         .sheet(item: $editing) { session in
-            if let timer = model.projectTimer { ProjectSessionEditor(timer: timer, session: session, tasks: model.tasks) }
+            if let timer = model.projectTimer { ProjectSessionEditor(timer: timer, session: session, tasks: model.tasks, day: model.screenTime?.day) }
         }
         .confirmationDialog("Reopen this task and start timing?", isPresented: Binding(get: { reopen != nil }, set: { if !$0 { reopen = nil } }), titleVisibility: .visible) {
             Button("Reopen as Doing") {
@@ -182,14 +182,16 @@ struct ProjectTimerSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Review interrupted timer").font(Typo.sn(18, .semibold))
             Text(session.taskTitle)
-            Text("Timing stops at the last confirmed connection. Correct the end if you kept working; nothing resumes automatically.")
+            Text(session.status == .stopped
+                 ? "Timing stopped where the pause began. Correct the end if you kept working."
+                 : "Paused while you were away, at the last confirmed connection. Resume or stop it.")
                 .foregroundStyle(Linear.silver)
             HStack {
                 if session.status == .stopped {
                     Button("Keep recorded time") { timer.clearRecovery() }.buttonStyle(.glass)
                     Button("Edit end time") { editing = session }.buttonStyle(.glassProminent).disabled(!timer.online)
                 } else {
-                    Button("Continue timing") { Task { await timer.continueRecovery() } }.buttonStyle(.glass).disabled(!timer.online || timer.busy)
+                    Button(session.status == .paused ? "Resume" : "Continue timing") { Task { await timer.continueRecovery() } }.buttonStyle(.glass).disabled(!timer.online || timer.busy)
                     Button("Stop and review") { Task { await stopAndReview(timer); timer.clearCompletion() } }
                         .buttonStyle(.glassProminent).disabled(!timer.online || timer.busy)
                 }

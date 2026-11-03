@@ -1,11 +1,11 @@
 import Foundation
 
 public struct TrackerSettings: Codable, Sendable {
-    public var idleMinutes: Int? = 5
+    public var idleMinutes: Int? = 15
     public var recordTitles: Bool? = false
     public var recordWebsites: Bool? = false
     public var excludedApps: [String]? = []
-    public var idleThreshold: TimeInterval { TimeInterval(max(1, idleMinutes ?? 5) * 60) }
+    public var idleThreshold: TimeInterval { TimeInterval(max(1, idleMinutes ?? 15) * 60) }
     public init() {}
 }
 public struct ScreenSpan: Codable, Sendable, Identifiable {

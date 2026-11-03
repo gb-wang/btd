@@ -27,17 +27,18 @@ struct MobileProjectTimerCard: View {
                         VStack(alignment: .leading) { controls(session) }
                     }
                 } else {
-                    Text("A task is your project. Choose one or create a task to start tracking work.")
+                    Text("Choose a task, or create one, to start tracking work. Its project tags group the time.")
                         .foregroundStyle(.secondary)
                     Button("Start a project timer", action: chooseTask).buttonStyle(.borderedProminent)
                         .disabled(!timer.online || timer.busy || timer.hasPendingMutation)
                 }
                 if !timer.online {
-                    Text("Timer changes require a server connection. A disconnected device stops at its last confirmed heartbeat; reconnect to review the end time.")
+                    Text("Timer changes require a server connection. A disconnected device pauses at its last confirmed heartbeat; reconnect to resume or stop.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if timer.recoverySession != nil {
-                    Button("Review interrupted session", action: chooseTask).disabled(!timer.online || timer.busy)
+                    Button(timer.recoverySession?.status == .paused ? "Resume paused session" : "Review interrupted session", action: chooseTask)
+                        .disabled(!timer.online || timer.busy)
                 }
                 if timer.hasPendingMutation {
                     Text("Your last timer request is unconfirmed. Retry it before making another change.").font(.caption).foregroundStyle(.secondary)

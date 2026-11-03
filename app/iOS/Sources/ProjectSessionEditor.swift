@@ -29,13 +29,26 @@ struct MobileProjectSessionEditor: View {
 
     private var canChange: Bool { timer.online && !timer.busy && !timer.hasPendingMutation && !working && session.status == .stopped }
     private var valid: Bool {
-        guard !intervals.isEmpty else { return false }
+        guard !intervals.isEmpty, conflict == nil else { return false }
         let ordered = intervals.sorted { $0.start < $1.start }
         for (index, interval) in ordered.enumerated() {
             if interval.end <= interval.start || interval.end > Date.now { return false }
             if index > 0 && interval.start < ordered[index - 1].end { return false }
         }
         return true
+    }
+    /// Work time never overlaps another session, of any task or project; the server enforces it too.
+    private var conflict: String? {
+        let now = Date.now.addingTimeInterval(timer.serverOffset)
+        for other in timer.allSessions where other.id != session.id {
+            for segment in other.segments {
+                let end = segment.end ?? now
+                guard intervals.contains(where: { $0.start < end && segment.start < $0.end }) else { continue }
+                let title = client.tasks.first { $0.id == other.taskId }?.title ?? other.taskTitle
+                return "Overlaps \(title), \(segment.start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))."
+            }
+        }
+        return nil
     }
     private var splitValid: Bool {
         intervals.contains { splitAt > $0.start && splitAt < $0.end }
@@ -67,7 +80,7 @@ struct MobileProjectSessionEditor: View {
                     intervals.append(WorkInterval(start: start, end: max(start, .now)))
                 }.disabled(!canChange)
             } header: { Text("Work intervals") } footer: {
-                Text("Edit the first start and final end to correct the session bounds. Gaps between intervals are excluded breaks. Intervals must be positive, nonoverlapping and not in the future. Screen activity is unchanged.")
+                Text("Edit the first start and final end to correct the session bounds. Gaps between intervals are excluded breaks. Intervals must be positive, not in the future, and must not overlap each other or another task's session. Screen activity is unchanged.")
             }
             if timer.hasPendingMutation {
                 Section("Unconfirmed request") {
@@ -87,7 +100,8 @@ struct MobileProjectSessionEditor: View {
                         if success { saved() }
                     }
                 }.disabled(!canChange || !valid)
-                if !valid { Text("Check interval order and end times before saving.").font(.caption).foregroundStyle(.secondary) }
+                if let conflict { Text(conflict + " Another task already has this time.").font(.caption).foregroundStyle(.orange) }
+                else if !valid { Text("Check interval order and end times before saving.").font(.caption).foregroundStyle(.secondary) }
             }
             if !embedded {
                 Section {

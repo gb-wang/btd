@@ -6,12 +6,15 @@ import type { BtdTask } from '@btd/shared/task';
 
 export const HEARTBEAT_SECONDS = 10;
 export const LEASE_SECONDS = 35;
+/** A paused session that is not resumed within this long stops at the start of its pause. */
+export const PAUSE_LIMIT_SECONDS = 8 * 3600;
 const uuid = z.string().uuid();
 const deviceId = z.string().trim().min(1).max(200);
 const capture = createInput.pick({ title: true, notes: true, tags: true, due: true, repeat: true, importance: true, parentIds: true, childIds: true }).strict();
-export const startInput = operation.extend({ deviceId, taskId: uuid.optional(), createTask: capture.optional(), reopenDone: z.boolean().optional() }).strict()
+const timeZone = z.string().max(100).refine((zone) => { try { new Intl.DateTimeFormat('en-CA', { timeZone: zone }); return true; } catch { return false; } }, 'Invalid time zone');
+export const startInput = operation.extend({ deviceId, taskId: uuid.optional(), createTask: capture.optional(), reopenDone: z.boolean().optional(), timeZone: timeZone.optional() }).strict()
   .refine((v) => Number(!!v.taskId) + Number(!!v.createTask) === 1, 'Choose exactly one of taskId and createTask');
-export const actionInput = operation.extend({ sessionId: uuid, deviceId }).strict();
+export const actionInput = operation.extend({ sessionId: uuid, deviceId, reason: z.literal('away').optional() }).strict();
 export const heartbeatInput = z.object({ sessionId: uuid, deviceId }).strict();
 export const revisionInput = operation.extend({ sessionId: uuid, expectedRevision: z.number().int().positive() });
 const segmentInput = z.object({ start: instant, end: instant }).strict();
@@ -29,15 +32,18 @@ export type TimerSession = {
   id: string; taskId: string; taskTitle: string; deviceId: string;
   startedAt: string; endedAt: string | null; status: 'running' | 'paused' | 'stopped';
   lastHeartbeatAt: string; stopReason: null | 'manual' | 'disconnected' | 'taskChanged';
+  /** Why a paused session is paused: the owner's choice, or sleep, lock or a lapsed lease. */
+  pauseReason?: null | 'manual' | 'away';
   segments: TimerSegment[]; revision: number;
 };
 export type TimerState = { serverNow: string; heartbeatSeconds: 10; leaseSeconds: 35; active: TimerSession | null; sessions: TimerSession[]; affectedSessions?: TimerSession[] };
 export type TimerHistory = { sessions: TimerSession[]; nextCursor: string | null };
 type Row = { snapshot: string };
 
-/** Account-scoped task-work ledger, deliberately independent of raw screen activity.
- * All writes use server time. A paused session still owns the account's lease.
- * Restart/expiry close at the last acknowledged heartbeat, never at the lease deadline.
+/** Account-scoped task-work ledger. All writes use server time. A paused session still owns
+ * the account's one active slot. Lease expiry and server restart pause a running session at
+ * its last acknowledged heartbeat (never at the lease deadline); the owner resumes it.
+ * A pause that lasts PAUSE_LIMIT_SECONDS stops the session at the start of that pause.
  * Successful operation retries return fresh state, not a cached, possibly live session.
  */
 export class TaskTimerDatabase {
@@ -48,9 +54,12 @@ export class TaskTimerDatabase {
       CREATE UNIQUE INDEX IF NOT EXISTS task_timer_active ON task_timer_sessions(account) WHERE status != 'stopped';
       CREATE INDEX IF NOT EXISTS task_timer_recent ON task_timer_sessions(account,started DESC);
       CREATE INDEX IF NOT EXISTS task_timer_history ON task_timer_sessions(account,started DESC,id DESC);`);
-    // A new server process must never implicitly resume work from its predecessor.
+    // A new server process must never implicitly continue work from its predecessor.
     store.db.transaction(() => {
-      for (const row of this.activeRows()) this.finish(row.account, JSON.parse(row.snapshot), 'disconnected');
+      for (const row of this.activeRows()) {
+        const session: TimerSession = JSON.parse(row.snapshot);
+        if (session.status === 'running') this.away(row.account, session);
+      }
     })();
   }
   private activeRows(account?: number) {
@@ -72,19 +81,33 @@ export class TaskTimerDatabase {
     const row = this.store.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(account, session.taskId) as Row | null;
     return { ...session, taskTitle: row ? (JSON.parse(row.snapshot) as BtdTask).title : session.taskTitle };
   }
-  private finish(account: number, session: TimerSession, reason: NonNullable<TimerSession['stopReason']>) {
-    const at = reason === 'disconnected' ? session.lastHeartbeatAt : this.store.now().toISOString();
+  /** Pauses at the last confirmed contact, so unconfirmed time is never counted. */
+  private away(account: number, session: TimerSession) {
     const open = session.segments.at(-1);
-    if (open && open.end === null) open.end = at;
-    session.status = 'stopped'; session.endedAt = at; session.stopReason = reason; session.revision++;
+    if (open && open.end === null) open.end = Date.parse(session.lastHeartbeatAt) > Date.parse(open.start) ? session.lastHeartbeatAt : open.start;
+    session.segments = session.segments.filter((s) => s.end === null || Date.parse(s.end) > Date.parse(s.start));
+    if (!session.segments.length) session.segments = [{ start: session.startedAt, end: session.startedAt }];
+    session.status = 'paused'; session.pauseReason = 'away'; session.revision++;
     this.save(account, session);
   }
-  /** May be called periodically and on reads; expiry is inclusive at exactly 35s. */
+  private pausedSince(session: TimerSession) { return Date.parse(session.segments.at(-1)?.end ?? session.lastHeartbeatAt); }
+  private finish(account: number, session: TimerSession, reason: NonNullable<TimerSession['stopReason']>) {
+    // An automatic stop of a paused session ends where its pause began.
+    const at = session.status === 'paused' && reason !== 'manual' ? new Date(this.pausedSince(session)).toISOString()
+      : reason === 'disconnected' ? session.lastHeartbeatAt : this.store.now().toISOString();
+    const open = session.segments.at(-1);
+    if (open && open.end === null) open.end = at;
+    session.status = 'stopped'; session.endedAt = at; session.stopReason = reason; session.pauseReason = null; session.revision++;
+    this.save(account, session);
+  }
+  /** May be called periodically and on reads; expiry is inclusive at exactly 35s and at 8h paused. */
   sweep(account?: number) {
     this.store.db.transaction(() => {
       for (const row of this.activeRows(account)) {
         const session: TimerSession = JSON.parse(row.snapshot);
-        if (this.store.now().valueOf() - Date.parse(session.lastHeartbeatAt) >= LEASE_SECONDS * 1000) {
+        const now = this.store.now().valueOf();
+        if (session.status === 'running' && now - Date.parse(session.lastHeartbeatAt) >= LEASE_SECONDS * 1000) this.away(row.account, session);
+        if (session.status === 'paused' && now - this.pausedSince(session) >= PAUSE_LIMIT_SECONDS * 1000) {
           this.finish(row.account, session, 'disconnected');
           continue;
         }
@@ -183,10 +206,27 @@ export class TaskTimerDatabase {
         }
       }
       const now = this.store.now().toISOString(), id = crypto.randomUUID();
+      // One session per task per local day: starting it again continues that day's session.
+      const continuing = input.taskId && input.timeZone ? this.today(account, task.portableId, input.timeZone) : undefined;
+      if (continuing) {
+        continuing.segments.push({ start: now, end: null });
+        Object.assign(continuing, { taskTitle: task.title, deviceId: input.deviceId, endedAt: null, status: 'running', lastHeartbeatAt: now,
+          stopReason: null, pauseReason: null, revision: continuing.revision + 1 });
+        this.save(account, continuing);
+        return [continuing.id];
+      }
       this.save(account, { id, taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId,
         startedAt: now, endedAt: null, status: 'running', lastHeartbeatAt: now, stopReason: null, segments: [{ start: now, end: null }], revision: 1 });
       return [id];
     });
+  }
+  /** The newest stopped session of this task that started on the current local day. */
+  private today(account: number, taskId: string, zone: string): TimerSession | undefined {
+    const day = (iso: string | number) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+    const now = this.store.now(), since = new Date(now.valueOf() - 26 * 3600 * 1000).toISOString();
+    const rows = this.store.db.query("SELECT snapshot FROM task_timer_sessions WHERE account=? AND status='stopped' AND started>=? ORDER BY started DESC,id DESC").all(account, since) as Row[];
+    return rows.map((r) => JSON.parse(r.snapshot) as TimerSession)
+      .find((s) => s.taskId === taskId && day(s.startedAt) === day(now.valueOf()) && s.segments.every((x) => x.end !== null && Date.parse(x.end) <= now.valueOf()));
   }
   private ownedActive(account: number, id: string, device: string, crossDevice = false) {
     const session = this.get(account, id);
@@ -214,6 +254,7 @@ export class TaskTimerDatabase {
       if (action === 'pause') session.segments.at(-1)!.end = now;
       else session.segments.push({ start: now, end: null });
       session.status = action === 'pause' ? 'paused' : 'running';
+      session.pauseReason = action === 'pause' ? input.reason ?? 'manual' : null;
       session.lastHeartbeatAt = now; session.revision++;
       this.save(account, session);
       return [session.id];

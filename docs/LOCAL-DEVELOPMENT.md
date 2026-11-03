@@ -276,8 +276,12 @@ Start requires a selected task or an explicit new task through the shared captur
 grammar. The server moves it to Doing and enforces one running/paused session per
 account. Native controls wait for pending task writes before starting a selected
 task, and recheck its stage after a parent completion may have finished it.
-Heartbeat expiry ends at last confirmed contact. Reconnect/restart offers review,
-not automatic resumption; stopped sessions can have their end corrected.
+A lapsed heartbeat lease pauses the session at its last confirmed contact. Mac
+wake/unlock and iOS return resume an away pause under 30 minutes old; older pauses
+ask. A pause of 8 hours stops the session. Starting a task again the same day continues
+its session. Stopped sessions are corrected on the Mac's timeline editor or the iOS form.
+In the preview build, Screen time › Projects demo (or `--page=screen-time
+--projects-demo`) opens the synthetic projects demo and a sample session editor.
 
 Session history has keyset pagination and account-scoped single-record lookup;
 older records are not limited by the latest-200 polling window. Work intervals

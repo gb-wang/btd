@@ -28,7 +28,8 @@ import BtdKit
     }
     func sample(session: ProjectTimerSession?, deviceId: String?, idleFor: TimeInterval, at now: Date = .now) {
         guard let session, session.deviceId == deviceId, session.status == .running else { return }
-        if idleFor >= 300 {
+        // Matches the recorder's 15 minute idle default. Lock and sleep pause instead.
+        if idleFor >= 900 {
             begin(session: session, at: max(session.segments.last?.start ?? session.startedAt, now.addingTimeInterval(-idleFor)))
         } else if candidate == nil, let start = awayStart, awaySession == session.id, now > start {
             candidate = Interval(sessionId: session.id, start: start, end: now)

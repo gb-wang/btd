@@ -9,12 +9,22 @@ struct ScreenTimePage: View {
     }
     private var range: Int { model.screenRange }
     @State private var report: ScreenReportResponse?
+    #if DEBUG
+    @State private var projectsDemo = CommandLine.arguments.contains("--projects-demo")
+    #endif
     private var category: String? {
         get { model.screenCategory }
         nonmutating set { model.screenCategory = newValue }
     }
 
     var body: some View {
+        #if DEBUG
+        if model.demo && projectsDemo { ProjectsDemoPage { projectsDemo = false } } else { page }
+        #else
+        page
+        #endif
+    }
+    @ViewBuilder private var page: some View {
         if let screen = model.screenTime {
             VStack(alignment: .leading, spacing: 16) {
                 controls(screen)
@@ -66,6 +76,9 @@ struct ScreenTimePage: View {
             Button("Today") { date = .now }
             Button { move(range) } label: { Image(systemName: "chevron.right") }.help("Next period")
             Spacer(minLength: 8)
+            #if DEBUG
+            if model.demo { Button("Projects demo") { projectsDemo = true }.foregroundStyle(Linear.violetText) }
+            #endif
             GlassSwitchBar(title: "Range", selection: $model.screenRange, options: [
                 GlassSwitchOption(value: 1, label: "Day"), GlassSwitchOption(value: 7, label: "Week"), GlassSwitchOption(value: 30, label: "Month"),
             ])

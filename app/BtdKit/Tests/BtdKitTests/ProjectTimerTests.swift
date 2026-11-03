@@ -34,6 +34,8 @@ import Testing
     var holdRead = false
     var created: ProjectTimerCreateTask?
     var taskStage: BtdStage = .backlog
+    /// Current servers pause a lapsed lease as away; older ones stopped it as disconnected.
+    var pausesOnExpiry = false
     var time: Date { clock.date.addingTimeInterval(offset) }
     init(clock: TimerTestClock) { self.clock = clock; state = .init(serverNow: clock.date) }
     func timerState() async throws -> ProjectTimerState {
@@ -59,11 +61,12 @@ import Testing
             case .pause:
                 update { session in
                     session.status = .paused; session.lastHeartbeatAt = time
+                    session.pauseReason = mutation.reason == "away" ? .away : .manual
                     session.segments[session.segments.count - 1].end = time
                 }
             case .resume:
                 update { session in
-                    session.status = .running; session.lastHeartbeatAt = time
+                    session.status = .running; session.lastHeartbeatAt = time; session.pauseReason = nil
                     session.segments.append(.init(start: time))
                 }
             case .stop: end(at: time, reason: .manual)
@@ -147,9 +150,14 @@ import Testing
         }
     }
     func sweep() {
-        if let active = state.active, time.timeIntervalSince(active.lastHeartbeatAt) >= 35 {
-            end(at: active.lastHeartbeatAt, reason: .disconnected)
-        }
+        guard let active = state.active, active.status == .running || !pausesOnExpiry,
+              time.timeIntervalSince(active.lastHeartbeatAt) >= 35 else { return }
+        if pausesOnExpiry {
+            update { session in
+                session.status = .paused; session.pauseReason = .away
+                session.segments[session.segments.count - 1].end = session.lastHeartbeatAt
+            }
+        } else { end(at: active.lastHeartbeatAt, reason: .disconnected) }
     }
     func update(_ change: (inout ProjectTimerSession) -> Void) {
         guard var active = state.active else { return }
@@ -241,6 +249,65 @@ import Testing
         f.model.clearCompletion()
         #expect(f.model.completionSession == nil)
         #expect(f.model.sessions.first?.id == stopped.id)
+    }
+
+    @Test func sleepPausesAtLastHeartbeatAndWakeWithinLimitResumesTheSameSession() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.pausesOnExpiry = true
+        await f.model.refresh(); #expect(await f.model.start(text: "Project"))
+        let id = try #require(f.model.active?.id)
+        f.clock.advance(10); await f.model.poll()
+        f.clock.advance(20 * 60) // Asleep: no polls, the lease lapses.
+        f.model.returnFromAway()
+        #expect(f.model.returningFromAway)
+        await f.model.poll()
+        #expect(!f.model.returningFromAway)
+        #expect(f.model.active?.id == id)
+        #expect(f.model.active?.status == .running)
+        #expect(f.model.active?.segments.count == 2)
+        #expect(f.model.recoverySession == nil)
+        #expect(f.server.mutations.last?.action == .resume)
+        f.clock.advance(5)
+        #expect(f.model.elapsed() == 15)
+        f.clock.advance(5); await f.model.poll()
+        #expect(f.server.heartbeats.last?.0 == id) // Resuming grants heartbeat ownership again.
+    }
+
+    @Test func wakeAfterTheLimitAsksInsteadAndManualPausesNeverResume() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.pausesOnExpiry = true
+        await f.model.refresh(); #expect(await f.model.start(text: "Project"))
+        f.clock.advance(31 * 60)
+        f.model.returnFromAway(); await f.model.poll()
+        #expect(f.model.active?.status == .paused)
+        #expect(f.model.recoverySession?.id == f.model.active?.id)
+        #expect(f.server.mutations.last?.action == .start)
+        #expect(await f.model.continueRecovery())
+        #expect(f.model.active?.status == .running)
+        #expect(await f.model.pause())
+        f.clock.advance(60)
+        f.model.returnFromAway(); await f.model.poll()
+        #expect(f.model.active?.status == .paused)
+        #expect(f.model.active?.pauseReason == .manual)
+        #expect(f.server.mutations.last?.action == .pause)
+    }
+
+    @Test func lockPausesAsAwayAndStartSendsTheLocalTimeZone() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        f.server.pausesOnExpiry = true
+        await f.model.refresh()
+        #expect(await f.model.start(task: BtdTask(title: "Existing")))
+        #expect(f.server.mutations.last?.timeZone == TimeZone.current.identifier)
+        #expect(try f.server.mutations.last?.body()["timeZone"] != nil)
+        #expect(await f.model.pauseForAway())
+        let pause = try #require(f.server.mutations.last)
+        #expect(pause.action == .pause)
+        #expect(pause.reason == "away")
+        #expect(f.model.active?.pauseReason == .away)
+        #expect(await !f.model.pauseForAway()) // Already paused: nothing to send.
+        f.clock.advance(120)
+        f.model.returnFromAway(); await f.model.poll()
+        #expect(f.model.active?.status == .running)
     }
 
     @Test func heartbeatFailureFreezesThenReconnectSweepsWithoutResuming() async throws {

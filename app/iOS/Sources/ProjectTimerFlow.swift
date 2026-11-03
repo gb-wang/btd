@@ -62,11 +62,15 @@ struct MobileProjectTimerFlow: View {
                     }
                 case .recovery:
                     if let session = timer.recoverySession ?? stopped {
-                        Section("Connection interrupted") {
-                            Text(session.status == .stopped ? "This session stopped at its last confirmed heartbeat. No disconnected time was filled in and it will not resume automatically." : "This device stopped sending heartbeats. The session may still be within its server lease. Choose explicitly whether to continue or stop; it will not resume automatically.")
+                        Section(session.status == .paused ? "Paused while you were away" : "Connection interrupted") {
+                            Text(session.status == .stopped
+                                 ? "This session stopped where its pause began. Time away was not counted; correct the end if you kept working."
+                                 : session.status == .paused
+                                 ? "The timer paused at its last confirmed heartbeat. Returning within 30 minutes resumes it; after longer, choose whether to resume or stop."
+                                 : "This device stopped sending heartbeats. The session may still be within its server lease. Choose whether to continue or stop.")
                             LabeledContent("Last confirmed", value: session.lastHeartbeatAt.formatted(date: .abbreviated, time: .standard))
                             if session.status != .stopped {
-                                Button("Continue confirmed session") {
+                                Button(session.status == .paused ? "Resume" : "Continue confirmed session") {
                                     Task {
                                         working = true
                                         let continued = await timer.continueRecovery()

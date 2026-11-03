@@ -65,13 +65,26 @@ struct MobileShell: View {
         }
         .task(id: connectionKey) { configureTimer() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { scopedTimer?.startPolling(); presentTimerNotice() }
-            else { timer?.suspend() }
+            switch phase {
+            case .active:
+                scopedTimer?.startPolling(); scopedTimer?.returnFromAway(); presentTimerNotice()
+            case .background:
+                // Backgrounding is away time, like sleep on the Mac: pause first, then stop heartbeats.
+                guard let timer else { break }
+                let work = UIApplication.shared.beginBackgroundTask(withName: "Pause timer")
+                Task {
+                    await timer.pauseForAway()
+                    timer.suspend()
+                    if work != .invalid { UIApplication.shared.endBackgroundTask(work) }
+                }
+            default: break // Control Center or a notification banner is not away time.
+            }
         }
         .onDisappear { timer?.suspend() }
         .onChange(of: scopedTimer?.online) { _, _ in presentTimerNotice() }
         .onChange(of: scopedTimer?.completionSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: recoveryKey) { _, _ in presentTimerNotice() }
+        .onChange(of: scopedTimer?.returningFromAway) { _, _ in presentTimerNotice() }
         .onChange(of: scopedTimer?.taskChangedSession?.id) { _, _ in presentTimerNotice() }
         .onChange(of: client.completionCandidate?.id) { _, id in if id == nil { presentTimerNotice() } }
     }
@@ -88,7 +101,7 @@ struct MobileShell: View {
     private func presentTimerNotice() {
         guard scenePhase == .active, !capture, !settings, selected == nil,
               client.completionCandidate == nil, timerRoute == nil,
-              let timer = scopedTimer, timer.online else { return }
+              let timer = scopedTimer, timer.online, !timer.returningFromAway else { return }
         if let completion = timer.completionSession { presentTimer(.completion(completion)) }
         else if let recovery = timer.recoverySession, recoveryKey != shownRecovery {
             shownRecovery = recoveryKey; presentTimer(.recovery(recovery))

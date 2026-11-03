@@ -10,6 +10,7 @@
 		0049E42BCEAD96AB69005A52 /* ProjectTimerAwayReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D99D28CA91FAF156FCB3DD /* ProjectTimerAwayReview.swift */; platformFilters = (macos, ); };
 		023CCAE3FF9B209039D3E7D8 /* ServerProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74EF6673AA97871EDD90828A /* ServerProbe.swift */; platformFilters = (macos, ); };
 		097EA847449FC16362E8D954 /* BtdIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 466724A11A128BEC1FFC3C7A /* BtdIOSApp.swift */; platformFilters = (ios, ); };
+		0AA8F8147E4B4A0DE29164F9 /* ProjectsDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8C71454CE66B395CAC17906 /* ProjectsDemo.swift */; platformFilters = (macos, ); };
 		0C5BFD91EA928D9987596918 /* CalendarPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B607CF7FB2DDB4123FBF52F /* CalendarPage.swift */; platformFilters = (macos, ); };
 		0D251F25D4E7977EA74B5D93 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8444CAF7245C8EE89BB9DAC /* DashboardView.swift */; platformFilters = (macos, ); };
 		0EAA722B59A53CC35C2CB15B /* AnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70338380878DB715A429638F /* AnalyticsView.swift */; platformFilters = (macos, ); };
@@ -126,6 +127,7 @@
 		B790B71485417D7D1EBE2E0B /* TaskPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPages.swift; sourceTree = "<group>"; };
 		B79C7CC463C09573D36CA4D5 /* SNPro-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "SNPro-Medium.ttf"; sourceTree = "<group>"; };
 		B7D99D28CA91FAF156FCB3DD /* ProjectTimerAwayReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTimerAwayReview.swift; sourceTree = "<group>"; };
+		B8C71454CE66B395CAC17906 /* ProjectsDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsDemo.swift; sourceTree = "<group>"; };
 		B9E4A988A4BC2BD79496D43C /* ProjectSessionsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSessionsPage.swift; sourceTree = "<group>"; };
 		BE639796B4738150B7102138 /* MobileCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileCalendar.swift; sourceTree = "<group>"; };
 		BFB756020176E826A2566AE6 /* ProjectTimerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTimerCard.swift; sourceTree = "<group>"; };
@@ -212,6 +214,7 @@
 				0FC5801043FCF8511B6D0FA6 /* LaunchOptions.swift */,
 				D937A27650FD0A9DEC0B289F /* NativeServices.swift */,
 				2F6D32880337499BBE3FFF3A /* PomodoroClock.swift */,
+				B8C71454CE66B395CAC17906 /* ProjectsDemo.swift */,
 				551138468DACF81A4DF4D3B1 /* ProjectSessionEditor.swift */,
 				B7D99D28CA91FAF156FCB3DD /* ProjectTimerAwayReview.swift */,
 				F3A8F9BC2F9435574A23DC59 /* ProjectTimerSheet.swift */,
@@ -446,6 +449,7 @@
 				4872A391F5C4767D58E356DF /* ProjectTimerFlow.swift in Sources */,
 				54BA1931667FAEE27DF2D242 /* ProjectTimerSheet.swift in Sources */,
 				5A6C1668A8A70F6EED3381AE /* ProjectWorkTimeline.swift in Sources */,
+				0AA8F8147E4B4A0DE29164F9 /* ProjectsDemo.swift in Sources */,
 				DF0CC0A35ECAAE3437BE1212 /* RecorderPermissions.swift in Sources */,
 				A6B912F67841F4AAA9B835E4 /* ScreenDayReportView.swift in Sources */,
 				9A76743814A9B19E2E72B75D /* ScreenRankings.swift in Sources */,
@@ -539,7 +543,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;
@@ -635,7 +639,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.4.2;
+				MARKETING_VERSION = 0.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;

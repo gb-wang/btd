@@ -1,8 +1,41 @@
 # Implementation evidence
 
-Updated October 29, 2026. Current progress lives in [BTD.md](BTD.md).
+Updated November 3, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
+
+## v0.5.0 timer revision and projects demo, November 3
+
+The timer now pauses instead of stopping when a device goes away. A lapsed 35 second
+lease or a server restart pauses a running session at its last confirmed heartbeat,
+marked `pauseReason: "away"`. Paused sessions no longer lease-expire. A pause of
+8 hours stops the session where the pause began. Starting a task again on the same
+local day (the client sends `timeZone`) continues that day's session. `pause`
+accepts `reason: "away"`. The server rejects both new fields as unknown keys if it
+predates this release, so the server must be deployed before these clients.
+
+The Mac pauses as away on screen lock and user switching, and resumes an away pause
+under 30 minutes old on wake or unlock. Older pauses ask in the timer sheet. The
+iPhone pauses on backgrounding (inside a background task) and resumes on return the
+same way; Control Center and banners are not away time. The Mac session editor is
+now a timeline: drag edges, move or add intervals over the recorded activity. Other
+sessions and the present are walls. The iPhone form editor also blocks overlaps
+with other sessions, and its timer copy describes pausing. The recorder idle default is
+15 minutes. Task capture already shares one grammar (`TaskGrammar`) across Mac
+and iPhone.
+
+The debug-only projects demo (`app/Mac/Sources/ProjectsDemo.swift`) prototypes the
+planned [projects](PROJECTS.md) design with synthetic data. It includes the chosen two-lane timeline,
+tabbed lists, an Unassigned filter, Activity details, drag-to-assign, a preview of the
+Settings rules, and a sample of the session editor that saves in memory.
+
+Checks: 325 TypeScript tests (27 timer, including new lease-pause, pause-limit and
+same-day cases) and typecheck pass. BtdKit reports 137 tests passing, including
+away-pause, wake-resume and time-zone encoding cases. Mac preview and iOS simulator
+builds pass. In the preview, the editor's wall and save were checked through
+accessibility, and the owner confirmed dragging works. Real sleep, lid, lock,
+backgrounding and network-return behavior, iOS on a device, and the iOS Live Activity
+remain open. No production connection, installation or deployment was performed.
 
 ## Capture parsing and inline editing, October 30
 

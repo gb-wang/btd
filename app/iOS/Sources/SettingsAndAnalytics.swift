@@ -46,7 +46,7 @@ struct MobileSettings: View {
                 Section("Project timer") {
                     Text("One server-owned timer is shared across your devices, including while paused. Starting, pausing, stopping and editing sessions require a connection; timer changes are never queued offline.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text("This app sends heartbeats only while active. Leaving the app or disconnecting stops work at the last confirmed heartbeat after the server lease expires. Reconnect to review the end time or explicitly continue; time away is not filled in automatically.")
+                    Text("Leaving the app pauses the timer, and so does a lost connection, at the last confirmed heartbeat. Coming back within 30 minutes resumes it; after longer, choose whether to resume or stop. A pause of 8 hours stops the session where it began. Starting the same task again on the same day continues its session.")
                         .font(.caption).foregroundStyle(.secondary)
                     if timer != nil { NavigationLink(value: MobileTimerDestination.sessions) { Label("Work sessions", systemImage: "clock.arrow.circlepath") } }
                     Text("Work sessions are separate from Mac screen activity. General task edits still use the existing offline sync queue.")
