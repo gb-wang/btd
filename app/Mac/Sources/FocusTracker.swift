@@ -6,6 +6,9 @@ import os
 
 /// Records the frontmost app, its focused window title and document (titles need
 /// Accessibility), and in browsers the site's host, as spans on disk, all day.
+/// Optional signals add the page path, the open Obsidian note or document and the git
+/// repo (Settings › Screen time). After the idle threshold the window is kept as an
+/// idle span, which only project attribution reads.
 @MainActor
 final class FocusTracker {
     static let sampleInterval: TimeInterval = 2
@@ -26,12 +29,14 @@ final class FocusTracker {
     /// Asleep or locked: nothing is recorded until it wakes or unlocks.
     private var asleep = false
 
-    private(set) var current: ActivitySpan?
+    private var spanner = ActivitySpanner(sampleInterval: FocusTracker.sampleInterval)
+    var current: ActivitySpan? { spanner.current }
     private(set) var idle = false
     /// No input for this long counts as away; the span ends at the last input.
     private var idleThreshold: TimeInterval = 5 * 60
     private var recordTitles = false
     private var recordWebsites = false
+    private var signals = RecorderSignalOptions()
     /// Apps the account chose not to record: their time counts as away.
     private var excluded: Set<String> = []
     /// Paused from the Screen Time page; persisted by the caller.
@@ -58,9 +63,11 @@ final class FocusTracker {
         idleThreshold = settings.idleThreshold
         recordTitles = settings.recordTitles ?? false
         recordWebsites = settings.recordWebsites ?? false
+        signals = RecorderSignalOptions(settings)
         excluded = Set(settings.excludedApps ?? [])
         // Whatever is open was recorded under the old rules; start afresh.
-        if let span = current, excluded.contains(span.bundleID) || (!recordTitles && span.title != nil) || (!recordWebsites && span.domain != nil) {
+        if let span = current, excluded.contains(span.bundleID) || (!recordTitles && span.title != nil) || (!recordWebsites && span.domain != nil)
+            || (!signals.pagePaths && span.page != nil) || (!signals.gitRepos && span.repo != nil) || (!recordTitles && span.path != nil) {
             close(at: .now)
         }
     }
@@ -121,7 +128,7 @@ final class FocusTracker {
         let now = Date.now
         let idleFor = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         idle = idleFor >= idleThreshold
-        guard !paused, !asleep, !idle,
+        guard !paused, !asleep,
               let app = NSWorkspace.shared.frontmostApplication, let bundleID = app.bundleIdentifier,
               !Self.ignored.contains(bundleID), !excluded.contains(bundleID)
         else {
@@ -129,43 +136,48 @@ final class FocusTracker {
             close(at: now.addingTimeInterval(-min(idleFor, idleThreshold)))
             return
         }
+        if idle {
+            // Idle, not away: the window it was left on continues as an idle span.
+            invalidateSample()
+            guard current?.bundleID == bundleID else { close(at: now.addingTimeInterval(-idleFor)); return }
+            let wasIdle = current?.isIdle == true
+            save(spanner.idle(since: now.addingTimeInterval(-idleFor), now: now))
+            if !wasIdle || now.timeIntervalSince(lastCheckpoint) >= Self.checkpointInterval { checkpoint() }
+            return
+        }
         guard sampleTask == nil else { return }
         let appName = app.localizedName ?? bundleID, pid = app.processIdentifier
-        let titles = recordTitles, websites = !Self.headless && recordWebsites
+        let titles = recordTitles, websites = !Self.headless && recordWebsites, signals = Self.headless ? RecorderSignalOptions() : signals
         let generation = sampleGeneration
         sampleTask = Task { [weak self, sites] in
-            let snapshot = await sites.inspect(pid: pid, bundleID: bundleID, appName: appName, titles: titles, websites: websites)
+            let snapshot = await sites.inspect(pid: pid, bundleID: bundleID, appName: appName, titles: titles, websites: websites, signals: signals)
             guard let self else { return }
             defer { if generation == self.sampleGeneration { self.sampleTask = nil } }
             guard generation == self.sampleGeneration, !Task.isCancelled, !self.paused, !self.asleep, !self.idle,
                   self.timer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
             self.automationDenied = snapshot.denied
-            self.record(ActivitySpan(start: now, end: .now, bundleID: bundleID, appName: appName, title: snapshot.title, path: snapshot.path, domain: snapshot.domain))
+            self.record(ActivitySpan(start: now, end: .now, bundleID: bundleID, appName: appName, title: snapshot.title, path: snapshot.path,
+                                     domain: snapshot.domain, page: snapshot.page, repo: snapshot.repo))
         }
     }
 
     private func record(_ next: ActivitySpan) {
-        let now = next.end
-
-        if var span = current, span.continues(next), now.timeIntervalSince(span.end) < Self.sampleInterval * 5 {
-            span.end = now
-            current = span
-            if now.timeIntervalSince(lastCheckpoint) >= Self.checkpointInterval { checkpoint() }
-        } else {
-            close(at: min(now, (current?.end ?? now).addingTimeInterval(Self.sampleInterval)))
-            current = next
-            checkpoint()
-        }
+        let previous = current
+        save(spanner.record(next))
+        if previous == nil || current?.start != previous?.start || next.end.timeIntervalSince(lastCheckpoint) >= Self.checkpointInterval { checkpoint() }
     }
 
     private func close(at end: Date) {
-        guard var span = current else { return }
-        current = nil
-        span.end = max(span.start, end)
-        do {
-            try store.append(span)
-            try store.setCurrent(nil)
-        } catch {
+        guard current != nil else { return }
+        save(spanner.close(at: end))
+        do { try store.setCurrent(nil) } catch {
+            logger.error("Couldn't save span: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func save(_ finished: ActivitySpan?) {
+        guard let finished else { return }
+        do { try store.append(finished) } catch {
             logger.error("Couldn't save span: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -210,14 +222,20 @@ actor BrowserSites {
     ]
     private static let refresh: TimeInterval = 30
 
-    func inspect(pid: pid_t, bundleID: String, appName: String, titles: Bool, websites: Bool) -> (title: String?, path: String?, domain: String?, denied: [String]) {
+    private let signals = RecorderSignals()
+
+    struct Snapshot { var title: String?; var path: String?; var domain: String?; var page: String?; var repo: String?; var denied: [String] }
+
+    func inspect(pid: pid_t, bundleID: String, appName: String, titles: Bool, websites: Bool, signals options: RecorderSignalOptions) -> Snapshot {
         let window = titles ? FocusTracker.focusedWindow(pid: pid) : (title: nil, path: nil)
-        let host = websites ? domain(bundleID: bundleID, appName: appName, title: window.title) : nil
-        return (window.title, window.path, host, denied.sorted())
+        let site = websites ? self.site(bundleID: bundleID, appName: appName, title: window.title) : nil
+        // File paths, notes and repos read window titles and documents, so they need titles on.
+        let found = titles ? signals.resolve(bundleID: bundleID, pid: pid, title: window.title, path: window.path, options: options) : .init(path: nil, repo: nil)
+        return Snapshot(title: window.title, path: found.path, domain: site?.host, page: options.pagePaths ? site?.page : nil, repo: found.repo, denied: denied.sorted())
     }
 
     private var scripts: [String: NSAppleScript] = [:]
-    private var cache: [String: (title: String?, domain: String?, at: Date)] = [:]
+    private var cache: [String: (title: String?, site: (host: String, page: String?)?, at: Date)] = [:]
     private var deniedIDs: Set<String> = []
     /// Browser names that refused Automation.
     private(set) var denied: Set<String> = []
@@ -230,9 +248,10 @@ actor BrowserSites {
         cache.removeAll()
     }
 
-    func domain(bundleID: String, appName: String, title: String?) -> String? {
+    /// The front tab's host, and its host and path for page rules. The URL itself is never kept.
+    func site(bundleID: String, appName: String, title: String?) -> (host: String, page: String?)? {
         guard let template = Self.templates[bundleID], !deniedIDs.contains(bundleID) else { return nil }
-        if let hit = cache[bundleID], hit.title == title, Date.now.timeIntervalSince(hit.at) < Self.refresh { return hit.domain }
+        if let hit = cache[bundleID], hit.title == title, Date.now.timeIntervalSince(hit.at) < Self.refresh { return hit.site }
         let script = scripts[bundleID] ?? NSAppleScript(source: String(format: template, bundleID))
         scripts[bundleID] = script
         var error: NSDictionary?
@@ -243,9 +262,10 @@ actor BrowserSites {
             denied.insert(appName)
             return nil
         }
-        let domain = result?.stringValue.flatMap(Self.host(from:))
-        cache[bundleID] = (title, domain, .now)
-        return domain
+        let url = result?.stringValue
+        let site = url.flatMap(Self.host(from:)).map { (host: $0, page: url.flatMap(ScreenLocation.page(fromURL:))) }
+        cache[bundleID] = (title, site, .now)
+        return site
     }
 
     nonisolated static func host(from url: String) -> String? {

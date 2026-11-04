@@ -280,8 +280,11 @@ A lapsed heartbeat lease pauses the session at its last confirmed contact. Mac
 wake/unlock and iOS return resume an away pause under 30 minutes old; older pauses
 ask. A pause of 8 hours stops the session. Starting a task again the same day continues
 its session. Stopped sessions are corrected on the Mac's timeline editor or the iOS form.
-In the preview build, Screen time › Projects demo (or `--page=screen-time
---projects-demo`) opens the synthetic projects demo and a sample session editor.
+In the preview build, Screen time › Color by Project shows synthetic projects and rules
+(`ProjectsPreview`) over the synthetic day, and Settings › Screen time edits them in memory.
+`--page=screen-time -screen.colorBy project` opens straight into that view.
+After an intended change to project attribution, regenerate the shared seeded cases with
+`bun scripts/generate-project-fixtures.ts`; the TypeScript and Swift tests both read them.
 
 Session history has keyset pagination and account-scoped single-record lookup;
 older records are not limited by the latest-200 polling window. Work intervals

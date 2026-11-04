@@ -41,24 +41,32 @@ Run instructions: [local development](LOCAL-DEVELOPMENT.md).
 Authoritative behavior: [project-timer](PROJECT-TIMER.md). Current receipts and
 scope are in [implementation evidence](IMPLEMENTATION.md).
 
-## Projects and attribution (planned, November 3)
+## Projects and attribution (November 3)
 
 Design: [projects](PROJECTS.md). Layout chosen from the synthetic Mac demo:
 two-lane timeline and tabbed lists, with rules in Settings › Screen time.
 
 - [x] Synthetic Mac demo of attribution, the two-lane timeline, tabbed lists, Activity
   details, drag-to-assign and the Settings rules preview (debug preview build only).
-- [ ] Promoted tags as projects: color, archive, primary project per task.
-- [ ] Server rules with date ranges, attribution precedence and union totals;
-  shared TypeScript matching with a Swift fixture port.
-- [ ] Recorder signals: page paths, Obsidian note, open documents, git repo;
-  15 minute idle default; idle-kept time while a timer runs or a rule allows it.
+- [x] Promoted tags as projects: color, archive, primary project per task (server).
+- [x] Server rules with date ranges, attribution precedence and union totals;
+  shared TypeScript matching with a Swift fixture port; manual periods; `timer/log`
+  for assigning a period to a task. Synthetic server, shared and Swift tests pass.
+- [x] Data path for recorder signals: `page`, `repo` and `idle` on spans, cleaned on the
+  server and by `ScreenLocation.clean`; idle stretches upload apart and only attribution
+  reads them. Tested from upload to attribution, including over real HTTP.
+- [x] Recorder signals behind their own switches (page paths, Obsidian note, open
+  documents, git repo), an "Idle after" setting with a 15 minute default, and idle
+  stretches recorded as idle spans (`ActivitySpanner`). Tested with generated vaults,
+  repositories, editor state and the test process's own open files.
+- [ ] Recorder acceptance on the owner's Mac: each switch on real apps (Safari or Zen,
+  Obsidian, UPDF, VSCodium, Ghostty or Terminal) and an idle stretch under a timer.
 - [x] Timer revision (server and Mac): a lapsed lease or restart pauses as away at the last
   heartbeat; 8 hour pause limit; one session per task per local day; lock pauses
   and wake/unlock resumes within 30 minutes; 15 minute idle default; timeline
   session editor. Synthetic server tests (27 timer) and BtdKit controller tests
   (43 timer) pass and the preview builds.
-- [ ] Deploy the server before installing these clients: an older server rejects the
+- [x] Deploy the server before installing these clients: an older server rejects the
   new `timeZone` start field and the `away` pause reason as unknown keys.
 - [ ] Timer acceptance on a real Mac: actual sleep, lid, lock and network return,
   and dragging in the session editor (the synthetic check could not focus the sheet).
@@ -69,8 +77,11 @@ two-lane timeline and tabbed lists, with rules in Settings › Screen time.
   iOS 27 simulator against a local synthetic server: background pause, Lock Screen
   display, Resume, Stop with the completion question, and same-day continuation.
 - [ ] Acceptance on a physical iPhone (signing the extension with the owner's team).
-- [ ] Mac Screen time, Activity details and Settings wired to real data; web
-  Settings rules; Tasks chips, Analytics and AI report by project; rule suggestions.
+- [x] Mac Screen time (Color by Project, summary with Unassigned filter, hour chart,
+  tabs, two-lane timeline, Assign menu), Activity details and Settings › Screen time
+  projects and rules on real data, through `ProjectsModel`; the debug demo is removed.
+- [x] Web Settings rules; Tasks chips, Analytics and AI report by project; iOS
+  read-only rules; rule suggestions; renaming a project with its tags.
 
 ## T0: shared contract
 

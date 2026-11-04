@@ -12,6 +12,7 @@ import { el, mount } from '../dom';
 import { tokensPanel, aiPanel } from './security';
 import { apiDocsView } from './apidocs';
 import { briefPage, calendarPage, settingGroup, settingRow } from './serversettings';
+import { projectsPage } from './projects';
 import type { Store } from '../store';
 import { daysLeft, SESSION_DAYS } from '../session';
 import { WEB_BUILD, type UpdateState } from '../updates';
@@ -29,12 +30,15 @@ const updateLabel = () => ({ checking: 'Checking for updates', current: 'Up to d
   available: 'Update ready. Refreshing when idle with no draft.', offline: 'Update check unavailable. Retrying automatically.',
   retry: 'Update ready. Reload this tab when you are ready.' })[updates.status];
 
-type Category = 'account' | 'security' | 'docs' | 'reports' | 'calendar' | 'brief' | 'about';
+type Category = 'account' | 'security' | 'docs' | 'projects' | 'reports' | 'calendar' | 'brief' | 'about';
 const CATEGORIES: { group: string; items: { id: Category; label: string; detail: string }[] }[] = [
   { group: 'You', items: [
     { id: 'account', label: 'Account', detail: 'Who is signed in, to which server, and for how long.' },
     { id: 'security', label: 'Security & API', detail: 'Access tokens for the Mac, the iPhone and scripts. Each secret is shown once.' },
     { id: 'docs', label: 'API docs', detail: 'Every route, its scope and an example, from the server\'s OpenAPI document.' },
+  ] },
+  { group: 'Time', items: [
+    { id: 'projects', label: 'Projects & rules', detail: 'Tags that collect time, the rules that send screen time to them, and rules suggested from what you assign by hand.' },
   ] },
   { group: 'Server', items: [
     { id: 'reports', label: 'AI day reports', detail: 'The key and monthly cap for each day\'s screen-time report.' },
@@ -91,6 +95,7 @@ function page(store: Store, which: Category, select: (next: Category) => void): 
   if (!value) {
     for (const old of [...pages.keys()]) if (old.startsWith(which + '|')) pages.delete(old);
     value = which === 'security' ? tokensPanel(store)
+      : which === 'projects' ? projectsPage(store)
       : which === 'docs' ? apiDocsView(store, () => select('security'))
       : which === 'reports' ? aiPanel(store)
       : which === 'calendar' ? calendarPage(store)

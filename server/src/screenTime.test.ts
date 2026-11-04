@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { TaskDatabase } from './store';
-import { ScreenTimeDatabase } from './screenTime';
+import { ScreenTimeDatabase, location } from './screenTime';
 import { SUMMARY_VERSION, summarizeScreenTimeDay } from '../../shared/lib/screenTime';
 const start = Date.parse('2026-10-27T00:00:00Z') / 1000;
 const data = () => ({ deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date: '2026-10-27', timeZone: 'UTC', dayStart: start, dayEnd: start + 86400,
@@ -89,5 +89,32 @@ test('attachment upload retry returns one stable file id', () => {
     const first = db.upload(1,'test.txt','text/plain',bytes,id), second = db.upload(1,'test.txt','text/plain',bytes,id);
     expect(first.id).toBe(second.id);
     expect(() => db.upload(1,'test.txt','text/plain',new Uint8Array(),id)).toThrow('reused');
+  } finally { db.close(); }
+});
+
+test('recorder signals: pages and repos keep only host and path, idle stretches never enter summaries', () => {
+  const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
+  try {
+    expect(location('https://user:secret@github.com/JHU-IP/hw3.git?tab=1#x')).toBe('github.com/JHU-IP/hw3');
+    expect(location('git@github.com:jhu-ip/hw3.git')).toBe('github.com/jhu-ip/hw3');
+    expect(location('localhost:8080/app?token=1')).toBe('localhost:8080/app');
+    expect(location('webwork.jhu.edu/calc3/hw/')).toBe('webwork.jhu.edu/calc3/hw');
+    const input = { ...data(),
+      spans: [{ start: start + 3600, end: start + 5400, bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'webwork.jhu.edu', page: 'https://webwork.jhu.edu/calc3/hw?key=secret#top' },
+        { start: start + 5400, end: start + 7200, bundleId: 'com.apple.Terminal', appName: 'Terminal', repo: 'git@github.com:jhu-ip/hw3.git' }],
+      idle: [{ start: start + 7200, end: start + 9000, bundleId: 'com.apple.Preview', appName: 'Preview', title: 'Problem Set 7.pdf' }] };
+    screen.upload(1, input);
+    const day = screen.day(1, '2026-10-27');
+    expect(day.summary?.total).toBe(3600);
+    expect(day.spans.map((s: any) => [s.page, s.repo])).toEqual([['webwork.jhu.edu/calc3/hw', undefined], [undefined, 'github.com/jhu-ip/hw3']]);
+    expect(day.idle).toHaveLength(1);
+    expect(JSON.stringify(db.db.query('SELECT payload FROM screenDays').get())).not.toContain('secret');
+    // Attribution reads activity first, then idle stretches marked idle.
+    expect(screen.spans(1, '2026-10-27')!.spans.map((s) => [s.bundleId, s.idle ?? false])).toEqual([['com.apple.Safari', false], ['com.apple.Terminal', false], ['com.apple.Preview', true]]);
+    expect(() => screen.upload(1, { ...input, idle: [{ start: start + 7000, end: start + 8000, bundleId: 'x', appName: 'X' }] })).toThrow('overlap');
+    expect(() => screen.upload(1, { ...input, idle: [{ start: start - 10, end: start + 10, bundleId: 'x', appName: 'X' }] })).toThrow('outside');
+    // An upload without idle stretches (every recorder today) is unchanged.
+    expect(screen.upload(1, data()).totalSeconds).toBe(3600);
+    expect(screen.day(1, '2026-10-27').idle).toEqual([]);
   } finally { db.close(); }
 });

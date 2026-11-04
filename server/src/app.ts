@@ -4,6 +4,7 @@ import { HttpError } from './contract';
 import { Words } from './terms';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports, type ReportWriter } from './screenReport';
+import { ProjectsDatabase } from './projects';
 import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
 import { AiKeys } from './aiKey';
 import { openApiDocument } from './openapi';
@@ -25,6 +26,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer !== undefined ? options.writer : (account) => aiKeys.writer(account));
   const screen = reports.screen;
   const words = new Words(store);
+  const projects = new ProjectsDatabase(store, screen);
+  reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -110,6 +113,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path.startsWith('/api/v1/btd/timer/') && request.method === 'POST' && !account.scopes.includes('tasks:read')) {
         throw new HttpError(403, 'This token lacks tasks:read');
       }
+      // Attribution reads recorded screen time as well as tasks.
+      if (['/api/v1/btd/projects/day', '/api/v1/btd/projects/totals', '/api/v1/btd/projects/suggestions'].includes(path) && !account.scopes.includes('screentime:read')) {
+        throw new HttpError(403, 'This token lacks screentime:read');
+      }
 
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
@@ -164,7 +171,25 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/btd/timer/state' && request.method === 'GET') return json(store.timer.state(owner));
       if (path === '/api/v1/btd/timer/history' && request.method === 'GET') return json(store.timer.history(owner, url.searchParams.get('cursor') ?? undefined));
       if (path === '/api/v1/btd/timer/session' && request.method === 'GET') return json({ session: store.timer.session(owner, url.searchParams.get('id')) });
+      if (path === '/api/v1/btd/projects' && request.method === 'GET') return json(projects.list(owner));
+      if (path === '/api/v1/btd/projects/day' && request.method === 'GET') return json(projects.day(owner, url.searchParams));
+      if (path === '/api/v1/btd/projects/totals' && request.method === 'GET') return json(projects.totals(owner, url.searchParams));
+      if (path === '/api/v1/btd/projects/periods' && request.method === 'GET') return json(projects.listPeriods(owner, url.searchParams));
+      if (path === '/api/v1/btd/projects/suggestions' && request.method === 'GET') return json(projects.suggestions(owner, url.searchParams.get('today') ?? ''));
       if (request.method === 'POST') {
+        if (path === '/api/v1/btd/projects/promote') return json(projects.promote(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/update') return json(projects.update(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/demote') return json(projects.demote(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/rename') return json(projects.rename(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/suggestions/dismiss') return json(projects.dismissSuggestion(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/task') return json(projects.chooseTaskProject(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/rules/create') return json(projects.createRule(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/rules/update') return json(projects.updateRule(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/rules/delete') return json(projects.deleteRule(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/rules/copy') return json(projects.copyRules(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/periods/create') return json(projects.createPeriod(owner, await body(request)));
+        if (path === '/api/v1/btd/projects/periods/delete') return json(projects.deletePeriod(owner, await body(request)));
+        if (path === '/api/v1/btd/timer/log') return json(store.timer.log(owner, await body(request)));
         if (path === '/api/v1/btd/timer/start') return json(store.timer.start(owner, await body(request)));
         if (path === '/api/v1/btd/timer/heartbeat') return json(store.timer.heartbeat(owner, await body(request)));
         for (const action of ['pause', 'resume', 'stop'] as const) {

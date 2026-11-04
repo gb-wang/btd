@@ -9,6 +9,7 @@
  * Task responses carry `protocol` and are checked before being accepted.
  * This is response validation, not a preflight guarantee about server writes.
  */
+import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/shared/projects';
 import { BTD_PROTOCOL_VERSION } from '@btd/shared/protocol';
 import type { BtdTask } from '@btd/shared/types';
 import type { ScreenDayReport } from '@btd/shared/screen-report';
@@ -81,6 +82,9 @@ export type HealthReport = {
   parts: HealthPart[];
   checkedAt: string;
 };
+
+export type ProjectsState = { projects: Project[]; rules: ProjectRule[]; taskProjects: { taskId: string; project: string }[] };
+export type ProjectRangeTotals = Omit<DayAttribution, 'pieces'> & { from: string; to: string; days: (Omit<DayAttribution, 'pieces'> & { date: string })[] };
 
 export class BtdClient {
   private captures = new Map<string, { body: string; inFlight?: Promise<BtdWriteResult> }>();
@@ -320,6 +324,25 @@ export class BtdClient {
       parentId,
     });
     return this.unwrap(result);
+  }
+
+  // ── Projects ───────────────────────────────────────────────────────────
+
+  /** Projects (promoted tags), their rules and per-task choices. */
+  projects(): Promise<ProjectsState> { return this.request('/api/v1/btd/projects'); }
+  /** A projects write (promote, update, rename, demote, rules/…); the reply is the whole state. */
+  projectsWrite(route: string, body: unknown): Promise<ProjectsState> { return this.post(`/api/v1/btd/projects/${route}`, body); }
+  projectTotals(from: string, to: string, timeZone: string): Promise<ProjectRangeTotals> {
+    return this.request('/api/v1/btd/projects/totals', { query: { from, to, timeZone } });
+  }
+  projectDay(date: string, timeZone: string): Promise<Omit<DayAttribution, 'pieces'>> {
+    return this.request('/api/v1/btd/projects/day', { query: { date, timeZone } });
+  }
+  async projectSuggestions(today: string): Promise<RuleSuggestion[]> {
+    return (await this.request<{ suggestions: RuleSuggestion[] }>('/api/v1/btd/projects/suggestions', { query: { today } })).suggestions;
+  }
+  async dismissProjectSuggestion(suggestion: Pick<RuleSuggestion, 'kind' | 'pattern' | 'project'>): Promise<void> {
+    await this.post('/api/v1/btd/projects/suggestions/dismiss', { kind: suggestion.kind, pattern: suggestion.pattern, project: suggestion.project });
   }
 
   // ── Screen time ────────────────────────────────────────────────────────

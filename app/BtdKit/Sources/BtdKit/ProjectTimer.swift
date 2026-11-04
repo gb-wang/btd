@@ -95,7 +95,7 @@ public struct ProjectTimerCreateTask: Codable, Equatable, Sendable {
 /// An immutable, persistable online request. Retrying MUST reuse this entire value, not just its action.
 /// `action` selects the route and is not included in the wire body.
 public struct ProjectTimerMutation: Codable, Equatable, Sendable {
-    public enum Action: String, Codable, Sendable { case start, pause, resume, stop, edit, split, delete }
+    public enum Action: String, Codable, Sendable { case start, pause, resume, stop, edit, split, delete, log }
     public let action: Action
     public let operationId: String
     public let deviceId: String?

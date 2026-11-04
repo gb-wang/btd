@@ -2,6 +2,53 @@ import SwiftUI
 import Charts
 import BtdKit
 
+/// Project time this week and over 30 days, each second once, with the top tasks.
+struct ProjectAnalyticsPanel: View {
+    let projects: ProjectsModel
+    let tasks: [BtdTask]
+    @State private var span = "week"
+    var body: some View {
+        let totals = span == "week" ? projects.week : projects.month
+        FloatingPanel(title: "Projects", trailing: {
+            GlassSwitchBar(title: "Period", selection: $span, options: [GlassSwitchOption(value: "week", label: "This week"), GlassSwitchOption(value: "month", label: "30 days")])
+        }) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let totals {
+                    if totals.projects.isEmpty { Text("No project time in this period.").foregroundStyle(Linear.silver) }
+                    ForEach(totals.projects, id: \.project) { row in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                ProjectSwatch(color: Color(projectHex: projects.project(row.project)?.color ?? ""))
+                                Text("#" + row.project).font(Typo.sn(13, .medium))
+                                Spacer()
+                                Text("timer \(ScreenPalette.duration(row.timer)) · rules \(ScreenPalette.duration(row.rule)) · by hand \(ScreenPalette.duration(row.manual))")
+                                    .font(Typo.sn(11)).foregroundStyle(Linear.quiet)
+                                Text(ScreenPalette.duration(row.seconds)).monospacedDigit().frame(minWidth: 64, alignment: .trailing)
+                            }
+                            GeometryReader { geometry in
+                                Capsule().fill(Color(projectHex: projects.project(row.project)?.color ?? "").opacity(0.7))
+                                    .frame(width: geometry.size.width * row.seconds / max(1, totals.projects.first?.seconds ?? 1))
+                            }.frame(height: 4)
+                            ForEach(totals.tasks.filter { $0.project == row.project }.prefix(3), id: \.taskId) { task in
+                                HStack {
+                                    Text(tasks.first { $0.id == task.taskId }?.title ?? "A task").lineLimit(1)
+                                    Spacer()
+                                    Text(ScreenPalette.duration(task.seconds)).monospacedDigit()
+                                }.font(Typo.sn(12)).foregroundStyle(Linear.silver).padding(.leading, 18)
+                            }
+                        }
+                    }
+                    let unassigned = totals.unassigned.map(\.seconds).reduce(0, +)
+                    if unassigned > 0 { Text("\(ScreenPalette.duration(unassigned)) of screen time had no project.").font(Typo.sn(11)).foregroundStyle(Linear.quiet) }
+                } else {
+                    Text(projects.online ? "Loading project time…" : "Project time comes from your server. Connect to see it.").foregroundStyle(Linear.silver)
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task { if projects.week == nil { await projects.loadTotals() } }
+    }
+}
+
 struct AnalyticsView: View {
     @Bindable var model: AppModel
     private var tasks: [BtdTask] { model.filtered.filter { $0.deletedAt == nil } }
@@ -27,6 +74,9 @@ struct AnalyticsView: View {
                 metric("On time", onTime)
                 metric("Time to done", timeToDone)
                 metric("Oldest overdue", overdueAge)
+            }
+            if let projects = model.projects, !projects.state.projects.isEmpty {
+                ProjectAnalyticsPanel(projects: projects, tasks: model.tasks)
             }
             FloatingPanel(title: "Created and done · 14 days") {
                 Chart(days) { day in

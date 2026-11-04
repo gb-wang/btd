@@ -1297,3 +1297,6 @@ select.btd-input { padding-right: 24px; }
   .btd-settings-group-label { display: none; }
   .btd-settings-item { flex: none; }
 }
+
+/* A project's time this week beside its tag. */
+.btd-chip-time { color: var(--ink-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }

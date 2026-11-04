@@ -5,6 +5,12 @@ public struct TrackerSettings: Codable, Sendable {
     public var recordTitles: Bool? = false
     public var recordWebsites: Bool? = false
     public var excludedApps: [String]? = []
+    /// Optional signals for project rules, each off until turned on (docs/PROJECTS.md).
+    /// Page paths also need website hosts.
+    public var recordPagePaths: Bool? = false
+    public var recordObsidianNotes: Bool? = false
+    public var findOpenDocuments: Bool? = false
+    public var matchGitRepos: Bool? = false
     public var idleThreshold: TimeInterval { TimeInterval(max(1, idleMinutes ?? 15) * 60) }
     public init() {}
 }
@@ -17,9 +23,15 @@ public struct ScreenSpan: Codable, Sendable, Identifiable {
     public var title: String?
     public var path: String?
     public var domain: String?
+    /// Page host and path without query, the git remote of the open file, and no input during the span.
+    /// Optional until the recorder sends them; project rules read them (see ProjectAttribution).
+    public var page: String?
+    public var repo: String?
+    public var idle: Bool?
     public init(_ span: ActivitySpan) {
         start = span.start.timeIntervalSince1970; end = span.end.timeIntervalSince1970
         bundleId = span.bundleID; appName = span.appName; title = span.title; path = span.path; domain = span.domain
+        page = span.page; repo = span.repo; idle = span.idle == true ? true : nil
     }
 }
 public struct ScreenTotal: Codable, Sendable, Identifiable {
@@ -61,8 +73,15 @@ public struct ScreenDay: Codable, Sendable {
     public var timeZone: String?
     public var summary: ScreenSummary?
     public var spans: [ScreenSpan]
+    /// Stretches with no input. Never in the summary, blocks or insights; only projects read them.
+    public var idle: [ScreenSpan]?
     public var blocks: [ScreenBlock]
     public var insights: [ScreenInsight]
+    /// Activity and idle stretches together, idle ones marked, as project attribution reads them.
+    /// `AttributedPiece.span` indexes this array.
+    public var attributableSpans: [ScreenSpan] {
+        spans + (idle ?? []).map { var span = $0; span.idle = true; return span }
+    }
 }
 public struct ScreenOverview: Codable, Sendable {
     public struct Day: Codable, Sendable, Identifiable {
@@ -83,6 +102,8 @@ public struct ScreenUpload: Codable, Sendable {
     public var dayStart: Int
     public var dayEnd: Int
     public var spans: [ScreenSpan]
+    /// Idle stretches, sent apart so the server's summaries never count them.
+    public var idle: [ScreenSpan]?
     public init(deviceId: String, deviceName: String, date: Date, spans: [ActivitySpan], calendar: Calendar = .current) {
         self.deviceId = deviceId; self.deviceName = deviceName
         self.date = DayKey.string(for: date, calendar: calendar)
@@ -90,7 +111,11 @@ public struct ScreenUpload: Codable, Sendable {
         let start = calendar.startOfDay(for: date)
         dayStart = Int(start.timeIntervalSince1970)
         dayEnd = Int((calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)).timeIntervalSince1970)
-        self.spans = ScreenSpan.projected(spans, from: Double(dayStart), to: Double(dayEnd))
+        self.spans = ScreenSpan.projected(spans.filter { !$0.isIdle }, from: Double(dayStart), to: Double(dayEnd))
+        let idle = ScreenSpan.projected(spans.filter(\.isIdle), from: Double(dayStart), to: Double(dayEnd))
+        // Activity wins where the two overlap, so the server's no-overlap check holds.
+        let quiet = idle.flatMap { ScreenSpan.subtracting(self.spans, from: $0) }
+        self.idle = quiet.isEmpty ? nil : quiet
     }
 }
 
@@ -99,7 +124,9 @@ public extension ScreenDay {
         let dayStart = calendar.startOfDay(for: date)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86400)
         let valid = spans.filter { !["com.apple.loginwindow","com.apple.ScreenSaver.Engine","com.apple.screensaver"].contains($0.bundleID) && $0.start.timeIntervalSince1970.isFinite && $0.end.timeIntervalSince1970.isFinite }
-        let input = ScreenSpan.projected(valid, from: dayStart.timeIntervalSince1970, to: dayEnd.timeIntervalSince1970)
+        let input = ScreenSpan.projected(valid.filter { !$0.isIdle }, from: dayStart.timeIntervalSince1970, to: dayEnd.timeIntervalSince1970)
+        let idle = ScreenSpan.projected(valid.filter(\.isIdle), from: dayStart.timeIntervalSince1970, to: dayEnd.timeIntervalSince1970)
+            .flatMap { ScreenSpan.subtracting(input, from: $0) }
         var apps: [String: ScreenTotal] = [:], domains: [String: ScreenTotal] = [:], windows: [String: ScreenTotal] = [:]
         var categories: [String: Double] = [:]
         var hourly = Array(repeating: [String: Double](), count: 24)
@@ -139,7 +166,7 @@ public extension ScreenDay {
         if summary.switches > 0 { insights.append(ScreenInsight(id: "switches", title: "\(summary.switches) app switches", detail: "\(Int(Double(summary.switches) / max(1, total / 3600))) switches per active hour.")) }
         return ScreenDay(date: DayKey.string(for: date, calendar: calendar), dayStart: start.timeIntervalSince1970,
             dayEnd: calendar.date(byAdding: .day, value: 1, to: start)?.timeIntervalSince1970, timeZone: calendar.timeZone.identifier,
-            summary: summary, spans: input, blocks: ScreenBlock.group(input), insights: insights)
+            summary: summary, spans: input, idle: idle.isEmpty ? nil : idle, blocks: ScreenBlock.group(input), insights: insights)
     }
 }
 

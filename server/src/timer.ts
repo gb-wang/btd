@@ -21,6 +21,8 @@ const segmentInput = z.object({ start: instant, end: instant }).strict();
 export const editInput = revisionInput.extend({ taskId: uuid.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
 export const splitInput = revisionInput.extend({ at: instant }).strict();
 export const deleteInput = revisionInput.strict();
+/** Records finished work on a task, for example a period assigned to it from the screen-time view. */
+export const logInput = operation.extend({ deviceId, taskId: uuid, segments: z.array(segmentInput).min(1).max(1000) }).strict();
 const historyPosition = z.object({
   startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     .refine((s) => Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s),
@@ -135,6 +137,16 @@ export class TaskTimerDatabase {
     const parsed = uuid.parse(id);
     this.sweep(account);
     return this.title(account, this.get(account, parsed));
+  }
+  /** Sessions that may hold work between two instants (milliseconds), oldest first. */
+  work(account: number, from: number, to: number): TimerSession[] {
+    this.sweep(account);
+    // One session per task per day, and an 8 hour pause limit, keep sessions short; a week covers any overlap.
+    const rows = this.store.db.query('SELECT snapshot FROM task_timer_sessions WHERE account=? AND started>=? AND started<? ORDER BY started,id')
+      .all(account, new Date(from - 7 * 86400000).toISOString(), new Date(to).toISOString()) as Row[];
+    const now = this.store.now().valueOf();
+    return rows.map((r) => JSON.parse(r.snapshot) as TimerSession)
+      .filter((s) => s.segments.some((x) => Date.parse(x.start) < to && (x.end ? Date.parse(x.end) : now) > from));
   }
   /** Opaque, bounded keyset cursor; never an offset or SQL fragment. Equal starts sort by id DESC.
    * Newer inserts do not shift later pages. Edits that change startedAt may change page membership.
@@ -319,6 +331,17 @@ export class TaskTimerDatabase {
       const id = crypto.randomUUID();
       this.save(account, { ...session, id, segments: second, startedAt: second[0]!.start, endedAt: second.at(-1)!.end, lastHeartbeatAt: second.at(-1)!.end, revision: 1 });
       return [session.id, id];
+    });
+  }
+  log(account: number, value: unknown) {
+    const input = logInput.parse(value);
+    return this.mutate(account, 'log', input, () => {
+      const task = this.store.task(account, input.taskId);
+      if (task.deletedAt) throw new HttpError(409, 'Cannot log time on a deleted task');
+      const id = crypto.randomUUID(), segments = this.validateSegments(account, id, [...input.segments].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)));
+      this.save(account, { id, taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId, startedAt: segments[0]!.start, endedAt: segments.at(-1)!.end,
+        status: 'stopped', lastHeartbeatAt: segments.at(-1)!.end, stopReason: 'manual', pauseReason: null, segments, revision: 1 });
+      return [id];
     });
   }
   delete(account: number, value: unknown) {

@@ -9,21 +9,18 @@ struct ScreenTimePage: View {
     }
     private var range: Int { model.screenRange }
     @State private var report: ScreenReportResponse?
-    #if DEBUG
-    @State private var projectsDemo = CommandLine.arguments.contains("--projects-demo")
-    #endif
+    /// "category" or "project": what the summary, chart, lists and timeline are colored by.
+    @AppStorage("screen.colorBy") private var colorBy = "category"
+    @State private var focus: String?
+    @State private var lensCache = ProjectLensCache()
+    @State private var rangeTotals: ProjectRangeTotals?
+    private var projectMode: Bool { colorBy == "project" && model.projects != nil }
     private var category: String? {
         get { model.screenCategory }
         nonmutating set { model.screenCategory = newValue }
     }
 
-    var body: some View {
-        #if DEBUG
-        if model.demo && projectsDemo { ProjectsDemoPage { projectsDemo = false } } else { page }
-        #else
-        page
-        #endif
-    }
+    var body: some View { page }
     @ViewBuilder private var page: some View {
         if let screen = model.screenTime {
             VStack(alignment: .leading, spacing: 16) {
@@ -31,7 +28,10 @@ struct ScreenTimePage: View {
                 if let note = screen.permissionNote { Text(note).foregroundStyle(.orange) }
                 if let error = screen.error { Text(error).foregroundStyle(Linear.silver) }
                 if screen.loading { ProgressView() }
-                if let day = screen.day {
+                if let day = screen.day, projectMode, let projects = model.projects {
+                    let totals = range == 1 ? [day.summary].compactMap { $0 } : screen.overview?.days.map(\.summary) ?? []
+                    projectPage(day, summary: ScreenSummary.merge(totals), projects: projects, screen: screen)
+                } else if let day = screen.day {
                     let totals = range == 1 ? [day.summary].compactMap { $0 } : screen.overview?.days.map(\.summary) ?? []
                     let summary = ScreenSummary.merge(totals)
                     Text(periodTitle).font(Typo.sn(13, .semibold))
@@ -54,15 +54,86 @@ struct ScreenTimePage: View {
                 }
             }
             .task(id: "\(DayKey.string(for: date))-\(range)") { await screen.load(date: date, days: range) }
+            .task(id: "\(DayKey.string(for: date))-\(range)-\(colorBy)") { await loadProjects() }
             .sheet(isPresented: Binding(get: { report != nil }, set: { if !$0 { report = nil } })) {
                 if let report {
                     ScreenDayReportView(response: report, title: date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
                         rewrite: report.status == "off" ? nil : { [date] in try await model.screenTime?.rewriteReport(date: date) })
                 }
             }
-            .onChange(of: range) { _, _ in category = nil }
-            .onChange(of: date) { _, _ in category = nil }
+            .onChange(of: range) { _, _ in category = nil; focus = nil }
+            .onChange(of: date) { _, _ in category = nil; focus = nil }
         } else { Text("Sign in to view screen time.") }
+    }
+    // MARK: project mode
+
+    @ViewBuilder private func projectPage(_ day: ScreenDay, summary: ScreenSummary?, projects: ProjectsModel, screen: ScreenTimeModel) -> some View {
+        Text(periodTitle).font(Typo.sn(13, .semibold))
+        metrics(summary, day: day)
+        if let error = projects.error { Text(error).font(Typo.sn(12)).foregroundStyle(Linear.silver) }
+        if projects.state.projects.isEmpty {
+            GlassNote("No projects yet. Promote a tag to a project in Settings › Screen time, then add rules or assign time here.")
+        }
+        if range == 1 {
+            let lens = ProjectLens(day: day, attribution: lensCache.attribution(day: day, projects: projects, sessions: model.projectTimer?.allSessions ?? [],
+                                                                               tasks: model.tasks, now: Date.now.addingTimeInterval(model.projectTimer?.serverOffset ?? 0)),
+                                   projects: projects, tasks: model.tasks, sessions: model.projectTimer?.allSessions ?? [])
+            let actions = projectActions(projects, day: day)
+            ProjectSummaryPanel(lens: lens, focus: $focus)
+            insights(day, summary: summary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    projectLists(lens, actions: actions).frame(minWidth: 470, maxWidth: .infinity)
+                    ProjectTimeline(lens: lens, focus: focus, actions: actions).frame(minWidth: 380, maxWidth: 520)
+                }
+                VStack(spacing: 16) {
+                    projectLists(lens, actions: actions)
+                    ProjectTimeline(lens: lens, focus: focus, actions: actions)
+                }
+            }
+        } else {
+            ProjectRangePanel(totals: rangeTotals, projects: projects, online: projects.online)
+            chartsAndRankings(summary, day: day, screen: screen)
+        }
+    }
+    private func projectLists(_ lens: ProjectLens, actions: ProjectActions) -> some View {
+        VStack(spacing: 16) {
+            FloatingPanel(title: "Hour by hour") { ProjectHourChart(lens: lens, focus: focus) }
+            ProjectTabs(lens: lens, focus: $focus, actions: actions)
+        }
+    }
+    private func projectActions(_ projects: ProjectsModel, day: ScreenDay) -> ProjectActions {
+        let ruleStart = min(day.date, DayKey.string(for: .now))
+        return ProjectActions(
+            canEdit: projects.canEdit,
+            canEditSessions: model.projectTimer?.online == true,
+            tasks: model.projectTaskGroups,
+            assign: { ranges, project in
+                Task { for range in ranges { guard await projects.assign(start: range.start, end: range.end, project: project) else { break } } }
+            },
+            addToTask: { ranges, task in
+                Task { [model] in _ = await model.addToTask(ranges, task: task) }
+            },
+            makeRule: { kind, pattern, project in
+                Task { await projects.addRule(kind: kind, pattern: pattern, project: project, from: ruleStart) }
+            },
+            editor: { [model] session in
+                ProjectSessionEditor(timer: model.projectTimer!, session: session, tasks: model.tasks, day: day)
+            })
+    }
+    private func loadProjects() async {
+        guard projectMode, let projects = model.projects else { return }
+        await projects.refresh()
+        await projects.loadSuggestions()
+        if range == 1 {
+            let start = Calendar.current.startOfDay(for: date)
+            let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+            await projects.loadPeriods(from: start.timeIntervalSince1970, to: end.timeIntervalSince1970)
+        } else {
+            rangeTotals = nil
+            let from = Calendar.current.date(byAdding: .day, value: -(range - 1), to: date) ?? date
+            rangeTotals = await projects.totals(from: DayKey.string(for: from), to: DayKey.string(for: date), timeZone: TimeZone.current.identifier)
+        }
     }
     private var periodTitle: String {
         if range == 1 { return date.formatted(.dateTime.weekday(.wide).month(.wide).day()) }
@@ -76,9 +147,11 @@ struct ScreenTimePage: View {
             Button("Today") { date = .now }
             Button { move(range) } label: { Image(systemName: "chevron.right") }.help("Next period")
             Spacer(minLength: 8)
-            #if DEBUG
-            if model.demo { Button("Projects demo") { projectsDemo = true }.foregroundStyle(Linear.violetText) }
-            #endif
+            if model.projects != nil {
+                GlassSwitchBar(title: "Color by", selection: $colorBy, options: [
+                    GlassSwitchOption(value: "category", label: "Category"), GlassSwitchOption(value: "project", label: "Project"),
+                ])
+            }
             GlassSwitchBar(title: "Range", selection: $model.screenRange, options: [
                 GlassSwitchOption(value: 1, label: "Day"), GlassSwitchOption(value: 7, label: "Week"), GlassSwitchOption(value: 30, label: "Month"),
             ])

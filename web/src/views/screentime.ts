@@ -9,6 +9,7 @@ import { formatDuration } from '../api';
 import type { Store } from '../store';
 import { keyOf } from '../tasks';
 import { openDayReport } from './report';
+import type { DayAttribution } from '@btd/shared/projects';
 
 type Span = { start: number; end: number; bundleId: string; appName: string; title?: string | null };
 
@@ -38,6 +39,8 @@ export function screenTimeView(store: Store, now: Date): HTMLElement {
   const { root: panelRoot } = panel('Today', { count: today });
   panelRoot.append(body);
   root.append(panelRoot);
+
+  root.append(projectsPanel(store, today));
 
   if (snapshot?.error) {
     body.replaceChildren(el('div', { class: 'btd-empty', text: snapshot.error }));
@@ -69,6 +72,32 @@ export function screenTimeView(store: Store, now: Date): HTMLElement {
     }
   }
 
+  return root;
+}
+
+/** Today by project: timer, rules and hand assignments, each second once. Loaded once per day shown. */
+const projectDays = new Map<string, Promise<Omit<DayAttribution, 'pieces'> | null>>();
+function projectsPanel(store: Store, date: string): HTMLElement {
+  const { root, } = panel('By project', { count: date });
+  const body = el('div', { class: 'btd-panel-body has-padding' }, [el('div', { class: 'btd-muted', text: 'Loading projects…' })]);
+  root.append(body);
+  if (!store.current.projects?.projects.length) {
+    body.replaceChildren(el('div', { class: 'btd-muted', text: 'No projects yet. Promote a tag in Settings › Projects & rules.' }));
+    return root;
+  }
+  const key = `${date}|${store.current.session?.token ?? ''}`;
+  if (!projectDays.has(key)) projectDays.set(key, store.api.projectDay(date, Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null));
+  void projectDays.get(key)!.then((day) => {
+    if (!day) { body.replaceChildren(el('div', { class: 'btd-muted', text: 'Project time is unavailable for this token or server.' })); return; }
+    const unassigned = day.unassigned.reduce((sum, u) => sum + u.seconds, 0);
+    const rows = [...day.projects.map((p) => ({ name: `#${p.project}`, seconds: p.seconds, detail: `timer ${formatDuration(p.timer)} · rules ${formatDuration(p.rule)} · by hand ${formatDuration(p.manual)}` })),
+      ...(unassigned > 0 ? [{ name: 'Unassigned', seconds: unassigned, detail: 'Screen time no rule, timer or assignment claimed' }] : [])];
+    body.replaceChildren(rows.length ? el('table', { class: 'btd-table' }, [
+      el('thead', {}, [el('tr', {}, [el('th', { text: 'Project' }), el('th', { text: 'From' }), el('th', { class: 'is-right', text: 'Time' })])]),
+      el('tbody', {}, rows.map((row) => el('tr', {}, [el('td', { class: 'is-strong', text: row.name }), el('td', { class: 'btd-muted', text: row.detail }),
+        el('td', { class: 'is-right', text: formatDuration(row.seconds) })]))),
+    ]) : el('div', { class: 'btd-empty', text: 'No project time today' }));
+  });
   return root;
 }
 

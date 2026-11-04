@@ -28,4 +28,28 @@ enum ScreenTimePreview {
         })
     }
 }
+
+/// Synthetic projects and rules that match the preview day; nothing is sent or saved.
+enum ProjectsPreview {
+    @MainActor static func model() -> ProjectsModel {
+        let from = "2026-01-01", created = "2026-01-01T00:00:00.000Z"
+        let state = ProjectsState(
+            projects: [BtdProject(tag: "btd", color: "#4F6BED"), BtdProject(tag: "study", color: "#E0803A"), BtdProject(tag: "spring", color: "#7A6FD0", archivedOn: "2026-05-15")],
+            rules: [
+                ProjectRule(id: "preview-xcode", kind: .app, pattern: "com.apple.dt.Xcode", project: "btd", from: from, createdAt: created),
+                ProjectRule(id: "preview-docs", kind: .site, pattern: "developer.apple.com", project: "btd", from: from, createdAt: created),
+                ProjectRule(id: "preview-design", kind: .title, pattern: "design", project: "study", from: from, createdAt: created),
+                ProjectRule(id: "preview-notes", kind: .app, pattern: "Obsidian", project: "study", from: from, countsWhileIdle: true, createdAt: created),
+                ProjectRule(id: "preview-old", kind: .app, pattern: "com.apple.Preview", project: "spring", from: from, to: "2026-05-15", createdAt: created),
+            ])
+        // The week is the synthetic day, attributed by the same engine.
+        let today = ProjectsModel(synthetic: state).attribute(day: ScreenTimePreview.day(.now), sessions: [], tasks: [])
+        let week = ProjectAttribution.merge([today])
+        let totals = ProjectRangeTotals(from: DayKey.string(for: .now), to: DayKey.string(for: .now), days: [], projects: week.projects, tasks: week.tasks,
+                                        unassigned: week.unassigned, leftOut: week.leftOut, total: week.total)
+        return ProjectsModel(synthetic: state, week: totals, suggestions: [
+            RuleSuggestion(kind: .title, pattern: "Data visualization", project: "study", periods: 3, seconds: 5940, from: DayKey.string(for: .now)),
+        ])
+    }
+}
 #endif

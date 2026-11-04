@@ -5,6 +5,8 @@
  * Eisenhower 2×2) and Board (Backlog · To do · Doing · Done). No view owns
  * a copy of anything; each one re-slices the same list.
  */
+import { projectKey } from '@btd/shared/projects';
+import { formatDuration } from '../api';
 import type { BtdTask } from '@btd/shared/types';
 import { el, figure, figureLead, panel } from '../dom';
 import type { Store } from '../store';
@@ -174,9 +176,18 @@ export function tagChips(store: Store): HTMLElement {
       el('span', { class: 'btd-chip-ribbon', style: `background: ${tagColour(tag.name)}` }),
       el('span', { text: `#${tag.name}` }),
       el('span', { class: 'btd-chip-count', text: String(tag.count) }),
+      projectTime(store, tag.name),
     ]));
   }
   return chips;
+}
+
+/** A project's time this week beside its tag, from the server's union totals. */
+function projectTime(store: Store, tag: string): HTMLElement | null {
+  const { projects, projectWeek } = store.current;
+  const project = projects?.projects.find((p) => projectKey(p.tag) === projectKey(tag));
+  const seconds = project && projectWeek?.projects.find((p) => projectKey(p.project) === projectKey(project.tag))?.seconds;
+  return seconds && seconds >= 60 ? el('span', { class: 'btd-chip-time', title: 'Project time this week', text: formatDuration(seconds) }) : null;
 }
 
 const TAG_ROSTER = ['--tag-1', '--tag-2', '--tag-3', '--tag-4', '--tag-5', '--tag-6', '--tag-7'];

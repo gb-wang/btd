@@ -76,7 +76,18 @@ public struct ScreenReportResponse: Codable, Sendable {
     /// ready, failed, capped, pending or off.
     public var status: String
     public var error: String?
-    public init(report: ScreenDayReport, status: String, error: String? = nil) { self.report = report; self.status = status; self.error = error }
+    /// Where the day's time went by project, from the server; nil offline.
+    public var projects: [ReportProject]?
+    public init(report: ScreenDayReport, status: String, error: String? = nil, projects: [ReportProject]? = nil) {
+        self.report = report; self.status = status; self.error = error; self.projects = projects
+    }
+}
+
+public struct ReportProject: Codable, Sendable, Hashable {
+    public struct Task: Codable, Sendable, Hashable { public var title: String; public var minutes: Int }
+    public var project: String
+    public var minutes: Int
+    public var tasks: [Task]
 }
 
 public extension ScreenDayReport {

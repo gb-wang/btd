@@ -123,7 +123,7 @@ editor restores it without changing the task content, stage or importance. See
   again that day continues its session. Sleep, lock and lid close pause the timer, and
   returning within 30 minutes resumes it. Stop saves first and asks whether to mark it
   Done. Sessions are edited by dragging on a timeline. Corrections never change
-  automatic screen recordings. Project time is planned to combine timer, rule-matched
+  automatic screen recordings. Project time combines timer, rule-matched
   and hand-assigned screen time, counting each minute once. See
   [project-timer](PROJECT-TIMER.md) and [projects](PROJECTS.md).
 - **Screen time is the Mac's.** btd records the frontmost app and window on
@@ -142,6 +142,11 @@ editor restores it without changing the task content, stage or importance. See
   the native classifier. Server day/overview reads refresh outdated derived
   summaries from unchanged source spans; offline remote snapshots retain their
   previous classification until a successful online refresh.
+  Optional signals for project rules (page paths, the open Obsidian note, open
+  documents and git remotes) each have their own switch, off by default. They keep only
+  host and path, a file path or a remote, never a query, credentials or file contents.
+  Idle stretches past the threshold are recorded apart from activity and never count
+  toward screen-time totals; only project time reads them.
 - Task analytics need history the task doesn't hold, so stage changes are
   recorded as task events. Native conflict history uploads complete task snapshots,
   including explicit nulls for absent nullable fields. Batches are bounded by

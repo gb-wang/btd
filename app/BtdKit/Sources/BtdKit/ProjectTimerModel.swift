@@ -286,6 +286,12 @@ import Observation
         }
         return await perform(.init(action: .split, sessionId: session.id, expectedRevision: session.revision, at: at))
     }
+    /// Records finished work on a task, for example a period assigned to it from screen time.
+    /// The server refuses any overlap with another session.
+    @discardableResult public func log(taskId: String, segments: [ProjectTimerSegment]) async -> Bool {
+        guard UUID(uuidString: taskId) != nil, valid(segments: segments) else { error = "Check the task and times to record."; return false }
+        return await perform(.init(action: .log, deviceId: deviceId, taskId: taskId, segments: segments))
+    }
     @discardableResult public func delete(session: ProjectTimerSession) async -> Bool {
         guard session.status == .stopped else { error = "Only stopped sessions can be deleted."; return false }
         return await perform(.init(action: .delete, sessionId: session.id, expectedRevision: session.revision))

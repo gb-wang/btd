@@ -3,12 +3,50 @@ import { SUMMARY_VERSION, summarizeScreenTimeDay, mergeScreenTimeSummaries, scre
 import { TaskDatabase } from './store';
 import { HttpError } from './contract';
 
-const span = z.object({ start: z.number().finite(), end: z.number().finite(), bundleId: z.string().min(1).max(500), appName: z.string().max(500), title: z.string().max(4000).nullish(), path: z.string().max(4000).nullish(), domain: z.string().max(500).nullish() });
+/**
+ * Host and path only. A scheme, credentials, query or fragment never reach storage,
+ * and `git@host:org/repo.git` becomes `host/org/repo`.
+ */
+export function location(value: string): string {
+  let s = value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[?#].*$/, '');
+  s = s.replace(/^[^@/]*@/, '');
+  const colon = s.indexOf(':'), slash = s.indexOf('/');
+  if (colon > 0 && (slash < 0 || colon < slash) && !/^\d/.test(s.slice(colon + 1))) s = s.slice(0, colon) + '/' + s.slice(colon + 1);
+  return s.replace(/\.git\/?$/, '').replace(/\/+$/, '');
+}
+const place = z.string().max(2000).transform(location).nullish();
+const span = z.object({ start: z.number().finite(), end: z.number().finite(), bundleId: z.string().min(1).max(500), appName: z.string().max(500), title: z.string().max(4000).nullish(), path: z.string().max(4000).nullish(), domain: z.string().max(500).nullish(),
+  page: place, repo: place });
 const key = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const screenDayInput = z.object({ deviceId: z.string().min(1).max(200), deviceName: z.string().min(1).max(200), trackerVersion: z.string().max(100), date: key,
-  timeZone: z.string().max(100), dayStart: z.number().int(), dayEnd: z.number().int(), spans: z.array(span).max(50000) });
+  timeZone: z.string().max(100), dayStart: z.number().int(), dayEnd: z.number().int(), spans: z.array(span).max(50000),
+  /** Stretches with no input, kept apart so summaries never count them (docs/PROJECTS.md). */
+  idle: z.array(span).max(50000).optional() });
 const settingsSchema = z.object({ idleMinutes: z.number().int().min(1).max(60).optional(), recordTitles: z.boolean().optional(), recordWebsites: z.boolean().optional(), excludedApps: z.array(z.string().max(500)).max(100).optional(), dailyGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), focusGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), syncIntervalMinutes: z.number().int().min(1).max(60).optional(),
   aiReports: z.boolean().optional(), aiMonthlyCapCents: z.number().int().min(0).max(10000).optional() }).strict();
+/** Unix seconds of a local day's first and next day's first second in an IANA zone. */
+export function dayBounds(date: string, timeZone: string): { dayStart: number; dayEnd: number } {
+  key.parse(date);
+  let formatter: Intl.DateTimeFormat;
+  try { formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch { throw new HttpError(400, 'Invalid time zone'); }
+  const localKey = (seconds: number) => {
+    const parts = formatter.formatToParts(new Date(seconds * 1000));
+    return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
+  };
+  const boundary = (day: string) => {
+    const utc = Date.parse(day + 'T00:00:00Z') / 1000;
+    if (!Number.isFinite(utc)) throw new HttpError(400, 'Invalid day boundaries');
+    let low = utc - 36 * 3600, high = utc + 36 * 3600;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (localKey(middle) < day) low = middle; else high = middle;
+    }
+    return high;
+  };
+  const next = new Date(Date.parse(date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+  return { dayStart: boundary(date), dayEnd: boundary(next) };
+}
 /**
  * Earlier builds saved a fixed `aiReports: false` and `reportsAvailable` with
  * every settings change. Only a row that also carries the cap holds the
@@ -33,45 +71,28 @@ export class ScreenTimeDatabase {
   upload(account: number, value: unknown) {
     const data = screenDayInput.parse(value);
     if (data.dayEnd - data.dayStart < 20 * 3600 || data.dayEnd - data.dayStart > 28 * 3600) throw new HttpError(400, 'Invalid day boundaries');
-    let local: string;
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: data.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(data.dayStart * 1000));
-      local = `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
-    } catch { throw new HttpError(400, 'Invalid time zone'); }
-    if (local !== data.date) throw new HttpError(400, 'Day boundary does not match date');
-    const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: data.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-    const localKey = (seconds: number) => {
-      const parts = formatter.formatToParts(new Date(seconds * 1000));
-      return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
-    };
-    const boundary = (date: string) => {
-      const utc = Date.parse(date + 'T00:00:00Z') / 1000;
-      if (!Number.isFinite(utc)) throw new HttpError(400, 'Invalid day boundaries');
-      let low = utc - 36 * 3600, high = utc + 36 * 3600;
-      while (high - low > 1) {
-        const middle = Math.floor((low + high) / 2);
-        if (localKey(middle) < date) low = middle; else high = middle;
-      }
-      return high;
-    };
-    const nextDate = new Date(Date.parse(data.date + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-    if (data.dayStart !== boundary(data.date) || data.dayEnd !== boundary(nextDate)) throw new HttpError(400, 'Invalid day boundaries');
+    const bounds = dayBounds(data.date, data.timeZone);
+    if (data.dayStart >= bounds.dayEnd || data.dayEnd <= bounds.dayStart) throw new HttpError(400, 'Day boundary does not match date');
+    if (data.dayStart !== bounds.dayStart || data.dayEnd !== bounds.dayEnd) throw new HttpError(400, 'Invalid day boundaries');
     const spans = data.spans.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
-    for (let i = 0; i < spans.length; i++) {
-      const s = spans[i];
-      if (s.start < data.dayStart || s.end > data.dayEnd || i > 0 && spans[i - 1].end > s.start) throw new HttpError(400, 'Spans overlap or fall outside this day');
+    const idle = (data.idle ?? []).filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
+    // Active and idle stretches together must not overlap: each second is one or the other.
+    const all = [...spans, ...idle].sort((a, b) => a.start - b.start);
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i]!;
+      if (s.start < data.dayStart || s.end > data.dayEnd || i > 0 && all[i - 1]!.end > s.start) throw new HttpError(400, 'Spans overlap or fall outside this day');
     }
     const summary = { ...summarizeScreenTimeDay(spans, data.dayStart), windows: totalsBy(spans,(s) => s.title ?? s.appName,(s) => s.title ?? s.appName) };
     this.store.db.transaction(() => {
       this.store.db.query('INSERT INTO screenDevices(account,device,name,version,lastUpload,connected) VALUES (?,?,?,?,?,1) ON CONFLICT(account,device) DO UPDATE SET name=excluded.name,version=excluded.version,lastUpload=excluded.lastUpload,connected=1').run(account, data.deviceId, data.deviceName, data.trackerVersion, this.store.now().toISOString());
-      this.store.db.query('INSERT INTO screenDays VALUES (?,?,?,?) ON CONFLICT(account,device,date) DO UPDATE SET payload=excluded.payload').run(account, data.deviceId, data.date, JSON.stringify({ ...data, spans, summary }));
+      this.store.db.query('INSERT INTO screenDays VALUES (?,?,?,?) ON CONFLICT(account,device,date) DO UPDATE SET payload=excluded.payload').run(account, data.deviceId, data.date, JSON.stringify({ ...data, spans, idle, summary }));
     })();
     return { date: data.date, totalSeconds: summary.total, spanCount: spans.length, syncIntervalMinutes: this.settings(account).syncIntervalMinutes };
   }
   private rows(account: number, from: string, to: string) {
     key.parse(from); key.parse(to);
     return (this.store.db.query('SELECT payload FROM screenDays WHERE account=? AND date>=? AND date<=? ORDER BY date').all(account, from, to) as { payload: string }[]).map((r) => {
-      const row = JSON.parse(r.payload) as { date: string; dayStart: number; dayEnd: number; timeZone: string; summary: ScreenTimeDaySummary; spans: ScreenTimeSpan[] };
+      const row = JSON.parse(r.payload) as { date: string; dayStart: number; dayEnd: number; timeZone: string; summary: ScreenTimeDaySummary; spans: ScreenTimeSpan[]; idle?: ScreenTimeSpan[] };
       if ((row.summary?.version ?? 0) < SUMMARY_VERSION) {
         row.summary = summarizeScreenTimeDay(row.spans, row.dayStart);
         // Replace only the derived summary of the exact row we read. A newer
@@ -82,12 +103,25 @@ export class ScreenTimeDatabase {
       return row;
     });
   }
+  /**
+   * Every device's activity by start, then its idle stretches by start and marked `idle`;
+   * null when nothing was uploaded. The order matches `ScreenDay.attributableSpans` in
+   * BtdKit, so a piece's span index means the same span on the server and the Mac.
+   */
+  spans(account: number, date: string): { dayStart: number; dayEnd: number; timeZone: string; spans: ScreenTimeSpan[] } | null {
+    const rows = this.rows(account, date, date);
+    if (!rows.length) return null;
+    const active = rows.flatMap((r) => r.spans).sort((a, b) => a.start - b.start);
+    const idle = rows.flatMap((r) => r.idle ?? []).sort((a, b) => a.start - b.start).map((s) => ({ ...s, idle: true }));
+    return { dayStart: rows[0]!.dayStart, dayEnd: rows[0]!.dayEnd, timeZone: rows[0]!.timeZone, spans: [...active, ...idle] };
+  }
   day(account: number, date: string) {
     const rows = this.rows(account, date, date);
-    if (!rows.length) return { date, dayStart: null, dayEnd: null, timeZone: null, summary: null, spans: [], blocks: [], insights: [], devices: this.devices(account) };
+    if (!rows.length) return { date, dayStart: null, dayEnd: null, timeZone: null, summary: null, spans: [], idle: [], blocks: [], insights: [], devices: this.devices(account) };
     const summary = { ...mergeScreenTimeSummaries(rows.map((r) => r.summary)), windows: totalsBy(rows.flatMap((r) => r.spans),(s) => s.title ?? s.appName,(s) => s.title ?? s.appName) };
     const spans = rows.flatMap((r) => r.spans).sort((a, b) => a.start - b.start);
-    return { date, dayStart: rows[0].dayStart, dayEnd: rows[0].dayEnd, timeZone: rows[0].timeZone, summary, spans, blocks: screenTimeBlocks(spans), insights: dayInsights({ date, summary }, [], { dayStart: () => rows[0].dayStart }), devices: this.devices(account) };
+    const idle = rows.flatMap((r) => r.idle ?? []).sort((a, b) => a.start - b.start);
+    return { date, dayStart: rows[0].dayStart, dayEnd: rows[0].dayEnd, timeZone: rows[0].timeZone, summary, spans, idle, blocks: screenTimeBlocks(spans), insights: dayInsights({ date, summary }, [], { dayStart: () => rows[0].dayStart }), devices: this.devices(account) };
   }
   overview(account: number, from: string, to: string) {
     const rows = this.rows(account, from, to), grouped = new Map<string, typeof rows>();

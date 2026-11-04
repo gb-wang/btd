@@ -110,7 +110,13 @@ struct ShellView: View {
                 FlowLayout {
                     ForEach(model.allTags, id: \.self) { tag in
                         Button { model.settingsPresented = false; model.tag = model.tag == tag ? nil : tag; model.page = .tasks } label: {
-                            Text("#\(tag)  \(model.active.filter { $0.stage != .done && $0.tags.contains(tag) }.count)").foregroundStyle(Linear.ink)
+                            HStack(spacing: 4) {
+                                Text("#\(tag)  \(model.active.filter { $0.stage != .done && $0.tags.contains(tag) }.count)").foregroundStyle(Linear.ink)
+                                // A project's time this week.
+                                if let seconds = model.projects?.weekSeconds(tag), seconds >= 60 {
+                                    Text("· " + ScreenPalette.duration(seconds)).foregroundStyle(Linear.silver).monospacedDigit()
+                                }
+                            }.help(model.projects?.project(tag) != nil ? "Project · time this week" : "Tag")
                         }.buttonStyle(.glass).tint(model.tag == tag ? Linear.indigo : .white.opacity(0.1))
                     }
                 }

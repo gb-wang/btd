@@ -20,6 +20,15 @@ export type ScreenTimeSpan = {
   path?: string | null;
   /** The page's host in a browser, e.g. `github.com`. */
   domain?: string | null;
+  /** Page host and path without query or fragment, e.g. `github.com/jhu-ip/hw3`. Optional recorder signal. */
+  page?: string | null;
+  /** The git remote of the open file or folder, e.g. `github.com/jhu-ip/hw3`. Optional recorder signal. */
+  repo?: string | null;
+  /**
+   * No keyboard or mouse input. Idle stretches are uploaded apart from `spans` and never
+   * enter screen-time summaries; only project attribution reads them (docs/PROJECTS.md).
+   */
+  idle?: boolean;
 };
 
 export type ScreenTimeCategoryId =

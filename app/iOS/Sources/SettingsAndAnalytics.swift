@@ -5,6 +5,7 @@ import BtdKit
 struct MobileSettings: View {
     @Bindable var client: TaskClient
     var timer: ProjectTimerModel? = nil
+    var projects: ProjectsModel? = nil
     @State private var server = "https://btd.gbwang.me"
     @State private var token = ""
     @State private var switching = false
@@ -49,8 +50,16 @@ struct MobileSettings: View {
                     Text("Leaving the app pauses the timer, and so does a lost connection, at the last confirmed heartbeat. Coming back within 30 minutes resumes it; after longer, choose whether to resume or stop. A pause of 8 hours stops the session where it began. Starting the same task again on the same day continues its session.")
                         .font(.caption).foregroundStyle(.secondary)
                     if timer != nil { NavigationLink(value: MobileTimerDestination.sessions) { Label("Work sessions", systemImage: "clock.arrow.circlepath") } }
-                    Text("Work sessions are separate from Mac screen activity. General task edits still use the existing offline sync queue.")
+                    Text("A task's work sessions count toward its project, together with matching Mac screen time, each minute once. General task edits still use the existing offline sync queue.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if let projects {
+                    Section("Projects") {
+                        NavigationLink(value: MobileProjectsDestination.list) {
+                            LabeledContent("Projects and rules", value: "\(projects.state.projects.count) · \(projects.state.rules.count) rules")
+                        }
+                        Text("View only here. Edit them on the Mac or the web.").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if client.api != nil {
                     Section("Security & API") {
@@ -102,6 +111,7 @@ struct MobileSettings: View {
 
 struct MobileAnalytics: View {
     @Bindable var client: TaskClient
+    var projects: ProjectsModel? = nil
     @State private var range = "30d"
     @State private var scope = "all"
     private var tasks: [BtdTask] { client.tasks.filter { $0.deletedAt == nil } }
@@ -117,6 +127,7 @@ struct MobileAnalytics: View {
                 let durations = done.compactMap { task in task.finishedAt.map { max(0, $0.timeIntervalSince(task.recordedAt)) } }
                 LabeledContent("Average time to done", value: durations.isEmpty ? "No completions" : "\(Int(durations.reduce(0, +) / Double(durations.count) / 3600))h")
             }
+            if let projects, !projects.state.projects.isEmpty { MobileProjectAnalytics(projects: projects, tasks: client.tasks) }
             Section("Created and done · 14 days") {
                 Chart {
                     ForEach(0..<14) { offset in

@@ -42,6 +42,7 @@ struct ScreenDayReportView: View {
                     if !report.isEmpty {
                         DayReportSky(report: report, labelFont: Typo.sn(12)).frame(height: 300).modifier(Surface())
                         figures
+                        projectTime
                         periods
                         notes
                     }
@@ -54,6 +55,24 @@ struct ScreenDayReportView: View {
         .frame(minWidth: 760, idealWidth: 1040, minHeight: 620, idealHeight: 860)
         .background(Linear.panel).preferredColorScheme(.dark)
         .accessibilityIdentifier("screen.report")
+    }
+
+    /// Where the day's time went by project, when the server has projects.
+    @ViewBuilder private var projectTime: some View {
+        if let projects = response.projects, !projects.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Projects").font(Typo.sn(13, .semibold))
+                ForEach(projects, id: \.project) { project in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("#" + project.project).font(Typo.sn(13, .medium)); Spacer(); Text(ScreenPalette.duration(Double(project.minutes * 60))).monospacedDigit() }
+                        ForEach(project.tasks, id: \.title) { task in
+                            HStack { Text(task.title).lineLimit(1); Spacer(); Text(ScreenPalette.duration(Double(task.minutes * 60))).monospacedDigit() }
+                                .font(Typo.sn(12)).foregroundStyle(Linear.silver).padding(.leading, 12)
+                        }
+                    }
+                }
+            }.padding(16).modifier(Surface())
+        }
     }
 
     private var notice: String? {

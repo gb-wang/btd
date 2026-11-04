@@ -95,6 +95,14 @@ import Testing
                 right.id = UUID().uuidString; right.startedAt = right.segments.first!.start; right.revision = 1
                 state.sessions[index] = left; state.sessions.append(right)
             case .delete: state.sessions.removeAll { $0.id == mutation.sessionId }
+            case .log:
+                let segments = mutation.segments!
+                for other in state.sessions {
+                    for a in segments { for b in other.segments where a.start < (b.end ?? time) && b.start < a.end! { throw BtdError.server(409) } }
+                }
+                state.sessions.insert(ProjectTimerSession(id: UUID().uuidString, taskId: mutation.taskId!, taskTitle: "Existing project", deviceId: mutation.deviceId!,
+                    startedAt: segments[0].start, endedAt: segments.last!.end, status: .stopped, lastHeartbeatAt: segments.last!.end!, stopReason: .manual,
+                    segments: segments, revision: 1), at: 0)
             }
             affectedIds[mutation.operationId] = state.sessions.filter { session in
                 previous.first(where: { $0.id == session.id }) != session
@@ -469,6 +477,21 @@ import Testing
         #expect(f.server.mutations.last == pending)
         #expect(f.model.completionSession?.elapsed(at: f.server.time) == 5)
         #expect(f.server.taskStage == .doing)
+    }
+
+    @Test func logRecordsAStoppedSessionAndRefusesOverlap() async throws {
+        let f = TimerFixture(); defer { f.remove() }
+        await f.model.refresh()
+        let taskId = UUID().uuidString.lowercased(), base = f.clock.date.addingTimeInterval(-7200)
+        let segments = [ProjectTimerSegment(start: base, end: base.addingTimeInterval(600))]
+        #expect(await f.model.log(taskId: taskId, segments: segments))
+        let sent = try #require(f.server.mutations.last)
+        #expect(sent.action == .log && sent.taskId == taskId && sent.segments == segments && sent.sessionId == nil)
+        #expect(try sent.body()["deviceId"] != nil)
+        #expect(f.model.sessions.first?.status == .stopped)
+        #expect(await !f.model.log(taskId: taskId, segments: [ProjectTimerSegment(start: base.addingTimeInterval(300), end: base.addingTimeInterval(900))]))
+        #expect(await !f.model.log(taskId: "not-a-uuid", segments: segments))
+        #expect(!f.model.hasPendingMutation)
     }
 
     @Test func editsUseExpectedRevisionAndDefinitiveConflictsAllowNewOperation() async throws {

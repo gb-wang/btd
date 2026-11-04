@@ -52,7 +52,7 @@ rather than copying data into `app/` or `server/`.
 | [Mac validation](docs/MACOS-VALIDATION.md) | Consolidated functionality evidence and observed UI test round |
 | [Production](docs/PRODUCTION.md) | Deployment, build identity, backups and transfer receipt |
 | [Reference](docs/REFERENCE.md) | bkemo source map and deliberate ports |
-| [Projects](docs/PROJECTS.md) | Planned projects, screen-time attribution rules and timer revision |
+| [Projects](docs/PROJECTS.md) | Projects, screen-time attribution rules, recorder signals and the timer revision |
 | [Storage decision](docs/adr/0001-local-task-server.md) | Why the active server uses Bun and SQLite |
 
 The sibling bkemo checkout is a source reference, never a build dependency.

@@ -36,9 +36,7 @@ struct SettingsView: View {
                     case .screenTime:
                         if let screen = model.screenTime { screenTime(screen) }
                         else { Text("Sign in to configure recording for this Mac.") }
-                        #if DEBUG
-                        if model.demo { DemoScreenTimeSettings() }
-                        #endif
+                        if let projects = model.projects { ProjectsSettings(projects: projects, tags: model.allTags) }
                     case .calendar: CalendarSettingsPanel(model: model)
                     case .sync:
                         if let sync = model.sync { syncPanel(sync) }
@@ -240,6 +238,23 @@ struct SettingsView: View {
                 GlassRow(label: "Record website hosts") {
                     Toggle("Record website hosts", isOn: Binding(get: { screen.settings.recordWebsites ?? false }, set: { screen.settings.recordWebsites = $0; screen.configure() })).labelsHidden().disabled(model.demo)
                 }
+                GlassHairline()
+                signal("Record page paths", "Host and path, never the query. Lets rules match github.com/org/… Needs website hosts.",
+                       \.recordPagePaths, screen, needs: screen.settings.recordWebsites == true)
+                GlassHairline()
+                signal("Record the open Obsidian note", "Read from the vault's workspace file on this Mac. Needs window titles.",
+                       \.recordObsidianNotes, screen, needs: screen.settings.recordTitles == true)
+                GlassHairline()
+                signal("Find open documents", "The file behind apps like UPDF that report only a title, from its open files or Spotlight. Needs window titles.",
+                       \.findOpenDocuments, screen, needs: screen.settings.recordTitles == true)
+                GlassHairline()
+                signal("Match git repositories", "The git remote of the file or folder open in editors and terminals, never its contents. Needs window titles.",
+                       \.matchGitRepos, screen, needs: screen.settings.recordTitles == true)
+                GlassHairline()
+                GlassRow(label: "Idle after", detail: "Then the window is kept as idle: it counts only under a timer or an idle-friendly rule. Sleep and lock always stop recording.") {
+                    Stepper("\(screen.settings.idleMinutes ?? 15) min", value: Binding(get: { screen.settings.idleMinutes ?? 15 }, set: { screen.settings.idleMinutes = $0; screen.configure() }), in: 1...60)
+                        .disabled(model.demo)
+                }
                 if let note = screen.permissionNote {
                     GlassHairline()
                     Text(note).foregroundStyle(.orange).padding(.horizontal, 16).padding(.vertical, 10)
@@ -252,13 +267,21 @@ struct SettingsView: View {
         }
     }
 
+    /// One optional recorder signal for project rules, off by default.
+    private func signal(_ label: String, _ detail: String, _ key: WritableKeyPath<TrackerSettings, Bool?>, _ screen: ScreenTimeModel, needs: Bool) -> some View {
+        GlassRow(label: label, detail: detail) {
+            Toggle(label, isOn: Binding(get: { screen.settings[keyPath: key] ?? false }, set: { screen.settings[keyPath: key] = $0; screen.configure() }))
+                .labelsHidden().disabled(model.demo || !needs)
+        }
+    }
+
     private var projectTimer: some View {
         FloatingPanel(title: "Project timer") {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Your task is the project. Start an existing task or name a new one; timing sets it to Doing.")
-                Text("The server keeps one timer across your devices. If this device disconnects, the session ends at its last confirmed connection. You can correct the end when you return.")
+                Text("Start an existing task or name a new one; timing sets it to Doing. A task's time counts toward its project tag.")
+                Text("The server keeps one timer across your devices. Sleep, lock or a lost connection pauses it at the last confirmed moment; coming back within 30 minutes resumes it. Starting the same task again that day continues its session.")
                     .foregroundStyle(Linear.silver)
-                Text("Task time and recorded screen activity are separate totals. Pauses are not counted.")
+                Text("Timer time and screen time on a project are added together, each minute once. Pauses are not counted.")
                     .foregroundStyle(Linear.silver)
                 Button("Open timer and sessions") { model.timerPresented = true }.buttonStyle(.glassProminent)
             }.padding(16)
@@ -321,7 +344,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .account: "Your identity, server and sign in status."
         case .general: "Capture shortcuts and how btd starts."
         case .focus: "Track intentional work against your tasks."
-        case .screenTime: "Recording and privacy on this Mac."
+        case .screenTime: "Recording and privacy on this Mac, and the projects screen time counts toward."
         case .calendar: "Google Calendar events and the morning brief."
         case .sync: "Background sync and changes waiting to upload."
         case .security: "Manage access tokens for your devices."

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createInput, linkInput, taskInput, updateInput } from './contract';
 import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
 import { curatedSchema } from './brief/brief';
-import { actionInput, deleteInput, editInput, heartbeatInput, splitInput, startInput } from './timer';
+import { actionInput, deleteInput, editInput, heartbeatInput, logInput, splitInput, startInput } from './timer';
 import type { BuildInfo } from '../../shared/lib/buildInfo';
 
 /**
@@ -97,6 +97,43 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/btd/timer/edit', tag: 'Project timer', summary: 'Edit a recorded session', scope: 'tasks:write', body: schema(editInput) },
   { method: 'POST', path: '/api/v1/btd/timer/split', tag: 'Project timer', summary: 'Split a recorded session', scope: 'tasks:write', body: schema(splitInput) },
   { method: 'POST', path: '/api/v1/btd/timer/delete', tag: 'Project timer', summary: 'Delete a recorded session', scope: 'tasks:write', body: schema(deleteInput) },
+  { method: 'POST', path: '/api/v1/btd/timer/log', tag: 'Project timer', summary: 'Record finished work on a task as a stopped session; it may not overlap other sessions', scope: 'tasks:write', body: schema(logInput) },
+  // Projects
+  { method: 'GET', path: '/api/v1/btd/projects', tag: 'Projects', summary: 'Projects (promoted tags), their rules and per-task project choices; every project write returns this', scope: 'tasks:read' },
+  { method: 'POST', path: '/api/v1/btd/projects/promote', tag: 'Projects', summary: 'Promote a tag to a project', scope: 'tasks:write',
+    body: obj({ tag: str('Tag, with or without #'), color: str('#RRGGBB; a default is chosen when left out') }, ['tag']) },
+  { method: 'POST', path: '/api/v1/btd/projects/update', tag: 'Projects', summary: 'Change a project\'s color, or archive it (its rules end on that day) or unarchive it', scope: 'tasks:write',
+    body: obj({ tag: str('Project tag'), color: str('#RRGGBB'), archived: { type: 'boolean' }, date: str('Local day, YYYY-MM-DD; required to archive') }, ['tag']) },
+  { method: 'POST', path: '/api/v1/btd/projects/demote', tag: 'Projects', summary: 'Make a project a plain tag again; deletes its rules', scope: 'tasks:write', body: obj({ tag: str('Project tag') }, ['tag']) },
+  { method: 'POST', path: '/api/v1/btd/projects/rename', tag: 'Projects', summary: 'Rename a project and its tag on every task, rule, choice and period; onto a plain tag, the two merge', scope: 'tasks:write',
+    body: obj({ tag: str('Current project tag'), to: str('New tag') }, ['tag', 'to']) },
+  { method: 'GET', path: '/api/v1/btd/projects/suggestions', tag: 'Projects', summary: 'Rules proposed from three or more hand assignments of the same matcher in the last 60 days (also needs screentime:read)', scope: 'tasks:read',
+    query: [day('today')] },
+  { method: 'POST', path: '/api/v1/btd/projects/suggestions/dismiss', tag: 'Projects', summary: 'Stop proposing a suggestion', scope: 'tasks:write',
+    body: obj({ kind: { enum: ['app', 'title', 'site', 'repo', 'path'] }, pattern: str('Pattern'), project: str('Project tag') }, ['kind', 'pattern', 'project']) },
+  { method: 'POST', path: '/api/v1/btd/projects/task', tag: 'Projects', summary: 'Choose which project a task\'s time goes to; null returns to its first project tag', scope: 'tasks:write',
+    body: obj({ taskId: str('Task UUID'), project: { type: ['string', 'null'] } }, ['taskId', 'project']) },
+  { method: 'POST', path: '/api/v1/btd/projects/rules/create', tag: 'Projects', summary: 'Add a rule that sends matching screen time to a project', scope: 'tasks:write',
+    body: obj({ id: str('Optional client UUID, so a retry is not duplicated'), kind: { enum: ['app', 'title', 'site', 'repo', 'path'] },
+      pattern: str('Bundle id or app name; title text; host or host/path; git remote prefix; or file path prefix. Case-insensitive, no regex'),
+      project: str('Project tag'), from: str('First local day, YYYY-MM-DD'), to: { type: ['string', 'null'], description: 'Last local day, or null' },
+      countsWhileIdle: { type: 'boolean' } }, ['kind', 'pattern', 'project', 'from']) },
+  { method: 'POST', path: '/api/v1/btd/projects/rules/update', tag: 'Projects', summary: 'Change a rule; set `to` to turn it off from a day while keeping past days', scope: 'tasks:write',
+    body: obj({ id: str('Rule id'), kind: { enum: ['app', 'title', 'site', 'repo', 'path'] }, pattern: str('Pattern'), project: str('Project tag'), from: str('YYYY-MM-DD'),
+      to: { type: ['string', 'null'] }, countsWhileIdle: { type: 'boolean' } }, ['id']) },
+  { method: 'POST', path: '/api/v1/btd/projects/rules/delete', tag: 'Projects', summary: 'Delete a rule, including from past days', scope: 'tasks:write', body: obj({ id: str('Rule id') }, ['id']) },
+  { method: 'POST', path: '/api/v1/btd/projects/rules/copy', tag: 'Projects', summary: 'Copy one project\'s matchers to another from a start day', scope: 'tasks:write',
+    body: obj({ from: str('Source project'), to: str('Target project'), start: str('First local day, YYYY-MM-DD') }, ['from', 'to', 'start']) },
+  { method: 'POST', path: '/api/v1/btd/projects/periods/create', tag: 'Projects', summary: 'Assign a range by hand to a project, or to none (clears automatic attribution)', scope: 'tasks:write',
+    body: obj({ id: str('Optional client UUID'), start: { type: 'number', description: 'Unix seconds' }, end: { type: 'number', description: 'Unix seconds' },
+      project: { type: ['string', 'null'] } }, ['start', 'end', 'project']) },
+  { method: 'GET', path: '/api/v1/btd/projects/periods', tag: 'Projects', summary: 'Periods assigned by hand that overlap a range (at most 92 days)', scope: 'tasks:read',
+    query: [{ name: 'from', description: 'Unix seconds', required: true }, { name: 'to', description: 'Unix seconds', required: true }] },
+  { method: 'POST', path: '/api/v1/btd/projects/periods/delete', tag: 'Projects', summary: 'Remove a period assigned by hand', scope: 'tasks:write', body: obj({ id: str('Period id') }, ['id']) },
+  { method: 'GET', path: '/api/v1/btd/projects/day', tag: 'Projects', summary: 'One day attributed: spans, periods, pieces with project, task, source and reason, and totals (also needs screentime:read)', scope: 'tasks:read',
+    query: [day(), { name: 'timeZone', description: 'IANA zone; needed when nothing was recorded that day', example: 'America/New_York' }] },
+  { method: 'GET', path: '/api/v1/btd/projects/totals', tag: 'Projects', summary: 'Project and task totals per day and for the range, each second once (also needs screentime:read)', scope: 'tasks:read',
+    query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone', required: true, example: 'America/New_York' }] },
   // Analytics
   { method: 'GET', path: '/api/v1/analytics/terms', tag: 'Analytics', summary: 'Word frequency in task titles', scope: 'analytics:read',
     query: [{ name: 'range', description: '30d, 90d, 1y or all', required: true }, { name: 'scope', description: 'open, done or all', required: true },

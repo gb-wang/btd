@@ -1,6 +1,16 @@
 import Foundation
 
 extension ScreenSpan {
+    /// The parts of `span` that no span in `others` covers.
+    static func subtracting(_ others: [ScreenSpan], from span: ScreenSpan) -> [ScreenSpan] {
+        var parts: [ScreenSpan] = [], cursor = span.start
+        for other in others.sorted(by: { $0.start < $1.start }) where other.end > cursor && other.start < span.end {
+            if other.start > cursor { var part = span; part.start = cursor; part.end = other.start; parts.append(part) }
+            cursor = max(cursor, other.end)
+        }
+        if span.end > cursor { var part = span; part.start = cursor; parts.append(part) }
+        return parts
+    }
     /// See the screen-time projection contract in docs/PRODUCT.md.
     static func projected(_ spans: [ActivitySpan], from lowerBound: Double, to upperBound: Double) -> [ScreenSpan] {
         let ordered = spans.enumerated().map { index, span in

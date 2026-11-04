@@ -8,7 +8,7 @@
  */
 import type { BtdTask } from '@btd/shared/types';
 import { nextStage } from './tasks';
-import { BtdClient, BtdConflictError, type HealthReport, type BtdWriteResult } from './api';
+import { BtdClient, BtdConflictError, type HealthReport, type BtdWriteResult, type ProjectRangeTotals, type ProjectsState } from './api';
 import { clientFromSession, clearSession, newStoredSession, readSession, writeSession, type StoredSession } from './session';
 
 export type Route = 'dashboard' | 'tasks' | 'screentime' | 'settings';
@@ -35,6 +35,9 @@ export type AppState = {
   toast: Toast | null;
   /** The tag the owner picked in the sidebar, or null for every task. */
   tagFilter: string | null;
+  /** Projects and rules, and this week's project time for the tag chips; null until loaded. */
+  projects: ProjectsState | null;
+  projectWeek: ProjectRangeTotals | null;
 };
 
 type Listener = (state: AppState) => void;
@@ -51,6 +54,8 @@ export class Store {
     error: null,
     toast: null,
     tagFilter: null,
+    projects: null,
+    projectWeek: null,
   };
 
   private listeners: Listener[] = [];
@@ -142,7 +147,7 @@ export class Store {
     if (this.toastTimer !== null) clearTimeout(this.toastTimer);
     clearSession();
     this.client = clientFromSession(null);
-    this.set({ session: null, tasks: [], health: null, screenTime: null, loading: false, error: null, toast: null, tagFilter: null, route: 'dashboard', taskMode: 'list' });
+    this.set({ session: null, tasks: [], health: null, screenTime: null, loading: false, error: null, toast: null, tagFilter: null, route: 'dashboard', taskMode: 'list', projects: null, projectWeek: null });
     await previous.logout();
   }
 
@@ -161,6 +166,33 @@ export class Store {
 
   // ── Data ───────────────────────────────────────────────────────────────
 
+  /** Projects and this week's totals. Best effort: tag chips simply show no time without them. */
+  async refreshProjects(now = new Date()): Promise<void> {
+    if (!this.state.session) return;
+    const generation = this.generation;
+    try {
+      const projects = await this.client.projects();
+      if (generation !== this.generation) return;
+      this.set({ projects });
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const start = new Date(now); start.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+      const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const projectWeek = projects.projects.length ? await this.client.projectTotals(key(start), key(now), timeZone) : null;
+      if (generation === this.generation) this.set({ projectWeek });
+    } catch {
+      // An older server or a token without screen-time access: keep what we had.
+    }
+  }
+
+  /** Applies a projects write and keeps the state it returns. */
+  async writeProjects(route: string, body: unknown): Promise<ProjectsState> {
+    const projects = await this.client.projectsWrite(route, body);
+    this.set({ projects });
+    if (route === 'rename') void this.refresh();
+    else void this.refreshProjects();
+    return projects;
+  }
+
   /** Fetches every task and the health report. */
   async refresh(): Promise<void> {
     if (!this.state.session) return;
@@ -169,6 +201,7 @@ export class Store {
     try {
       const { tasks } = await this.client.bootstrapTasks();
       if (generation === this.generation) this.set({ tasks, loading: false });
+      void this.refreshProjects();
     } catch (error) {
       if (generation !== this.generation) return;
       this.set({ loading: false, error: error instanceof Error ? error.message : String(error) });

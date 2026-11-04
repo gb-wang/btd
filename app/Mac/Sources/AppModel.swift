@@ -39,6 +39,8 @@ enum Page: String, CaseIterable, Identifiable {
     var words: WordsModel?
     var calendar: CalendarModel?
     var projectTimer: ProjectTimerModel?
+    /// Projects, rules and hand-assigned periods (docs/PROJECTS.md).
+    var projects: ProjectsModel?
     var timerAway: ProjectTimerAwayReview?
     var timerPresented = false
     var settingsPresented = false
@@ -58,6 +60,7 @@ enum Page: String, CaseIterable, Identifiable {
     @ObservationIgnored private var lastPriorityRefresh = Date.distantPast
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let directory: URL
+    @ObservationIgnored private var projectsTask: Task<Void, Never>?
     @ObservationIgnored private let launch = LaunchOptions.parse()
     /// The account folder the recorder writes to.
     ///
@@ -92,11 +95,12 @@ enum Page: String, CaseIterable, Identifiable {
                 let timerDirectory = directory.appendingPathComponent(savedSession.key).appendingPathComponent("project-timer")
                 projectTimer = ProjectTimerModel(directory: timerDirectory, api: nil)
                 timerAway = ProjectTimerAwayReview(directory: timerDirectory)
+                projects = ProjectsModel(directory: directory.appendingPathComponent(savedSession.key).appendingPathComponent("projects"), transport: nil)
             }
             refresh()
             if demo { screenTime = ScreenTimeModel(directory: FileManager.default.temporaryDirectory, api: nil, demo: true) }
             #if DEBUG
-            if demo { calendar = CalendarPreview.model() }
+            if demo { calendar = CalendarPreview.model(); projects = ProjectsPreview.model() }
             #endif
             #if DEBUG
             if let requested = DevelopmentChecks.page { page = requested }
@@ -223,7 +227,7 @@ enum Page: String, CaseIterable, Identifiable {
         sessionGeneration += 1
         do {
             if let session { try TokenKeychain.remove(for: session) }
-            projectTimer?.suspend(); projectTimer = nil; timerAway = nil; timerPresented = false
+            projectTimer?.suspend(); projectTimer = nil; timerAway = nil; timerPresented = false; projects = nil; projectsTask?.cancel()
             screenTime?.stop(); screenTime = nil; words = nil; calendar = nil
             sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil; accountName = nil; api = nil
             preferences.removeObject(forKey: "session")
@@ -261,6 +265,18 @@ enum Page: String, CaseIterable, Identifiable {
         projectTimer = timer
         timerAway = ProjectTimerAwayReview(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"))
         timer.startPolling()
+        let projects = ProjectsModel(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("projects"), transport: api)
+        self.projects = projects
+        projectsTask?.cancel()
+        // Week totals feed the tag chips; suggestions appear in Screen time and Settings.
+        projectsTask = Task { [weak projects] in
+            while !Task.isCancelled, let projects {
+                await projects.refresh()
+                await projects.loadTotals()
+                await projects.loadSuggestions()
+                do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            }
+        }
         installRecorder(api: api)
     }
     private func installRecorder(api: BtdAPIClient?) {
@@ -279,6 +295,21 @@ enum Page: String, CaseIterable, Identifiable {
             await engine.sync()
             self?.syncTask = nil
         }
+    }
+    /// Open tasks grouped by the project their time goes to, for "Add to a task".
+    var projectTaskGroups: [ProjectTaskGroup] {
+        guard let projects else { return [] }
+        let open = tasks.filter { $0.deletedAt == nil && $0.stage != .done }.sorted { $0.updatedAt > $1.updatedAt }
+        let grouped = Dictionary(grouping: open) { projects.taskProject($0) }
+        return projects.active.compactMap { project in grouped[project.tag].map { ProjectTaskGroup(project: project.tag, tasks: Array($0.prefix(12))) } }
+            + (grouped[nil].map { [ProjectTaskGroup(project: nil, tasks: Array($0.prefix(12)))] } ?? [])
+    }
+    /// Records the ranges as work on a task, around any time another session already holds.
+    func addToTask(_ ranges: [ProjectRange], task: BtdTask) async -> Bool {
+        guard let timer = projectTimer else { error = "Connect to the server before adding time to a task."; return false }
+        let segments = ProjectFreeTime.segments(in: ranges, taken: timer.allSessions, now: Date.now.addingTimeInterval(timer.serverOffset))
+        guard !segments.isEmpty else { error = "That time is already on a task."; return false }
+        return await timer.log(taskId: task.id, segments: segments)
     }
     func flushTimerTaskChanges() async -> Bool {
         guard let store, let sync else { projectTimer?.error = "Connect to the server before starting a task timer."; return false }

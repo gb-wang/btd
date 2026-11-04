@@ -4,6 +4,128 @@ Updated November 3, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
+## Projects part 4: everywhere else, November 3
+
+Project time now shows outside Screen time too (see
+[projects](PROJECTS.md#everywhere-else)):
+- **Tag chips:** the Mac sidebar and the web show this week's time on project tags.
+- **Analytics:** Projects panels on the Mac and iPhone.
+- **AI day report:** carries project minutes and passes them to the writer.
+- **Web:** Settings › Projects & rules, and Screen time by project.
+- **iPhone:** a read-only Projects page.
+- **Rule suggestions:** from three or more hand assignments, accepted or dismissed on the Mac
+  and the web.
+- **Rename:** renaming a project retags every task through normal task updates.
+
+The project date check now refuses malformed dates as 400 instead of failing.
+
+Checks:
+- Shared: proposal and stem cases shared with Swift, and suggestion thresholds and
+  exclusions.
+- Server: suggestions end to end, including dismissal, an accepted rule, other accounts and
+  scope; rename across tasks, rules, choices, periods and accounts; report project minutes.
+- BtdKit: accepting, dismissing, week and month totals, rename, proposal parity.
+- The web page was driven in the browser against the synthetic local server: accepting the
+  suggestion, turning off and adding rules, renaming, week time on the chips and Screen
+  time by project, with no console errors.
+- The iPhone simulator showed the renamed tag after sync, Analytics week totals matching the
+  web, and the read-only Projects page.
+- The Mac preview showed the Analytics panel, week time on the #study chip, and the
+  suggestion card; accepting it moved its time into #study.
+
+## Projects part 3: recorder signals, November 3
+
+The Mac recorder collects the optional signals that project rules read, each behind its own
+switch in Settings › Screen time, off by default: page paths, the open Obsidian note, open
+documents and git repositories. An "Idle after" setting was added too (see
+[projects](PROJECTS.md#recorder)). `RecorderSignals` (BtdKit) does the lookups with caches.
+`FocusTracker` now runs on `ActivitySpanner`, which keeps the existing span rules and adds
+idle spans: after the threshold, the window continues as an idle span instead of ending,
+and it uploads apart from activity.
+
+Checks: `RecorderSignalsTests` (9 tests) cover:
+- the settings default to off, and page paths need website hosts
+- page cleaning
+- Obsidian vault choice, the active leaf and the last opened file, refusing paths that
+  leave the vault, and seeing workspace changes
+- git remotes from nested folders and worktrees, the first remote, refused local remotes,
+  and no repository
+- VS Code storage and terminal titles
+- the test process's own open files and its child process's folder
+- the Spotlight fallback on a name no file has
+- combining the signals
+- the spanner's joins, idle split, return from idle, gaps and empty spans
+- idle spans reaching the upload apart
+
+Acceptance on the owner's Mac with real apps is still open.
+
+## Projects: wider tests and readiness for parts 3 and 4, November 3
+
+- **Recorder data path:** spans now carry optional `page`, `repo` and `idle` from the
+  recorder through to attribution. Uploads send idle stretches as a separate `idle` list;
+  the server cleans locations (`location()`, with `ScreenLocation.clean` as the Swift copy)
+  and rejects idle stretches that overlap activity. Screen-time summaries, reports and
+  their fixtures are unchanged, because they never read idle time.
+- **Shared logic for iOS:** the day lens and free-time logic moved from the Mac views into
+  BtdKit (`ProjectDayLens`, `ProjectFreeTime`), along with the rule kind labels.
+- **Bug fixed:** a period assigned to a project that was later demoted acted as a clearing
+  and hid timer and rule time. It is now ignored, in both engines.
+
+New tests:
+- 80 seeded parity cases shared by TypeScript and Swift (`projects-random.json`), with
+  invariants: each second counted once, pieces inside the day, sources adding up.
+- Engine edge cases: demoted and archived projects, and a heavy day under two seconds.
+- Server: cleaning and idle uploads, signals reaching attribution, a 25-hour New York day,
+  operation id reuse, archived-project refusals, account isolation for rules, periods
+  and totals, demoted periods, and a 20,000-span day within 1.5 seconds.
+- BtdKit: old stored spans decoding, location cleaning, idle split on upload and in local
+  days, kept and dropped idle time, lens keys, totals, reasons, runs and lists, free time,
+  period reload and restart, offline refusal, and synthetic archive and copy.
+- `ProjectsHTTPTests` drives the whole flow over real HTTP: projects, rules (including
+  one turned off on its first day), an upload with a page, a repo and idle time, a task log
+  and a refused overlap, periods, task choice, totals, archive and demote. At every step it
+  requires the Mac's attribution to equal the server's, piece for piece.
+
+Checks: 352 TypeScript tests and typecheck pass. BtdKit has 160 tests, which pass both
+offline and with `bun run test:local` against the real local server.
+
+## Projects part 2: Mac screens, November 3
+
+The Mac's Screen time page and Settings now use real projects (see
+[projects](PROJECTS.md#built-on-the-mac)). `ProjectsModel` in BtdKit caches projects,
+rules and periods per account and changes them only online. The Mac computes each
+day's attribution locally with the shared engine. `ProjectTimerModel.log` records
+work assigned to a task. The server gained `GET /projects/periods`, and accepts a rule
+that ends the day before it starts (turned off on its first day). The debug projects demo was
+removed; the preview build uses synthetic `ProjectsPreview` data instead. The Project
+timer settings now describe pausing instead of stopping.
+
+Checks: 343 TypeScript tests and typecheck pass. BtdKit has 149 tests passing (6 for
+`ProjectsModel`, 1 for timer log). The Mac preview, iOS simulator and iOS device
+builds pass. In the preview, background control confirmed these with synthetic data:
+Project mode, the summary and chips, the hour chart, tabs, the two-lane timeline,
+the Unassigned filter switching to Windows, the drag-to-assign popover, Settings
+projects and rules, and that turning off a rule moves its time to unassigned. A click
+inside the popover and a click on a timeline block could not be delivered to the background
+window; they remain for the owner to try. Not deployed.
+
+## Projects part 1: server and engine, November 3
+
+Projects, rules and attribution now exist on the server, with no client UI yet (see
+[projects](PROJECTS.md#server-and-engine)). `shared/lib/projects.ts` matches rules and
+attributes each second to at most one project, following the precedence: manual
+period, then timer, then the most specific rule. `ProjectAttribution` in BtdKit is its
+Swift port. Both produce the same output on the shared fixture `projects.json`, which
+was also checked by hand: calc 6300 s, ip 5400 s, fys 4500 s, 22000 s counted.
+`server/src/projects.ts` adds projects, date-ranged rules, manual periods, per-task
+project choices, and day and range attribution under `/api/v1/btd/projects`.
+`POST /api/v1/btd/timer/log` records a stopped session for work assigned to a task.
+`ScreenSpan` gained the optional `page`, `repo` and `idle` fields that part 3's recorder will send.
+The existing day-boundary check is now `dayBounds()` in `screenTime.ts`.
+
+Checks: 343 TypeScript tests (13 shared projects, 5 server projects) and typecheck pass.
+BtdKit has 142 tests passing, including 4 project-attribution tests. Not deployed.
+
 ## v0.5.0 timer revision and projects demo, November 3
 
 The timer now pauses instead of stopping when a device goes away. A lapsed 35 second

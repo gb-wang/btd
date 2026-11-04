@@ -10,6 +10,7 @@ struct MobileShell: View {
     @State private var tab = "dashboard"
     @Environment(\.scenePhase) private var scenePhase
     @State private var timer: ProjectTimerModel?
+    @State private var projects: ProjectsModel?
     @State private var timerScope = ""
     @State private var timerRoute: MobileTimerRoute?
     @State private var presentedTimerScope = ""
@@ -24,6 +25,7 @@ struct MobileShell: View {
         "\(client.session?.key ?? (client.demo ? "demo" : "signedout"))|\(client.api.map { String(describing: ObjectIdentifier($0)) } ?? "offline")"
     }
     private var scopedTimer: ProjectTimerModel? { timerScope == connectionKey ? timer : nil }
+    private var scopedProjects: ProjectsModel? { timerScope == connectionKey ? projects : nil }
     private var recoveryKey: String {
         guard let recovery = scopedTimer?.recoverySession else { return "" }
         return "\(recovery.id)|\(recovery.status.rawValue)"
@@ -36,7 +38,7 @@ struct MobileShell: View {
                     Tab("Tasks", systemImage: "checklist", value: "tasks") { navigation("Tasks") { MobileTasks(client: client, open: open) } }
                     Tab("Calendar", systemImage: "calendar", value: "calendar") { navigation("Calendar") { MobileCalendar(client: client, open: open) } }
                     Tab("Screen time", systemImage: "chart.bar.xaxis", value: "screen") { navigation("Screen time") { MobileScreenTime(client: client).id(client.session?.key ?? "demo") } }
-                    Tab("Analytics", systemImage: "chart.xyaxis.line", value: "analytics") { navigation("Analytics") { MobileAnalytics(client: client) } }
+                    Tab("Analytics", systemImage: "chart.xyaxis.line", value: "analytics") { navigation("Analytics") { MobileAnalytics(client: client, projects: scopedProjects) } }
                 }.id(client.session?.key ?? "demo")
             } else {
                 NavigationStack {
@@ -48,8 +50,11 @@ struct MobileShell: View {
         .sheet(isPresented: $capture, onDismiss: presentTimerNotice) { MobileCapture(client: client) }
         .sheet(isPresented: $settings, onDismiss: presentTimerNotice) {
             NavigationStack {
-                MobileSettings(client: client, timer: scopedTimer).navigationTitle("Settings")
+                MobileSettings(client: client, timer: scopedTimer, projects: scopedProjects).navigationTitle("Settings")
                     .navigationDestination(for: MobileTimerDestination.self) { _ in sessionsPage }
+                    .navigationDestination(for: MobileProjectsDestination.self) { _ in
+                        if let projects = scopedProjects { MobileProjectsPage(projects: projects) }
+                    }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { settings = false } } }
             }
         }
@@ -94,10 +99,15 @@ struct MobileShell: View {
         .onChange(of: client.completionCandidate?.id) { _, id in if id == nil { presentTimerNotice() } }
     }
     private func configureTimer() {
-        timer?.suspend(); timer = nil; timerRoute = nil; shownRecovery = ""
+        timer?.suspend(); timer = nil; timerRoute = nil; shownRecovery = ""; projects = nil
         // Dismiss account-specific editors as well as cached timer content on account changes.
         selected = nil
         guard client.connected else { timerScope = ""; return }
+        // Read only on iPhone: cached for offline viewing, refreshed from the server.
+        let projects = client.demo ? ProjectsModel(synthetic: ProjectsState())
+            : ProjectsModel(directory: client.accountDirectory.appendingPathComponent("projects"), transport: client.api)
+        self.projects = projects
+        Task { await projects.refresh(); await projects.loadTotals() }
         let value = ProjectTimerModel(directory: client.accountDirectory, api: client.api)
         value.onTasksChanged = { [weak client] in await client?.syncNow() }
         timerScope = connectionKey; timer = value

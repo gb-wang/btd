@@ -15,6 +15,7 @@
     "./schedule": "./lib/taskSchedule.ts",
     "./screen-time": "./lib/screenTime.ts",
     "./screen-report": "./lib/screenReport.ts",
+    "./projects": "./lib/projects.ts",
     "./terms": "./lib/termMap.ts"
   },
   "scripts": {
