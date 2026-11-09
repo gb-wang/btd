@@ -21,10 +21,10 @@ enum DevelopmentChecks {
     static var tasksView: String {
         let args = CommandLine.arguments
         if let value = args.first(where: { $0.hasPrefix("--view=") }) {
-            return ["List", "Matrix", "Board", "Calendar", "Archive"].first { $0.lowercased() == String(value.dropFirst(7)).lowercased() } ?? "List"
+            return ["List", "Matrix", "Board", "Archive"].first { $0.lowercased() == String(value.dropFirst(7)).lowercased() } ?? "List"
         }
         guard let index = args.firstIndex(of: "--view"), index + 1 < args.count else { return "List" }
-        return ["List", "Matrix", "Board", "Calendar", "Archive"].first { $0.lowercased() == args[index + 1].lowercased() } ?? "List"
+        return ["List", "Matrix", "Board", "Archive"].first { $0.lowercased() == args[index + 1].lowercased() } ?? "List"
     }
     static func selfTest() throws {
         let model = AppModel(demoOverride: true)

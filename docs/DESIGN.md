@@ -195,14 +195,14 @@ components:
 
 **Creative North Star: "The Glass Control Panel"**
 
-btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, project timer, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: a row of glass figures opens the Dashboard and Screen time, and a number is the first thing the eye meets.
+btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, project timer, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: the Mac Dashboard leads with a dense task table beside one glass inspector for the task in focus, and Screen time opens on its figures.
 
 The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
 
 macOS and iOS share task controls, colors and screen styles through BtdUI. iOS uses native navigation stacks, grouped lists and the system glass tab bar.
 
 **Key Characteristics:**
-- The flat Linear Dark canvas is the only ground; it never moves or carries colour.
+- One flat ground is the only ground: black on the Mac, the Linear Dark canvas on iOS. It never moves or carries colour.
 - Glass is reserved for navigation and emphasis: the sidebar card, the project timer card, the capture box, notices, switches and buttons. The page header sits directly on the ground.
 - Content (panels, figures, task cards, charts) sits on flat surfaces: an 18% black wash with a 7% hairline and no shadow.
 - Inside a surface, structure is hairlines and washes, never glass.
@@ -294,7 +294,13 @@ Continuous corners that step down with size, with nested corners equal to the ou
 Native glass, quiet by default.
 - **Primary:** system glass-prominent tinted indigo; one per surface (send arrow in capture, Start or Stop in the project timer).
 - **Neutral:** system glass tinted white 10% (search, reset, play in the compact timer, Today in Calendar).
-- **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion.
+- **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion. Pointer navigation and view switches fade the new content in with an 8pt rise while the old content only fades. A switcher animates its own indicator, never the content below it. Selecting a row crossfades the inspector over 0.12s. Flat controls scale to 0.97 when pressed. Keyboard shortcuts, data ranges and calendar paging stay instant.
+
+### Mac task content
+- **Task table:** one flat `#111111` surface, 12px radius, 0.5px 7% hairlines, 32px rows, 28px group headers and fixed Tag and Due columns. It uses the system font and the tokens in `docs/interfere/DESIGN.md`; btd's meaning colours stay. Row menus mount on hover, selection, keyboard focus or VoiceOver.
+- **Glass inspector:** the Dashboard's one regular glass panel, holding the task in focus and the one prominent action, Start timer. Selecting a row fills it; Open goes to the editor. Calendar and screen time sit beneath it as flat widgets that link to their pages.
+- **Sidebar timer:** idle, a quiet "No timer running" row. Running, the full elapsed timer.
+- **Confirmation:** important decisions use a centered glass popup with a 32% black scrim. Delete and finishing a parent task use it; Cancel is neutral glass and the action is prominent.
 
 ### Chips
 - **Tag chip:** a 28px capsule of clear, interactive glass tinted with the tag's roster colour at 26%; name in ink, open count in silver, an optional 6px urgency dot leading. Chips sit straight on the canvas with no card behind them.

@@ -69,6 +69,7 @@ import XCTest
         let task = app.buttons["Review the archived research outline"]
         XCTAssertTrue(task.waitForExistence(timeout: 5))
         task.click()
+        app.buttons["dashboard.inspector.open"].click()
         XCTAssertTrue(app.textFields["editTitle"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].click()
         app.scrollViews.firstMatch.swipeDown()

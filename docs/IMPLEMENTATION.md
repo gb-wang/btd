@@ -1,8 +1,24 @@
 # Implementation evidence
 
-Updated November 3, 2026. Current progress lives in [BTD.md](BTD.md).
+Updated November 8, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
+
+## v0.5.1 Mac glass inspector and motion, November 8
+
+The Mac Dashboard is a dense task table beside one glass inspector for the task in
+focus, with Today's calendar and Today's screen time as flat widgets beneath it. Tasks ›
+List uses the same table. Selecting a Dashboard row fills the inspector; Open goes to the
+editor. The sidebar timer is a quiet row when idle, so Start lives in one place. The
+Calendar tab inside Tasks is removed in favour of the Calendar page. Delete and finishing
+a parent task confirm in a glass popup. Pointer navigation and view switches share one
+transition, and `GlassSwitchBar` animates only its lens, which removes the layout
+animation that made content switches lag. Keyboard page shortcuts stay instant.
+
+Checks: 357 TypeScript tests and typecheck pass; Mac window, responsiveness and
+production checks pass; Debug and Release compile. Offscreen renders confirmed the
+layout at minimum and default widths. The Mac UI tests could not start from the agent
+shell because macOS did not enable automation mode, so they were not run.
 
 ## Projects part 4: everywhere else, November 3
 

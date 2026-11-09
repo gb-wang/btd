@@ -8,7 +8,6 @@ import BtdUI
 /// column stays short, opening sheets for an event, the brief and the report.
 struct CalendarPage: View {
     @Bindable var model: AppModel
-    var sourceTasks: [BtdTask]? = nil
     @AppStorage("calendar.mode") private var mode = CalendarMode.month
     @State private var anchor = Date.now
     @State private var selected = Date.now
@@ -39,14 +38,16 @@ struct CalendarPage: View {
 
     var body: some View {
         let dates = self.dates
-        let index = CalendarIndex(dates: dates + [selected], tasks: sourceTasks ?? model.filtered, feed: feed)
+        let index = CalendarIndex(dates: dates + [selected], tasks: model.filtered, feed: feed)
         let rangeKey = (dates.first.map { DayKey.string(for: $0) } ?? "") + "|" + (dates.last.map { DayKey.string(for: $0) } ?? "")
         HStack(alignment: .top, spacing: 16) {
             FloatingPanel(title: title, trailing: { controls }) {
-                switch mode {
-                case .month: CalendarMonthGrid(model: model, dates: dates, anchor: anchor, selected: $selected, index: index)
-                case .week: CalendarWeekGrid(model: model, dates: dates, selected: $selected, index: index) { event = $0 }
-                }
+                Group {
+                    switch mode {
+                    case .month: CalendarMonthGrid(model: model, dates: dates, anchor: anchor, selected: $selected, index: index)
+                    case .week: CalendarWeekGrid(model: model, dates: dates, selected: $selected, index: index) { event = $0 }
+                    }
+                }.modifier(ContentSwap(value: mode))
             }
             CalendarInspector(model: model, date: selected, day: index.day(selected)) { event = $0 }.frame(width: 340)
         }

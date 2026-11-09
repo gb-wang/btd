@@ -6,6 +6,13 @@ struct ShellView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var commands = false
     @FocusState private var searchFocused: Bool
+    @Namespace private var navSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Pointer navigation animates. Keyboard shortcuts set the page directly and stay instant.
+    private func go(_ page: Page) {
+        model.settingsPresented = false
+        withAnimation(Motion.curve(reduce: reduceMotion)) { model.page = page }
+    }
     var body: some View {
         HStack(spacing: 0) {
             GlassEffectContainer(spacing: 8) { sidebar }
@@ -16,10 +23,14 @@ struct ShellView: View {
                 // can keep offscreen glass contributing after navigation.
                 NavigationStack {
                     GlassEffectContainer(spacing: 8) {
+                        ZStack(alignment: .top) {
                         ScrollView {
                             if !model.connected { welcome.padding(24) }
                             else { content.padding(24).frame(maxWidth: .infinity, alignment: .topLeading) }
                         }.scrollEdgeEffectStyle(.soft, for: .top)
+                            .id(model.page)
+                            .transition(Motion.swap(reduce: reduceMotion))
+                        }
                     }
                     .navigationDestination(isPresented: $model.settingsPresented) {
                         GlassEffectContainer(spacing: 8) {
@@ -42,17 +53,13 @@ struct ShellView: View {
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK") { model.error = nil }
         } message: { Text(model.error ?? "") }
-        .confirmationDialog("Finish this task and its open subtasks?", isPresented: Binding(get: { model.completionCandidate != nil }, set: { if !$0 { model.completionCandidate = nil } }), titleVisibility: .visible) {
-            Button("Finish all") { model.finishParent(children: true) }
-            Button("Finish parent only") { model.finishParent(children: false) }
-            Button("Cancel", role: .cancel) { model.completionCandidate = nil }
-        }
         .overlay(alignment: .bottom) {
             if let notice = model.notice {
                 HStack { Text(notice); Button { model.notice = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss notice") }
                     .padding(12).modifier(FloatingGlass(radius: 24)).padding(20)
             }
         }
+        .overlay { GlassConfirmationHost(model: model) }
         .modifier(TimerLifecycle(model: model))
         .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
@@ -86,11 +93,16 @@ struct ShellView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("btd").font(Typo.sn(18, .semibold)).padding(12)
                 ForEach(Page.allCases) { page in
-                    Button { model.settingsPresented = false; model.page = page } label: {
+                    Button { go(page) } label: {
                         Label(page.rawValue, systemImage: page.symbol)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
-                    }.buttonStyle(.plain).background(!model.settingsPresented && model.page == page ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(PressStyle()).background { // One highlight that travels
+                        if !model.settingsPresented && model.page == page {
+                            RoundedRectangle(cornerRadius: 8).fill(Linear.indigo.opacity(0.22))
+                                .matchedGeometryEffect(id: "navHighlight", in: navSpace)
+                        }
+                    }
                         .accessibilityIdentifier("nav.\(page.id)")
                         .help("\(page.rawValue) (⌃\(page.shortcut.character))")
                 }
@@ -122,7 +134,7 @@ struct ShellView: View {
                 }
             }
             Spacer(minLength: 12)
-            ProjectTimerView(model: model, compact: true)
+            ProjectTimerView(model: model)
             HStack { Circle().fill(model.sync?.state == .synced ? .green : Linear.quiet).frame(width: 5, height: 5); Text(model.syncLabel).lineLimit(2) }
                 .font(Typo.sn(11)).foregroundStyle(Linear.silver).padding(.horizontal, 6)
             if model.pendingCount > 0 { Text("\(model.pendingCount) queued").font(Typo.sn(11)).foregroundStyle(Linear.silver) }

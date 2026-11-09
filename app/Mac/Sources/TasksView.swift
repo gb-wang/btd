@@ -12,20 +12,13 @@ struct TaskRow: View {
         NativeTaskRow(task: task,
                       progress: children.isEmpty ? nil : "\(children.filter { $0.stage == .done }.count)/\(children.count)",
                       onOpen: { model.selected = task }, onAdvance: { model.move(task, to: task.stage.next) }) {
-            Menu { actions } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 20).accessibilityLabel("Task actions")
+            Menu { TaskActions(model: model, task: task) } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 20).accessibilityLabel("Task actions")
         }.font(Typo.sn(12)).padding(.leading, CGFloat(indent * 18)).padding(.horizontal, 16)
-            .contentShape(Rectangle()).contextMenu { actions }.focusable()
+            .contentShape(Rectangle()).contextMenu { TaskActions(model: model, task: task) }.focusable()
             .onKeyPress { press in
                 guard let number = Int(press.characters), (1...4).contains(number) else { return .ignored }
                 model.move(task, to: BtdStage.allCases[number - 1]); return .handled
             }
-    }
-    @ViewBuilder private var actions: some View {
-        ForEach(BtdStage.allCases) { stage in Button("Move to \(stage.title)") { model.move(task, to: stage) } }
-        Divider()
-        Button("Edit") { model.selected = task }
-        if task.deletedAt != nil { Button("Restore") { model.restore(task) } }
-        else { Button("Delete", role: .destructive) { model.delete(task) } }
     }
 }
 
@@ -50,7 +43,7 @@ struct TasksView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             GlassSwitchBar(title: "Task view", selection: $model.taskView,
-                           labels: ["List", "Matrix", "Board", "Calendar", "Archive"], expands: true)
+                           labels: ["List", "Matrix", "Board", "Archive"], expands: true)
                 .frame(maxWidth: 570).accessibilityIdentifier("taskViewPicker")
             HStack(spacing: 12) {
                 Toggle("Recorded date", isOn: $useRecordedFilter).toggleStyle(.checkbox)
@@ -61,23 +54,24 @@ struct TasksView: View {
                 Spacer()
                 if view == "Archive" { GlassSwitchBar(title: "Archive", selection: $archive, labels: ["Done", "Deleted"]) }
             }.font(Typo.sn(12))
-            if view != "Archive" && view != "Calendar" { CaptureView(model: model) }
-            if view == "Calendar" { CalendarPage(model: model, sourceTasks: tasks) }
-            else if tasks.isEmpty { EmptyTasks() }
-            else if view == "Board" { board }
-            else if view == "Matrix" { matrix }
-            else if view == "Archive" {
-                FloatingPanel(title: archive, count: tasks.count) { rows(tasks) }
-            } else { list }
+            if view != "Archive" { CaptureView(model: model) }
+            Group {
+                if tasks.isEmpty { EmptyTasks() }
+                else if view == "Board" { board }
+                else if view == "Matrix" { matrix }
+                else if view == "Archive" {
+                    FloatingPanel(title: archive, count: tasks.count) { rows(tasks) }
+                } else { list }
+            }.modifier(ContentSwap(value: view + archive))
         }
     }
     private var list: some View {
-        VStack(spacing: 16) {
-            ForEach(["Overdue", "Today", "Upcoming", "No date", "Done"], id: \.self) { group in
-                let items = tasks.filter { section($0) == group }
-                if !items.isEmpty { FloatingPanel(title: group, count: items.count) { rows(items) } }
-            }
-        }
+        TaskTable(model: model, groups: ["Overdue", "Today", "Upcoming", "No date", "Done"].compactMap { group in
+            let items = tasks.filter { section($0) == group }
+            let tint = group == "Overdue" ? Priority.urgency(3) : group == "Today" ? Priority.urgency(2) : nil
+            return items.isEmpty ? nil : TaskTableGroup(title: group, color: tint ?? Interfere.secondary,
+                                                        rows: flattened(items).map { .init(id: $0.id, task: $0.task, depth: $0.depth) })
+        }).clipShape(RoundedRectangle(cornerRadius: 12)).modifier(TableSurface())
     }
     private func section(_ task: BtdTask) -> String {
         if task.stage == .done { return "Done" }
@@ -162,7 +156,7 @@ struct TaskEditor: View {
     @State private var stagedFiles: [PendingAttachment] = []
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("Task").font(.headline); Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Save", action: save).buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
+            HStack { Text("Task").font(.headline); Spacer(); Button("Cancel") { dismiss() }.buttonStyle(.glass).tint(.white.opacity(0.1)).keyboardShortcut(.cancelAction); Button("Save", action: save).buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
             TextField("Title", text: $task.title).font(Typo.sn(18, .medium)).accessibilityIdentifier("editTitle")
             HStack {
                 Picker("Stage", selection: $task.stage) { ForEach(BtdStage.allCases) { Text($0.title).tag($0) } }

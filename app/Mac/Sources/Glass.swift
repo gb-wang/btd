@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The Linear Dark canvas: one flat near-black ground, nothing moving behind
-/// the work.
+/// One flat black ground, nothing moving behind the work.
 struct Ground: View {
-    var body: some View { Linear.canvas.ignoresSafeArea() }
+    var body: some View { Interfere.shell.ignoresSafeArea() }
 }
 
 /// Native glass for floating instruments. Regular glass keeps labels legible
@@ -84,23 +83,31 @@ struct GlassSwitchBar<Value: Hashable & Sendable>: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
     @Namespace private var namespace
+    @State private var lens: Value?
+
+    private var shown: Value { lens ?? selection }
+
+    /// Animates only the lens, so charts and lists below don't animate their layout.
+    private func choose(_ value: Value) {
+        let travel: Animation? = reduceMotion ? nil : .smooth(duration: 0.26)
+        withAnimation(travel) { lens = value }
+        withTransaction(Transaction(animation: nil)) { selection = value }
+    }
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 2) {
                 ForEach(options) { option in
                     Button {
-                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.26)) {
-                            selection = option.value
-                        }
+                        choose(option.value)
                     } label: {
                         Text(option.label)
                             .font(Typo.sn(12, .medium))
-                            .foregroundStyle(selection == option.value ? Linear.ink : Linear.silver)
+                            .foregroundStyle(shown == option.value ? Linear.ink : Linear.silver)
                             .lineLimit(1)
                             .padding(.horizontal, 10)
                             .frame(maxWidth: expands ? .infinity : nil, minHeight: 28)
-                            .modifier(SwitchLens(selected: selection == option.value,
+                            .modifier(SwitchLens(selected: shown == option.value,
                                                  opaque: opaque || contrast == .increased,
                                                  namespace: namespace))
                             .contentShape(Capsule())
@@ -116,6 +123,7 @@ struct GlassSwitchBar<Value: Hashable & Sendable>: View {
             .overlay { Capsule().strokeBorder(.white.opacity(contrast == .increased ? 0.4 : 0.08)) }
         }
         .opacity(enabled ? 1 : 0.45)
+        .onChange(of: selection) { _, value in if lens != value { lens = value } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .accessibilityValue(options.first { $0.value == selection }?.label ?? "")

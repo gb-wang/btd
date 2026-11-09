@@ -21,6 +21,22 @@ enum Linear {
     static let doing = Color(hex: 0x27A644)
 }
 
+/// Dense content tokens (docs/interfere/DESIGN.md, dark theme). btd's meaning colours stay.
+enum Interfere {
+    static let shell = Color.black
+    static let container = Color(hex: 0x111111)
+    static let primary = Color.white.opacity(0.93)
+    static let secondary = Color.white.opacity(0.686)
+    static let tertiary = Color.white.opacity(0.392)
+    static let border = Color.white.opacity(0.071)
+    static let component = Color.white.opacity(0.071)
+    static let hover = Color.white.opacity(0.106)
+    static let groupWash = Color.white.opacity(0.024)
+    static let activeEdge = Color(hex: 0x484848)
+    static let danger = Color(hex: 0xE54D2E)
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+}
+
 typealias Priority = TaskColors
 
 enum Typo {

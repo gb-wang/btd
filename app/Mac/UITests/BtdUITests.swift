@@ -88,6 +88,7 @@ import XCTest
     func testEditTaskTitle() throws {
         let app = XCUIApplication(); app.launchArguments = ["--demo"]; app.launch()
         app.buttons["Outline the essay"].firstMatch.click()
+        app.buttons["dashboard.inspector.open"].click()
         let title = app.textFields["editTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.click(); title.typeKey("a", modifierFlags: .command); title.typeText("Edited synthetic task")

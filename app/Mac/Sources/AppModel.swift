@@ -48,6 +48,7 @@ enum Page: String, CaseIterable, Identifiable {
     var settingsOpensCalendar = false
     var pendingCount = 0
     var completionCandidate: BtdTask?
+    var confirmation: GlassConfirmation?
     let demo: Bool
     @ObservationIgnored var store: TaskStore?
     @ObservationIgnored let native = NativeServices()
