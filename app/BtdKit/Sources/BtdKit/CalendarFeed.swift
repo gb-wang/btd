@@ -35,6 +35,39 @@ public struct CalendarEvent: Codable, Sendable, Identifiable, Hashable {
         return start < next && (end > dayStart || (end == start && start >= dayStart))
     }
 }
+
+public extension CalendarEvent {
+    /// Each event under every local day it touches, all-day first then by start.
+    /// Agrees with `occurs(on:)`, in one pass instead of one scan per day.
+    static func byDay(_ events: [CalendarEvent], calendar: Calendar = .current) -> [String: [CalendarEvent]] {
+        struct Placed { let event: CalendarEvent; let rank: Int; let start: Date }
+        var days: [String: [Placed]] = [:]
+        for event in events {
+            guard let start = event.startDate, let end = event.endDate else { continue }
+            let placed = Placed(event: event, rank: event.allDay ? 0 : 1, start: start)
+            var day = calendar.startOfDay(for: start)
+            // A zero-length event still belongs to the day it starts on.
+            let limit = max(end, start.addingTimeInterval(1))
+            while day < limit {
+                days[DayKey.string(for: day, calendar: calendar), default: []].append(placed)
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+                day = next
+            }
+        }
+        return days.mapValues { $0.sorted { ($0.rank, $0.start) < ($1.rank, $1.start) }.map(\.event) }
+    }
+}
+
+public enum CalendarGrid {
+    /// The six Monday-first weeks drawn for the month containing `anchor`.
+    public static func month(of anchor: Date, calendar base: Calendar = .current) -> [Date] {
+        var calendar = base; calendar.firstWeekday = 2
+        guard let interval = calendar.dateInterval(of: .month, for: anchor) else { return [] }
+        let offset = (calendar.component(.weekday, from: interval.start) + 5) % 7
+        return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: interval.start) }
+    }
+}
+
 public struct CalendarSource: Codable, Sendable, Identifiable, Hashable {
     public var id: String
     public var name: String
@@ -195,7 +228,7 @@ public extension BtdAPIClient {
 
 /// One visible range of the calendar: events, weather, screen time and scores.
 @Observable @MainActor public final class CalendarModel {
-    public private(set) var events: [CalendarEvent] = []
+    private var eventsByDay: [String: [CalendarEvent]] = [:]
     public private(set) var sources: [String: CalendarSource] = [:]
     public private(set) var connected = false
     public private(set) var briefDays: [String: BriefDay] = [:]
@@ -216,63 +249,106 @@ public extension BtdAPIClient {
         return false
     }
 
-    struct Snapshot: Codable {
+    struct Snapshot: Codable, Sendable {
         var events: CalendarEventsResponse?
         var briefDays: [BriefDay]
         var screen: ScreenOverview?
         var scores: [DayScore]
+    }
+    private enum Part: Sendable {
+        case events(CalendarEventsResponse?), days([BriefDay]?), screen(ScreenOverview?), scores([DayScore]?)
+    }
+    /// Recently viewed ranges, so paging back through months touches neither disk nor network.
+    private struct Loaded { var snapshot: Snapshot; var fetchedAt: Date? }
+    @ObservationIgnored private var loaded: [String: Loaded] = [:]
+    @ObservationIgnored private var recent: [String] = []
+    private func remember(_ range: String, _ value: Loaded) {
+        recent.removeAll { $0 == range }; recent.append(range)
+        loaded[range] = value
+        while recent.count > 12 { loaded[recent.removeFirst()] = nil }
     }
     public init(api: BtdAPIClient?, directory: URL?) { self.api = api; self.directory = directory }
 
     /// Demo and preview data, without a server.
     public init(preview events: [CalendarEvent], sources: [CalendarSource], briefDays: [BriefDay], screen: [String: ScreenSummary], scores: [String: Int], briefs: [String: MorningBriefResponse] = [:], reports: [String: ScreenReportResponse] = [:]) {
         api = nil; directory = nil
-        self.events = events; self.sources = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) }); connected = !sources.isEmpty
+        eventsByDay = CalendarEvent.byDay(events); self.sources = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) }); connected = !sources.isEmpty
         self.briefDays = Dictionary(uniqueKeysWithValues: briefDays.map { ($0.date, $0) }); self.screen = screen; self.scores = scores; self.briefs = briefs; self.reports = reports
     }
 
-    public func events(on day: Date) -> [CalendarEvent] {
-        events.filter { $0.occurs(on: day) }.sorted { ($0.allDay ? 0 : 1, $0.startDate ?? .distantPast) < ($1.allDay ? 0 : 1, $1.startDate ?? .distantPast) }
-    }
+    /// A model over the same account that browses its own range, sharing the disk cache.
+    public func sibling() -> CalendarModel { api == nil ? self : CalendarModel(api: api, directory: directory) }
+
+    public func events(on day: Date) -> [CalendarEvent] { events(onDay: DayKey.string(for: day)) }
+    public func events(onDay key: String) -> [CalendarEvent] { eventsByDay[key] ?? [] }
     public func color(of event: CalendarEvent) -> String { sources[event.calendarId]?.color ?? "#8a8f98" }
 
     private func file(_ from: String, _ to: String) -> URL? { directory?.appendingPathComponent("calendar-\(from)-\(to).json") }
+    private func show(_ feed: CalendarEventsResponse) {
+        eventsByDay = CalendarEvent.byDay(feed.events); connected = feed.connected
+        sources = Dictionary(uniqueKeysWithValues: feed.calendars.map { ($0.id, $0) })
+        error = feed.error
+    }
+    private func show(_ days: [BriefDay]) { briefDays = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a }) }
+    private func show(_ overview: ScreenOverview?) { screen = Dictionary((overview?.days ?? []).map { ($0.date, $0.summary) }, uniquingKeysWith: { a, _ in a }) }
+    private func show(_ values: [DayScore]) { scores = Dictionary(values.compactMap { s in s.score.map { (s.date, $0) } }, uniquingKeysWith: { a, _ in a }) }
     private func apply(_ snapshot: Snapshot) {
-        if let feed = snapshot.events {
-            events = feed.events; connected = feed.connected
-            sources = Dictionary(uniqueKeysWithValues: feed.calendars.map { ($0.id, $0) })
-            error = feed.error
-        }
-        briefDays = Dictionary(snapshot.briefDays.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
-        screen = Dictionary((snapshot.screen?.days ?? []).map { ($0.date, $0.summary) }, uniquingKeysWith: { a, _ in a })
-        scores = Dictionary(snapshot.scores.compactMap { s in s.score.map { (s.date, $0) } }, uniquingKeysWith: { a, _ in a })
+        if let feed = snapshot.events { show(feed) }
+        show(snapshot.briefDays); show(snapshot.screen); show(snapshot.scores)
     }
 
-    /// Shows the cached range at once, then the server's answer.
-    public func load(from: Date, to: Date) async {
+    @concurrent private static func read<Value: Decodable & Sendable>(_ type: Value.Type, from file: URL) async -> Value? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? BtdJSON.decoder().decode(type, from: data)
+    }
+    @concurrent private static func write<Value: Encodable & Sendable>(_ value: Value, to file: URL) async {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? BtdJSON.encoder().encode(value).write(to: file, options: .atomic)
+    }
+
+    /// Shows what is already known at once, then each server answer as it arrives,
+    /// so a slow screen time query never holds back events. A range fetched within
+    /// the last minute is not fetched again unless `force` is set.
+    public func load(from: Date, to: Date, force: Bool = false) async {
         guard let api else { return }
         generation += 1; let current = generation
-        let a = DayKey.string(for: from), b = DayKey.string(for: to)
-        if let file = file(a, b), let data = try? Data(contentsOf: file), let cached = try? BtdJSON.decoder().decode(Snapshot.self, from: data) { apply(cached) }
+        let a = DayKey.string(for: from), b = DayKey.string(for: to), range = a + "|" + b
+        var known = loaded[range]
+        if known == nil, let file = file(a, b), let cached = await Self.read(Snapshot.self, from: file) {
+            guard current == generation else { return }
+            known = Loaded(snapshot: cached, fetchedAt: nil)
+            remember(range, known!)
+        }
+        if let known { apply(known.snapshot) }
+        if !force, let at = known?.fetchedAt, Date.now.timeIntervalSince(at) < 60 { loading = false; return }
+
         loading = true
         defer { if current == generation { loading = false } }
-        // Each part is optional: a token without screen time still shows events.
-        async let events = try? api.calendarEvents(from: a, to: b)
-        async let days = try? api.briefDays(from: a, to: b)
-        async let overview = try? api.screenTimeOverview(from: a, to: b)
-        async let scores = try? api.dayScores(from: a, to: b)
-        let (feed, weather, screen, score) = await (events, days, overview, scores)
-        guard current == generation else { return }
-        if feed == nil && weather == nil && screen == nil {
-            error = "Offline: showing the last copy"
-            return
+        var latest = known?.snapshot ?? Snapshot(events: nil, briefDays: [], screen: nil, scores: [])
+        var answered = false
+        // Each part is optional: a token without screen time still shows events,
+        // and a part that fails keeps its last copy.
+        await withTaskGroup(of: Part.self) { group in
+            group.addTask { .events(try? await api.calendarEvents(from: a, to: b)) }
+            group.addTask { .days(try? await api.briefDays(from: a, to: b)) }
+            group.addTask { .screen(try? await api.screenTimeOverview(from: a, to: b)) }
+            group.addTask { .scores(try? await api.dayScores(from: a, to: b)) }
+            for await part in group {
+                guard current == generation, !Task.isCancelled else { group.cancelAll(); return }
+                switch part {
+                case .events(let value?): latest.events = value; show(value); answered = true
+                case .days(let value?): latest.briefDays = value; show(value); answered = true
+                case .screen(let value?): latest.screen = value; show(value); answered = true
+                case .scores(let value?): latest.scores = value; show(value)
+                default: break
+                }
+            }
         }
-        let snapshot = Snapshot(events: feed, briefDays: weather ?? [], screen: screen, scores: score ?? [])
-        apply(snapshot)
-        if let file = file(a, b), let directory {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? BtdJSON.encoder().encode(snapshot).write(to: file, options: .atomic)
-        }
+        // Leaving the page cancels the requests; that is not being offline.
+        guard current == generation, !Task.isCancelled else { return }
+        guard answered else { error = "Offline: showing the last copy"; return }
+        remember(range, Loaded(snapshot: latest, fetchedAt: .now))
+        if let file = file(a, b) { await Self.write(latest, to: file) }
     }
 
     /// The day report beside the selected day; the server writes it, so there is no offline copy.
@@ -286,12 +362,9 @@ public extension BtdAPIClient {
         let key = DayKey.string(for: day)
         guard let api, !fresh("brief|" + key) else { return }
         let file = directory?.appendingPathComponent("brief-\(key).json")
-        if briefs[key] == nil, let file, let data = try? Data(contentsOf: file), let cached = try? BtdJSON.decoder().decode(MorningBriefResponse.self, from: data) { briefs[key] = cached }
+        if briefs[key] == nil, let file, let cached = await Self.read(MorningBriefResponse.self, from: file) { briefs[key] = cached }
         guard let value = try? await api.morningBrief(key) else { return }
         briefs[key] = value
-        if value.brief != nil, let file, let directory {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? BtdJSON.encoder().encode(value).write(to: file, options: .atomic)
-        }
+        if value.brief != nil, let file { await Self.write(value, to: file) }
     }
 }

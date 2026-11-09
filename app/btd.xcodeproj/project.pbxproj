@@ -13,6 +13,7 @@
 		0C5BFD91EA928D9987596918 /* CalendarPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B607CF7FB2DDB4123FBF52F /* CalendarPage.swift */; platformFilters = (macos, ); };
 		0D251F25D4E7977EA74B5D93 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8444CAF7245C8EE89BB9DAC /* DashboardView.swift */; platformFilters = (macos, ); };
 		0EAA722B59A53CC35C2CB15B /* AnalyticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70338380878DB715A429638F /* AnalyticsView.swift */; platformFilters = (macos, ); };
+		0EB9ADB63437A9CED393DC08 /* MenuBarPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C19B6AFF83B90D03F48E55B0 /* MenuBarPanel.swift */; platformFilters = (macos, ); };
 		1194F5BECB76E547F14F5B24 /* ProjectStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4081D2A75B4209CE1EF79A68 /* ProjectStyle.swift */; platformFilters = (macos, ); };
 		18D74454214B876BD0368589 /* SNPro-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B79C7CC463C09573D36CA4D5 /* SNPro-Medium.ttf */; platformFilters = (macos, ); };
 		1F55AB18025F66BC4153758B /* ProjectsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AEDE35653D874C40FE18746 /* ProjectsPages.swift */; platformFilters = (ios, ); };
@@ -172,6 +173,7 @@
 		BE639796B4738150B7102138 /* MobileCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileCalendar.swift; sourceTree = "<group>"; };
 		BFB756020176E826A2566AE6 /* ProjectTimerCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTimerCard.swift; sourceTree = "<group>"; };
 		C0ACA36AF5D0B5FABE2AE657 /* BtdUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BtdUITests.swift; sourceTree = "<group>"; };
+		C19B6AFF83B90D03F48E55B0 /* MenuBarPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPanel.swift; sourceTree = "<group>"; };
 		C7F0B847407760949332DAC0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		C8444CAF7245C8EE89BB9DAC /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		CA6343A32BD4DE34E82E2DE3 /* RecorderPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderPermissions.swift; sourceTree = "<group>"; };
@@ -259,6 +261,7 @@
 				D445133CA7D422E5BF031403 /* Glass.swift */,
 				36BFAA0883AB55CEA970CC55 /* GlassConfirmation.swift */,
 				0FC5801043FCF8511B6D0FA6 /* LaunchOptions.swift */,
+				C19B6AFF83B90D03F48E55B0 /* MenuBarPanel.swift */,
 				1DA84C87BFF622067AB3B3BA /* Motion.swift */,
 				D937A27650FD0A9DEC0B289F /* NativeServices.swift */,
 				2F6D32880337499BBE3FFF3A /* PomodoroClock.swift */,
@@ -540,6 +543,7 @@
 				3901D89B951124BA7E9EFC1A /* Glass.swift in Sources */,
 				8DCC05FEE91014C569C92FBF /* GlassConfirmation.swift in Sources */,
 				3E912A0616632D680E314FB0 /* LaunchOptions.swift in Sources */,
+				0EB9ADB63437A9CED393DC08 /* MenuBarPanel.swift in Sources */,
 				2F170F2192A20CB9B4CEB553 /* MobileCalendar.swift in Sources */,
 				774D4FBE43175F454E6ED8B8 /* MobileDayReport.swift in Sources */,
 				34E4C90FAF9423D47BFA273C /* MobileShell.swift in Sources */,
@@ -628,7 +632,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios.timer;
 				PRODUCT_NAME = btdTimerWidget;
 				SDKROOT = iphoneos;
@@ -684,7 +688,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;
@@ -768,7 +772,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios.timer;
 				PRODUCT_NAME = btdTimerWidget;
 				SDKROOT = iphoneos;
@@ -801,7 +805,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.5.2;
 				PRODUCT_BUNDLE_IDENTIFIER = me.gbwang.btd.ios;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = btd.gbwang.me;
 				PRODUCT_NAME = btd;

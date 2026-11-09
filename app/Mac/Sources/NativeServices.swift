@@ -5,49 +5,27 @@ import ServiceManagement
 
 @Observable @MainActor final class NativeServices {
     var captureContent: (() -> AnyView)?
+    var menuBarContent: ((MenuBarPanelController) -> AnyView)?
+    private var menuBar: MenuBarPanelController?
     var openMain: (() -> Void)?
     var openSettings: (() -> Void)?
-    var syncNow: (() -> Void)?
     var toggleTimer: (() -> Void)?
     weak var mainWindow: NSWindow?
     private var panel: NSPanel?
-    private var statusItem: NSStatusItem?
-    private var syncInfo: NSMenuItem?
-    private var timerItem: NSMenuItem?
     private var hotKey: EventHotKeyRef?
     private var windowHotKey: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     var shortcutError: String?
     var windowShortcutError: String?
     func createMenuBar() {
-        guard statusItem == nil else { return }
-        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.title = "btd"
-        status.button?.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "btd")
-        status.button?.imagePosition = .imageLeading
-        let menu = NSMenu()
-        func item(_ title: String, _ action: Selector?) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item); return item
-        }
-        _ = item("Open btd", #selector(showMain))
-        let toggle = item("Show or hide btd", #selector(toggleMainWindow))
-        toggle.keyEquivalent = "q"; toggle.keyEquivalentModifierMask = .control
-        _ = item("Add a task", #selector(captureFromMenu))
-        menu.addItem(.separator()); syncInfo = item("Ready", nil)
-        _ = item("Sync now", #selector(syncFromMenu)); timerItem = item("Project timer…", #selector(timerFromMenu))
-        _ = item("Settings…", #selector(settingsFromMenu)); menu.addItem(.separator())
-        _ = item("Quit btd", #selector(quitFromMenu))
-        status.menu = menu; statusItem = status
+        guard menuBar == nil else { return }
+        menuBar = MenuBarPanelController { [weak self] panel in self?.menuBarContent?(panel) ?? AnyView(EmptyView()) }
     }
-    func updateMenuBar(title: String, status: String, running: Bool) {
-        if statusItem?.button?.title != title { statusItem?.button?.title = title }
-        syncInfo?.title = status; timerItem?.title = running ? "Manage running project timer…" : "Project timer…"
-    }
-    @objc private func showMain() { openMain?() }
+    func setMenuBarTimer(running: Bool) { menuBar?.setTimer(running: running) }
     private var resolvedMainWindow: NSWindow? {
         mainWindow ?? NSApp.windows.first { $0.title == "btd" && !($0 is NSPanel) }
     }
-    @objc func toggleMainWindow() {
+    func toggleMainWindow() {
         if let mainWindow = resolvedMainWindow, mainWindow.isVisible && !mainWindow.isMiniaturized {
             mainWindow.orderOut(nil)
             NSApp.hide(nil)
@@ -61,11 +39,6 @@ import ServiceManagement
         resolvedMainWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    @objc private func captureFromMenu() { showCapture() }
-    @objc private func syncFromMenu() { syncNow?() }
-    @objc private func timerFromMenu() { toggleTimer?() }
-    @objc private func settingsFromMenu() { openSettings?() }
-    @objc private func quitFromMenu() { NSApp.terminate(nil) }
     func registerShortcut(choice: Int) {
         if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
         if eventHandler == nil {

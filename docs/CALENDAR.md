@@ -25,6 +25,37 @@ iPhone has a compact month with the selected day below it.
 Weather for the two days after the newest brief comes from its forecast and is
 drawn quieter.
 
+## Menu bar panel (Mac)
+
+btd has one plain menu bar icon with no numbers; it turns green while a project
+timer runs. Clicking it opens a panel with today's recorded time and day score,
+the top apps, the project timer, the month (dots for events and tasks due), then
+the selected day and the next six days that hold anything. Opening it does not
+bring btd's main window forward. Events open in Google Calendar, Join opens the
+Meet link, and a task's ring marks it done. Add a task, sync, Settings, Open btd
+and Quit are in the panel's footer.
+
+| Key | |
+| --- | --- |
+| ← → or ⇧H ⇧L | Previous or next month |
+| ↑ ↓ or ⇧K ⇧J | Previous or next year |
+| ⇧← ⇧→ or H L | Previous or next day |
+| ⇧↑ ⇧↓ or K J | Previous or next week |
+| Space | Today |
+| P | Pin open while using other apps |
+| W | Week numbers |
+| ⌘J | Join a meeting that is on or starts within ten minutes |
+| ⌘O | Open the Calendar page |
+| ⌥⌘R | Refresh |
+| ⌘, | Settings |
+| Esc | Close |
+
+## Loading
+
+Clients show the last copy of a range at once, then each server answer as it
+arrives, so slow screen time never holds back events. A range fetched within
+the last minute is not fetched again, except by an explicit refresh.
+
 ## Google Calendar (read only)
 
 The server holds the OAuth client and the owner's refresh token, so the Mac

@@ -4,6 +4,20 @@ Updated November 8, 2026. Current progress lives in [BTD.md](BTD.md).
 Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
 run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
 
+## v0.5.2 Mac menu bar calendar, November 8
+
+The menu bar is now one plain icon that opens a panel with today's recorded time, the
+project timer, a month calendar and the coming days' events and tasks (see
+[calendar](CALENDAR.md#menu-bar-panel-mac)). It turns green while a timer runs. The
+calendar now indexes events by day, shows each server answer as it arrives, and reuses
+a range fetched within the last minute unless refreshed. The panel browses its own month
+through a sibling `CalendarModel`.
+
+Checks: 357 TypeScript tests, typecheck and 178 BtdKit tests pass. Mac and iOS simulator
+builds pass, as do the permission, window, responsiveness, recorder safety and production
+checks. A hosted render confirmed the panel with synthetic data. Clicking the real menu
+bar icon and the Mac UI tests were not exercised from the agent shell.
+
 ## v0.5.1 Mac glass inspector and motion, November 8
 
 The Mac Dashboard is a dense task table beside one glass inspector for the task in

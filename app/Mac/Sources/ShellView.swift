@@ -76,7 +76,6 @@ struct ShellView: View {
             if let path = DevelopmentChecks.launchCheckPath {
                 model.notice = nil
                 model.native.createMenuBar()
-                model.native.updateMenuBar(title: "btd", status: "Demo · offline", running: false)
                 do {
                     try await Task.sleep(for: .seconds(1))
                     try DevelopmentChecks.reportLaunch(to: path, model: model)

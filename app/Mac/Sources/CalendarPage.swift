@@ -17,10 +17,7 @@ struct CalendarPage: View {
 
     private var dates: [Date] {
         switch mode {
-        case .month:
-            guard let interval = calendar.dateInterval(of: .month, for: anchor) else { return [] }
-            let offset = (calendar.component(.weekday, from: interval.start) + 5) % 7
-            return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: interval.start) }
+        case .month: return CalendarGrid.month(of: anchor)
         case .week:
             guard let start = calendar.dateInterval(of: .weekOfYear, for: anchor)?.start else { return [] }
             return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
@@ -92,8 +89,8 @@ struct CalendarDay {
     var count: Int { events.count + open.count + done.count }
 }
 
-/// Everything placed on the visible days, sorted once per render: one pass over
-/// tasks and one over events, instead of filtering both again for every cell.
+/// Everything placed on the visible days: one pass over tasks per render, with
+/// events already indexed by day in the model.
 struct CalendarIndex {
     private var days: [String: CalendarDay] = [:]
     private let feed: CalendarModel?
@@ -101,30 +98,19 @@ struct CalendarIndex {
         self.feed = feed
         let calendar = Calendar.current
         let keys = Set(dates.map { DayKey.string(for: $0) })
-        var open: [String: [BtdTask]] = [:], done: [String: [BtdTask]] = [:], events: [String: [CalendarEvent]] = [:]
+        let start = dates.min().map { calendar.startOfDay(for: $0) } ?? .distantFuture
+        let end = dates.max().flatMap { calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0)) } ?? .distantPast
+        var open: [String: [BtdTask]] = [:], done: [String: [BtdTask]] = [:]
         for task in tasks where task.deletedAt == nil {
             if task.stage == .done {
-                if let finished = task.finishedAt { let key = DayKey.string(for: finished); if keys.contains(key) { done[key, default: []].append(task) } }
+                if let finished = task.finishedAt, finished >= start, finished < end { let key = DayKey.string(for: finished); if keys.contains(key) { done[key, default: []].append(task) } }
             } else if task.isActive, let due = task.due, keys.contains(due) { open[due, default: []].append(task) }
-        }
-        if let first = dates.min(), let last = dates.max(), let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) {
-            let start = calendar.startOfDay(for: first)
-            for event in feed?.events ?? [] {
-                guard let from = event.startDate, let to = event.endDate, from < end, to > start || from == to else { continue }
-                var day = calendar.startOfDay(for: max(from, start))
-                while day < min(max(to, from.addingTimeInterval(1)), end) {
-                    let key = DayKey.string(for: day)
-                    if keys.contains(key) { events[key, default: []].append(event) }
-                    guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-                    day = next
-                }
-            }
         }
         for date in dates {
             let key = DayKey.string(for: date)
             guard days[key] == nil else { continue }
             days[key] = CalendarDay(date: date, key: key,
-                events: (events[key] ?? []).sorted { ($0.allDay ? 0 : 1, $0.startDate ?? .distantPast) < ($1.allDay ? 0 : 1, $1.startDate ?? .distantPast) },
+                events: feed?.events(onDay: key) ?? [],
                 open: (open[key] ?? []).sorted { ($0.urgency(), $0.importance) > ($1.urgency(), $1.importance) },
                 done: done[key] ?? [], weather: feed?.briefDays[key], screen: feed?.screen[key], score: feed?.scores[key])
         }
@@ -603,7 +589,7 @@ private struct CalendarEventRow: View {
     }
 }
 
-private struct CalendarRowStyle: ButtonStyle {
+struct CalendarRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Hover(pressed: configuration.isPressed) { configuration.label } }
     private struct Hover<Label: View>: View {
         let pressed: Bool

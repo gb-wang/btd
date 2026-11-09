@@ -157,12 +157,23 @@ public enum BtdJSON {
         let whole = formatter.string(from: Date(timeIntervalSince1970: Double(seconds)))
         return String(whole.dropLast()) + String(format: ".%03dZ", fraction)
     }
-    public static func date(_ value: String) -> Date? {
-        let format = ISO8601DateFormatter()
-        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = format.date(from: value) { return date }
-        format.formatOptions = [.withInternetDateTime]
-        return format.date(from: value)
+    private static let instants = InstantParser()
+    public static func date(_ value: String) -> Date? { instants.date(value) }
+}
+
+/// Building a formatter costs far more than parsing with one, and the calendar
+/// parses every event's dates. Decoding runs on many threads, and Foundation does
+/// not promise this formatter may be shared, so the lock serializes its use.
+private final class InstantParser: @unchecked Sendable {
+    private let lock = NSLock()
+    private let fractional = ISO8601DateFormatter()
+    private let whole = ISO8601DateFormatter()
+    init() {
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        whole.formatOptions = [.withInternetDateTime]
+    }
+    func date(_ value: String) -> Date? {
+        lock.withLock { fractional.date(from: value) ?? whole.date(from: value) }
     }
 }
 

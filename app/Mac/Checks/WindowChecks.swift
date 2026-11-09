@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 
 /// Own synthetic windows only. No keyboard synthesis or access to other apps.
@@ -35,4 +36,10 @@ import AppKit
 // opens capture; provide only the unused notification dependency.
 extension Notification.Name {
     static let btdFocusCapture = Notification.Name("btd.synthetic.unusedCapture")
+}
+
+/// NativeServices is compiled alone here, so its status item is a stand-in.
+@MainActor final class MenuBarPanelController {
+    init(content: @escaping (MenuBarPanelController) -> AnyView) {}
+    func setTimer(running: Bool) {}
 }

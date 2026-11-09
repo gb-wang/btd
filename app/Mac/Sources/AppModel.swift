@@ -38,6 +38,14 @@ enum Page: String, CaseIterable, Identifiable {
     var screenTime: ScreenTimeModel?
     var words: WordsModel?
     var calendar: CalendarModel?
+    @ObservationIgnored private var menuFeed: (page: CalendarModel, menu: CalendarModel)?
+    /// The menu bar calendar browses its own month, so it never competes with the
+    /// Calendar page over one model's visible range. Follows the signed-in account.
+    var menuCalendar: CalendarModel? {
+        guard let calendar else { return nil }
+        if menuFeed?.page !== calendar { menuFeed = (calendar, calendar.sibling()) }
+        return menuFeed?.menu
+    }
     var projectTimer: ProjectTimerModel?
     /// Projects, rules and hand-assigned periods (docs/PROJECTS.md).
     var projects: ProjectsModel?
@@ -126,10 +134,13 @@ enum Page: String, CaseIterable, Identifiable {
         guard !started else { return }
         started = true
         native.openSettings = { [weak self] in self?.native.openMain?(); self?.settingsPresented = true }
-        native.syncNow = { [weak self] in self?.syncNow() }
         native.toggleTimer = { [weak self] in
             self?.native.openMain?()
             self?.timerPresented = true
+        }
+        native.menuBarContent = { [weak self] panel in
+            guard let self else { return AnyView(EmptyView()) }
+            return AnyView(MenuBarPanelView(model: self, panel: panel))
         }
         native.createMenuBar()
         timerTask = Task { [weak self] in
@@ -426,14 +437,13 @@ enum Page: String, CaseIterable, Identifiable {
     func tick() {
         refreshPriority()
         screenTime?.updateTotal()
-        let seconds = Int(screenTime?.todaySeconds ?? 0)
         let active = projectTimer?.active
         if !demo, let timer = projectTimer {
             let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
             timerAway?.sample(session: active, deviceId: timer.deviceId, idleFor: idle)
             if timerAway?.candidate != nil { timerPresented = true }
         }
-        native.updateMenuBar(title: active != nil ? (projectTimer?.display(at: .now) ?? "btd") : (seconds > 0 ? "\(seconds/3600)h \(seconds%3600/60)m" : "btd"), status: syncLabel, running: active != nil)
+        native.setMenuBarTimer(running: active != nil)
     }
     func setShortcut(_ choice: Int) { preferences.set(choice, forKey: "captureShortcut"); native.registerShortcut(choice: choice) }
     var shortcut: Int { preferences.integer(forKey: "captureShortcut") }

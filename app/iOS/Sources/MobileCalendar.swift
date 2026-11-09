@@ -10,20 +10,19 @@ struct MobileCalendar: View {
     @State private var month = Date.now
     @State private var selected = Date.now
     @State private var feed: CalendarModel?
+    @State private var feedOwner: String?
     @State private var draft = ""
     private var calendar: Calendar { var value = Calendar.current; value.firstWeekday = 2; return value }
     private var key: String { DayKey.string(for: selected) }
-    private var dates: [Date] {
-        guard let interval = calendar.dateInterval(of: .month, for: month) else { return [] }
-        let offset = (calendar.component(.weekday, from: interval.start) + 5) % 7
-        return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: interval.start) }
-    }
+    private var dates: [Date] { CalendarGrid.month(of: month) }
     private var feedKey: String { (client.session?.key ?? "demo") + "|" + (client.api.map { String(describing: ObjectIdentifier($0)) } ?? "offline") }
-    private var rangeKey: String { feedKey + "|" + DayKey.string(for: dates.first ?? month) }
+    /// Includes the model, so the first load cannot run before the model exists.
+    private var rangeKey: String { feedKey + "|" + DayKey.string(for: dates.first ?? month) + "|\(feed != nil)" }
 
-    private func open(on day: Date) -> [BtdTask] {
-        let key = DayKey.string(for: day)
-        return client.tasks.filter { $0.isActive && $0.stage != .done && $0.due == key }.sorted { ($0.urgency(), $0.importance) > ($1.urgency(), $1.importance) }
+    /// Open tasks by due day, built once per render rather than filtered for each cell.
+    private var openByDay: [String: [BtdTask]] {
+        Dictionary(grouping: client.tasks.filter { $0.isActive && $0.stage != .done && $0.due != nil }) { $0.due ?? "" }
+            .mapValues { $0.sorted { ($0.urgency(), $0.importance) > ($1.urgency(), $1.importance) } }
     }
     private func done(on day: Date) -> [BtdTask] {
         client.tasks.filter { $0.deletedAt == nil && $0.stage == .done && $0.finishedAt.map { calendar.isDate($0, inSameDayAs: day) } == true }
@@ -31,9 +30,10 @@ struct MobileCalendar: View {
 
     var body: some View {
         let events = feed?.events(on: selected) ?? []
-        let openTasks = open(on: selected), doneTasks = done(on: selected)
+        let due = openByDay
+        let openTasks = due[key] ?? [], doneTasks = done(on: selected)
         List {
-            Section { grid }
+            Section { grid(due) }
             if let weather = feed?.briefDays[key] {
                 Section {
                     Label { Text(weather.forecast ? "Forecast · \(weather.weather.headline)" : weather.weather.headline) }
@@ -61,8 +61,11 @@ struct MobileCalendar: View {
                 }.disabled(feed?.briefs[key]?.brief == nil)
             }
         }
-        .refreshable { if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last) } }
+        .refreshable { if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last, force: true) } }
         .task(id: feedKey) {
+            // Returning to this tab reruns the task; keep the model and what it has loaded.
+            guard feedOwner != feedKey else { return }
+            feedOwner = feedKey
             feed = client.connected ? CalendarModel(api: client.demo ? nil : client.api, directory: client.accountDirectory.appendingPathComponent("calendar")) : nil
         }
         .task(id: rangeKey) { if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last) } }
@@ -74,7 +77,7 @@ struct MobileCalendar: View {
         }
     }
 
-    private var grid: some View {
+    private func grid(_ due: [String: [BtdTask]]) -> some View {
         VStack(spacing: 8) {
             HStack {
                 Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
@@ -85,14 +88,14 @@ struct MobileCalendar: View {
             }.buttonStyle(.borderless)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                 ForEach(["M", "T", "W", "T", "F", "S", "S"].enumerated().map { $0 }, id: \.offset) { Text($0.element).font(.caption2).foregroundStyle(.secondary) }
-                ForEach(dates, id: \.self) { date in cell(date) }
+                ForEach(dates, id: \.self) { date in cell(date, tasks: due[DayKey.string(for: date)] ?? []) }
             }
         }
     }
-    private func cell(_ date: Date) -> some View {
+    private func cell(_ date: Date, tasks: [BtdTask]) -> some View {
         let key = DayKey.string(for: date), chosen = calendar.isDate(date, inSameDayAs: selected), today = calendar.isDateInToday(date)
         let inMonth = calendar.isDate(date, equalTo: month, toGranularity: .month)
-        let events = feed?.events(on: date) ?? [], tasks = open(on: date)
+        let events = feed?.events(onDay: key) ?? []
         var dots: [Color] = events.prefix(3).map { CalendarStyle.color(feed?.color(of: $0) ?? "#8a8f98") }
         dots += tasks.prefix(max(0, 3 - dots.count)).map { TaskColors.urgency($0.urgency()) ?? .secondary }
         return Button { selected = date } label: {

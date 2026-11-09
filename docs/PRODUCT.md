@@ -59,7 +59,7 @@ graph.
 | **Calendar** | Month and Week (Mac) over tasks, read-only Google Calendar events, the morning brief's weather and each day's screen time and report score; the selected day beside it with its agenda, screen time and the full brief. See [calendar](CALENDAR.md). |
 | **Screen time** | Day / Week / Month on the Mac's recording: a summary (figures and categories), the timeline of time blocks, one chart (hour by hour or recent days), one list (Apps · Windows · Sites). Insights open as a full report. |
 | **Analytics** | About tasks only: created vs done, completion and on-time rates, time to done, overdue age, by tag and by quadrant, completion heatmap, Words. |
-| **Menu bar (Mac)** | Control Q shows or hides the main window globally. Today's screen time and the timer; btd keeps running there when the window closes, so recording continues. |
+| **Menu bar (Mac)** | Control Q shows or hides the main window globally. One icon, no numbers. Clicking it opens today's screen time, the timer, the month and the coming days' events and tasks; btd keeps running there when the window closes, so recording continues. |
 | **⌃W capture (Mac)** | A floating capture panel from anywhere, same grammar as the capture box. |
 
 Removed in btd: Stream (now a Tasks filter), Trash (now Archive › Deleted),

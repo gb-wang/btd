@@ -99,8 +99,7 @@ private struct DashboardContent: View {
     }
 
     private var agendaPanel: some View {
-        let events = (model.calendar?.events ?? []).filter { $0.occurs(on: now) }
-            .sorted { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }
+        let events = model.calendar?.events(on: now) ?? []
         return VStack(alignment: .leading, spacing: 10) {
             railHeader("Today’s calendar", .calendar)
             if events.isEmpty {
