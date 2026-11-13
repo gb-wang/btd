@@ -1,18 +1,29 @@
 /**
- * The dashboard: the health of every part, the day's numbers, an add box, and the work
- * items that need attention (due, in progress, next). It answers "what now?" without a
- * click; the health board is first because an unhappy part changes what to do next.
+ * The dashboard, btd's home in the browser. It answers "what now?" without a click:
+ * the add row, the day's figures, then the feed of work items ranked by what needs
+ * attention (dashboard/feed.ts). Each figure filters the feed in place; a row's ring
+ * finishes it, its title opens the item beside the feed, and an overdue row can be
+ * moved to today. Health is a quiet status in the header that opens itself only when a
+ * part is unhappy, since only then does it change what to do next.
+ *
+ * Rows differ from Work items on purpose: Work items shows an item's properties to
+ * manage it; the dashboard says why the item is here.
  */
-import { useState, useSyncExternalStore } from 'react';
-import { isClosedGroup, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
-import type { HealthPart } from '../api';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { PlayFilled, CloseOutline } from '@makeplane/propel/icons';
+import type { WorkItemFeed } from '@btd/shared/work-items';
+import type { BtdClient, HealthPart } from '../api';
 import type { Store } from '../store';
 import type { ItemsStore } from './items/store';
-import { dueLabel, localDay, toggledState, PRIORITY_TITLES } from './items/model';
+import { localDay, toggledState, PRIORITY_TITLES } from './items/model';
 import { PriorityIcon, StateIcon } from './items/properties';
-import { Metric, Select } from './primitives';
+import { Peek } from './items/Peek';
+import { showAllProjects } from './items/ItemsPage';
+import { TimerContext } from './timer/context';
+import { Button, IconButton, Metric, Select } from './primitives';
 import { LoadingDots, PieGauge } from './geist';
 import { TaskInput } from './items/TaskInput';
+import { FEED_TITLES, makeFeed, rank, readOpened, reason, sections, type Entry } from './dashboard/feed';
 
 /** Each part's status as a Pie Gauge: full when working, half to watch, an empty red ring when down. */
 const GAUGE: Record<HealthPart['status'], { value: number; color: string; word: string }> = {
@@ -20,93 +31,184 @@ const GAUGE: Record<HealthPart['status'], { value: number; color: string; word: 
   bad: { value: 0, color: 'var(--geist-red-900)', word: 'Down' }, unknown: { value: 0, color: 'var(--geist-gray-700)', word: 'Unknown' },
 };
 
-export function Dashboard({ store, feed, items, go }: { store: Store; feed: WorkItemFeed; items: ItemsStore; go: (hash: string) => void }) {
-  const health = useSyncExternalStore(store.subscribe.bind(store), () => store.current).health;
+/** What the feed shows: the ranked focus list, or one figure's items. */
+type View = 'focus' | 'overdue' | 'today' | 'doing' | 'week';
+const VIEWS: Record<Exclude<View, 'focus'>, { title: string; test: (e: Entry) => boolean; params: Record<string, string> }> = {
+  overdue: { title: 'Overdue', test: (e) => e.days !== null && e.days < 0, params: { due: 'overdue' } },
+  today: { title: 'Due today', test: (e) => e.days === 0, params: { due: 'today' } },
+  doing: { title: 'In progress', test: (e) => e.started, params: { state: 'started' } },
+  week: { title: 'Next 7 days', test: (e) => e.days !== null && e.days >= 1 && e.days <= 7, params: { due: 'week' } },
+};
+
+type Props = { store: Store; feed: WorkItemFeed; items: ItemsStore; api: () => BtdClient; open: string | null; onOpen: (id: string | null) => void; go: (hash: string) => void };
+
+export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) {
   const today = localDay();
-  const states = new Map(feed.states.map((s) => [s.id, s]));
-  const open = feed.items.filter((i) => !isClosedGroup(states.get(i.state_id)?.group ?? 'backlog'));
-  const overdue = open.filter((i) => i.target_date && i.target_date < today);
-  const dueToday = open.filter((i) => i.target_date === today);
-  const started = open.filter((i) => states.get(i.state_id)?.group === 'started' && !(i.target_date && i.target_date <= today));
-  const next = open.filter((i) => i.target_date && i.target_date > today && states.get(i.state_id)?.group !== 'started')
-    .sort((a, b) => a.target_date!.localeCompare(b.target_date!)).slice(0, 5);
-  const parts = health?.parts ?? [];
-  const bad = parts.filter((p) => p.status === 'bad').length, warn = parts.filter((p) => p.status === 'warn').length, quiet = parts.filter((p) => p.status === 'unknown').length;
+  const [view, setView] = useState<View>('focus');
+  const [more, setMore] = useState(false);
+  // Opening an item is attention: the ranking reads the openings again when one opens.
+  const ranked = useMemo(() => rank(feed, today, readOpened()), [feed, today, open]);
+  const focus = useMemo(() => makeFeed(ranked), [ranked]);
+  const count = (v: Exclude<View, 'focus'>) => ranked.filter(VIEWS[v].test).length;
+  const overdue = count('overdue'), dueToday = count('today'), doing = count('doing'), week = count('week');
+  const pick = (next: View) => { setView((v) => v === next ? 'focus' : next); setMore(false); };
+  const inItems = (params: Record<string, string>) => {
+    showAllProjects();
+    const query = new URLSearchParams(params).toString();
+    // The filters ride in the query; the hash change then switches page.
+    history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+    go('#items');
+  };
 
   return (
-    <div className="h-full overflow-y-auto">
-      <header className="btd-toolbar"><h2>Dashboard</h2></header>
-      <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-        <section aria-label="Health" className="btd-panel overflow-hidden">
-          <header className="flex items-center gap-2 border-b border-subtle px-4 py-2.5">
-            <h2 className="text-body-sm-medium text-primary">Health</h2><span className="flex-1" />
-            <span className="flex items-center gap-2 text-caption-sm-regular text-secondary">
-              {!health ? <LoadingDots>Checking</LoadingDots> : <>
-                {parts.length > 0 && <PieGauge value={(parts.filter((p) => p.status === 'ok').length / parts.length) * 100} color={bad ? 'var(--geist-red-900)' : warn ? 'var(--geist-amber-900)' : 'var(--geist-green-900)'} />}
-                {bad ? `${bad} part${bad > 1 ? 's' : ''} down` : warn ? `${warn} part${warn > 1 ? 's' : ''} to watch` : quiet ? `${quiet} part${quiet > 1 ? 's' : ''} not reporting yet` : parts.length ? 'All parts healthy' : 'No answer'}</>}
-            </span>
-          </header>
-          <div className="grid divide-subtle md:grid-cols-5 md:divide-x">
-            {parts.map((part) => (
-              <button key={part.id} type="button" disabled={!part.action} onClick={() => part.action && go('#' + part.action.replace('/', '').replace('tasks', 'items'))}
-                className="flex items-start gap-2 px-4 py-3 text-left enabled:hover:bg-layer-1-hover">
-                <span className="mt-0.5"><PieGauge value={GAUGE[part.status].value} color={GAUGE[part.status].color} label={GAUGE[part.status].word} /></span>
-                <span className="min-w-0 flex-1"><span className="block text-body-sm-medium text-primary">{part.name}</span>
-                  <span className="block text-caption-sm-regular text-secondary">{part.detail}</span></span>
-                {part.value && <span className="shrink-0 text-caption-sm-regular text-tertiary">{part.value}</span>}
-              </button>
-            ))}
-          </div>
-        </section>
+    <div className="flex h-full min-h-0">
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <header className="btd-toolbar">
+          <h2>Dashboard</h2>
+          <span className="hidden text-body-sm-regular text-secondary sm:inline">{new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+          <span className="flex-1" />
+          <HealthStatus store={store} go={go} />
+        </header>
+        <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
+          <HealthAlert store={store} go={go} />
+          <AddBox feed={feed} items={items} />
 
-        <section aria-label="Numbers" className="btd-metrics grid-cols-2 md:grid-cols-4">
-          <Figure label="Overdue" value={overdue.length} detail={overdue.length ? 'Needs a new date' : 'All clear'} tone={overdue.length ? 'text-danger-primary' : undefined} onClick={() => go('#items')} />
-          <Figure label="Due today" value={dueToday.length} detail={dueToday.length ? 'Today' : 'Nothing today'} tone={dueToday.length ? 'text-icon-warning-primary' : undefined} onClick={() => go('#calendar')} />
-          <Figure label="In progress" value={open.filter((i) => states.get(i.state_id)?.group === 'started').length} detail="Started" onClick={() => go('#items')} />
-          <Figure label="Open" value={open.length} detail={`${open.filter((i) => states.get(i.state_id)?.group === 'backlog').length} in backlog`} onClick={() => go('#items')} />
-        </section>
+          <section aria-label="Today's figures" className="btd-metrics grid-cols-2 md:grid-cols-4">
+            <Metric label="Overdue" value={overdue} detail={overdue ? 'Needs a new date' : 'All clear'} tone={overdue ? 'text-danger-primary' : undefined}
+              selected={view === 'overdue'} onClick={() => pick('overdue')} />
+            <Metric label="Due today" value={dueToday} detail={dueToday ? 'Finish or move' : 'Nothing today'} tone={dueToday ? 'text-icon-warning-primary' : undefined}
+              selected={view === 'today'} onClick={() => pick('today')} />
+            <Metric label="In progress" value={doing} detail={doing ? 'Started' : 'Nothing started'} selected={view === 'doing'} onClick={() => pick('doing')} />
+            <Metric label="Next 7 days" value={week} detail={week ? 'Coming up' : 'Quiet week'} selected={view === 'week'} onClick={() => pick('week')} />
+          </section>
 
-        <AddBox feed={feed} items={items} />
-
-        <section aria-label="Work items" className="btd-panel overflow-hidden">
-          <header className="flex items-center border-b border-subtle px-4 py-2.5">
-            <h2 className="text-body-sm-medium text-primary">Work items</h2><span className="flex-1" />
-            <button type="button" onClick={() => go('#items')} className="text-caption-sm-medium text-secondary hover:text-primary">All items</button>
-          </header>
-          <List title="Due" list={[...overdue, ...dueToday]} feed={feed} items={items} go={go} today={today} />
-          <List title="In progress" list={started} feed={feed} items={items} go={go} today={today} />
-          <List title="Next" list={next} feed={feed} items={items} go={go} today={today} />
-          {!overdue.length && !dueToday.length && !started.length && !next.length && <p className="px-4 py-6 text-body-sm-regular text-secondary">Nothing due and nothing in progress.</p>}
-        </section>
+          <section aria-label="Work items to look at" className="btd-panel overflow-hidden">
+            <header className="flex min-h-11 items-center gap-2 border-b border-subtle px-4 py-2">
+              {view === 'focus'
+                ? <h2 className="text-body-sm-medium text-primary">Focus</h2>
+                : <>
+                    <h2 className="text-body-sm-medium text-primary">{VIEWS[view].title}</h2>
+                    <span className="text-body-xs-medium text-tertiary">{count(view)}</span>
+                    <IconButton label="Back to Focus" onClick={() => setView('focus')} className="size-6"><CloseOutline className="size-3.5" /></IconButton>
+                  </>}
+              <span className="flex-1" />
+              <button type="button" onClick={() => inItems(view === 'focus' ? {} : VIEWS[view].params)} className="text-caption-sm-medium text-secondary hover:text-primary">
+                {view === 'focus' ? 'All work items' : 'Open in Work items'}</button>
+            </header>
+            {view === 'focus' ? <>
+              {sections(more ? [...focus.entries, ...focus.remaining] : focus.entries).map((section) => (
+                <div key={section.group} role="group" aria-label={FEED_TITLES[section.group]}>
+                  <h3 className="btd-feed-heading"><span>{FEED_TITLES[section.group]}</span><span className="text-tertiary">{section.entries.length}</span></h3>
+                  {section.entries.map((entry) => <FeedRow key={entry.item.id} entry={entry} feed={feed} items={items} today={today} active={open === entry.item.id} onOpen={onOpen} />)}
+                </div>
+              ))}
+              {!focus.entries.length && <p className="px-4 py-8 text-center text-body-sm-regular text-secondary">Nothing needs you. Add a work item above, or plan ahead in Work items.</p>}
+              {focus.remaining.length > 0 && (
+                <button type="button" onClick={() => setMore((m) => !m)} className="btd-feed-more">{more ? 'Show fewer' : `Show ${focus.remaining.length} more`}</button>
+              )}
+            </> : <>
+              {ranked.filter(VIEWS[view].test).map((entry) => <FeedRow key={entry.item.id} entry={entry} feed={feed} items={items} today={today} active={open === entry.item.id} onOpen={onOpen} />)}
+              {!count(view) && <p className="px-4 py-8 text-center text-body-sm-regular text-secondary">Nothing {VIEWS[view].title.toLowerCase()}.</p>}
+            </>}
+          </section>
+        </div>
       </div>
+      {open && feed.items.some((i) => i.id === open) && (
+        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent"
+          onClick={(e) => { if (e.target === e.currentTarget) onOpen(null); }}>
+          <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
+        </div>
+      )}
     </div>
   );
 }
 
-function Figure({ label, value, detail, tone, onClick }: { label: string; value: number; detail: string; tone?: string; onClick: () => void }) {
-  return <Metric label={label} value={value} detail={detail} tone={tone} onClick={onClick} />;
+/** One feed row: the ring, the title, and why it is here; actions show on hover and focus. */
+function FeedRow({ entry, feed, items, today, active, onOpen }: { entry: Entry; feed: WorkItemFeed; items: ItemsStore; today: string; active: boolean; onOpen: (id: string) => void }) {
+  const { item, days } = entry;
+  const timer = useContext(TimerContext);
+  const timing = useSyncExternalStore(timer?.subscribe ?? noop, () => timer?.snapshot().state?.active?.itemId ?? null);
+  const state = feed.states.find((s) => s.id === item.state_id);
+  const project = feed.projects.find((p) => p.id === item.project_id);
+  const tone = days !== null && days < 0 ? 'text-danger-primary' : days === 0 ? 'text-icon-warning-primary' : 'text-secondary';
+  return (
+    <div className="btd-feed-row" data-active={active || undefined} data-item-id={item.id}>
+      <button type="button" aria-label={`Mark ${item.key} done`} title="Mark done" className="btd-feed-ring"
+        onClick={() => { const s = toggledState(item, feed.states); if (s) void items.update(item.id, { state_id: s }); }}><StateIcon state={state} /></button>
+      <button type="button" onClick={() => onOpen(item.id)} className="btd-feed-main" aria-describedby={`why-${item.id}`}>
+        <span className="btd-feed-title">{item.name}</span>
+        <span id={`why-${item.id}`} className="btd-feed-why">
+          <span className={tone}>{reason(entry, today)}</span>
+          {item.priority !== 'none' && item.priority !== 'low' && <span className="inline-flex items-center gap-1" title={PRIORITY_TITLES[item.priority]}><PriorityIcon priority={item.priority} /><span className="sr-only">{PRIORITY_TITLES[item.priority]} priority</span></span>}
+          {project && <span className="inline-flex min-w-0 items-center gap-1.5"><span className="size-1.5 shrink-0 rounded-full" style={{ background: project.color }} aria-hidden /><span className="truncate">{project.name}</span></span>}
+          <span className="font-code text-tertiary">{item.key}</span>
+          {timing === item.id && <span className="text-icon-warning-primary">Timer running</span>}
+        </span>
+      </button>
+      <span className="btd-feed-actions">
+        {days !== null && days < 0 && <Button tone="quiet" onClick={() => void items.update(item.id, { target_date: today })}>Move to today</Button>}
+        {timer && project && timing !== item.id && <IconButton label={`Start timer on ${item.key}`} onClick={() => void timer.start(project.identifier, item.id, '')}><PlayFilled className="size-3.5" /></IconButton>}
+      </span>
+    </div>
+  );
+}
+const noop = () => () => {};
+
+function useHealth(store: Store) {
+  const health = useSyncExternalStore(store.subscribe.bind(store), () => store.current).health;
+  // The work items part only counts overdue items, which the Overdue figure already shows.
+  const parts = (health?.parts ?? []).filter((p) => p.id !== 'tasks');
+  const bad = parts.filter((p) => p.status === 'bad').length, warn = parts.filter((p) => p.status === 'warn').length, quiet = parts.filter((p) => p.status === 'unknown').length;
+  const summary = bad ? `${bad} part${bad > 1 ? 's' : ''} down` : warn ? `${warn} part${warn > 1 ? 's' : ''} to watch` : quiet ? `${quiet} part${quiet > 1 ? 's' : ''} not reporting` : parts.length ? 'All parts healthy' : 'No answer';
+  return { health, parts, bad, warn, summary };
 }
 
-function List({ title, list, feed, items, go, today }: { title: string; list: WorkItem[]; feed: WorkItemFeed; items: ItemsStore; go: (hash: string) => void; today: string }) {
-  if (!list.length) return null;
+/** The header's health status: one gauge and a word; it opens the parts. */
+function HealthStatus({ store, go }: { store: Store; go: (hash: string) => void }) {
+  const { health, parts, bad, warn, summary } = useHealth(store);
+  const [shown, setShown] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  // Closes on Escape or a click elsewhere, as a popover does.
+  useEffect(() => {
+    if (!shown) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setShown(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setShown(false); } };
+    document.addEventListener('pointerdown', away); document.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key, true); };
+  }, [shown]);
+  if (!health) return <span className="text-caption-sm-regular text-secondary"><LoadingDots>Checking</LoadingDots></span>;
   return (
-    <div>
-      <h3 className="px-4 pb-1 pt-3 text-caption-sm-medium text-tertiary">{title} · {list.length}</h3>
-      {list.map((item) => {
-        const state = feed.states.find((s) => s.id === item.state_id);
-        const project = feed.projects.find((p) => p.id === item.project_id);
-        const due = item.target_date ? dueLabel(item.target_date, today) : null;
-        return (
-          <div key={item.id} className="flex items-center gap-2.5 px-4 py-1.5 hover:bg-layer-1-hover">
-            <button type="button" aria-label={`Mark ${item.key} done`} onClick={() => { const s = toggledState(item, feed.states); if (s) void items.update(item.id, { state_id: s }); }}><StateIcon state={state} /></button>
-            <button type="button" onClick={() => go(`#items/${item.id}`)} className="min-w-0 flex-1 truncate text-left text-body-sm-regular text-primary">
-              <span className="mr-2 text-caption-sm-regular text-tertiary">{item.key}</span>{item.name}</button>
-            {item.priority !== 'none' && <span title={PRIORITY_TITLES[item.priority]}><PriorityIcon priority={item.priority} /></span>}
-            {project && <span className="hidden text-caption-sm-regular text-secondary md:inline">{project.name}</span>}
-            {due && <span className={`text-caption-sm-regular ${due.overdue ? 'text-danger-primary' : 'text-secondary'}`}>{due.text}</span>}
-          </div>
-        );
-      })}
+    <span ref={box} className="relative">
+      <button type="button" aria-expanded={shown} onClick={() => setShown((s) => !s)}
+        className="inline-flex h-8 items-center gap-2 rounded-md px-2 text-caption-sm-regular text-secondary hover:bg-layer-transparent-hover hover:text-primary">
+        {parts.length > 0 && <PieGauge value={(parts.filter((p) => p.status === 'ok').length / parts.length) * 100} color={bad ? 'var(--geist-red-900)' : warn ? 'var(--geist-amber-900)' : 'var(--geist-green-900)'} />}
+        {summary}
+      </button>
+      {shown && <div className="btd-health-popover" role="dialog" aria-label="Health"><HealthParts parts={parts} go={(h) => { setShown(false); go(h); }} /></div>}
+    </span>
+  );
+}
+
+/** Only an unhappy part earns space in the page itself. */
+function HealthAlert({ store, go }: { store: Store; go: (hash: string) => void }) {
+  const { parts, bad, warn } = useHealth(store);
+  const unhappy = parts.filter((p) => p.status === 'bad' || p.status === 'warn');
+  if (!bad && !warn) return null;
+  return <section aria-label="Health" className="btd-panel overflow-hidden"><HealthParts parts={unhappy} go={go} /></section>;
+}
+
+function HealthParts({ parts, go }: { parts: HealthPart[]; go: (hash: string) => void }) {
+  return (
+    <div className="divide-y divide-subtle">
+      {parts.map((part) => (
+        <button key={part.id} type="button" disabled={!part.action} onClick={() => part.action && go('#' + part.action.replace('/', '').replace('tasks', 'items'))}
+          className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left enabled:hover:bg-layer-1-hover">
+          <span className="mt-0.5"><PieGauge value={GAUGE[part.status].value} color={GAUGE[part.status].color} label={GAUGE[part.status].word} /></span>
+          <span className="min-w-0 flex-1"><span className="block text-body-sm-medium text-primary">{part.name}</span>
+            <span className="block text-caption-sm-regular text-secondary">{part.detail}</span></span>
+          {part.value && <span className="shrink-0 text-caption-sm-regular text-tertiary">{part.value}</span>}
+        </button>
+      ))}
     </div>
   );
 }

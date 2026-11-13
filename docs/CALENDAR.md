@@ -34,8 +34,9 @@ Beside the grid, always visible:
 - **The day list:** the selected day and the days after it that hold anything, for three
   weeks. Each has its weather, all-day events, work items and timed events. **Overdue
   items wait under Today**, showing the date they were due.
-- **The selected day's extras:** the brief's weather and mood line, screen time with
-  the category bar, the report headline and links to the full report and brief.
+- **The selected day's extras:** the brief's weather and mood line, screen time (the
+  total and score, a gapped category bar, and the three largest categories by name with
+  the rest as Other, linking to Screen time), the report headline and links to the full report and brief.
 
 The search field in the header opens its results on a sheet over the lower half of the
 grid, in three groups: exact matches from any date (those in view first), then loose

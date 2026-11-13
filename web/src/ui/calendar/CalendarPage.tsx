@@ -16,6 +16,7 @@ import { StateIcon } from '../items/properties';
 import { localDay, toggledState } from '../items/model';
 import { Peek } from '../items/Peek';
 import { CATEGORY_COLORS } from '../screen/colors';
+import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
 import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
@@ -484,6 +485,40 @@ export function CalendarColumn({ feed, items, api, onOpen }: { feed: WorkItemFee
   return <SideColumn ctx={ctx} items={items} listDays={listDays} />;
 }
 
+/**
+ * The selected day's screen time: the total and score, one bar of categories, and the
+ * three largest by name, so the colours read without a key. The rest fold into "Other".
+ */
+function ScreenTimeSummary({ total, categories, score }: { total: number; categories: { id: string; label: string; seconds: number }[]; score: number | null }) {
+  const top = categories.slice(0, 3);
+  const rest = categories.slice(3).reduce((sum, c) => sum + c.seconds, 0);
+  const rows = rest > 0 ? [...top, { id: 'rest', label: 'Other', seconds: rest }] : top;
+  const color = (id: string) => CATEGORY_COLORS[id] ?? CATEGORY_COLORS.other!;
+  return (
+    <a href="#screentime" className="btd-screen-summary -mx-2 mt-2 block rounded-md px-2 py-1.5 hover:bg-layer-1-hover" aria-label={`Screen time ${hours(total)}: ${categories.map((c) => `${c.label} ${hours(c.seconds)}`).join(', ')}. Open Screen time`}>
+      <div className="flex items-baseline gap-2">
+        <span className="text-caption-sm-regular text-secondary">Screen time</span>
+        <span className="text-body-sm-semibold tabular-nums text-primary">{hours(total)}</span>
+        {score != null && <span className={`ml-auto text-caption-sm-medium tabular-nums ${scoreTone(score)}`}>Score {score}</span>}
+      </div>
+      <div className="btd-screen-bar mt-2" aria-hidden="true">
+        {categories.map((c) => <span key={c.id} style={{ flexGrow: c.seconds, background: color(c.id) }} />)}
+      </div>
+      <ul className="mt-2 space-y-0.5" aria-hidden="true">
+        {rows.map((c) => (
+          <li key={c.id} className="flex items-center gap-2 text-caption-sm-regular">
+            {c.id === 'rest'
+              ? <span className="size-2 shrink-0 rounded-full border border-strong" />
+              : <span className="size-2 shrink-0 rounded-full" style={{ background: color(c.id) }} />}
+            <span className="min-w-0 flex-1 truncate text-secondary">{c.label}</span>
+            <span className="tabular-nums text-tertiary">{hours(c.seconds)}</span>
+          </li>
+        ))}
+      </ul>
+    </a>
+  );
+}
+
 function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; listDays: string[] }) {
   const projects = ctx.feed.projects.filter((p) => !p.archived_on);
   const [projectId, setProjectId] = useState<string | null>(() => localStorage.getItem('btd.calendar.project'));
@@ -491,7 +526,7 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
   const busy = new Set(ctx.feed.items.filter((i) => i.target_date && !isClosedGroup(ctx.feed.states.find((s) => s.id === i.state_id)?.group ?? 'backlog')).map((i) => i.target_date!));
   for (const [date, day] of ctx.days) if (day.events?.length) busy.add(date);
   const selectedData = ctx.days.get(ctx.selected);
-  const categories = Object.entries(selectedData?.screenTime?.categories ?? {}).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]);
+  const categories = categoryParts(selectedData?.screenTime?.categories ?? {}).sort((a, b) => b.seconds - a.seconds);
   const total = selectedData?.screenTime?.total ?? 0;
   // The selected day, then the days after it that hold anything.
   const shown = listDays.filter((day, index) => index === 0 || (ctx.placed.get(day)?.due.length ?? 0) + ctx.eventsOn(day).length > 0);
@@ -519,19 +554,11 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
           </Menu>
         ) : undefined} />
       {(selectedData?.weather || total > 0 || selectedData?.score != null) && (
-        <section aria-label="The selected day" className="space-y-2 border-b border-subtle px-3 py-3">
+        <section aria-label="The selected day" className="btd-day-summary border-b border-subtle px-4 py-3">
           {/* The brief's weather line; its longer summary of the day stays a tooltip. */}
           {selectedData?.weather && <p className="btd-day-brief text-caption-sm-regular text-secondary" title={selectedData.mood ? `${selectedData.weather.headline}. ${selectedData.mood}` : selectedData.weather.headline}>
             <Weather day={selectedData} /> · {selectedData.weather.headline}</p>}
-          {total > 0 && (<>
-            <div className="flex items-baseline justify-between text-caption-sm-regular">
-              <span className="text-secondary">Screen time {hours(total)}</span>
-              {selectedData?.score != null && <span className={scoreTone(selectedData.score)}>Score {selectedData.score}</span>}
-            </div>
-            <div className="flex h-1.5 overflow-hidden rounded-full bg-layer-2" role="img" aria-label={categories.map(([c, s]) => `${c} ${hours(s)}`).join(', ')}>
-              {categories.map(([c, s]) => <span key={c} style={{ width: `${(s / total) * 100}%`, background: CATEGORY_COLORS[c] ?? CATEGORY_COLORS.other }} />)}
-            </div>
-          </>)}
+          {total > 0 && <ScreenTimeSummary total={total} categories={categories} score={selectedData?.score ?? null} />}
         </section>
       )}
       <ol className="flex-1 space-y-4 px-4 py-3">

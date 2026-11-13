@@ -37,7 +37,7 @@ export function MenuBarPanel({ feed, items, api, timer }: { feed: WorkItemFeed |
       <header className="btd-menubar-header">
         <img src="/icon.svg" alt="" className="size-5 rounded" />
         <span className="min-w-0 flex-1 truncate text-body-sm-medium text-primary">{today}</span>
-        <Button tone="quiet" onClick={() => openInMain('#calendar')}>Open btd</Button>
+        <Button tone="quiet" onClick={() => openInMain('#dashboard')}>Open btd</Button>
       </header>
       <div className="btd-menubar-timer"><Timer timer={timer} feed={feed} items={items} /></div>
       <div className="btd-menubar-calendar">

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxTrigger } from '@ui-sdk/react/combobox';
 import { AddFilterOutline, TickOutline as CheckOutline, CloseOutline, InfoOutline, SearchOutline, WarningTriangleOutline, AlertCircleOutline, ShieldOutline } from '@makeplane/propel/icons';
 import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
-import { Tabs as UiTabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
+import { Tabs as UiTabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { useShortcut, shortcutKeys, type ShortcutId } from './shortcuts';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -37,6 +37,7 @@ export function GeistToggle({ checked, label, disabled, onChange }: { checked: b
 export function Tabs({ label, value, options, onChange, children }: { label: string; value: string; options: readonly { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode }) {
   return <UiTabs value={value} onValueChange={(next) => { if (next !== null) onChange(next); }}>
     <TabsList className="btd-tabs" aria-label={label}>
+      <TabsIndicator className="btd-tabs-indicator" />
       {options.map((o) => <TabsTab key={o.value} value={o.value}>{o.label}</TabsTab>)}
     </TabsList>
     {options.map((o) => <TabsPanel key={o.value} value={o.value} className="btd-settings-panel">{o.value === value && children}</TabsPanel>)}

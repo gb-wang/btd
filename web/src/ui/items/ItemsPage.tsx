@@ -35,6 +35,12 @@ function savedFilters(): { filters: Filters; groupBy: GroupBy } {
   return { filters: DEFAULT_FILTERS, groupBy: 'state' };
 }
 
+/** Clears the saved project choice, for links that should land on every project. */
+export function showAllProjects() {
+  try { const saved = savedFilters(); localStorage.setItem(FILTERS_KEY, JSON.stringify({ ...saved, filters: { ...saved.filters, projectId: null } })); }
+  catch { /* Without storage there is no saved choice to clear. */ }
+}
+
 export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, project: pinned }: Props) {
   const [{ filters, groupBy }, setView] = useState(savedFilters);
   const [creating, setCreating] = useState(false);
@@ -44,6 +50,9 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
     localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
   };
   useEffect(() => { if (pinned !== undefined && pinned !== filters.projectId) update({ projectId: pinned }); }, [pinned]);
+  // An item opened from elsewhere shows over its own project's list, never over another's.
+  const openProject = open ? feed.items.find((i) => i.id === open)?.project_id : undefined;
+  useEffect(() => { if (openProject && filters.projectId && filters.projectId !== openProject) update({ projectId: openProject }); }, [openProject]);
   // A project that no longer exists is no filter.
   const projectId = filters.projectId && feed.projects.some((p) => p.id === filters.projectId) ? filters.projectId : null;
   const effective = { ...filters, projectId };
@@ -64,7 +73,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
 
   return (
     <div className="flex h-full min-h-0">
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="btd-items-pane flex min-w-0 flex-1 flex-col">
         <header className="btd-toolbar min-w-0 [&>*]:shrink-0">
           {/* Breadcrumb: the page, then the project, as in Plane's header. */}
           <span className="hidden items-center gap-1.5 text-secondary sm:flex"><WorkItemsOutline className="size-4" />Work items</span>
@@ -84,7 +93,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
           <SegmentedControl label="Layout" value={layout} onChange={onLayout} options={[{ value: 'list', label: 'List', icon: <ListLayoutOutline className="size-4" /> }, { value: 'board', label: 'Board', icon: <BoardLayoutOutline className="size-4" /> }]} />
           <Menu>
             <MenuTrigger render={<Button aria-label="Display">
-              <DisplayOutline className="size-3.5" /><span className="hidden sm:inline">Display</span></Button>} />
+              <DisplayOutline className="size-3.5" /><span className="btd-wide-label hidden sm:inline">Display</span></Button>} />
             <MenuContent align="end">
               {(['state', 'priority', 'none'] as const).map((by) => <MenuItem key={by} label={by === 'none' ? 'No grouping' : `Group by ${by}`} selected={groupBy === by} onClick={() => update({}, by)} />)}
               <MenuSeparator />
@@ -93,7 +102,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
             </MenuContent>
           </Menu>
           <Button tone="primary" aria-label="Add work item" disabled={!openProjects.length} onClick={() => setCreating(true)}>
-            <AddOutline className="size-3.5" /><span className="hidden sm:inline">Add work item</span></Button>
+            <AddOutline className="size-3.5" /><span className="btd-wide-label hidden sm:inline">Add work item</span></Button>
         </header>
 
         <FilterBar filters={filterParams} label="Work item filters" />

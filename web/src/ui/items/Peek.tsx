@@ -64,7 +64,7 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
   };
 
   return (
-    <aside aria-label={`${item.key} ${item.name}`} className="btd-inspector flex h-full shrink-0 flex-col border-l border-subtle bg-surface-1 xl:w-[min(560px,45vw)]">
+    <aside aria-label={`${item.key} ${item.name}`} className="btd-inspector flex h-full shrink-0 flex-col border-l border-subtle bg-surface-1">
       <header className="btd-inspector-header flex shrink-0 items-center gap-2 px-4 py-3">
         <IconButton label="Close" onClick={onClose}><CloseOutline /></IconButton>
         <span className="text-body-xs-medium text-secondary">{item.key}</span>

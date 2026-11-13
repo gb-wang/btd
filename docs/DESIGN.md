@@ -631,14 +631,19 @@ and transforms move, so it stays on the compositor:
   dialogs fade and rise 4px over 200ms. The work item inspector slides in 24px over
   300ms; the update toast rises from below over 300ms; banners fade in over 200ms.
   Closing is instant.
-- Selection indicators (segmented control, switch) slide 200ms. A work item's state
+- Selection indicators (segmented control, switch, the sidebar's current-page
+  highlight, the settings tab underline) slide 200ms (`--btd-ease-in-out`).
+  Sidebar links press to 0.97 like buttons.
+- Choosing a page in the sidebar fades the new page in over 200ms, opacity only
+  (a transform would re-anchor the fixed inspector). A settings category or tab
+  fades and rises 4px over 200ms. The view shown on load never animates. A work item's state
   icon settles from 0.6 over 200ms when its state changes, never on load.
 - A work item whose change moves it to another group glides there over 300ms
   (`--btd-ease-in-out`), as a View Transition scoped to the list or board; the rest
   of the list snaps. A work item created in this tab rises 8px into place over 200ms
   and fades a Gray 200 highlight over 600ms. The inline draft row fades in from 4px
   above over 150ms. A timer started in this tab scales in from 0.96 over 200ms.
-- Calendar paging, view switches, filtering, group collapse, rows already on the
+- Calendar paging, calendar and layout view switches, filtering, group collapse, rows already on the
   page and keyboard actions are instant.
 - No entrance animations on page load, no scroll reveals, no pulsing indicators.
 - Reduced motion turns every transition into a 100ms opacity change.

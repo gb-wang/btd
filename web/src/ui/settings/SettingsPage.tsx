@@ -1,5 +1,5 @@
 /** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
-import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { BriefsOutline, CalendarOutline, InfoOutline, KeyOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { daysLeft, SESSION_DAYS } from '../../session';
@@ -11,7 +11,7 @@ import { RecorderSettingsPage } from './Recorder';
 import { Tokens } from './Tokens';
 import { ShortcutSettings } from './Shortcuts';
 import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../geist';
-import { SearchField, Select } from '../primitives';
+import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
 import { AiReports, BriefSettings, CalendarSettings } from './Server';
@@ -38,6 +38,11 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const section = params.get('section') ?? initial[1];
   const tab = item.tabs.find((t) => t.value === section)?.value ?? item.tabs[0]?.value ?? '';
   const [search, setSearch] = useState('');
+  const switchedCategory = useSwitched(item.id);
+  // A section fades in when its tab changes; a new category fades in as a whole instead.
+  const shown = useRef(item.id);
+  const switchedTab = useSwitched(`${item.id}|${tab}`) && shown.current === item.id;
+  useEffect(() => { shown.current = item.id; }, [item.id]);
   // The page and tab live in the address while Settings is open; leaving takes them out, so
   // they do not ride along on the other pages' links.
   useEffect(() => () => {
@@ -83,7 +88,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
             {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
           </div>
         </nav>
-        <div className="btd-settings-content" key={item.id}>
+        <div className="btd-settings-content btd-section" key={item.id} data-enter={switchedCategory || undefined}>
           <div className="btd-settings-content-inner">
 
             {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
@@ -91,7 +96,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
               {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
             </div>}
             {item.tabs.length ? <Tabs label={`${item.label} sections`} value={tab} options={item.tabs} onChange={(value) => select(item.id, value)}>
-              <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="space-y-6">{content}</div>
+              <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>
             </Tabs> : <div className="space-y-6">{content}</div>}
           </div>
         </div>

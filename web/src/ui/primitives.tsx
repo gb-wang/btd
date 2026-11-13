@@ -1,9 +1,20 @@
 /** btd's shared control families. Propel owns popovers and menus; ui-sdk owns composite widgets. */
-import { useId, type ComponentPropsWithRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useId, useState, type ComponentPropsWithRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
 import { TickOutline } from '@makeplane/propel/icons';
 import { SegmentedControl as UiSegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { LoadingDots, SearchInput } from './geist';
+
+/**
+ * True once `key` has changed since the first render, so a view that swaps by key
+ * plays its entrance on a switch but never on page load (docs/DESIGN.md#motion).
+ */
+export function useSwitched(key: string): boolean {
+  const [first] = useState(key);
+  const [switched, setSwitched] = useState(false);
+  if (!switched && key !== first) setSwitched(true);
+  return switched;
+}
 
 type Tone = 'primary' | 'secondary' | 'quiet' | 'danger';
 /** `busy` keeps the button's width and label and adds Geist's loading dots. */
@@ -60,8 +71,9 @@ export function EmptyState({ title, children, action, loading = false }: { title
   </div>;
 }
 
-export function Metric({ label, value, detail, tone, onClick }: { label: string; value: ReactNode; detail?: ReactNode; tone?: string; onClick?: () => void }) {
+/** A figure; with `onClick` it is a button, and `selected` makes it a toggle (aria-pressed). */
+export function Metric({ label, value, detail, tone, onClick, selected }: { label: string; value: ReactNode; detail?: ReactNode; tone?: string; onClick?: () => void; selected?: boolean }) {
   const content = <><span className="btd-metric-label">{label}</span><span className={`btd-metric-value ${tone ?? 'text-primary'}`}>{value}</span>
     {detail && <span className="btd-metric-detail">{detail}</span>}</>;
-  return onClick ? <button type="button" className="btd-metric" onClick={onClick}>{content}</button> : <div className="btd-metric">{content}</div>;
+  return onClick ? <button type="button" className="btd-metric" aria-pressed={selected} onClick={onClick}>{content}</button> : <div className="btd-metric">{content}</div>;
 }
