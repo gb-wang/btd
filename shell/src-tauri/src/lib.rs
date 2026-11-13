@@ -17,7 +17,9 @@ const UI_URL: &str = match option_env!("BTD_SHELL_URL") {
     Some(url) => url,
     None => "https://btd.gbwang.me",
 };
-/// The recorder this shell starts, by bundle id.
+/// The recorder this shell starts: by its installed path, since stale builds can share
+/// its bundle id; by bundle id when it is not there (development builds).
+const RECORDER_PATH: &str = "/Applications/btd Recorder.app";
 const RECORDER_ID: &str = match option_env!("BTD_RECORDER_ID") {
     Some(id) => id,
     None => "btd.gbwang.me",
@@ -51,7 +53,12 @@ fn open_recorder(foreground: bool) {
     if !foreground {
         command.arg("-g");
     }
-    let _ = command.args(["-b", RECORDER_ID]).spawn();
+    if option_env!("BTD_RECORDER_ID").is_none() && std::path::Path::new(RECORDER_PATH).exists() {
+        command.arg(RECORDER_PATH);
+    } else {
+        command.args(["-b", RECORDER_ID]);
+    }
+    let _ = command.spawn();
 }
 
 fn dispatch(app: &AppHandle, name: &str, detail: String) {

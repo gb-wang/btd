@@ -88,7 +88,8 @@ codesign --verify --deep --strict "/Applications/btd Recorder.app"
 
 if [ "$launch" -eq 1 ]; then
   # The recorder registers itself to open at login; the shell does the same for itself.
-  open -g -b btd.gbwang.me
-  open -b me.gbwang.btd
+  # By path: stale builds elsewhere on the Mac can share the recorder's bundle id.
+  open -g "/Applications/btd Recorder.app"
+  open /Applications/btd.app
 fi
 echo 'btd Recorder and the btd shell are installed.'
