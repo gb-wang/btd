@@ -36,6 +36,10 @@ describe('buildThread', () => {
     const users = items.filter((i) => i.kind === 'user') as Extract<typeof items[number], { kind: 'user' }>[];
     expect(users.map((u) => [u.steer, u.notice])).toEqual([[true, false], [false, true], [false, false], [false, false]]);
   });
+  test('a scheduled delivery stored as a user row becomes the bot\'s delivery', () => {
+    const items = buildThread([row({ id: 1, role: 'user', content: '[Cron delivery: Redar Daily News] ## Headlines\n- one' })]);
+    expect(items[1]).toMatchObject({ kind: 'delivery', job: 'Redar Daily News', text: '## Headlines\n- one' });
+  });
   test('tool output text unwraps the JSON envelope', () => {
     expect(toolOutputText('{"output":"hi","exit_code":0,"error":null}')).toEqual({ text: 'hi', failed: false });
     expect(toolOutputText('{"output":"","exit_code":2,"error":"boom"}')).toEqual({ text: 'Error: boom', failed: true });

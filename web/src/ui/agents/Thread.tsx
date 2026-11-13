@@ -71,6 +71,11 @@ function Item({ item, profile, profileName, api }: { item: ThreadItem; profile: 
         <Markdown text={item.message.content} profile={profileName} api={api} />
         <time className="btd-msg-time">{formatTime(item.message.timestamp)}</time>
       </div>;
+    case 'delivery': return <div className="btd-msg btd-msg-bot" data-delivery="1">
+        <div className="btd-msg-who"><BotMark profile={profile} size={20} />{profile?.label ?? profileName}<span className="btd-msg-job">Scheduled · {item.job}</span></div>
+        <Markdown text={item.text} profile={profileName} api={api} />
+        <time className="btd-msg-time">{formatTime(item.message.timestamp)}</time>
+      </div>;
     case 'tools': return <ToolGroup steps={item.steps} />;
     case 'failed': return <div className="btd-failed" role="alert">
         <WarningTriangleOutline className="size-4" aria-hidden />

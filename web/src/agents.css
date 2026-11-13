@@ -48,7 +48,10 @@
 .btd-thread-empty, .btd-thread-error { padding: 24px; text-align: center; font-size: 14px; line-height: 20px; color: var(--txt-secondary); }
 .btd-thread-error { color: var(--geist-red-900); }
 .btd-msg { position: relative; max-width: min(760px, 92%); margin: 6px 0; padding: 8px 12px; border-radius: var(--btd-radius-panel); font-size: 14px; line-height: 22px; }
-.btd-msg-user { margin-left: auto; background: var(--geist-gray-200); color: var(--txt-primary); }
+.btd-msg-user { width: fit-content; max-width: min(640px, 80%); margin-left: auto; background: var(--geist-gray-200); color: var(--txt-primary); }
+.btd-msg-user .btd-msg-time { margin-left: 24px; }
+.btd-msg-job { margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: var(--geist-gray-100); font-weight: 400; }
+.btd-msg-bot[data-delivery] { padding-left: 12px; border-left: 2px solid var(--geist-gray-400); }
 .btd-msg-user[data-steer] { background: var(--geist-gray-100); border: 1px dashed var(--geist-gray-500); }
 .btd-msg-user[data-pending] { opacity: .75; }
 .btd-msg-bot { margin-right: auto; padding-left: 0; padding-right: 0; }

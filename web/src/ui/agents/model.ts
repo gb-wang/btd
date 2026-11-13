@@ -11,11 +11,19 @@ export type ToolStep = { callId: string; name: string; args: string; output: str
 export type ThreadItem =
   | { kind: 'day'; key: string; label: string }
   | { kind: 'user'; key: string; message: AgentMessage; steer: boolean; notice: boolean }
+  /** A scheduled job's output, which Hermes stores as a user row prefixed `[Cron delivery: <job>]`. */
+  | { kind: 'delivery'; key: string; message: AgentMessage; job: string; text: string }
   | { kind: 'assistant'; key: string; message: AgentMessage }
   | { kind: 'tools'; key: string; steps: ToolStep[] }
   | { kind: 'failed'; key: string; message: AgentMessage };
 
 const dayKey = (unix: number) => new Date(unix * 1000).toDateString();
+const DELIVERY = /^\s*\[Cron delivery:\s*([^\]]+)\]\s*/;
+/** The job name and text of a scheduled delivery, or null for an ordinary message. */
+export function cronDelivery(content: string): { job: string; text: string } | null {
+  const match = DELIVERY.exec(content);
+  return match ? { job: match[1]!.trim(), text: content.slice(match[0].length) } : null;
+}
 
 /** `true` when a tool's stored output says the call was refused by an approval. */
 export const isBlocked = (output: string | null) => !!output && /^\s*(\{"output"\s*:\s*")?BLOCKED:/i.test(output);
@@ -57,6 +65,8 @@ export function buildThread(messages: AgentMessage[], ownSent: ReadonlySet<strin
     if (m.displayKind === 'failed_turn') { tools = null; items.push({ kind: 'failed', key: `m-${m.id}`, message: m }); continue; }
     if (m.role === 'user') {
       tools = null;
+      const delivery = cronDelivery(m.content);
+      if (delivery) { items.push({ kind: 'delivery', key: `m-${m.id}`, message: m, job: delivery.job, text: delivery.text }); continue; }
       const notice = m.displayKind === 'internal_notification' && !ownSent.has(m.content) && /^\s*[\[<]/.test(m.content);
       if (m.content.trim()) items.push({ kind: 'user', key: `m-${m.id}`, message: m, steer: m.displayKind === 'steer', notice });
       continue;

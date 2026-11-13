@@ -30,14 +30,16 @@ export function AgentsPage({ store, api, route, onOpen }: Props) {
   useEffect(() => { if (route.profile && route.session) void store.open(route.profile, route.session); else store.close(); }, [route.profile, route.session, store]);
   useEffect(() => { if (route.profile !== state.filter && !route.session) store.setFilter(route.profile); }, [route.profile]); // eslint-disable-line react-hooks/exhaustive-deps
   const profiles = state.profiles;
+  const open = state.current;
   const currentProfile = route.profile ?? state.current?.profile ?? state.filter;
   const bot = profiles.find((p) => p.name === currentProfile);
   const filterBot = profiles.find((p) => p.name === state.filter);
   const needle = search.trim().toLowerCase();
-  const sessions = useMemo(() => state.sessions.filter((s) => !needle || sessionTitle(s).toLowerCase().includes(needle) || (profiles.find((p) => p.name === s.profile)?.label ?? s.profile).toLowerCase().includes(needle)), [state.sessions, needle, profiles]);
+  // Empty chats (a terminal that was opened and closed) stay out of the way unless this tab started them.
+  const sessions = useMemo(() => state.sessions.filter((s) => (s.messageCount > 0 || store.created.has(s.id) || (open?.id === s.id && open.profile === s.profile))
+    && (!needle || sessionTitle(s).toLowerCase().includes(needle) || (profiles.find((p) => p.name === s.profile)?.label ?? s.profile).toLowerCase().includes(needle))), [state.sessions, needle, profiles, store, open]);
   const groups = useMemo(() => groupSessions(sessions), [sessions]);
   const startChat = async (profile: string) => { const session = await store.newChat(profile); if (session) onOpen(profile, session.id); };
-  const open = state.current;
   const openSession = state.session ?? state.sessions.find((s) => s.id === open?.id && s.profile === open?.profile) ?? null;
   const panelBot = bot ?? filterBot ?? profiles[0];
   const unconfigured = state.status && !state.status.configured;

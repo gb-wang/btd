@@ -32,6 +32,8 @@ export class AgentsStore {
   private turn: AbortController | null = null;
   /** What this tab sent, so a row stored as an internal notification still reads as ours. */
   readonly ownSent = new Set<string>();
+  /** Chats this tab started, so an empty one still shows until something is said. */
+  readonly created = new Set<string>();
   onError: (message: string) => void = () => {};
 
   constructor(private readonly api: () => BtdClient) {
@@ -211,6 +213,7 @@ export class AgentsStore {
   async newChat(profile: string, title?: string): Promise<AgentSession | null> {
     try {
       const { session } = await this.api().createAgentSession(profile, title);
+      this.created.add(session.id);
       this.set({ sessions: [session, ...this.state.sessions] });
       return session;
     } catch (error) { this.onError(message(error)); return null; }
