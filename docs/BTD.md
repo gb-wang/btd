@@ -9,6 +9,26 @@ https://btd.gbwang.me; see [PRODUCTION.md](PRODUCTION.md). Run instructions are 
 Checked means implemented and verified at the stated scope. Source inspection, unit
 checks, localhost HTTP tests, UI acceptance and production verification are separate.
 
+## Agents: Hermes bots (November 13)
+
+The Agents page shows and continues the owner's Hermes chats, one bot per profile, with a
+bot panel for what it is doing now, its kanban, its memory and its role. Design and
+verification: [HERMES.md](HERMES.md). **Not committed or deployed.**
+
+- [x] Server proxy (`server/src/agents/`): per-profile keys, dashboard token, redaction,
+  message cleaning, streaming turns, runs, kanban, memory, SOUL, skills, media. 22 tests
+  against a synthetic Hermes; every route in the OpenAPI document; `agents:read` and
+  `agents:write` scopes.
+- [x] Browser (`web/src/ui/agents/`): bots and chats by day, thread with tool groups and
+  failed-turn cards, streaming composer with stop, steer, approval and clarify cards, bot
+  panel (Now, Tasks, Memory, About), Settings › Agents. Model and Markdown tested; checked
+  in headless Chrome against the synthetic Hermes at desktop and phone widths.
+- [x] Against the owner's Hermes (November 13): the dashboard token set on the host and
+  checked, the live shapes of every dashboard route, a throwaway turn on the API server,
+  the steer and clarify answers from the source. Proxy adjusted to the live shapes.
+- [ ] Production: the nginx location (`scripts/deploy/hermes-api-location.conf`), deploy,
+  `scripts/hermes-connect.sh` on the Hermes host, then a browser check.
+
 ## Plane-shaped work items (November 10)
 
 Tasks are work items on btd's own server, shaped like Plane's, with screen time beside

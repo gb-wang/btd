@@ -9,6 +9,7 @@ import { Briefs, claudeCurator } from './brief/brief';
 import { briefConfig } from './brief/sources';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
+import { AgentsConfig } from './agents/config';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -62,7 +63,8 @@ const timerExpiry = setInterval(() => {
   catch { console.error('btd timer expiry sweep failed'); }
 }, 1000);
 const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3000), maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys, briefs, google, serverConfig }) });
+  // Hermes settings come from Settings › Agents, with HERMES_* in the environment as the fallback.
+  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys, briefs, google, serverConfig, agentsConfig: new AgentsConfig(store) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); store.close(); process.exit(0); });

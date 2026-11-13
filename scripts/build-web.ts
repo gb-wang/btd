@@ -36,4 +36,8 @@ if (!result.success) throw new AggregateError(result.logs, 'Browser build failed
 await Bun.write(resolve(root, 'web/dist/build-info.json'), JSON.stringify(build) + '\n');
 // The manifest, icons and service worker are served as they are, from the site root.
 await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: true });
+// Mermaid and KaTeX's stylesheet and fonts load lazily from /vendor when a message needs them (web/src/ui/agents/markdown.ts).
+await cp(resolve(root, 'web/node_modules/mermaid/dist/mermaid.min.js'), resolve(root, 'web/dist/vendor/mermaid.min.js'));
+await cp(resolve(root, 'web/node_modules/katex/dist/katex.min.css'), resolve(root, 'web/dist/vendor/katex/katex.min.css'));
+await cp(resolve(root, 'web/node_modules/katex/dist/fonts'), resolve(root, 'web/dist/vendor/katex/fonts'), { recursive: true });
 console.log(`btd ${build.version} · build ${build.buildNumber} · ${build.buildId}`);

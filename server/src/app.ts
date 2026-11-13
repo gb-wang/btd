@@ -19,12 +19,19 @@ import { briefConfig } from './brief/sources';
 import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
+import { AgentsConfig } from './agents/config';
+import { HermesUpstream, type Transport } from './agents/upstream';
+import { AgentsRoutes } from './agents/routes';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig
+  /** Hermes settings and how to reach it; tests pass a synthetic transport. */
+  agentsConfig?: AgentsConfig; hermesTransport?: Transport } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
+  const agentsConfig = options.agentsConfig ?? new AgentsConfig(store, {});
+  const agents = new AgentsRoutes(agentsConfig, new HermesUpstream(agentsConfig, options.hermesTransport ?? fetch), (request) => body(request), () => store.now());
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;
@@ -111,6 +118,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
+      else if (path.startsWith('/api/v1/agents/')) scope = request.method === 'GET' ? 'agents:read' : 'agents:write';
       else if (path.startsWith('/api/v1/calendar/')) scope = 'calendar:read';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
@@ -142,6 +150,11 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
       if (path === '/api/v1/settings/ai-key/clear' && request.method === 'POST') return json(aiKeys.clear(owner));
+      if (path === '/api/v1/settings/agents' && request.method === 'GET') return json(agentsConfig.settings());
+      if (path === '/api/v1/settings/agents' && request.method === 'POST') return json(agentsConfig.setConnection(await body(request)));
+      if (path === '/api/v1/settings/agents/profile' && request.method === 'POST') return json(agentsConfig.setProfile(await body(request)));
+      if (path === '/api/v1/settings/agents/profile/remove' && request.method === 'POST') return json(agentsConfig.removeProfile(await body(request)));
+      if (path.startsWith('/api/v1/agents/')) { const answer = await agents.handle(request, url); if (answer) return answer; }
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
       }

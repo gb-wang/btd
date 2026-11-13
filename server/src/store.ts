@@ -5,7 +5,7 @@ import { HttpError } from './contract';
 import { TaskTimerDatabase } from './timer';
 import { WorkItems } from './workItems';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','brief:read','brief:write','recorder'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','brief:read','brief:write','agents:read','agents:write','recorder'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'Read work items, their states and labels, projects and the project timer.',
@@ -17,6 +17,8 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'calendar:read': 'Read Google Calendar events and the per-day calendar; each day includes only what the token\'s other scopes allow.',
   'brief:read': 'Read morning briefs and their weather by day.',
   'brief:write': 'Save a morning brief for a day, or build today\'s now.',
+  'agents:read': 'Read the Hermes bots, their chats and messages, kanban boards, memory and activity. Keys stay on the server.',
+  'agents:write': 'Send turns to a Hermes bot, answer its questions and approvals, stop or steer a run, and change its kanban and SOUL.',
   'recorder': 'For the Mac recorder only: upload screen time days and app icons, list known icons and read recorder settings.',
 };
 /** Tokens that never expire are stored with this date. */

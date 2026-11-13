@@ -26,6 +26,21 @@ Sibling source paths are for study only and require adaptation before porting.
 These ports retain GPLv3 licensing and Blinko upstream credit. No runtime activity,
 credentials, databases, backups or personal data were copied from bkemo.
 
+## Hermes chats viewer port on November 13, 2026
+
+The owner's read-only chats viewer on the Hermes host (`~/public-tools/chats`: a Python
+server reading each profile's `state.db`, and `assets/app.js` rendering with markdown-it,
+KaTeX, highlight.js, Mermaid and DOMPurify) was studied for
+`web/src/ui/agents/markdown.ts` (math protection, code boxes, Mermaid under the strict
+security level, bullet conversion) and `server/src/agents/redact.ts` (the credential
+shapes its export scrubber removes). btd reads Hermes through its API server and dashboard
+instead of `state.db`. [hermes-desktop](https://github.com/fathah/hermes-desktop) (MIT)
+was studied for the dashboard's token header, kanban and memory routes;
+[rakazo](https://github.com/elie222/rakazo) for the bots-and-chats layout. No code was
+copied from either. New browser dependencies: markdown-it, DOMPurify, KaTeX, highlight.js
+and Mermaid (all MIT); Mermaid and KaTeX's stylesheet are copied into `web/dist/vendor`.
+No keys, `.env` files, databases or chats were copied from the Hermes host.
+
 ## Morning brief port on November 3, 2026
 
 The owner's daily service (`~/services/daily` on the btd host) was ported into

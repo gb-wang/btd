@@ -59,6 +59,10 @@ const server = serve({
       return fetch(new Request(forwarded, { headers, redirect: 'manual' }));
     }
 
+    // Mermaid and KaTeX load lazily from /vendor (scripts/build-web.ts copies them into dist).
+    const vendor: Record<string, string> = { '/vendor/mermaid.min.js': 'mermaid/dist/mermaid.min.js', '/vendor/katex/katex.min.css': 'katex/dist/katex.min.css' };
+    const vendorPath = vendor[path] ?? (path.startsWith('/vendor/katex/fonts/') && !path.includes('..') ? `katex/dist/fonts/${path.slice('/vendor/katex/fonts/'.length)}` : null);
+    if (vendorPath) { const file = Bun.file(join(root, 'node_modules', vendorPath)); if (await file.exists()) return new Response(file); }
     // The manifest and icons are served as they are; the service worker only runs in builds.
     const asset = Bun.file(join(root, 'public', path.slice(1)));
     if (!path.includes('..') && path !== '/sw.js' && await asset.exists()) return new Response(asset);

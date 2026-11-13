@@ -12,6 +12,8 @@ The Mac is btd Recorder (app/Recorder, keeps the macOS grants, ships rarely) and
 Tauri shell in shell/; the UI ships with the server. Read docs/adr/0004-stable-recorder.md
 before changing either, and keep RECORDER_ROUTES in server/src/app.ts stable.
 The active Bun/SQLite server lives in server/src and binds to loopback.
+The Agents page talks to the owner's Hermes through server/src/agents; read docs/HERMES.md
+before changing it, and never put a Hermes key anywhere but Settings or the server environment.
 BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.
 The earlier apple/ paths were unused duplicates and have been removed.

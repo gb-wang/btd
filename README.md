@@ -2,7 +2,7 @@
 
 A personal calendar in the style of Fantastical: Google Calendar events, work items
 from a self-hosted [Plane](https://plane.so) and detailed Mac screen time, on one
-grid. A Bun/SQLite server holds the Plane and Google connections, and native and browser
+grid, plus an Agents page for the owner's Hermes bots ([docs/HERMES.md](docs/HERMES.md)). A Bun/SQLite server holds the Plane and Google connections, and native and browser
 clients talk only to it. Native Apple code lives in `app/`, with one unified
 `app/btd.xcodeproj`. Open it, select the `btd` scheme, and choose **My Mac**
 or an iOS device/simulator in the run-destination menu.
@@ -55,6 +55,7 @@ rather than copying data into `app/` or `server/`.
 | [Work items](docs/WORK-ITEMS.md) | Tasks shaped like Plane's work items: model, rules and API |
 | [Calendar](docs/CALENDAR.md) | The calendar, Google Calendar and the morning brief |
 | [Projects](docs/PROJECTS.md) | Projects, screen-time attribution rules, recorder signals and the timer revision |
+| [Agents](docs/HERMES.md) | The Hermes bots: chats, streaming turns, kanban, memory and the proxy that keeps the keys |
 | [Storage decision](docs/adr/0001-local-task-server.md) | Why the active server uses Bun and SQLite |
 | [Plane decision](docs/adr/0002-tasks-in-plane.md) | Why tasks moved to Plane (superseded) |
 | [Plane-shaped tasks](docs/adr/0003-plane-shaped-tasks.md) | Why tasks copy Plane's model on btd's own server |

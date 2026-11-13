@@ -9,6 +9,7 @@ import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/
 import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/shared/plane';
 import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 import type { ScreenDayReport } from '@btd/shared/screen-report';
+import type { AgentActivity, AgentMemory, AgentMessagesPage, AgentProfile, AgentSession, AgentSkill, AgentStreamEvent, AgentsSettings, AgentsStatus, KanbanBoard, KanbanTask, KanbanTaskDetail } from '@btd/shared/agents';
 
 export const BTD_PLATFORM = 'web';
 /** An access token as the server makes them, so a pasted one can be told from a password. */
@@ -376,6 +377,87 @@ export class BtdClient {
       throw error;
     }
   }
+
+  // ── Agents (Hermes) ────────────────────────────────────────────────────
+
+  agentsStatus(): Promise<AgentsStatus> { return this.request('/api/v1/agents/status'); }
+  agentProfiles(): Promise<{ profiles: AgentProfile[] }> { return this.request('/api/v1/agents/profiles'); }
+  /** Chats across every bot, or one bot's; newest activity first. */
+  agentSessions(query: { profile?: string; limit?: number; offset?: number; sources?: string } = {}): Promise<{ sessions: AgentSession[]; hasMore: boolean; offset: number; errors: { profile: string; message: string }[] }> {
+    return this.request('/api/v1/agents/sessions', { query: Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])) });
+  }
+  agentSession(profile: string, id: string): Promise<{ session: AgentSession }> { return this.request('/api/v1/agents/session', { query: { profile, id } }); }
+  createAgentSession(profile: string, title?: string): Promise<{ session: AgentSession }> { return this.post('/api/v1/agents/sessions/create', { profile, ...(title ? { title } : {}) }); }
+  updateAgentSession(profile: string, id: string, patch: { title?: string; endReason?: string }): Promise<{ session: AgentSession }> { return this.post('/api/v1/agents/sessions/update', { profile, id, ...patch }); }
+  deleteAgentSession(profile: string, id: string): Promise<{ ok: true }> { return this.post('/api/v1/agents/sessions/delete', { profile, id }); }
+  /** A page of history (oldest first); `after` polls for rows past a cursor, `offset` pages older. */
+  agentMessages(profile: string, id: string, query: { limit?: number; offset?: number; after?: number; includeCompacted?: boolean } = {}): Promise<AgentMessagesPage> {
+    const q: Record<string, string> = { profile, id };
+    if (query.limit) q.limit = String(query.limit); if (query.offset) q.offset = String(query.offset); if (query.after !== undefined) q.after = String(query.after); if (query.includeCompacted) q.includeCompacted = '1';
+    return this.request('/api/v1/agents/messages', { query: q });
+  }
+  /** Runs one turn, calling `onEvent` for every server-sent event until the stream ends or `signal` aborts. */
+  async agentChat(input: { profile: string; id: string; message: string; images?: string[]; idempotencyKey: string }, onEvent: (event: AgentStreamEvent) => void, signal?: AbortSignal): Promise<void> {
+    const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM, Accept: 'text/event-stream', 'Content-Type': 'application/json' });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    const transport = this.transport;
+    const response = await transport(new URL(this.url('/api/v1/agents/chat')), { method: 'POST', headers, body: JSON.stringify(input), signal });
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`;
+      try { const body = await response.json(); if (body?.error) message = String(body.error); } catch { /* not JSON */ }
+      throw new BtdApiError(response.status, message);
+    }
+    if (!response.body) throw new BtdApiError(502, 'The turn returned no stream');
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    const emit = (block: string) => {
+      let event = 'message'; const data: string[] = [];
+      for (const line of block.split('\n')) { if (line.startsWith('event:')) event = line.slice(6).trim(); else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, '')); }
+      if (!data.length) return;
+      try { const parsed = JSON.parse(data.join('\n')); if (parsed && typeof parsed === 'object') onEvent({ event, data: parsed as Record<string, unknown> }); } catch { /* a frame that is not JSON */ }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value.replace(/\r\n/g, '\n');
+      let index: number;
+      while ((index = buffer.indexOf('\n\n')) >= 0) { emit(buffer.slice(0, index)); buffer = buffer.slice(index + 2); }
+    }
+    if (buffer.trim()) emit(buffer);
+  }
+  agentRun(profile: string, runId: string): Promise<Record<string, unknown>> { return this.request('/api/v1/agents/run', { query: { profile, runId } }); }
+  stopAgentRun(profile: string, runId: string): Promise<Record<string, unknown>> { return this.post('/api/v1/agents/run/stop', { profile, runId }); }
+  steerAgentRun(profile: string, runId: string, message: string): Promise<Record<string, unknown>> { return this.post('/api/v1/agents/run/steer', { profile, runId, message }); }
+  answerAgentApproval(profile: string, runId: string, choice: 'once' | 'session' | 'always' | 'deny', requestId?: string): Promise<Record<string, unknown>> {
+    return this.post('/api/v1/agents/run/approval', { profile, runId, choice, ...(requestId ? { requestId } : {}) });
+  }
+  answerAgentClarify(profile: string, runId: string, requestId: string, answer: string, executionGeneration?: number): Promise<Record<string, unknown>> {
+    return this.post('/api/v1/agents/run/clarify', { profile, runId, requestId, answer, ...(executionGeneration !== undefined ? { executionGeneration } : {}) });
+  }
+  agentActivity(profile: string): Promise<AgentActivity> { return this.request('/api/v1/agents/activity', { query: { profile } }); }
+  agentKanban(profile: string, board?: string): Promise<KanbanBoard> { return this.request('/api/v1/agents/kanban', { query: { profile, ...(board ? { board } : {}) } }); }
+  agentKanbanTask(profile: string, id: string, board?: string): Promise<KanbanTaskDetail> { return this.request('/api/v1/agents/kanban/task', { query: { profile, id, ...(board ? { board } : {}) } }); }
+  createKanbanTask(input: { profile: string; board?: string; title: string; body?: string; priority?: number; assignee?: string; triage?: boolean }): Promise<{ task: KanbanTask }> { return this.post('/api/v1/agents/kanban/create', input); }
+  updateKanbanTask(input: { profile: string; board?: string; id: string; status?: string; title?: string; body?: string; priority?: number; assignee?: string | null; result?: string; blockReason?: string }): Promise<{ task: KanbanTask }> { return this.post('/api/v1/agents/kanban/update', input); }
+  commentKanbanTask(profile: string, id: string, body: string, board?: string): Promise<KanbanTaskDetail> { return this.post('/api/v1/agents/kanban/comment', { profile, id, body, ...(board ? { board } : {}) }); }
+  deleteKanbanTask(profile: string, id: string, board?: string): Promise<{ ok: true }> { return this.post('/api/v1/agents/kanban/delete', { profile, id, ...(board ? { board } : {}) }); }
+  agentMemory(profile: string): Promise<AgentMemory> { return this.request('/api/v1/agents/memory', { query: { profile } }); }
+  setAgentSoul(profile: string, content: string): Promise<AgentMemory> { return this.post('/api/v1/agents/memory/soul', { profile, content }); }
+  agentSkills(profile: string): Promise<{ skills: AgentSkill[] }> { return this.request('/api/v1/agents/skills', { query: { profile } }); }
+  /** A media file a reply points at, as a Blob (the token travels in a header, so an <img src> cannot fetch it). */
+  async agentMedia(profile: string, path: string): Promise<Blob> {
+    const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    const url = new URL(this.url('/api/v1/agents/media')); url.searchParams.set('profile', profile); url.searchParams.set('path', path);
+    const transport = this.transport;
+    const response = await transport(url, { headers });
+    if (!response.ok) { let message = `${response.status}`; try { message = String((await response.json()).error ?? message); } catch { /* no body */ } throw new BtdApiError(response.status, message); }
+    return response.blob();
+  }
+  agentsSettings(): Promise<AgentsSettings> { return this.request('/api/v1/settings/agents'); }
+  setAgentsConnection(values: { apiUrl?: string | null; dashboardUrl?: string | null; dashboardToken?: string | null; mediaRoots?: string[] | null }): Promise<AgentsSettings> { return this.post('/api/v1/settings/agents', values); }
+  setAgentProfile(input: { name: string; label?: string; description?: string; color?: string; key?: string | null }): Promise<AgentsSettings> { return this.post('/api/v1/settings/agents/profile', input); }
+  removeAgentProfile(name: string): Promise<AgentsSettings> { return this.post('/api/v1/settings/agents/profile/remove', { name }); }
 
   // ── Health ─────────────────────────────────────────────────────────────
 

@@ -27,6 +27,8 @@ components render the same system.
 | `web/src/ui/items/capture.ts`, `TaskInput.tsx` | The task input's syntax parser (tested in `capture.test.ts`) and component |
 | `web/src/ui/screen/Activities.tsx` | Screen time's activity tree and day lanes (`activityTree` in `screen/model.ts`) |
 | `web/src/ui/screen/colors.ts` | Screen-time category colours |
+| `web/src/agents.css` | The Agents page: rail, thread bubbles, tool groups, cards, composer, bot panel, kanban, rendered Markdown and code colours |
+| `web/src/ui/agents/markdown.ts` | Message rendering: markdown-it, KaTeX, highlight.js, Mermaid, DOMPurify (see [HERMES.md](HERMES.md)) |
 
 Components use semantic utilities (`bg-surface-1`, `border-subtle`,
 `text-secondary`) or the `--geist-*` variables. No component writes a hex value;

@@ -4,6 +4,21 @@ Updated November 10, 2026. Current progress lives in [BTD.md](BTD.md); run instr
 live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md). The first section and Active
 architecture are current; the rest are dated records of work that still exists.
 
+## Agents: Hermes bots, November 13
+
+`server/src/agents/` proxies the two Hermes surfaces (the API server per profile, the
+dashboard per host) with keys kept in btd's `meta` table or the environment, and cleans
+every answer before it leaves: injected context stripped, credentials redacted, tool output
+cut, stored rows normalized into `shared/lib/agents.ts` shapes. `web/src/ui/agents/` renders
+the bots, their chats and a live turn from Hermes's stream events; `markdown.ts` ports the
+Hermes host's chats viewer (markdown-it, KaTeX, highlight.js, Mermaid, DOMPurify). Design,
+verified shapes and open questions: [HERMES.md](HERMES.md). Validation: 176 server and
+shared tests and 97 web tests (22 and 19 new), typecheck, the production web build, and
+headless Chrome against `scripts/synthetic-hermes.ts` at 1440×900 and 390×844 (chat list,
+thread with tool group and failed turn, a streamed turn with math and a spoiler, the panel's
+four tabs, Settings › Agents, no console errors, no horizontal overflow on the phone). Not
+checked against the owner's Hermes; no commit, push or deployment.
+
 ## Geist components and the screen time day view, November 11
 
 The web follows Geist throughout ([DESIGN.md](DESIGN.md)). `ui/geist.tsx` rebuilds

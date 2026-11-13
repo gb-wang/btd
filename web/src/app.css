@@ -7,6 +7,7 @@
 @import "@makeplane/propel/styles";
 @import "./foundations.css";
 @import "./components.css";
+@import "./agents.css";
 @source "./ui";
 
 html, body { background: var(--background-color-canvas); }
