@@ -117,7 +117,7 @@ export class AgentsStore {
   }
   private merge(rows: AgentMessage[], cursor: number | null) {
     const have = new Set(this.state.messages.map((m) => m.id));
-    const fresh = rows.filter((m) => !have.has(m.id));
+    const fresh = rows.filter((m) => typeof m.id === 'number' && !have.has(m.id));
     if (!fresh.length && cursor === this.state.cursor) return;
     this.set({ messages: [...this.state.messages, ...fresh].sort((a, b) => a.id - b.id), cursor: Math.max(cursor ?? 0, this.state.cursor ?? 0) || cursor });
   }

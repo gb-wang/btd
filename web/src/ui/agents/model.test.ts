@@ -61,7 +61,7 @@ describe('applyEvent', () => {
       ['tool.started', { tool_name: 'terminal', preview: 'echo hi', args: { command: 'echo hi' } }], ['tool.progress', { tool_name: 'terminal', delta: 'h' }], ['tool.progress', { tool_name: '_thinking', delta: 'x' }], ['tool.completed', { tool_name: 'terminal' }],
       ['assistant.commentary', { text: 'Checking', already_streamed: false }], ['message.interim', { text: 'streamed already', already_streamed: true }],
       ['assistant.delta', { delta: 'do' }], ['assistant.delta', { delta: 'ne' }], ['assistant.completed', { content: 'done!' }],
-      ['run.completed', { messages: [{ id: 1, role: 'user' }, { id: 2, role: 'assistant' }] }], ['done', {}],
+      ['run.completed', { messages: [{ id: 1, role: 'user', content: 'echo hi' }, { id: 2, role: 'assistant', content: 'done!' }] }], ['done', {}],
     ]);
     expect(run.runId).toBe('run_1'); expect(run.status).toBe('completed'); expect(run.messageId).toBe('msg_1');
     expect(run.text).toBe('done!'); expect(run.final).toBe(true);
@@ -84,8 +84,12 @@ describe('applyEvent', () => {
     expect(run.tools[0]).toMatchObject({ status: 'failed', error: 'exit 1' });
     run = applyEvent(run, { event: 'run.stopping', data: {} });
     expect(run.status).toBe('stopping');
-    run = applyEvent(run, { event: 'run.failed', data: { error: 'Provider down', messages: [{ id: 9, role: 'assistant' }] } });
+    run = applyEvent(run, { event: 'run.failed', data: { error: 'Provider down', messages: [{ id: 9, role: 'assistant', content: 'x' }] } });
     expect(run.status).toBe('failed'); expect(run.error).toBe('Provider down'); expect(run.messages?.length).toBe(1);
+    // Hermes's own shape: the reason was the completed reply text, and the rows have no ids.
+    const limited = feed([['run.started', { run_id: 'r2' }], ['assistant.completed', { content: 'Rate-limited: you hit your 5-hour limit' }], ['run.failed', { completed: false, messages: [{ role: 'assistant', content: 'Your request was not processed.' }] }]]);
+    expect(limited).toMatchObject({ status: 'failed', error: 'Rate-limited: you hit your 5-hour limit', text: '', messages: [] });
+    expect(buildThread([{ id: 1, role: 'assistant', content: 'ok' } as never, { role: 'assistant', content: 'no id' } as never]).map((i) => i.kind)).toEqual(['day', 'assistant']);
     expect(applyEvent(newRun('x'), { event: 'run.cancelled', data: {} }).status).toBe('cancelled');
   });
   test('subagents are one row each, updated in place', () => {

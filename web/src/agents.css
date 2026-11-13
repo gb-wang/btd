@@ -72,6 +72,7 @@
 .btd-failed strong { display: block; font-weight: 500; color: var(--txt-primary); }
 .btd-failed p { color: var(--txt-secondary); overflow-wrap: anywhere; }
 .btd-failed-meta { margin-top: 2px; font-size: 12px; }
+.btd-failed-reason { color: var(--txt-secondary); } .btd-failed-reason > * + * { margin-top: 4px; }
 .btd-failed > div { flex: 1; min-width: 0; }
 .btd-commentary { margin: 4px 0; font-size: 13px; line-height: 18px; color: var(--txt-secondary); font-style: italic; }
 .btd-live { margin-top: 4px; }

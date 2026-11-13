@@ -5,7 +5,8 @@ import { application } from '../app';
 import { AgentsConfig } from './config';
 import { redactSecrets } from './redact';
 import { cleanUserText, normalizeMessage, normalizeMessages } from './messages';
-import { memoryEntries, sseTransform } from './routes';
+import { AgentsRoutes, memoryEntries, sseTransform } from './routes';
+import { HermesUpstream } from './upstream';
 
 import { SYNTHETIC_DASHBOARD_TOKEN as DASHBOARD, SYNTHETIC_KEYS as KEYS, syntheticHermes } from './synthetic';
 
@@ -49,6 +50,13 @@ describe('redaction and cleaning', () => {
     const [row] = normalizeMessages([{ id: 1, role: 'tool', content: JSON.stringify({ output: 'z'.repeat(30_000), exit_code: 0, error: null }), timestamp: 1 }]);
     expect(row!.truncated).toBe(true); expect(row!.content.length).toBeLessThanOrEqual(20_000);
     expect(JSON.parse(row!.content)).toMatchObject({ exit_code: 0, error: null });
+  });
+  test('stored rows on any stream event are normalized; rows without an id are dropped', () => {
+    const routes = new AgentsRoutes(config, new HermesUpstream(config, hermes.transport), async () => ({}));
+    const failed = routes.cleanEvent('run.failed', { completed: false, messages: [{ role: 'assistant', content: 'Your request was not processed.', timestamp: 1, display_kind: 'failed_turn' }] }, []);
+    expect(failed.messages).toEqual([]);
+    const done = routes.cleanEvent('run.completed', { messages: [{ id: 7, role: 'assistant', content: 'ok sk-abcdefghijklmnopqrstuv', timestamp: 1 }] }, []);
+    expect((done.messages as { id: number; content: string }[])[0]).toMatchObject({ id: 7, content: 'ok [redacted]' });
   });
   test('memory entries split on § or on list items', () => {
     expect(memoryEntries('a\n§\nb\n§\n').map((e) => e.content)).toEqual(['a', 'b']);

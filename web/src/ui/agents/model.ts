@@ -52,7 +52,8 @@ export function buildThread(messages: AgentMessage[], ownSent: ReadonlySet<strin
   let tools: Extract<ThreadItem, { kind: 'tools' }> | null = null;
   let day: string | null = null;
   for (const m of messages) {
-    const key = dayKey(m.timestamp);
+    if (!m || typeof m.id !== 'number' || typeof m.content !== 'string') continue;
+    const key = dayKey(m.timestamp ?? 0);
     if (key !== day) { day = key; tools = null; items.push({ kind: 'day', key: `day-${key}`, label: formatDay(m.timestamp) }); }
     if (m.role === 'tool') {
       if (!tools) { tools = { kind: 'tools', key: `tools-${m.id}`, steps: [] }; items.push(tools); }
@@ -72,7 +73,7 @@ export function buildThread(messages: AgentMessage[], ownSent: ReadonlySet<strin
       continue;
     }
     if (m.content.trim()) { tools = null; items.push({ kind: 'assistant', key: `m-${m.id}`, message: m }); }
-    if (m.toolCalls.length) {
+    if (m.toolCalls?.length) {
       if (!tools) { tools = { kind: 'tools', key: `tools-${m.id}`, steps: [] }; items.push(tools); }
       for (const call of m.toolCalls) tools.steps.push({ callId: call.id, name: call.name, args: call.arguments, output: null, truncated: false, blocked: false, failed: false, at: m.timestamp });
     }
@@ -105,6 +106,9 @@ export function newRun(userText: string, now = Date.now()): LiveRun {
 }
 
 const s = (v: unknown): string | null => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null;
+const hasErrorField = (d: Record<string, unknown>) => !!(d.error || d.message || d.reason);
+/** Rows the server normalized: only ones with a numeric id are stored rows the thread can hold. */
+const storedRows = (v: unknown): AgentMessage[] | null => Array.isArray(v) ? (v as AgentMessage[]).filter((m) => m && typeof m.id === 'number' && typeof m.content === 'string') : null;
 const errorText = (d: Record<string, unknown>): string => {
   const e = d.error;
   if (typeof e === 'string') return e;
@@ -169,9 +173,10 @@ export function applyEvent(run: LiveRun, { event, data }: AgentStreamEvent): Liv
     }
     case 'run.steered': return { ...next, steers: [...next.steers, s(data.message) ?? s(data.text) ?? ''] };
     case 'run.stopping': return { ...next, status: 'stopping' };
-    case 'run.completed': return { ...next, status: 'completed', final: true, messages: Array.isArray(data.messages) ? data.messages as AgentMessage[] : next.messages };
-    // A failed run still stores rows (the failed_turn card); keep them so the thread reconciles.
-    case 'run.failed': return { ...next, status: 'failed', error: errorText(data), messages: Array.isArray(data.messages) ? data.messages as AgentMessage[] : next.messages };
+    case 'run.completed': return { ...next, status: 'completed', final: true, messages: storedRows(data.messages) ?? next.messages };
+    // A failed run still stores rows (the failed_turn card). Hermes puts the reason in the reply
+    // text it completed just before (assistant.completed), not in this event, so that text is the error.
+    case 'run.failed': return { ...next, status: 'failed', error: hasErrorField(data) ? errorText(data) : (next.text.trim() || 'The turn failed'), text: '', messages: storedRows(data.messages) ?? next.messages };
     case 'run.cancelled': return { ...next, status: 'cancelled' };
     case 'run.interrupted': return { ...next, status: 'interrupted' };
     default: return next;

@@ -234,10 +234,13 @@ export class AgentsRoutes {
     return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' } });
   }
 
-  /** One event's payload, cleaned: redaction everywhere, stored rows in the final event normalized. */
-  cleanEvent(event: string, data: Raw, known: string[]): Raw {
+  /**
+   * One event's payload, cleaned: redaction everywhere, and stored rows normalized wherever
+   * they ride (run.completed, and run.failed, whose rows come without ids and are dropped).
+   */
+  cleanEvent(_event: string, data: Raw, known: string[]): Raw {
     const clean = redactDeep(data, known);
-    if (event === 'run.completed' && Array.isArray(data.messages)) clean.messages = normalizeMessages(data.messages, known);
+    if (Array.isArray(data.messages)) clean.messages = normalizeMessages(data.messages, known);
     return clean;
   }
 

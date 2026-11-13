@@ -3,7 +3,7 @@
  * tool steps, commentary, approval and clarify cards and subagents, then the composer.
  * Messages render through markdown.ts; media files load through the server with the token.
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { Component, memo, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronRightOutline, StopCircleOutline, SendOutline, AttachOutline, CloseOutline, WarningTriangleOutline, ToolOutline } from '@makeplane/propel/icons';
 import type { AgentMessage, AgentProfile } from '@btd/shared/agents';
 import type { BtdClient } from '../../api';
@@ -131,7 +131,8 @@ function LiveTurn({ run, store, api, profile, profileName }: { run: LiveRun; sto
       {run.text ? <Markdown text={run.text} profile={profileName} api={api} /> : <p className="btd-msg-waiting"><LoadingDots>{run.status === 'sending' ? 'Sending' : run.status === 'queued' ? 'Queued' : 'Thinking'}</LoadingDots></p>}
     </div>}
     {(run.status === 'failed' || run.status === 'interrupted') && <div className="btd-failed" role="alert"><WarningTriangleOutline className="size-4" aria-hidden />
-      <div><strong>{run.status === 'failed' ? 'The turn failed' : 'The stream was interrupted'}</strong><p>{run.error ?? 'Hermes gave no reason.'} The history above is what Hermes stored.</p></div>
+      <div><strong>{run.status === 'failed' ? 'The turn failed' : 'The stream was interrupted'}</strong>
+        <Markdown text={run.error ?? 'Hermes gave no reason.'} profile={profileName} api={api} className="btd-failed-reason" /></div>
       <IconButton label="Dismiss" onClick={() => store.dismissRun()}><CloseOutline /></IconButton></div>}
     {run.status === 'cancelled' && <p className="btd-commentary">Stopped.</p>}
   </div>;
@@ -207,6 +208,19 @@ function Composer({ store, run, profileLabel }: { store: AgentsStore; run: LiveR
     </div>
     <p className="btd-composer-hint">Enter sends, Shift+Enter for a new line. Images paste or attach.</p>
   </form>;
+}
+
+/** A render fault in the thread shows what went wrong instead of an empty page. */
+export class ThreadBoundary extends Component<{ children: ReactNode; onReset: () => void }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error.message : String(error) }; }
+  componentDidCatch(error: unknown, info: ErrorInfo) { console.error('Agents thread failed to render', error, info.componentStack); }
+  render() {
+    if (this.state.error === null) return this.props.children;
+    return <div className="btd-failed m-4" role="alert"><WarningTriangleOutline className="size-4" aria-hidden />
+      <div><strong>This chat could not be drawn</strong><p>{this.state.error}</p></div>
+      <Button onClick={() => { this.setState({ error: null }); this.props.onReset(); }}>Try again</Button></div>;
+  }
 }
 
 export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {

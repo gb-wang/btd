@@ -15,7 +15,7 @@ import { LoadingDots } from '../geist';
 import { confirmAction } from '../banners';
 import type { AgentsStore } from './store';
 import { BotPanel, type PanelTab } from './BotPanel';
-import { BotMark, Thread } from './Thread';
+import { BotMark, Thread, ThreadBoundary } from './Thread';
 import { SOURCE_LABELS, groupSessions, isLive, relativeTime, sessionTitle } from './model';
 
 export type AgentRoute = { profile: string | null; session: string | null };
@@ -100,7 +100,8 @@ export function AgentsPage({ store, api, route, onOpen }: Props) {
         </nav>
 
         <section className="btd-agents-main" aria-label="Conversation">
-          {open ? <Thread store={store} api={api} profile={bot} profileName={open.profile} messages={state.messages} run={state.run} hasOlder={state.hasOlder} loading={state.messagesLoading} error={state.messagesError} />
+          {open ? <ThreadBoundary key={`${open.profile}/${open.id}`} onReset={() => { store.close(); void store.open(open.profile, open.id); }}>
+              <Thread store={store} api={api} profile={bot} profileName={open.profile} messages={state.messages} run={state.run} hasOlder={state.hasOlder} loading={state.messagesLoading} error={state.messagesError} /></ThreadBoundary>
             : <EmptyState title={filterBot ? `Talk to ${filterBot.label}` : 'Pick a chat'} action={filterBot && filterBot.hasKey ? <Button tone="primary" onClick={() => void startChat(filterBot.name)}>New chat with {filterBot.label}</Button> : undefined}>
               {filterBot ? filterBot.description || 'Open a chat on the left or start a new one.' : 'Every bot\'s chats are on the left, including the ones that happened on Telegram. Open one to read and continue it.'}
             </EmptyState>}
