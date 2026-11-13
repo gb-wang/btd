@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { HttpError } from '../contract';
 import type { AgentsConfig } from './config';
 import type { HermesUpstream } from './upstream';
+import type { AgentFiles } from './files';
 import { normalizeMessage, normalizeMessages, normalizeSession } from './messages';
 import { redactDeep, redactSecrets } from './redact';
 import { DEFAULT_SESSION_SOURCES, KANBAN_COLUMNS, type AgentActivity, type AgentCronJob, type AgentMemory, type AgentMessage, type AgentMessagesPage, type AgentSession, type AgentSkill, type AgentsStatus, type KanbanBoard, type KanbanBoardInfo, type KanbanComment, type KanbanRun, type KanbanTask, type KanbanTaskDetail, type KanbanWorker, type MemoryEntry } from '../../../shared/lib/agents';
@@ -34,11 +35,27 @@ const unwrap = (value: Raw, name: string): Raw => (value[name] && typeof value[n
 const LIVE_WINDOW = 15 * 60;
 
 export class AgentsRoutes {
-  constructor(readonly config: AgentsConfig, readonly hermes: HermesUpstream, readonly body: ReadBody, readonly now: () => Date = () => new Date()) {}
+  constructor(readonly config: AgentsConfig, readonly hermes: HermesUpstream, readonly body: ReadBody, readonly now: () => Date = () => new Date(), readonly files: AgentFiles | null = null) {}
+
+  /** The one public route: a file a turn linked to, found by its unguessable id. */
+  async publicFile(request: Request, url: URL): Promise<Response | null> {
+    if (url.pathname !== '/api/v1/agents/file' || (request.method !== 'GET' && request.method !== 'HEAD')) return null;
+    const file = this.files?.get(url.searchParams.get('id') ?? '');
+    if (!file) throw new HttpError(404, 'No such file');
+    return this.files!.serve(file, request.method === 'HEAD');
+  }
 
   /** Answers an /api/v1/agents/ request, or null when the path is not one of ours. */
-  async handle(request: Request, url: URL): Promise<Response | null> {
+  async handle(request: Request, url: URL, owner = 0): Promise<Response | null> {
     const path = url.pathname, q = url.searchParams, method = request.method;
+    if (path === '/api/v1/agents/upload' && method === 'POST') {
+      if (!this.files) throw new HttpError(409, 'This server has nowhere to keep attachments');
+      const profile = profileName.parse(q.get('profile'));
+      const name = z.string().min(1).max(300).parse(q.get('name'));
+      const declared = request.headers.get('content-length');
+      const file = await this.files.save(owner, profile, name, request.headers.get('content-type') ?? 'application/octet-stream', request.body, declared ? Number(declared) : null);
+      return json({ file: { id: file.id, name: file.name, type: file.type, size: file.size, url: `${url.origin}/api/v1/agents/file?id=${file.id}&name=${encodeURIComponent(file.name)}` } });
+    }
     if (path === '/api/v1/agents/status' && method === 'GET') return json(await this.status());
     if (path === '/api/v1/agents/profiles' && method === 'GET') return json({ profiles: await this.profiles() });
     if (path === '/api/v1/agents/sessions' && method === 'GET') return json(await this.sessions(q));

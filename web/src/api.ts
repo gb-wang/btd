@@ -454,6 +454,16 @@ export class BtdClient {
     if (!response.ok) { let message = `${response.status}`; try { message = String((await response.json()).error ?? message); } catch { /* no body */ } throw new BtdApiError(response.status, message); }
     return response.blob();
   }
+  /** Keeps a file on the server for a turn; the answer's `url` goes into the message as `[Attached file: <url>]`. */
+  async uploadAgentFile(profile: string, file: Blob, name: string, signal?: AbortSignal): Promise<{ id: string; name: string; type: string; size: number; url: string }> {
+    const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM, 'Content-Type': file.type || 'application/octet-stream' });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    const url = new URL(this.url('/api/v1/agents/upload')); url.searchParams.set('profile', profile); url.searchParams.set('name', name);
+    const transport = this.transport;
+    const response = await transport(url, { method: 'POST', headers, body: file, signal });
+    if (!response.ok) { let message = `${response.status} ${response.statusText}`; try { message = String((await response.json()).error ?? message); } catch { /* no body */ } throw new BtdApiError(response.status, message); }
+    return (await response.json() as { file: { id: string; name: string; type: string; size: number; url: string } }).file;
+  }
   agentsSettings(): Promise<AgentsSettings> { return this.request('/api/v1/settings/agents'); }
   setAgentsConnection(values: { apiUrl?: string | null; dashboardUrl?: string | null; dashboardToken?: string | null; mediaRoots?: string[] | null }): Promise<AgentsSettings> { return this.post('/api/v1/settings/agents', values); }
   setAgentProfile(input: { name: string; label?: string; description?: string; color?: string; key?: string | null }): Promise<AgentsSettings> { return this.post('/api/v1/settings/agents/profile', input); }

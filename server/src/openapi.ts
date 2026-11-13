@@ -211,6 +211,10 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/agents/memory', tag: 'Agents', summary: 'A bot\'s memory: provider, MEMORY.md entries, USER.md and SOUL.md', scope: 'agents:read', query: [{ name: 'profile', required: true, description: 'Bot' }] },
   { method: 'POST', path: '/api/v1/agents/memory/soul', tag: 'Agents', summary: 'Replace a bot\'s SOUL.md', scope: 'agents:write', body: obj({ profile: str('Bot'), content: str('The whole file') }, ['profile', 'content']) },
   { method: 'GET', path: '/api/v1/agents/skills', tag: 'Agents', summary: 'The skills a bot has', scope: 'agents:read', query: [{ name: 'profile', required: true, description: 'Bot' }] },
+  { method: 'POST', path: '/api/v1/agents/upload', tag: 'Agents', summary: 'Keep a file to attach to a turn (the raw body, up to 1 GiB); the answer carries the link to put in the message as `[Attached file: <url>]`', scope: 'agents:write',
+    query: [{ name: 'profile', required: true, description: 'Bot' }, { name: 'name', required: true, description: 'File name' }], bodyType: 'application/octet-stream', response: 'The stored file: id, name, type, size, url' },
+  { method: 'GET', path: '/api/v1/agents/file', tag: 'Agents', summary: 'A kept attachment by its 64-hex id, which is the whole secret; no token needed, so a bot can fetch it', scope: null,
+    query: [{ name: 'id', required: true, description: 'File id' }, { name: 'name', description: 'Ignored; keeps the name in the link' }], response: 'The file' },
   { method: 'GET', path: '/api/v1/agents/media', tag: 'Agents', summary: 'A file a reply pointed at (MEDIA:/path), streamed from the Hermes host when the path is under an allowed root', scope: 'agents:read',
     query: [{ name: 'profile', required: true, description: 'Bot' }, { name: 'path', required: true, description: 'Absolute path on the Hermes host' }], response: 'The file' },
 ];

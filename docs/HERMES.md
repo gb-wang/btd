@@ -85,6 +85,23 @@ Browser, `web/src/ui/agents/`:
 
 Routes: `#agents`, `#agents/<profile>`, `#agents/<profile>/<session>`.
 
+## Attachments
+
+Hermes's own browser upload (`POST /api/chat/file-upload`) is switched off on the owner's
+dashboard and capped at 16 MiB, so btd keeps attachments itself (`server/src/agents/files.ts`):
+
+- Any file attaches in the composer, by the picker, by pasting, or by dropping it anywhere on
+  the chat. Pasted text of 1,500 characters or 20 lines becomes a `pasted-text.txt` chip.
+- Images up to 6 MB (8 MB together) ride inside the turn as `image_url` parts.
+- Text files up to 256 KB are inlined into the turn as `<file name="…" mime="…">…</file>`
+  blocks, the shape hermes-desktop uses, so the bot reads them without a round trip. The thread
+  shows such a block as a folded card with the file's first lines.
+- Everything else is streamed to `POST /api/v1/agents/upload` (up to 1 GiB, kept thirty days
+  under `data/agent-files`) and the turn carries `[Attached file: <url>]`, where the url is
+  `GET /api/v1/agents/file?id=<64 hex>`: the id is the whole secret, so the bot fetches it
+  without a btd token. Production nginx needs the `location = /api/v1/agents/upload` block in
+  `scripts/deploy/nginx.conf` for bodies above 26 MB.
+
 ## Stored messages
 
 Each row from `GET /api/sessions/{id}/messages` has `id, role, content, tool_calls,

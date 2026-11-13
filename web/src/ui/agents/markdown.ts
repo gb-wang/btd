@@ -37,6 +37,22 @@ export const MEDIA_ATTR = 'data-btd-media';
 export const VOICE_ATTR = 'data-btd-voice';
 const MERMAID_ATTR = 'data-mermaid';
 const MEDIA_LINE = /^[ \t]*MEDIA:(\/\S+)[ \t]*$/gm;
+/** A text file inlined into a turn, as hermes-desktop and btd write it. */
+const FILE_BLOCK = /<file name="([^"\n]*)"(?: mime="([^"\n]*)")?>\n?([\s\S]*?)\n?<\/file>/g;
+/** A kept attachment the turn points at. */
+const ATTACHED_LINE = /^[ \t]*\[Attached file: (https?:\/\/\S+?|\/\S+?)\][ \t]*$/gm;
+const ATTACHMENT_ATTR = 'data-btd-attachment';
+
+/** The first lines of a text, for an attachment card's summary. */
+export function textPreview(text: string, lines = 2, width = 90): string {
+  const first = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, lines).join(' · ');
+  return first.length > width ? first.slice(0, width - 1) + '…' : first;
+}
+function attachmentCard(name: string, detail: string, body: string | null): string {
+  const head = `<span class="btd-attachment-name">${name}</span><span class="btd-attachment-detail">${escapeHtml(detail)}</span>`;
+  if (body === null) return `<span class="btd-attachment" ${ATTACHMENT_ATTR}="link">${head}</span>`;
+  return `<details class="btd-attachment" ${ATTACHMENT_ATTR}="text"><summary>${head}</summary><pre>${escapeHtml(body)}</pre></details>`;
+}
 const VOICE_TAG = /^[ \t]*\[\[audio_as_voice\]\][ \t]*$/gm;
 
 let md: MarkdownIt | null = null;
@@ -61,7 +77,7 @@ function renderMath(tex: string, display: boolean): string | null {
   try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'htmlAndMathml', strict: 'ignore' }); } catch { return null; }
 }
 
-const PURIFY = { ADD_ATTR: ['target', MERMAID_ATTR, MEDIA_ATTR, VOICE_ATTR], ADD_TAGS: ['math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mtext', 'annotation', 'mover', 'munder', 'msubsup', 'mtable', 'mtr', 'mtd', 'mspace', 'munderover', 'mroot', 'mstyle', 'mpadded', 'mphantom', 'menclose'],
+const PURIFY = { ADD_ATTR: ['target', MERMAID_ATTR, MEDIA_ATTR, VOICE_ATTR, ATTACHMENT_ATTR], ADD_TAGS: ['math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mtext', 'annotation', 'mover', 'munder', 'msubsup', 'mtable', 'mtr', 'mtd', 'mspace', 'munderover', 'mroot', 'mstyle', 'mpadded', 'mphantom', 'menclose'],
   FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'object', 'embed', 'textarea', 'select'], FORBID_ATTR: ['onerror', 'onload', 'onclick', 'style'] };
 
 /**
@@ -72,6 +88,19 @@ const PURIFY = { ADD_ATTR: ['target', MERMAID_ATTR, MEDIA_ATTR, VOICE_ATTR], ADD
 export function renderMarkdown(source: string): string {
   const code: string[] = [], math: string[] = [];
   let text = source.replace(/\r\n/g, '\n');
+  // Attachments: an inlined text file folds into a card with its first lines; a kept file becomes a link card.
+  text = text.replace(FILE_BLOCK, (_m, name: string, _mime: string | undefined, raw: string) => {
+    const body = raw.replace(/\s+$/, '');
+    const count = body.split('\n').length;
+    return `\nA${code.push(attachmentCard(escapeHtml(name || 'file.txt'), `${count} line${count === 1 ? '' : 's'} · ${textPreview(body)}`, body)) - 1}\n`;
+  });
+  text = text.replace(ATTACHED_LINE, (_m, target: string) => {
+    let name = target.split('/').pop() ?? target;
+    try { name = new URL(target).searchParams.get('name') ?? name; } catch { /* a host path */ }
+    const web = /^https?:/.test(target);
+    const label = web ? `<a href="${escapeHtml(target)}" target="_blank" rel="noopener noreferrer">${escapeHtml(name)}</a>` : escapeHtml(name);
+    return `\nA${code.push(attachmentCard(label, web ? 'attached file' : target, null)) - 1}\n`;
+  });
   // Media and voice lines become placeholders; the enhancer fetches the files with the token.
   text = text.replace(VOICE_TAG, '\nV\n');
   text = text.replace(MEDIA_LINE, (_m, path: string) => `\nF${code.push(path) - 1}\n`);
@@ -89,7 +118,8 @@ export function renderMarkdown(source: string): string {
   html = html.replace(/M(\d+)/g, (_m, n: string) => math[Number(n)]!)
     .replace(/S(\d+)/g, (_m, n: string) => `<span class="btd-spoiler" tabindex="0" role="button" aria-label="Spoiler, press to reveal">${escapeHtml(code[Number(n)]!)}</span>`)
     .replace(/<p>F(\d+)<\/p>|F(\d+)/g, (_m, a: string | undefined, b: string | undefined) => `<div class="btd-media-card" ${MEDIA_ATTR}="${escapeHtml(code[Number(a ?? b)]!)}"></div>`)
-    .replace(/<p>V<\/p>|V/g, `<span ${VOICE_ATTR}="1" hidden></span>`);
+    .replace(/<p>V<\/p>|V/g, `<span ${VOICE_ATTR}="1" hidden></span>`)
+    .replace(/<p>A(\d+)<\/p>|A(\d+)/g, (_m, a: string | undefined, b: string | undefined) => code[Number(a ?? b)]!);
   return DOMPurify.sanitize(html, PURIFY);
 }
 
@@ -99,7 +129,7 @@ export function escapeHtml(text: string): string {
 
 /** The text of a message with its Markdown removed, for previews and titles. */
 export function plainText(text: string): string {
-  return text.replace(/```[\s\S]*?```/g, ' [code] ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '[link]').replace(/MEDIA:\/\S+/g, '[file]')
+  return text.replace(/<file name="([^"\n]*)"[^>]*>[\s\S]*?<\/file>/g, ' [$1] ').replace(/\[Attached file: [^\]]+\]/g, ' [file] ').replace(/```[\s\S]*?```/g, ' [code] ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '[link]').replace(/MEDIA:\/\S+/g, '[file]')
     .replace(/\[\[audio_as_voice\]\]/g, '').replace(/[*_`#>|]+/g, '').replace(/^\s*[-•]\s+/gm, '').replace(/\s+/g, ' ').trim();
 }
 

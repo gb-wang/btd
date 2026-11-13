@@ -7,16 +7,22 @@ import { redactSecrets } from './redact';
 import { cleanUserText, normalizeMessage, normalizeMessages } from './messages';
 import { AgentsRoutes, memoryEntries, sseTransform } from './routes';
 import { HermesUpstream } from './upstream';
+import { AgentFiles } from './files';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 import { SYNTHETIC_DASHBOARD_TOKEN as DASHBOARD, SYNTHETIC_KEYS as KEYS, syntheticHermes } from './synthetic';
 
 const encoded = await Bun.password.hash('synthetic-password');
+let now = new Date('2026-11-13T12:00:00Z');
 let store: TaskDatabase, app: ReturnType<typeof application>, hermes: ReturnType<typeof syntheticHermes>, config: AgentsConfig;
 async function call(path: string, body?: unknown, token = 'sk-demo-test', method?: string) {
   return app(new Request(`http://127.0.0.1${path}`, { method: method ?? (body === undefined ? 'GET' : 'POST'), headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Btd-Platform': 'web' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
 }
 beforeEach(() => {
-  store = new TaskDatabase(':memory:', () => new Date('2026-11-13T12:00:00Z'));
+  now = new Date('2026-11-13T12:00:00Z');
+  store = new TaskDatabase(':memory:', () => now);
   store.db.query('INSERT INTO accounts(id,name,password) VALUES (?,?,?)').run(1, 'synthetic-owner', encoded);
   store.mint(1, 'sk-demo-test'); store.mint(1, 'sk-demo-reader', undefined, ['agents:read']); store.mint(1, 'sk-demo-tasks', undefined, ['tasks:read']);
   hermes = syntheticHermes();
@@ -200,6 +206,40 @@ describe('a turn', () => {
     expect((await call('/api/v1/agents/chat', { profile: 'default', id: 'x_1234', message: 'hi' }, 'sk-demo-reader')).status).toBe(403);
     expect((await call('/api/v1/agents/sessions', undefined, 'sk-demo-reader')).status).toBe(200);
     expect((await call('/api/v1/agents/sessions', undefined, 'sk-demo-tasks')).status).toBe(403);
+  });
+});
+
+describe('attachments', () => {
+  test('an upload is kept, linked without a token, served inline or as a download, and swept after thirty days', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'btd-agent-files-'));
+    try {
+      app = application(store, { agentsConfig: config, hermesTransport: hermes.transport, filesDir: dir });
+      const upload = (name: string, type: string, body: string | Blob, token = 'sk-demo-test') => app(new Request(`http://127.0.0.1/api/v1/agents/upload?profile=default&name=${encodeURIComponent(name)}`,
+        { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': type, 'X-Btd-Platform': 'web' }, body }));
+      const response = await upload('notes final.txt', 'text/plain', 'hello from a test');
+      expect(response.status).toBe(200);
+      const { file } = await response.json();
+      expect(file).toMatchObject({ name: 'notes final.txt', type: 'text/plain', size: 17 });
+      expect(file.url).toBe(`http://127.0.0.1/api/v1/agents/file?id=${file.id}&name=notes%20final.txt`);
+      // Fetched without any token, as Hermes will.
+      const served = await app(new Request(file.url));
+      expect(served.status).toBe(200); expect(served.headers.get('content-disposition')).toBe('inline; filename="notes final.txt"');
+      expect(await served.text()).toBe('hello from a test');
+      const bin = await (await upload('tool.bin', 'application/octet-stream', new Blob([new Uint8Array([1, 2, 3])]))).json();
+      const download = await app(new Request(bin.file.url));
+      expect(download.headers.get('content-disposition')).toBe('attachment; filename="tool.bin"');
+      expect((await app(new Request('http://127.0.0.1/api/v1/agents/file?id=' + 'f'.repeat(64)))).status).toBe(404);
+      expect((await upload('x.txt', 'text/plain', 'x', 'sk-demo-reader')).status).toBe(403);
+      expect((await upload('empty.txt', 'text/plain', '')).status).toBe(400);
+      now = new Date('2026-12-20T12:00:00Z');
+      const files = new AgentFiles(store, dir);
+      expect(await files.sweep()).toBe(2);
+      expect((await app(new Request(file.url))).status).toBe(404);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  test('without a files directory an upload is refused with a reason', async () => {
+    const response = await app(new Request('http://127.0.0.1/api/v1/agents/upload?profile=default&name=a.txt', { method: 'POST', headers: { Authorization: 'Bearer sk-demo-test', 'X-Btd-Platform': 'web' }, body: 'x' }));
+    expect(response.status).toBe(409);
   });
 });
 

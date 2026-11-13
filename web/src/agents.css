@@ -176,6 +176,25 @@
 .btd-composer-hint { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--txt-placeholder); }
 .btd-composer-warning { margin-bottom: 6px; font-size: 12px; line-height: 16px; color: var(--geist-amber-900); }
 .btd-composer-warning button { margin-left: 6px; text-decoration: underline; }
+.btd-composer { position: relative; }
+.btd-dropzone { position: absolute; inset: 4px; z-index: 2; display: grid; place-items: center; border: 2px dashed var(--geist-gray-600); border-radius: var(--btd-radius-panel); background: color-mix(in srgb, var(--geist-background-100) 85%, transparent); font-size: 14px; font-weight: 500; color: var(--txt-primary); pointer-events: none; }
+.btd-composer-files { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.btd-chip { display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 6px 6px 10px; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-control); background: var(--geist-gray-100); font-size: 13px; line-height: 18px; }
+.btd-chip img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
+.btd-chip svg { color: var(--txt-secondary); }
+.btd-chip-text { display: flex; min-width: 0; flex-direction: column; }
+.btd-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--txt-primary); }
+.btd-chip-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-chip .btd-icon-button { width: 24px; height: 24px; }
+/* Attachments inside a message: an inlined text file folds to its first lines; a kept file is a link. */
+.btd-attachment { display: inline-flex; max-width: 100%; flex-direction: column; margin: 2px 0; padding: 6px 10px; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-control); background: var(--geist-gray-100); font-size: 13px; line-height: 18px; }
+details.btd-attachment { display: block; width: fit-content; }
+.btd-attachment summary { display: flex; flex-direction: column; cursor: pointer; list-style: none; }
+.btd-attachment summary::-webkit-details-marker { display: none; }
+.btd-attachment-name { font-weight: 500; color: var(--txt-primary); overflow-wrap: anywhere; }
+.btd-attachment-name a { color: var(--geist-blue-900); text-decoration: underline; text-underline-offset: 2px; }
+.btd-attachment-detail { font-size: 12px; line-height: 16px; color: var(--txt-secondary); overflow-wrap: anywhere; }
+.btd-attachment pre { margin-top: 6px; max-height: 360px; overflow: auto; padding: 8px; border-radius: 4px; background: var(--geist-background-100); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .btd-composer-images { display: flex; gap: 8px; margin-bottom: 8px; }
 .btd-composer-images > span { position: relative; }
 .btd-composer-images img { height: 64px; border-radius: var(--btd-radius-control); border: 1px solid var(--geist-gray-400); }

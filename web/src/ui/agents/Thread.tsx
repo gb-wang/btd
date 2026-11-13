@@ -3,8 +3,9 @@
  * tool steps, commentary, approval and clarify cards and subagents, then the composer.
  * Messages render through markdown.ts; media files load through the server with the token.
  */
-import { Component, memo, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ChevronRightOutline, StopCircleOutline, SendOutline, AttachOutline, CloseOutline, WarningTriangleOutline, ToolOutline } from '@makeplane/propel/icons';
+import { Component, memo, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { ChevronRightOutline, CloseOutline, WarningTriangleOutline, ToolOutline } from '@makeplane/propel/icons';
+import { Composer } from './Composer';
 import type { AgentMessage, AgentProfile } from '@btd/shared/agents';
 import type { BtdClient } from '../../api';
 import { Button, IconButton } from '../primitives';
@@ -50,7 +51,7 @@ export function Thread({ store, api, profile, profileName, messages, run, hasOld
         {items.map((item) => <Item key={item.key} item={item} profile={profile} profileName={profileName} api={api} />)}
         {run && <LiveTurn run={run} store={store} api={api} profile={profile} profileName={profileName} />}
       </div>
-      <Composer store={store} run={run} profileLabel={profile?.label ?? profileName} />
+      <Composer store={store} api={api} run={run} profileName={profileName} profileLabel={profile?.label ?? profileName} />
     </div>
   );
 }
@@ -167,47 +168,6 @@ function ClarifyCard({ clarify, onAnswer }: { clarify: LiveRun['clarifies'][numb
       </form>
     </>}
   </div>;
-}
-
-// ── The composer ─────────────────────────────────────────────────────────
-
-const MAX_IMAGE = 6 * 1024 * 1024;
-function Composer({ store, run, profileLabel }: { store: AgentsStore; run: LiveRun | null; profileLabel: string }) {
-  const [text, setText] = useState('');
-  const [images, setImages] = useState<string[]>([]);
-  const [warning, setWarning] = useState<string | null>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const active = isActive(run);
-  const canSteer = active && !!run?.runId;
-  useEffect(() => { const el = field.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 240)}px`; } }, [text]);
-  const send = (e?: FormEvent) => {
-    e?.preventDefault();
-    const value = text.trim();
-    if (!value && !images.length) return;
-    if (active) { if (canSteer && value) { void store.steer(value); setText(''); } return; }
-    void store.send(value, images); setText(''); setImages([]);
-  };
-  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } };
-  const addFiles = (files: FileList | null) => {
-    if (!files) return;
-    for (const file of [...files].slice(0, 4 - images.length)) {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { setWarning('Only PNG, JPEG, GIF and WebP images can be attached.'); continue; }
-      if (file.size > MAX_IMAGE) { setWarning('Images must be under 6 MB.'); continue; }
-      const reader = new FileReader(); reader.onload = () => setImages((list) => list.length < 4 ? [...list, String(reader.result)] : list); reader.readAsDataURL(file);
-    }
-  };
-  return <form className="btd-composer" onSubmit={send} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}>
-    {warning && <p className="btd-composer-warning" role="status">{warning} <button type="button" onClick={() => setWarning(null)}>Dismiss</button></p>}
-    {images.length > 0 && <div className="btd-composer-images">{images.map((src, i) => <span key={i}><img src={src} alt={`Attachment ${i + 1}`} /><IconButton label="Remove image" onClick={() => setImages((list) => list.filter((_, j) => j !== i))}><CloseOutline /></IconButton></span>)}</div>}
-    <div className="btd-composer-row">
-      <label className="btd-composer-attach"><AttachOutline className="size-4" aria-hidden /><span className="sr-only">Attach image</span><input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} /></label>
-      <textarea ref={field} className="btd-field btd-textarea" rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={key} aria-label={`Message ${profileLabel}`}
-        placeholder={active ? (canSteer ? `${profileLabel} is working… send a note mid-reply` : `${profileLabel} is working…`) : `Message ${profileLabel}`} />
-      {active ? <Button tone="danger" aria-label="Stop the turn" onClick={() => void store.stop()}><StopCircleOutline className="size-4" aria-hidden /><span className="btd-wide-label hidden sm:inline">Stop</span></Button>
-        : <Button tone="primary" type="submit" disabled={!text.trim() && !images.length} aria-label="Send"><SendOutline className="size-4" aria-hidden /><span className="btd-wide-label hidden sm:inline">Send</span></Button>}
-    </div>
-    <p className="btd-composer-hint">Enter sends, Shift+Enter for a new line. Images paste or attach.</p>
-  </form>;
 }
 
 /** A render fault in the thread shows what went wrong instead of an empty page. */
