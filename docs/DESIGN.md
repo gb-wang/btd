@@ -194,8 +194,8 @@ Never set a size or weight by hand.
 | Role | Size / line | Weight | Use in btd |
 | --- | --- | --- | --- |
 | heading-24 | 24 / 32, −0.96 | 600 | Figure values; the timer elapsed time |
-| heading-20 | 20 / 26, −0.4 | 600 | Page title in the toolbar; dialog title |
-| heading-16 | 16 / 24, −0.32 | 600 | Section heading; panel title |
+| heading-20 | 20 / 26, −0.4 | 600 | Dialog title |
+| heading-16 | 16 / 24, −0.32 | 600 | Page title in the toolbar; section heading; panel title |
 | heading-14 | 14 / 20, −0.28 | 600 | Group heading inside a panel |
 | label-14 | 14 / 20 | 400, 500 strong | Item titles, menu items, settings row labels |
 | copy-14 | 14 / 20 | 400 | Paragraphs, help text that wraps |
@@ -216,11 +216,16 @@ Rules:
 
 ## Reading density
 
-Calendar task and event entries are 32px tall with 22px title leading. Agenda
-work items have a 40px minimum row and 14px / 22px wrapping titles; event titles
-use the same leading, with 12px / 18px metadata. Work item list rows have a 52px
-minimum. These reading-density choices override the earlier compact row values.
-Month overflow capacity follows the taller entries rather than squeezing them.
+Dense in the way Linear is (owner's decision, 2026-11-12, after a design critique):
+
+- Calendar task and event entries are 24px tall with 13px / 18px titles. A month cell
+  shows every entry that fits under its date row, and keeps a "+N more" line only when
+  some do not; the day's screen time and score sit in the date row, beside the weather.
+- Agenda work items have a 28px minimum row and 13px / 18px titles, at most two lines;
+  events use the same title with 12px / 16px time and location.
+- Work item list rows are 38px. A row shows only the properties that are set: an
+  unset priority, labels or dates fade out and return while the row is hovered or has
+  keyboard focus, and always show on touch screens.
 
 ## Surface consistency
 
@@ -231,6 +236,9 @@ in Geist, using opaque neutral surfaces and the bundled Geist fonts.
 - Controls, property buttons, event blocks and interactive rows use **6px** corners.
   Workspace panels, menus and inspectors use **12px** corners. Circles are reserved
   for dates and status marks. Internal grid cells have no individual rounding.
+- Every page sits in one workspace frame (`.btd-workspace`): an 8px inset from the
+  window on Background 200, a Gray 300 edge and 12px corners. Pages draw no outer
+  border of their own inside it, and lists run edge to edge.
 - A workspace owns one outer edge in **Gray 300**. Internal calendar rules, task
   row dividers and toolbar separators use **Gray 100**; they guide scanning without
   boxing each row. Fields keep their Gray 400 boundary. Increased contrast raises
@@ -276,7 +284,8 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
   as the desktop page gutter; 16px gutter on phones.
 - Controls are 32px tall (40px on sign-in and on touch). Rows are 32px in dense
   tables and 40px in lists. Icon buttons are 32px square with a 16px glyph.
-- The toolbar is 64px: a heading-20 title, then 32px controls. It wraps on narrow
+- The toolbar (`.btd-toolbar`) is 48px on every page: a heading-16 title or a
+  breadcrumb (Work items / project, Settings / category), then 32px controls. It wraps on narrow
   screens with primary actions kept reachable.
 - Prose and help text hold about 60–70 characters per line.
 
@@ -346,6 +355,13 @@ labels and dates:
 
 A `#` names a project when a project's identifier or name matches it exactly, and a
 label otherwise; `label:` always means a label. Word forms ignore case.
+
+**Repeats.** `every tue and thu until dec 8` (or `every:tue,thu until:dec8`) makes one
+work item per date, each due that day. `every` takes days (`mon`…`sun`, joined by
+commas, `and`, `&` or `+`), `day`, `weekday`, `week` or `month`; `until` takes the same
+dates as `due:`. The series starts at the line's due date, else the calendar's selected
+day, else today, and runs four weeks without `until`, at most 100 items. The preview chip
+says how many it will make before Enter.
 
 - A token starts at a word boundary, so `ana@example.com`, `C#` and a trailing `!`
   stay plain text.
@@ -486,9 +502,11 @@ low and none draw nothing. The level is in the accessible name.
   label-12 strong on Gray 100, fixed Tag and Due columns. Numbers and durations
   right-align with their headers.
 - **Board:** cards on Gray 100 with a Gray 400 border, base radius, 12px inset.
-- **Popover and inspector:** menu material, 340px on the Mac. The ring and an
-  editable title lead, then key and project, then a two-column grid of Due, State
-  and Priority, each saved as it changes. A refused change shows in Red 900 above
+- **Popover and inspector:** menu material, 340px on the Mac. The key and an
+  editable title lead, then one Properties list (State, Priority, Labels, Start
+  date, Due date, Parent: icon and name on the left, the value on the right), the
+  description, sub-work items, a History block for created and updated, and
+  Activity. Each property saves as it changes. A refused change shows in Red 900 above
   the footer and the field returns to its value.
 
 ### Calendar

@@ -133,7 +133,8 @@ export function App({ store }: { store: Store }) {
         </nav>
         <main className="flex min-w-0 flex-1 flex-col">
           <PageBanner update={update.status} />
-          <div className="min-h-0 flex-1">
+          {/* One workspace panel for every page, beside the sidebar, as in Linear. */}
+          <div className="btd-workspace min-h-0 flex-1">
           {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)
             : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)

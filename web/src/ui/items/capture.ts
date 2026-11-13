@@ -15,7 +15,7 @@
  */
 import type { Label, Priority, State, StateGroup, WorkItemProject } from '@btd/shared/work-items';
 
-export type TokenKind = 'project' | 'state' | 'priority' | 'label' | 'due' | 'start';
+export type TokenKind = 'project' | 'state' | 'priority' | 'label' | 'due' | 'start' | 'repeat' | 'until';
 export type CaptureToken = { kind: TokenKind; start: number; end: number; text: string;
   /** What it resolved to ("Fri, Nov 13", "High"), or why not. */
   display: string; ok: boolean };
@@ -23,13 +23,21 @@ export type Capture = {
   name: string;
   projectId: string | null; stateId: string | null; priority: Priority | null;
   labelIds: string[]; targetDate: string | null; startDate: string | null;
+  /** The dates a repeating line makes one work item for, each due that day; null when it does not repeat. */
+  series: string[] | null;
   tokens: CaptureToken[];
 };
-export type CaptureContext = { projects: WorkItemProject[]; states: State[]; labels: Label[]; defaultProject: string | null; today: string };
+export type CaptureContext = { projects: WorkItemProject[]; states: State[]; labels: Label[]; defaultProject: string | null; today: string;
+  /** Where a series starts when the line names no due date, such as the calendar's selected day. */
+  start?: string };
 
 const KEYWORDS: Record<string, TokenKind> = { project: 'project', proj: 'project', state: 'state', status: 'state', priority: 'priority', p: 'priority',
-  label: 'label', tag: 'label', due: 'due', start: 'start' };
-const TOKEN = /(^|\s)((?:project|proj|state|status|priority|p|label|tag|due|start):[^\s]+|[+~!#@^][^\s]*)/gi;
+  label: 'label', tag: 'label', due: 'due', start: 'start', every: 'repeat', until: 'until' };
+const TOKEN = /(^|\s)((?:project|proj|state|status|priority|p|label|tag|due|start|every|until):[^\s]+|[+~!#@^][^\s]*)/gi;
+const DAY_WORD = '(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?|day|daily|weekdays?|week|weekly|month|monthly';
+/** "every tue and thu until dec 8": the same as every:tue,thu until:dec8, in plain words. */
+const NATURAL_REPEAT = new RegExp(`(^|\\s)(every\\s+((?:${DAY_WORD})(?:\\s*(?:,|\\+|&|and)\\s*(?:${DAY_WORD}))*))(?:(\\s+)(until\\s+([a-z]{3,9}\\s+\\d{1,2}|\\S+)))?(?=\\s|$)`, 'gi');
+const SERIES_LIMIT = 100;
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 const PRIORITY_WORDS: Record<string, Priority> = { urgent: 'urgent', u: 'urgent', '1': 'urgent', high: 'high', h: 'high', '2': 'high',
   medium: 'medium', med: 'medium', m: 'medium', '3': 'medium', low: 'low', l: 'low', '4': 'low', none: 'none' };
@@ -97,8 +105,20 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
     found.push({ kind, start, end: start + sigil.length + body.length, text: sigil + body, body, hash: sigil === '#' });
   }
 
+  for (const match of input.matchAll(NATURAL_REPEAT)) {
+    const start = match.index! + match[1]!.length;
+    found.push({ kind: 'repeat', start, end: start + match[2]!.length, text: match[2]!, body: match[3]! });
+    if (match[5]) {
+      const at = start + match[2]!.length + match[4]!.length;
+      found.push({ kind: 'until', start: at, end: at + match[5].length, text: match[5], body: match[6]!.replace(/\s+/g, '') });
+    }
+  }
+  found.sort((a, b) => a.start - b.start);
+
   const tokens: CaptureToken[] = [];
-  const out: Capture = { name: '', projectId: null, stateId: null, priority: null, labelIds: [], targetDate: null, startDate: null, tokens };
+  const out: Capture = { name: '', projectId: null, stateId: null, priority: null, labelIds: [], targetDate: null, startDate: null, series: null, tokens };
+  let repeat: { token: CaptureToken; rule: RepeatRule } | null = null;
+  let until: CaptureToken & { date: string } | null = null;
   const open = ctx.projects.filter((p) => !p.archived_on);
 
   // The project first: states and labels belong to it. A # names a project only exactly,
@@ -131,6 +151,16 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
       const ok = !!l && !out.labelIds.includes(l.id);
       if (ok) out.labelIds.push(l!.id);
       tokens.push({ ...t, display: l ? l.name : `No label “${t.body}”`, ok });
+    } else if (t.kind === 'repeat') {
+      const rule = repeatRule(t.body);
+      const token: CaptureToken = { ...t, display: rule ? rule.display : `Not a repeat “${t.body}”`, ok: !!rule && !repeat };
+      if (rule && !repeat) repeat = { token, rule };
+      tokens.push(token);
+    } else if (t.kind === 'until') {
+      const date = resolveDate(t.body, ctx.today);
+      const token: CaptureToken = { ...t, display: date ? dateDisplay(date, ctx.today) : `Not a date “${t.body}”`, ok: !!date && !until };
+      if (date && !until) until = Object.assign(token, { date });
+      tokens.push(token);
     } else {
       const value = resolveDate(t.body, ctx.today);
       const key = t.kind === 'due' ? 'targetDate' : 'startDate';
@@ -145,6 +175,18 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
     start.ok = false; start.display = 'Starts after it is due';
     out.startDate = null;
   }
+
+  // A repeat makes the series from the due date (or the context's start) to until, four weeks by default.
+  if (repeat) {
+    const first = out.targetDate ?? ctx.start ?? ctx.today;
+    const last = until?.date ?? addDays(first, 27);
+    const dates = seriesDates(repeat.rule, first, last);
+    if (dates.length) {
+      out.series = dates;
+      repeat.token.display = `${repeat.rule.display} until ${dateDisplay(dates.at(-1)!, ctx.today)} · ${dates.length} item${dates.length === 1 ? '' : 's'}`;
+    } else { repeat.token.ok = false; repeat.token.display = 'No dates before it ends'; }
+    if (until && !repeat.token.ok) until.ok = false;
+  } else if (until) { until.ok = false; until.display = 'Until needs every'; }
 
   // The title: the input without resolved tokens.
   let name = '';
@@ -180,4 +222,47 @@ export function capturedItem(capture: Capture, group: GroupDefaults, states: Sta
   if (capture.targetDate) item.target_date = capture.targetDate;
   if (capture.startDate) item.start_date = capture.startDate;
   return item;
+}
+
+type RepeatRule = { kind: 'days'; days: Set<number>; display: string } | { kind: 'week' | 'month'; display: string };
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "tue,thu", "weekday", "week"…: what every: names, or null. */
+function repeatRule(body: string): RepeatRule | null {
+  const words = body.toLowerCase().split(/\s*(?:,|\+|&|\band\b)\s*/).filter(Boolean);
+  if (words.length === 1 && /^(week|weekly)$/.test(words[0]!)) return { kind: 'week', display: 'Weekly' };
+  if (words.length === 1 && /^(month|monthly)$/.test(words[0]!)) return { kind: 'month', display: 'Monthly' };
+  const days = new Set<number>();
+  for (const word of words) {
+    if (/^(day|daily|everyday)$/.test(word)) [0, 1, 2, 3, 4, 5, 6].forEach((d) => days.add(d));
+    else if (/^weekdays?$/.test(word)) [1, 2, 3, 4, 5].forEach((d) => days.add(d));
+    else {
+      const day = WEEKDAY_WORDS[word] ?? WEEKDAY_WORDS[word.slice(0, 3)];
+      if (day === undefined || !/^(mon|tue|wed|thu|fri|sat|sun)/.test(word)) return null;
+      days.add(day);
+    }
+  }
+  if (!days.size) return null;
+  const display = days.size === 7 ? 'Daily' : days.size === 5 && [1, 2, 3, 4, 5].every((d) => days.has(d)) && !days.has(0) && !days.has(6) ? 'Weekdays'
+    : [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAY_NAMES[d]).join(', ');
+  return { kind: 'days', days, display };
+}
+
+/** The dates from first to last (both included) a rule names, at most SERIES_LIMIT. */
+function seriesDates(rule: RepeatRule, first: string, last: string): string[] {
+  const out: string[] = [];
+  if (rule.kind === 'month') {
+    const [y, m, d] = first.split('-').map(Number) as [number, number, number];
+    for (let i = 0; out.length < SERIES_LIMIT; i++) {
+      const date = valid(y + Math.floor((m - 1 + i) / 12), ((m - 1 + i) % 12) + 1, d);
+      if (date === null) continue;
+      if (date > last) break;
+      out.push(date);
+    }
+    return out;
+  }
+  for (let date = first; date <= last && out.length < SERIES_LIMIT; date = addDays(date, rule.kind === 'week' ? 7 : 1)) {
+    if (rule.kind === 'week' || (rule.kind === 'days' && rule.days.has(day(date).getUTCDay()))) out.push(date);
+  }
+  return out;
 }

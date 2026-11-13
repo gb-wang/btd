@@ -64,8 +64,7 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
                 <div><h4>{project.name ?? `#${project.tag}`}</h4><p>#{project.tag} · {count === 1 ? '1 rule' : `${count} rules`}{project.archivedOn ? ' · Archived' : ''}</p></div>
               </div>
               <div className="btd-project-actions">
-                <select aria-label={`Colour of #${project.tag}`} value={project.color} onChange={(e) => void write('update', { tag: project.tag, color: e.target.value })} className="btd-field"
-                  style={{ borderLeft: `6px solid ${project.color}` }}>
+                <select aria-label={`Colour of #${project.tag}`} value={project.color} onChange={(e) => void write('update', { tag: project.tag, color: e.target.value })} className="btd-field">
                   {[...new Set([project.color, ...COLORS])].map((c) => <option key={c} value={c}>{COLOR_NAMES[c.toLowerCase()] ?? 'Custom'}</option>)}
                 </select>
                 <Button onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })}>Edit name</Button>

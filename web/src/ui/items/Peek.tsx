@@ -9,7 +9,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { confirmAction } from '../banners';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { CloseOutline, MoreHorizontalOutline, ArchiveOutline, DeleteOutline, AddOutline, PlayFilled, LinkOutline, ParentOutline, LabelsOutline,
-  CreatedAtOutline, UpdatedAtOutline, CompletedAtOutline, ChevronDownOutline, ActivityOutline } from '@makeplane/propel/icons';
+  CreatedAtOutline, UpdatedAtOutline, CompletedAtOutline, ChevronDownOutline, ActivityOutline, StateOutline, PriorityOutline, StartDateOutline, DueDateOutline } from '@makeplane/propel/icons';
 import { TimerContext } from '../timer/context';
 import type { WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
@@ -95,20 +95,20 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur(); } }}
           className="field-sizing-content mt-2 -ml-3 w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-3 py-1 text-h4-semibold text-primary outline-none hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover" />
 
-        {/* Plane's IssueDetailMetaRow: borderless pickers split by dividers. */}
-        <div className="mt-3 -ml-3 flex flex-wrap items-center gap-y-2 [&>div]:min-w-24 [&>div]:flex-1">
-          <div className="px-1"><StateMenu look="ghost" item={item} states={feed.states} onChange={(state_id) => save({ state_id })} /></div>
-          <Divider />
-          <div className="px-1"><PriorityMenu look="ghost" item={item} onChange={(priority) => save({ priority })} /></div>
-          <Divider />
-          <div className="px-1"><DateMenu look="ghost" kind="start" value={item.start_date} onChange={(start_date) => save({ start_date })} /></div>
-          <Divider />
-          <div className="px-1"><DateMenu look="ghost" kind="target" value={item.target_date} closed={closed} onChange={(target_date) => save({ target_date })} /></div>
-        </div>
+        {/* Every property in one list, as Linear's issue sidebar: label on the left, its picker on the right. */}
+        <section aria-label="Properties" className="mt-3">
+          <Property icon={<StateOutline className="size-4" />} label="State"><StateMenu look="ghost" item={item} states={feed.states} onChange={(state_id) => save({ state_id })} /></Property>
+          <Property icon={<PriorityOutline className="size-4" />} label="Priority"><PriorityMenu look="ghost" item={item} onChange={(priority) => save({ priority })} /></Property>
+          <Property icon={<LabelsOutline className="size-4" />} label="Labels">
+            <LabelsMenu look="ghost" item={item} labels={feed.labels} onChange={(label_ids) => save({ label_ids })} onCreate={(n) => store.createLabel(item.project_id, n)} /></Property>
+          <Property icon={<StartDateOutline className="size-4" />} label="Start date"><DateMenu look="ghost" kind="start" value={item.start_date} onChange={(start_date) => save({ start_date })} /></Property>
+          <Property icon={<DueDateOutline className="size-4" />} label="Due date"><DateMenu look="ghost" kind="target" value={item.target_date} closed={closed} onChange={(target_date) => save({ target_date })} /></Property>
+          <Property icon={<ParentOutline className="size-4" />} label="Parent"><ParentMenu look="ghost" item={item} items={feed.items} onChange={(parent_id) => save({ parent_id })} /></Property>
+        </section>
 
-        <textarea aria-label="Description" placeholder="Click to add description" value={description} onChange={(e) => setDescription(e.target.value)}
+        <textarea aria-label="Description" placeholder="Add a description" value={description} onChange={(e) => setDescription(e.target.value)}
           onBlur={() => { if (description !== item.description) save({ description }); }}
-          className="field-sizing-content mt-4 -ml-3 min-h-24 w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-3 py-2 text-body-sm-regular text-secondary outline-none hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover placeholder:text-placeholder" />
+          className="field-sizing-content mt-4 -ml-3 min-h-9 w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-3 py-2 text-body-sm-regular text-secondary outline-none hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover" />
 
         <section aria-label="Sub-work items" className="mt-6">
           <div className="flex items-center gap-2">
@@ -141,22 +141,10 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
           )}
         </section>
 
-        {/* Plane's IssueDetailSidebarSections: Properties, then the audit dates. */}
-        <section aria-label="Properties" className="mt-8 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-body-sm-semibold text-primary">Properties</h3>
-            <span className="text-caption-sm-regular text-tertiary">Updated {ago(item.updated_at)}</span>
-          </div>
-          <div>
-            <Property icon={<ParentOutline className="size-4" />} label="Parent"><ParentMenu look="ghost" item={item} items={feed.items} onChange={(parent_id) => save({ parent_id })} /></Property>
-            <Property icon={<LabelsOutline className="size-4" />} label="Labels">
-              <LabelsMenu look="ghost" item={item} labels={feed.labels} onChange={(label_ids) => save({ label_ids })} onCreate={(n) => store.createLabel(item.project_id, n)} /></Property>
-          </div>
-          <div className="space-y-1 border-t border-subtle pt-4">
-            <Audit icon={<CreatedAtOutline className="size-3.5" />} text={`Created on ${when(item.created_at)}`} />
-            <Audit icon={<UpdatedAtOutline className="size-3.5" />} text={`Updated on ${when(item.updated_at)}`} />
-            {item.completed_at && <Audit icon={<CompletedAtOutline className="size-3.5" />} text={`Completed on ${when(item.completed_at)}`} />}
-          </div>
+        <section aria-label="History" className="mt-8 space-y-1 border-t border-subtle pt-4">
+          <Audit icon={<CreatedAtOutline className="size-3.5" />} text={`Created on ${when(item.created_at)}`} />
+          <Audit icon={<UpdatedAtOutline className="size-3.5" />} text={`Updated on ${when(item.updated_at)}`} />
+          {item.completed_at && <Audit icon={<CompletedAtOutline className="size-3.5" />} text={`Completed on ${when(item.completed_at)}`} />}
         </section>
 
         <section aria-label="Activity" className="mt-8">
@@ -175,13 +163,12 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
   );
 }
 
-const Divider = () => <span aria-hidden className="h-7 shrink-0 border-l border-subtle" />;
 
 /** Plane's SidebarPropertyListItem: icon and label on the left, the control on the right. */
 function Property({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-2">
-      <div className="flex min-h-8 w-30 shrink-0 items-center gap-1.5 text-body-xs-regular text-tertiary">{icon}<span>{label}</span></div>
+      <div className="flex min-h-8 w-28 shrink-0 items-center gap-2 text-body-xs-regular text-secondary">{icon}<span>{label}</span></div>
       <div className="flex min-h-8 min-w-0 grow items-center">{children}</div>
     </div>
   );

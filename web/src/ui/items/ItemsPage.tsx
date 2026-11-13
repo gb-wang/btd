@@ -67,7 +67,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="btd-toolbar min-w-0 [&>*]:shrink-0">
           {/* Breadcrumb: the page, then the project, as in Plane's header. */}
-          <span className="hidden items-center gap-1.5 text-body-sm-medium text-secondary sm:flex"><WorkItemsOutline className="size-4" />Work items</span>
+          <span className="hidden items-center gap-1.5 text-secondary sm:flex"><WorkItemsOutline className="size-4" />Work items</span>
           <span className="hidden text-tertiary sm:inline">/</span>
           <Menu>
             <MenuTrigger render={<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-body-sm-medium text-primary hover:bg-layer-transparent-hover">
@@ -188,13 +188,17 @@ function ListLayout({ groups, feed, store, defaultProject, open, onOpen, nest }:
 function Properties({ item, feed, store }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore }) {
   const closed = isClosed(item, feed.states);
   return (
-    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
       <StateMenu item={item} states={feed.states} onChange={(state_id) => moveRow(item.id, () => void store.update(item.id, { state_id }))} />
-      <PriorityMenu item={item} onChange={(priority) => moveRow(item.id, () => void store.update(item.id, { priority }))} />
-      <LabelsMenu item={item} labels={feed.labels} onChange={(label_ids) => moveRow(item.id, () => void store.update(item.id, { label_ids }))} onCreate={(n) => store.createLabel(item.project_id, n)} />
+      {/* Unset properties fade until the row is hovered or focused, as in Linear. */}
+      <span className="btd-prop" data-empty={item.priority === 'none' || undefined}>
+        <PriorityMenu item={item} onChange={(priority) => moveRow(item.id, () => void store.update(item.id, { priority }))} /></span>
+      <span className="btd-prop" data-empty={!item.label_ids.length || undefined}>
+        <LabelsMenu item={item} labels={feed.labels} onChange={(label_ids) => moveRow(item.id, () => void store.update(item.id, { label_ids }))} onCreate={(n) => store.createLabel(item.project_id, n)} /></span>
+      <span className="btd-prop" data-empty={(!item.start_date && !item.target_date) || undefined}>
       {item.start_date && item.target_date
         ? <DateRangeMenu start={item.start_date} target={item.target_date} closed={closed} onChange={(start_date, target_date) => moveRow(item.id, () => void store.update(item.id, { start_date, target_date }))} />
-        : <DateMenu kind="target" value={item.target_date} closed={closed} onChange={(target_date) => moveRow(item.id, () => void store.update(item.id, { target_date }))} />}
+        : <DateMenu kind="target" value={item.target_date} closed={closed} onChange={(target_date) => moveRow(item.id, () => void store.update(item.id, { target_date }))} />}</span>
       {item.sub_issues_count > 0 && <span className="inline-flex h-6 items-center gap-1 rounded-md border border-transparent bg-layer-2 px-1.5 text-body-xs-regular text-secondary" title="Sub-work items">
         <SubWorkItemsOutline className="size-3.5" />{item.sub_issues_count}</span>}
     </div>
@@ -240,7 +244,11 @@ function QuickAdd({ group, feed, store, defaultProject, compact, adding, setAddi
     if (!name.trim()) { set(false); return; }
     const item = capturedItem(capture, { projectId: baseProject, stateId: group.state?.id, priority: group.priority,
       stateGroup: group.state?.group ?? (GROUP_ORDER.includes(group.id as StateGroup) ? group.id as StateGroup : undefined) }, feed.states);
-    if (item && await store.create(item)) { setName(''); setScroll(0); }
+    if (!item) return;
+    // A repeating line makes one work item per date, each due that day.
+    let ok = true;
+    for (const date of capture.series ?? [null]) ok = !!await store.create(date ? { ...item, target_date: date } : item) && ok;
+    if (ok) { setName(''); setScroll(0); }
   };
   if (!isAdding) {
     return (

@@ -261,6 +261,11 @@ export class BtdClient {
     return this.request('/api/v1/calendar/days', { query: { from, to, timeZone } });
   }
 
+  /** Google Calendar events overlapping a range of local days, with no length limit: the server's whole copy when the range is wide. */
+  calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[] }> {
+    return this.request('/api/v1/calendar/events', { query: { from, to } });
+  }
+
   // ── Project timer ──────────────────────────────────────────────────────
 
   timerState(): Promise<TimerState> { return this.request('/api/v1/btd/timer/state'); }

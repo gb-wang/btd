@@ -72,12 +72,19 @@
   transition: translate 200ms var(--btd-ease-in-out), width 200ms var(--btd-ease-in-out);
 }
 
-/* Toolbar: heading-20 title. */
+/* Toolbar: one 48px row atop every page, heading-16 title, actions on the right. */
 .btd-toolbar {
-  display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; gap: 8px; min-height: 64px;
-  padding: 12px 24px; border-bottom: 1px solid var(--btd-divider); background: var(--geist-background-100);
+  display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; gap: 8px; min-height: 48px;
+  padding: 8px 16px; border-bottom: 1px solid var(--btd-divider); background: var(--geist-background-100);
 }
-.btd-toolbar h2 { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.4px; }
+.btd-toolbar h1, .btd-toolbar h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.32px; color: var(--txt-primary); }
+.btd-toolbar .btd-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--txt-secondary); }
+.btd-toolbar > span.text-secondary { font-size: 14px; line-height: 20px; font-weight: 500; }
+
+/* The page frame: the black sidebar and margin, one bordered workspace inside (Geist medium material). */
+main { background: var(--geist-background-200); }
+.btd-workspace { margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
+@media (max-width: 767px) { .btd-workspace { margin: 0; border-width: 0; border-radius: 0; } }
 
 /* Panels: Geist medium material. */
 .btd-panel { border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
@@ -109,13 +116,24 @@ button.btd-metric:focus-visible { outline-offset: -2px; }
 .btd-nav-link[aria-current="page"] svg { color: var(--txt-primary); }
 
 /* Calendar. */
-.btd-calendar-page { padding: 12px; }
-.btd-calendar-workspace { overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); }
+.btd-calendar-page { padding: 0; }
+.btd-calendar-workspace { overflow: hidden; }
 .btd-calendar-sidebar { background: var(--geist-background-100); }
 .btd-calendar-workspace .border-subtle { border-color: var(--btd-divider); }
-.btd-calendar-toolbar { border-bottom-color: var(--btd-divider); padding: 12px 16px; }
+.btd-calendar-toolbar { border-bottom-color: var(--btd-divider); }
 .btd-calendar-grid { min-width: 0; }
+/* Sideways swipes turn the page here, not the browser's history. */
+.btd-calendar-surface { overscroll-behavior-x: none; }
+/* Search results: a sheet over the lower half of the grid. */
+.btd-search-sheet {
+  position: absolute; inset-inline: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; height: 50%;
+  border-top: 1px solid var(--btd-divider); border-radius: 12px 12px 0 0; background: var(--geist-background-100); box-shadow: var(--geist-shadow-modal);
+  transition: translate 300ms var(--btd-ease-drawer);
+}
+@starting-style { .btd-search-sheet { translate: 0 100%; } }
+.btd-search-row { display: flex; min-width: 0; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--btd-radius-control); }
 .btd-calendar-sidebar .btd-mini-month { padding: 20px 16px 12px; }
+.btd-day-brief { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .btd-calendar-sidebar .btd-mini-month > div { width: 100%; max-width: 100%; margin-inline: auto; }
 /* Propel's month/year selector is 280px by default; fit the sidebar inset. */
 .btd-mini-month .w-70 { width: 100%; }
@@ -123,19 +141,25 @@ button.btd-metric:focus-visible { outline-offset: -2px; }
 .btd-calendar-sidebar .btd-mini-month button[class*="text-h5"] { font-size: 16px; line-height: 24px; font-weight: 600; }
 .btd-month-event-time { display: none; margin-left: auto; flex-shrink: 0; color: var(--txt-secondary); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
 @media (min-width: 1600px) { .btd-month-event-time { display: inline; } }
-.btd-agenda-event { display: flex; align-items: flex-start; gap: 8px; padding: 10px 6px; border-radius: var(--btd-radius-control); }
+.btd-agenda-event { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: var(--btd-radius-control); }
 .btd-agenda-event:hover { background: var(--geist-gray-100); }
 .btd-event-dot { width: 8px; height: 8px; margin-top: 5px; flex-shrink: 0; border-radius: 50%; }
-.btd-agenda-event-time, .btd-agenda-event-location { display: block; color: var(--txt-secondary); font-size: 12px; line-height: 18px; }
-.btd-agenda-event-time { margin-bottom: 2px; font-variant-numeric: tabular-nums; }
-.btd-agenda-event-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; line-height: 22px; color: var(--txt-primary); }
+.btd-agenda-event-time, .btd-agenda-event-location { display: block; color: var(--txt-secondary); font-size: 12px; line-height: 16px; }
+.btd-agenda-event-time { margin-bottom: 0; font-variant-numeric: tabular-nums; }
+.btd-agenda-event-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--txt-primary); }
 .btd-agenda-event-location { margin-top: 2px; overflow-wrap: anywhere; }
-.btd-agenda-item-title { font-size: 14px; line-height: 22px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.btd-agenda-item-title { font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .btd-timed-event-title { font-size: 13px; line-height: 20px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-weight: 500; }
 .btd-timed-event { border-radius: var(--btd-radius-control); }
 .btd-time-grid > .grid:first-child { min-height: 56px; }
+/* The hour grid scrolls and its scrollbar takes width; the header and all-day rows keep
+   the same gutter, so all three share one width and their day columns line up. */
+.btd-time-grid > * { overflow-y: hidden; scrollbar-gutter: stable; }
+.btd-time-grid > .overflow-y-auto, .btd-time-grid > .max-h-32 { overflow-y: auto; }
 
 .btd-month-cell { position: relative; }
+.btd-month-more { height: 18px; padding: 0 6px; text-align: left; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--txt-secondary); border-radius: 4px; }
+.btd-month-more:hover { color: var(--txt-primary); background: var(--geist-gray-100); }
 .btd-month-cell:nth-child(7n) { border-right-width: 0; }
 .btd-month-cell:nth-last-child(-n+7) { border-bottom-width: 0; }
 @media (max-width: 1023px) { .btd-calendar-sidebar { border-right-width: 0; } }
@@ -143,8 +167,9 @@ button.btd-metric:focus-visible { outline-offset: -2px; }
 .btd-month-cell[data-outside="true"]:not([data-selected="true"]) { background: var(--geist-background-200); }
 .btd-date { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; }
 .btd-date[aria-current="date"] { background: var(--geist-gray-1000); color: var(--geist-background-100); font-weight: 600; }
-.btd-agenda-day + .btd-agenda-day { padding-top: 16px; }
-.btd-agenda-row { min-height: 40px; border-radius: var(--btd-radius-control); padding: 8px 6px; }
+.btd-agenda-day + .btd-agenda-day { padding-top: 10px; }
+.btd-agenda-row { min-height: 28px; border-radius: var(--btd-radius-control); padding: 4px 6px; }
+.btd-agenda-day.space-y-1\.5 > * { margin-block: 0; }
 .btd-agenda-row:hover { background: var(--geist-gray-100); }
 .btd-quick-add { margin: 12px; }
 
@@ -156,16 +181,20 @@ button.btd-metric:focus-visible { outline-offset: -2px; }
 .btd-event-description { padding-top: 12px; border-top: 1px solid var(--btd-divider); max-height: 180px; overflow-y: auto; white-space: pre-wrap; }
 
 /* Work items share the calendar's panel edge and quiet internal rules. */
-.btd-item-list { margin: 12px 16px 16px; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); }
-.btd-item-group-header { top: 8px; margin: 8px; border: 0; border-radius: var(--btd-radius-control); background: var(--geist-gray-100); }
-.btd-item-list-row { min-height: 52px; border-color: var(--btd-divider); }
-.btd-item-list-row .text-body-xs-medium { font-size: 14px; line-height: 22px; }
-.btd-calendar-entry { height: 32px; line-height: 22px; }
-.btd-calendar-entry > .truncate { line-height: 22px; }
+.btd-item-list { margin: 0; }
+.btd-item-group-header { top: 0; margin: 0; border-width: 0 0 1px; border-radius: 0; background: var(--geist-gray-100); min-height: 36px; padding-block: 6px; }
+.btd-item-list-row { min-height: 38px; border-color: var(--btd-divider); }
+.btd-item-list-row .text-body-xs-medium { font-size: 14px; line-height: 20px; }
+@media (min-width: 768px) { .btd-item-list-row { padding-block: 4px; } }
+.btd-prop[data-empty] { opacity: 0; transition: opacity 120ms ease; }
+:is(.btd-item-list-row, .btd-item-card):is(:hover, :focus-within) .btd-prop[data-empty] { opacity: 1; }
+@media (hover: none) { .btd-prop[data-empty] { opacity: 1; } }
+.btd-calendar-entry { height: 24px; line-height: 18px; font-size: 13px; }
+.btd-calendar-entry > .truncate { line-height: 18px; }
 .btd-item-list-row:focus-visible { outline-offset: -2px; }
 .btd-item-list .border-subtle { border-color: var(--btd-divider); }
 .btd-item-list > section > button, .btd-item-list > section > form { border-bottom: 0; }
-.btd-item-list-row { margin-inline: 8px; border-radius: var(--btd-radius-control); border-bottom: 0; }
+.btd-item-list-row { margin-inline: 0; border-radius: 0; border-bottom: 0; }
 .btd-item-list-row + .btd-item-list-row { box-shadow: 0 -1px 0 var(--btd-divider); }
 
 /* Inline add: a draft row with the list row's geometry, quiet until typed into. */
@@ -221,6 +250,13 @@ button.btd-metric:focus-visible { outline-offset: -2px; }
 .btd-table tbody tr + tr > * { border-top: 1px solid var(--geist-gray-400); }
 .btd-table .btd-num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
 .btd-table .btd-num + .btd-num { padding-left: 12px; }
+/* Tokens: one dense row each, inside a settings group. */
+.btd-fieldset-body > .btd-table-wrap { padding: 0 16px 4px; }
+.btd-token-table { font-size: 13px; line-height: 18px; }
+.btd-token-table th[scope=col] { padding-top: 0; white-space: nowrap; }
+.btd-token-table td, .btd-token-table tbody th { padding: 7px 12px 7px 0; vertical-align: middle; white-space: nowrap; }
+.btd-token-table tbody th { font-weight: 500; color: var(--txt-primary); white-space: normal; border-bottom: 0; }
+.btd-token-table .btd-button { height: 26px; padding: 0 8px; font-size: 12px; }
 
 /* Floating material. */
 .btd-dialog { max-height: calc(100dvh - 32px); border-radius: var(--btd-radius-panel); box-shadow: var(--geist-shadow-modal); }
@@ -288,11 +324,8 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   .btd-search { width: 140px; }
 }
 @media (max-width: 767px) {
-  .btd-calendar-page { padding: 8px; }
-  .btd-item-list { margin: 8px; }
   .btd-metric { padding: 16px; }
   .btd-chart-panel { padding: 16px; }
-  .btd-toolbar h2 { width: 100%; font-size: 16px; line-height: 24px; letter-spacing: -0.32px; }
   .btd-inspector { max-width: none; }
   .btd-login .btd-field, .btd-login .btd-button { height: 40px; }
 }
@@ -453,7 +486,7 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   .btd-popover:is([data-starting-style], [data-ending-style]) { scale: none; }
   .btd-button:enabled:active, .btd-filter-pill-main:active, .btd-filter-add:active, .btd-filter-suggestion:active { scale: none; }
   @starting-style {
-    .btd-dialog[open], aside.btd-inspector, .btd-toast, .btd-item-draft, :is(.btd-item-list-row, .btd-item-card)[data-fresh] { translate: none; }
+    .btd-search-sheet, .btd-dialog[open], aside.btd-inspector, .btd-toast, .btd-item-draft, :is(.btd-item-list-row, .btd-item-card)[data-fresh] { translate: none; }
     .btd-timer-enter { scale: none; }
   }
 }
@@ -527,13 +560,13 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 
 /* Geist settings families: fieldsets, tabs, notes, badges, toggles and choiceboxes. */
 .btd-fieldset { min-width: 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
-.btd-fieldset-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
-.btd-fieldset-heading h3 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -.32px; }
+.btd-fieldset-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.btd-fieldset-heading h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: -.32px; }
 .btd-fieldset-body > * + * { border-top: 1px solid var(--btd-divider); }
 .btd-fieldset-body { container-type: inline-size; }
-.btd-settings-row { display: flex; flex-direction: column; gap: 16px; padding: 20px; min-width: 0; }
+.btd-settings-row { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; min-width: 0; }
 .btd-settings-row-description { min-width: 0; flex: 1; }
-.btd-settings-help { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--txt-secondary); max-width: 64ch; overflow-wrap: anywhere; }
+.btd-settings-help { margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--txt-secondary); max-width: 64ch; overflow-wrap: anywhere; }
 .btd-settings-row-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .btd-settings-row-controls form, .btd-settings-row-controls input { min-width: 0; max-width: 100%; }
 @container (min-width: 640px) {
@@ -567,10 +600,8 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-tabs [data-slot="tabs-tab"] { position: relative; padding: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--txt-secondary); white-space: nowrap; cursor: pointer; border-radius: var(--btd-radius-control) var(--btd-radius-control) 0 0; }
 .btd-tabs [data-slot="tabs-tab"][data-selected] { color: var(--txt-primary); font-weight: 500; }
 .btd-tabs [data-slot="tabs-tab"][data-selected]::after { content: ''; position: absolute; bottom: -1px; inset-inline: 0; height: 2px; background: var(--geist-gray-1000); border-radius: 2px; }
-.btd-settings-page { height: 100%; padding: 12px; }
-.btd-settings-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); }
-.btd-settings-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; padding: 16px 24px; border-bottom: 1px solid var(--btd-divider); }
-.btd-settings-toolbar h1 { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -.4px; }
+.btd-settings-page { height: 100%; padding: 0; }
+.btd-settings-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
 .btd-settings-layout { display: flex; flex: 1; min-height: 0; }
 .btd-settings-nav { width: 200px; padding: 16px 12px; flex-shrink: 0; overflow-y: auto; }
 .btd-settings-destinations { display: grid; gap: 4px; }
@@ -583,7 +614,7 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-settings-no-results { padding: 12px; font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
 .btd-settings-mobile-select { display: none; }
 .btd-settings-content { min-width: 0; flex: 1; overflow-y: auto; }
-.btd-settings-content-inner { max-width: 880px; margin-inline: auto; padding: 32px; }
+.btd-settings-content-inner { max-width: 880px; margin-inline: auto; padding: 24px 32px 32px; }
 .btd-settings-page-heading { margin-bottom: 24px; }
 .btd-settings-page-heading h2 { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -.4px; }
 .btd-settings-page-heading p { margin-top: 8px; max-width: 64ch; color: var(--txt-secondary); font-size: 14px; line-height: 22px; }
@@ -591,7 +622,6 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-settings-search-results p { flex-basis: 100%; font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
 @media (max-width: 1100px) { .btd-settings-nav { width: 200px; } .btd-settings-content-inner { padding: 24px; } }
 @media (max-width: 767px) {
-  .btd-settings-page { padding: 8px; }
   .btd-settings-layout { flex-direction: column; }
   .btd-settings-toolbar { padding: 16px; flex-wrap: wrap; }
   .btd-settings-toolbar .btd-search-input { width: 100%; }
@@ -639,10 +669,36 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   --txt-icon-on-color: var(--geist-background-100);
 }
 
-/* Mac menu bar panel (ui/MenuBarPanel.tsx): the shell shows it in a 360px window. */
-.btd-menubar { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--geist-background-100); }
-.btd-menubar-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 48px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--btd-divider); }
-.btd-menubar-header .btd-button { height: 28px; padding: 0 10px; font-size: 13px; }
-.btd-menubar-timer { flex-shrink: 0; padding: 10px 12px; border-bottom: 1px solid var(--btd-divider); }
-.btd-menubar-calendar { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
-.btd-menubar-calendar .btd-mini-month { display: flex; justify-content: center; }
+/* Mac menu bar panel (ui/MenuBarPanel.tsx): the shell shows it in a transparent 320px window. */
+html.btd-in-panel, html.btd-in-panel body { background: transparent; }
+.btd-menubar { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--geist-background-100); font-size: 13px; }
+.btd-in-panel .btd-menubar { border: 1px solid var(--geist-gray-400); border-radius: 12px; }
+.btd-menubar-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--btd-divider); }
+.btd-menubar-header .text-body-sm-medium { font-size: 13px; }
+.btd-menubar-header .btd-button { height: 26px; padding: 0 8px; font-size: 12px; }
+.btd-menubar-timer { flex-shrink: 0; padding: 8px 10px; border-bottom: 1px solid var(--btd-divider); }
+.btd-menubar-timer .btd-button { height: 28px; font-size: 13px; }
+.btd-menubar-calendar { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--geist-gray-500) transparent; }
+/* The month fills the panel's width, as in Fantastical's menu bar calendar. */
+.btd-menubar-calendar .btd-mini-month { padding: 8px 8px 6px; }
+.btd-menubar-calendar .btd-mini-month button[class*="text-h5"] { font-size: 14px; line-height: 20px; }
+.btd-menubar-calendar .btd-geist-calendar { width: 100%; }
+.btd-menubar-calendar .btd-geist-calendar > div, .btd-menubar-calendar .btd-mini-month .w-70 { width: 100%; max-width: none; }
+/* Each week is a flex row: the days share it instead of keeping their fixed width. */
+.btd-menubar-calendar .btd-geist-calendar tr > :is(td, th) { flex: 1 1 0; width: auto; height: 30px; }
+.btd-menubar-calendar .btd-geist-calendar td > button { width: 100%; height: 28px; font-size: 12px; }
+.btd-menubar-calendar .btd-geist-calendar th { font-size: 11px; }
+.btd-menubar-calendar .btd-quick-add { margin: 8px 10px; }
+.btd-menubar-calendar .btd-agenda-day { font-size: 12px; }
+.btd-menubar-calendar .btd-agenda-day + .btd-agenda-day { padding-top: 10px; }
+.btd-menubar-calendar ol.space-y-4 > * + * { margin-top: 10px; }
+
+.btd-menubar-calendar .btd-agenda-row { min-height: 24px; padding-block: 2px; }
+.btd-menubar-calendar .btd-agenda-item-title { font-size: 13px; line-height: 18px; }
+.btd-menubar-calendar .btd-agenda-event { padding: 4px 4px; gap: 6px; }
+.btd-menubar-calendar .btd-agenda-event-title { font-size: 13px; line-height: 18px; -webkit-line-clamp: 2; }
+.btd-menubar-calendar .btd-agenda-event-time, .btd-menubar-calendar .btd-agenda-event-location { font-size: 11px; line-height: 15px; }
+.btd-menubar-calendar ol { padding: 8px 12px; }
+.btd-menubar-footer { display: flex; align-items: center; gap: 0; flex-shrink: 0; height: 40px; padding: 0 6px; border-top: 1px solid var(--btd-divider); }
+.btd-menubar-footer .btd-icon-button { width: 30px; height: 30px; }
+.btd-menubar-footer .btd-icon-button svg { width: 15px; height: 15px; }

@@ -12,7 +12,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
-use tauri::{ActivationPolicy, AppHandle, Manager, PhysicalPosition, Rect, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{ActivationPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition, Rect, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// The UI the windows show. Builds for development name a local server.
@@ -27,7 +27,7 @@ const RECORDER_ID: &str = match option_env!("BTD_RECORDER_ID") {
     Some(id) => id,
     None => "btd.gbwang.me",
 };
-const PANEL_WIDTH: f64 = 360.0;
+const PANEL_WIDTH: f64 = 320.0;
 const PANEL_HEIGHT: f64 = 640.0;
 
 fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R>> {
@@ -65,6 +65,11 @@ fn toggle_panel<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
         return;
     }
     let scale = panel.scale_factor().unwrap_or(2.0);
+    // As tall as there is room for under the menu bar, up to PANEL_HEIGHT.
+    if let Ok(Some(monitor)) = panel.current_monitor() {
+        let room = monitor.size().height as f64 / scale - 60.0;
+        let _ = panel.set_size(LogicalSize::new(PANEL_WIDTH, PANEL_HEIGHT.min(room.max(360.0))));
+    }
     let position = icon.position.to_physical::<f64>(scale);
     let size = icon.size.to_physical::<f64>(scale);
     let x = position.x + size.width / 2.0 - PANEL_WIDTH * scale / 2.0;
@@ -111,6 +116,12 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
                     let _ = main.eval(&format!("location.hash = '{hash}'"));
                 }
             }
+        }
+        Some("recorder") => {
+            if let Some(panel) = window(app, "panel") {
+                let _ = panel.hide();
+            }
+            open_recorder(true);
         }
         Some("hide") => {
             if let Some(panel) = window(app, "panel") {
@@ -179,6 +190,8 @@ pub fn run() {
                 .skip_taskbar(true)
                 .visible(false)
                 .shadow(true)
+                // Transparent, so the page's rounded edge is the panel's edge.
+                .transparent(true)
                 .build()?;
 
             let show_item = MenuItem::with_id(&handle, "show", "Show btd", true, Some("Ctrl+Q"))?;

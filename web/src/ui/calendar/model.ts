@@ -72,7 +72,96 @@ export function itemsByDay(feed: WorkItemFeed, days: string[], today: string, ti
   return { byDay, overdue };
 }
 
-export type TimedBlock = { event: CalendarEvent; top: number; height: number; column: number; columns: number };
+/** Lower case without accents, so "Café" is found by "cafe". */
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const words = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** Edits between two short strings, counting a swap of neighbours as one. */
+function distance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i || j ? (i ? (j ? 0 : i) : j) : 0));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+    d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+  }
+  return d[a.length]![b.length]!;
+}
+const isSubsequence = (needle: string, hay: string) => { let i = 0; for (const c of hay) if (c === needle[i]) i++; return i === needle.length; };
+/**
+ * How loosely `text` matches `query`, 0 to 1, or null. Each query word must find a word
+ * in the text that starts with it, holds it, is a typo or two away, or holds its letters
+ * in order; failing that, the query's letters in order from the start of a word.
+ */
+export function fuzzyScore(query: string, text: string): number | null {
+  const q = words(fold(query)), t = words(fold(text));
+  if (!q.length || !t.length) return null;
+  let total = 0, all = true;
+  for (const token of q) {
+    let best = 0;
+    for (const word of t) {
+      if (word.startsWith(token)) best = Math.max(best, 1);
+      else if (word.includes(token)) best = Math.max(best, 0.8);
+      else if (token.length >= 3) {
+        const allowed = token.length >= 7 ? 2 : 1;
+        const edits = Math.min(distance(token, word), distance(token, word.slice(0, token.length)));
+        if (edits <= allowed) best = Math.max(best, 0.7 - 0.15 * edits);
+        else if (token.length >= 2 && word[0] === token[0] && isSubsequence(token, word)) best = Math.max(best, 0.4);
+      }
+    }
+    if (!best) { all = false; break; }
+    total += best;
+  }
+  if (all) return total / q.length;
+  const joined = q.join(''), hay = t.join(' ');
+  for (let i = 0; i < hay.length; i++) if ((i === 0 || hay[i - 1] === ' ') && hay[i] === joined[0] && isSubsequence(joined, hay.slice(i).replace(/ /g, ''))) return 0.2;
+  return null;
+}
+
+export type SearchTier = 'exact' | 'inView' | 'elsewhere';
+export type SearchHit = { tier: SearchTier; score: number; day: string | null } & ({ kind: 'event'; event: CalendarEvent } | { kind: 'item'; item: WorkItem });
+/**
+ * Calendar search, in three groups: exact matches from any date (those in view first), then
+ * loose matches in the days on screen, then loose matches on every other date. Within a
+ * group, the better match and then the date nearest the view comes first.
+ */
+export function searchCalendar(input: { query: string; items: WorkItem[]; states: State[]; events: CalendarEvent[]; from: string; to: string; anchor: string; timeZone: string }): SearchHit[] {
+  const query = fold(input.query.trim().replace(/\s+/g, ' '));
+  if (!query) return [];
+  const groups = new Map(input.states.map((s) => [s.id, s.group]));
+  const span = (start: string | null, end: string | null) => start ? { start, end: end ?? start } : null;
+  const inView = (s: { start: string; end: string } | null) => !!s && s.start <= input.to && s.end >= input.from;
+  const away = (s: { start: string; end: string } | null) => !s ? Infinity : inView(s) ? 0
+    : Math.abs(Date.parse((s.end < input.from ? s.end : s.start) + 'T12:00:00Z') - Date.parse(input.anchor + 'T12:00:00Z'));
+  const hits: (SearchHit & { away: number })[] = [];
+  const rate = (text: string, s: { start: string; end: string } | null) => {
+    if (fold(text).includes(query)) return { tier: 'exact' as const, score: 1 };
+    const score = fuzzyScore(query, text);
+    return score == null ? null : { tier: inView(s) ? 'inView' as const : 'elsewhere' as const, score };
+  };
+  const seen = new Set<string>();
+  for (const event of input.events) {
+    const id = event.calendarId + '\u0000' + event.id;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const start = event.allDay ? event.start : localDayOf(event.start, input.timeZone);
+    const end = event.allDay ? addDays(event.end, -1) : localDayOf(event.end, input.timeZone);
+    const s = span(start, end < start ? start : end), rated = rate([event.title, event.location ?? ''].join(' '), s);
+    if (rated) hits.push({ ...rated, kind: 'event', event, day: start, away: away(s) });
+  }
+  for (const item of input.items) {
+    if (item.archived_at) continue;
+    const group = groups.get(item.state_id);
+    const done = group === 'completed' && item.completed_at ? localDayOf(item.completed_at, input.timeZone) : null;
+    const day = item.target_date ?? done ?? item.start_date;
+    const s = span(item.start_date && item.target_date && item.start_date < item.target_date ? item.start_date : day, day);
+    const rated = rate(`${item.key} ${item.name}`, s);
+    if (rated) hits.push({ ...rated, kind: 'item', item, day, away: away(s) });
+  }
+  const order: Record<SearchTier, number> = { exact: 0, inView: 1, elsewhere: 2 };
+  return hits.sort((a, b) => order[a.tier] - order[b.tier] || b.score - a.score || a.away - b.away || (a.day ?? '').localeCompare(b.day ?? ''))
+    .map(({ away: _, ...hit }) => hit);
+}
+
+export type TimedBlock ={ event: CalendarEvent; top: number; height: number; column: number; columns: number };
 /**
  * Timed events of one day as blocks in minutes from midnight. Overlapping events share the
  * width: each cluster of overlaps is split into as many columns as it needs.

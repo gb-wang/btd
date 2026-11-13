@@ -9,7 +9,7 @@ import type { WorkItemFeed } from '@btd/shared/work-items';
 import { ClearableInput, LoadingDots } from '../geist';
 import { parseCapture, type Capture, type CaptureToken } from './capture';
 
-const KIND_NAMES: Record<CaptureToken['kind'], string> = { project: 'Project', state: 'State', priority: 'Priority', label: 'Label', due: 'Due', start: 'Starts' };
+const KIND_NAMES: Record<CaptureToken['kind'], string> = { project: 'Project', state: 'State', priority: 'Priority', label: 'Label', due: 'Due', start: 'Starts', repeat: 'Repeats', until: 'Until' };
 export const SYNTAX_HINT = '#project ~state !priority @due ^start, or due:fri p:high';
 
 type Props = {
@@ -42,7 +42,7 @@ export function TaskInput({ feed, defaultProject, today, defaultDue = null, labe
   const [focused, setFocused] = useState(false);
   const hintId = useId();
   const input = useRef<HTMLInputElement | null>(null);
-  const capture = useMemo(() => parseCapture(text, { projects: feed.projects, states: feed.states, labels: feed.labels, defaultProject, today }), [text, feed, defaultProject, today]);
+  const capture = useMemo(() => parseCapture(text, { projects: feed.projects, states: feed.states, labels: feed.labels, defaultProject, today, start: defaultDue ?? today }), [text, feed, defaultProject, today, defaultDue]);
   const projectId = capture.projectId ?? defaultProject;
   const disabled = !defaultProject && !feed.projects.some((p) => !p.archived_on);
   const sync = () => setScroll(input.current?.scrollLeft ?? 0);
@@ -50,7 +50,10 @@ export function TaskInput({ feed, defaultProject, today, defaultDue = null, labe
   const submit = async () => {
     if (!capture.name || !projectId || busy) return;
     setBusy(true);
-    const ok = await onCreate({ ...capture, projectId, targetDate: capture.targetDate ?? defaultDue });
+    // A repeating line makes one work item per date, each due that day.
+    let ok = true;
+    if (capture.series) for (const date of capture.series) ok = await onCreate({ ...capture, projectId, targetDate: date, series: null }) && ok;
+    else ok = await onCreate({ ...capture, projectId, targetDate: capture.targetDate ?? defaultDue });
     setBusy(false);
     // A refused add keeps the line so nothing typed is lost.
     if (ok) { setText(''); setScroll(0); }
@@ -77,7 +80,7 @@ export function TaskInput({ feed, defaultProject, today, defaultDue = null, labe
                 <button type="button" aria-label={`Remove ${t.text}`} onClick={() => removeToken(t)}><CloseOutline /></button>
               </span>
             ))}
-            {!capture.targetDate && defaultDue && <span className="btd-chip"><span className="btd-chip-kind">Due</span>{defaultDue === today ? 'Today' : defaultDue}</span>}
+            {!capture.targetDate && !capture.series && defaultDue && <span className="btd-chip"><span className="btd-chip-kind">Due</span>{defaultDue === today ? 'Today' : defaultDue}</span>}
           </>)}
         </div>
       )}

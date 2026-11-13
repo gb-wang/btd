@@ -64,7 +64,11 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     : <About store={store} />;
   return <div className="btd-settings-page">
     <div className="btd-settings-workspace">
-      <header className="btd-settings-toolbar"><h1>Settings</h1><SearchField label="Find a setting" value={search} onChange={setSearch} /></header>
+      <header className="btd-toolbar btd-settings-toolbar">
+        <h1 className="btd-crumbs"><span>Settings</span><span aria-hidden>/</span><span className="text-primary">{item.label}</span></h1>
+        <span className="flex-1" />
+        <SearchField label="Find a setting" value={search} onChange={setSearch} />
+      </header>
       <div className="btd-settings-layout">
         <nav aria-label="Settings" className="btd-settings-nav">
           <label className="btd-settings-mobile-select">Category
@@ -81,7 +85,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
         </nav>
         <div className="btd-settings-content" key={item.id}>
           <div className="btd-settings-content-inner">
-            <header className="btd-settings-page-heading"><h2>{item.label}</h2></header>
+
             {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
               <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
               {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}

@@ -162,7 +162,7 @@ export function DateRangeMenu({ start, target, onChange, closed = false, today =
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Trigger look="pill" label={`Dates: ${start} to ${target}`}>
         <StartDateOutline className={`size-3.5 shrink-0 ${late ? 'text-danger-primary' : ''}`} />
-        <span className={late ? 'text-danger-primary' : ''}>{short(start)} – {short(target)}</span>
+        <span className={late ? 'text-danger-primary' : ''}>{start === target ? short(start) : `${short(start)} – ${short(target)}`}</span>
       </Trigger>} />
       <PopoverContent>
         <div className="btd-date-picker p-3">

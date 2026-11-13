@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { State, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
-import { itemsByDay, layoutTimed, step, visibleDays, type CalendarEvent } from './model';
+import { fuzzyScore, itemsByDay, layoutTimed, searchCalendar, step, visibleDays, type CalendarEvent } from './model';
 import { toggledState } from '../items/model';
 
 const state = (id: string, group: State['group'], sequence: number, isDefault = false): State => ({ id, project_id: 'p', name: id, color: '#888888', group, sequence, default: isDefault });
@@ -61,5 +61,35 @@ describe('calendar days', () => {
     expect(toggledState(item('x'), states)).toBe('done');
     expect(toggledState(item('x', { state_id: 'done' }), states)).toBe('back');
     expect(toggledState(item('x', { state_id: 'gone' }), states)).toBe('back');
+  });
+
+  test('fuzzy matching forgives typos, partial words and accents, and rejects the unrelated', () => {
+    expect(fuzzyScore('meeting', 'Team meeting')).toBe(1);
+    expect(fuzzyScore('meetnig', 'Team meeting')).not.toBeNull();
+    expect(fuzzyScore('dentst', 'Dentist appointment')).not.toBeNull();
+    expect(fuzzyScore('cafe', 'Café with Sam')).toBe(1);
+    expect(fuzzyScore('tm mtg', 'Team meeting')).not.toBeNull();
+    expect(fuzzyScore('budget', 'Team meeting')).toBeNull();
+  });
+
+  test('search ranks exact matches from any date, then loose ones in view, then loose ones elsewhere', () => {
+    const hits = searchCalendar({
+      query: 'review', states, from: '2026-11-08', to: '2026-11-14', anchor: '2026-11-11', timeZone: 'UTC',
+      events: [
+        event('Design review', '2026-12-20T10:00:00Z', '2026-12-20T11:00:00Z'),
+        event('Code reveiw', '2026-11-10T09:00:00Z', '2026-11-10T10:00:00Z'),
+        event('Reviw notes', '2027-03-01', '2027-03-02', true),
+        event('Weekly review', '2026-11-12T09:00:00Z', '2026-11-12T10:00:00Z'),
+        event('Weekly review', '2026-11-12T09:00:00Z', '2026-11-12T10:00:00Z'),
+        event('Lunch', '2026-11-12T12:00:00Z', '2026-11-12T13:00:00Z'),
+      ],
+      items: [item('a', { name: 'Revew the budget', target_date: '2026-11-09' }), item('b', { name: 'Review later', target_date: null }),
+        item('c', { name: 'Old review', target_date: '2026-01-01', archived_at: '2026-02-01T00:00:00Z' })],
+    });
+    expect(hits.map((h) => [h.tier, h.kind === 'event' ? h.event.title : h.item.name, h.day])).toEqual([
+      ['exact', 'Weekly review', '2026-11-12'], ['exact', 'Design review', '2026-12-20'], ['exact', 'Review later', null],
+      ['inView', 'Revew the budget', '2026-11-09'], ['inView', 'Code reveiw', '2026-11-10'],
+      ['elsewhere', 'Reviw notes', '2027-03-01'],
+    ]);
   });
 });

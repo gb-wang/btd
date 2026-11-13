@@ -101,6 +101,29 @@ describe('parseCapture', () => {
     expect(parseCapture('Read due:someday', ctx)).toMatchObject({ targetDate: null, name: 'Read due:someday' });
     expect(parseCapture('See https://example.com and note: ok', ctx).tokens).toEqual([]);
   });
+  test('repeats: plain words and word forms make one date per occurrence', () => {
+    // 2026-11-11 is a Wednesday; Tue and Thu from there to Dec 8.
+    const plain = parseCapture('Analytical note every tuesday and thursday until dec 8', ctx);
+    expect(plain.name).toBe('Analytical note');
+    expect(plain.series).toEqual(['2026-11-12', '2026-11-17', '2026-11-19', '2026-11-24', '2026-11-26', '2026-12-01', '2026-12-03', '2026-12-08']);
+    expect(plain.tokens.find((t) => t.kind === 'repeat')?.display).toBe('Tue, Thu until Tue, Dec 8 · 8 items');
+    const word = parseCapture('Analytical note every:tue,thu until:dec8 #BTD', ctx);
+    expect(word).toMatchObject({ name: 'Analytical note', projectId: 'p1' });
+    expect(word.series).toEqual(plain.series);
+  });
+  test('a series starts at the due date or the context start, and runs four weeks by default', () => {
+    expect(parseCapture('Standup every weekday @fri', ctx).series?.slice(0, 3)).toEqual(['2026-11-13', '2026-11-16', '2026-11-17']);
+    expect(parseCapture('Run every:mon', { ...ctx, start: '2026-11-20' }).series).toEqual(['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14']);
+    expect(parseCapture('Review every week until:dec1', ctx).series).toEqual(['2026-11-11', '2026-11-18', '2026-11-25']);
+    expect(parseCapture('Rent every month until:2027-02-28 @nov30', ctx).series).toEqual(['2026-11-30', '2026-12-30', '2027-01-30']);
+    expect(parseCapture('Water plants every day until:tmr', ctx).series).toEqual(['2026-11-11', '2026-11-12']);
+  });
+  test('what is not a repeat stays in the title', () => {
+    expect(parseCapture('Read every chapter', ctx)).toMatchObject({ series: null, name: 'Read every chapter' });
+    expect(parseCapture('Ship until:fri', ctx)).toMatchObject({ series: null, name: 'Ship until:fri' });
+    expect(parseCapture('Call every:sometimes', ctx).series).toBeNull();
+    expect(parseCapture('Call every tue until 2026-11-01', ctx)).toMatchObject({ series: null });
+  });
   test('email addresses and hashtags inside words are left alone', () => {
     expect(parseCapture('Reply to ana@example.com about C#', ctx).tokens).toEqual([]);
   });

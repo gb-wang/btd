@@ -118,7 +118,7 @@ function AddBox({ feed, items }: { feed: WorkItemFeed; items: ItemsStore }) {
   const project = projects.find((p) => p.id === projectId) ?? projects[0];
   if (!project) return <p className="rounded-lg border border-subtle px-4 py-3 text-body-sm-regular text-secondary">Add a project in Settings › Projects &amp; rules to add work items.</p>;
   return (
-    <section aria-label="Add a work item" className="btd-panel p-4">
+    <section aria-label="Add a work item">
       <TaskInput feed={feed} defaultProject={project.id} today={localDay()} label="Add a work item" placeholder="Add a work item, e.g. Review notes #design !high @fri"
         onCreate={async (c) => {
           if (c.projectId !== project.id) { setProjectId(c.projectId); localStorage.setItem('btd.add.project', c.projectId); }

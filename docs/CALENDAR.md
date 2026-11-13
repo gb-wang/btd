@@ -37,7 +37,12 @@ Beside the grid, always visible:
 - **The selected day's extras:** the brief's weather and mood line, screen time with
   the category bar, the report headline and links to the full report and brief.
 
-The search field in the header narrows events and work items everywhere on the calendar.
+The search field in the header opens its results on a sheet over the lower half of the
+grid, in three groups: exact matches from any date (those in view first), then loose
+matches (typos, partial words, accents) in the days on screen, then loose matches on every
+other date. Events come from the server's whole Google copy, not only the days loaded.
+Picking a result turns the calendar to its day; a work item also opens, an event shows its
+details. Esc or the close button clears the search.
 Weather for the two days after the newest brief comes from its forecast and is drawn
 quieter.
 
@@ -49,7 +54,8 @@ the left column holds the small month (a dot marks days with events or items due
 add row with its project, the selected day's weather, screen time with the category bar
 and score, and the day list. A work item's ring completes or reopens it; its title opens
 the same detail panel as Work items, at `#calendar/<id>`. Keys, when not typing: T today,
-← → move, M W D switch the view. On a phone the left column is the whole page.
+← → move, M W D switch the view. A two-finger swipe left or right on the grid turns to
+the next or previous day, week or month, one page per swipe. On a phone the left column is the whole page.
 
 Not yet on the web: the hourly screen-time strip in Week and Day (the per-day answer
 has no hours), Google calendar colours (a stable hue per calendar stands in), and the

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { Popover, PopoverTrigger, PopoverContent } from '@makeplane/propel/components/popover';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { Calendar } from '../Calendar';
-import { ChevronLeftOutline, ChevronRightOutline, ChevronDownOutline, LinkOutline, VideoOutline } from '@makeplane/propel/icons';
+import { ChevronLeftOutline, ChevronRightOutline, ChevronDownOutline, CloseOutline, LinkOutline, VideoOutline } from '@makeplane/propel/icons';
 import { isClosedGroup, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from '../items/store';
@@ -22,8 +22,8 @@ import { Banner, LoadingDots } from '../geist';
 import { useShortcut } from '../shortcuts';
 import { TaskInput } from '../items/TaskInput';
 import {
-  WEATHER_GLYPHS, addDays, dayRange, hours, itemsByDay, layoutTimed, monthOf, scoreTone, step, visibleDays,
-  type CalendarDay, type CalendarEvent, type CalendarMode, type DayItems,
+  WEATHER_GLYPHS, addDays, dayRange, hours, itemsByDay, layoutTimed, monthOf, scoreTone, searchCalendar, step, visibleDays,
+  type CalendarDay, type CalendarEvent, type CalendarMode, type DayItems, type SearchHit, type SearchTier,
 } from './model';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,10 +61,16 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   useShortcut('viewMonth', () => setMode('month'));
   useShortcut('viewWeek', () => setMode('week'));
   useShortcut('viewDay', () => setMode('day'));
+  // Two fingers left or right on the grid turn to the next or previous day, week or month.
+  const surface = useRef<HTMLDivElement>(null);
+  useSwipe(surface, (direction) => {
+    setSelected((s) => step(mode, s, direction));
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) surface.current?.animate(
+      [{ translate: `${direction * 32}px 0`, opacity: 0.5 }, { translate: '0 0', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+  });
 
-  const query = search.trim().toLowerCase();
-  const eventsOn = (day: string) => (days.get(day)?.events ?? []).filter((e) => !query || e.title.toLowerCase().includes(query));
-  const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE, search), [feed, grid[0], grid.at(-1), listDays[0], today, search]);
+  const eventsOn = (day: string) => days.get(day)?.events ?? [];
+  const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE), [feed, grid[0], grid.at(-1), listDays[0], today]);
   const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
   const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open };
 
@@ -81,7 +87,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
         {loading && !days.size && <p className="px-4 pt-3 text-caption-sm-regular text-tertiary"><LoadingDots>Loading events and activity</LoadingDots></p>}
         <SideColumn ctx={ctx} items={items} listDays={listDays} />
       </aside>
-      <section aria-label="Calendar" className="btd-calendar-grid hidden min-w-0 flex-1 flex-col lg:flex">
+      <section aria-label="Calendar" className="btd-calendar-grid relative hidden min-w-0 flex-1 flex-col overflow-hidden lg:flex">
         <header className="btd-toolbar btd-calendar-toolbar">
           <h2 className="text-h6-semibold text-primary">{title}</h2>
           <span className="flex-1" />
@@ -93,7 +99,10 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
           </div>
           <SegmentedControl label="View" value={mode} onChange={setMode} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         </header>
-        {mode === 'month' ? <MonthGrid ctx={ctx} grid={grid} onDay={(day) => { setSelected(day); setMode('day'); }} /> : <TimeGrid ctx={ctx} grid={grid} />}
+        <div ref={surface} className="btd-calendar-surface flex min-h-0 flex-1 flex-col">
+          {mode === 'month' ? <MonthGrid ctx={ctx} grid={grid} onDay={(day) => { setSelected(day); setMode('day'); }} /> : <TimeGrid ctx={ctx} grid={grid} />}
+        </div>
+        {search.trim() && <SearchSheet ctx={ctx} api={api} query={search} from={grid[0]!} to={grid.at(-1)!} view={title} onClose={() => setSearch('')} />}
       </section>
       {open && feed.items.some((i) => i.id === open) && (
         <div className="btd-inspector fixed inset-0 z-30 md:left-auto md:w-[min(560px,calc(100vw-56px))]">
@@ -180,13 +189,13 @@ function calendarColor(event: CalendarEvent) {
   return `hsl(${hash % 360} 55% 60%)`;
 }
 
-function EventPopover({ event, children }: { event: CalendarEvent; children: ReactNode }) {
+function EventPopover({ event, children, onClick }: { event: CalendarEvent; children: ReactNode; onClick?: () => void }) {
   const when = event.allDay
     ? (addDays(event.start, 1) === event.end ? fmt(event.start, { weekday: 'long', month: 'long', day: 'numeric' }) : `${fmt(event.start, { month: 'short', day: 'numeric' })} – ${fmt(addDays(event.end, -1), { month: 'short', day: 'numeric' })}`)
     : `${new Date(event.start).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })}, ${time(event.start)} – ${time(event.end)}`;
   return (
     <Popover>
-      <PopoverTrigger render={<button type="button" onClick={(e) => e.stopPropagation()} className="block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
+      <PopoverTrigger render={<button type="button" onClick={(e) => { e.stopPropagation(); onClick?.(); }} className="block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
       <PopoverContent data-btd-event="">
         <div className="btd-event-details text-body-sm-regular">
           <div className="flex items-start gap-2">
@@ -206,6 +215,110 @@ function EventPopover({ event, children }: { event: CalendarEvent; children: Rea
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * Calls `onStep` once per horizontal two-finger swipe. A swipe is a run of wheel events
+ * mostly sideways; it fires after 60px, then waits for the run (and its momentum) to stop,
+ * so one swipe turns one page. Vertical scrolling and pinching pass through.
+ */
+function useSwipe(ref: { current: HTMLElement | null }, onStep: (direction: 1 | -1) => void) {
+  const latest = useRef(onStep);
+  latest.current = onStep;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let sum = 0, fired = false, idle: ReturnType<typeof setTimeout> | undefined;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      clearTimeout(idle);
+      idle = setTimeout(() => { sum = 0; fired = false; }, 200);
+      const dx = e.deltaX * (e.deltaMode === 1 ? 16 : 1);
+      if (Math.abs(dx) <= Math.abs(e.deltaY)) { if (!fired) sum = 0; return; }
+      e.preventDefault();
+      if (fired) return;
+      sum += dx;
+      if (Math.abs(sum) >= 60) { fired = true; latest.current(sum > 0 ? 1 : -1); }
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => { node.removeEventListener('wheel', onWheel); clearTimeout(idle); };
+  }, [ref]);
+}
+
+const WIDE = { from: '2000-01-01', to: '2100-12-31' };
+/**
+ * Search results on a sheet over the lower half of the grid: exact matches from any date,
+ * then loose matches in the days on screen, then loose matches on every other date. Events
+ * beyond the loaded days come from the server's whole copy, fetched as the sheet opens.
+ */
+function SearchSheet({ ctx, api, query, from, to, view, onClose }: { ctx: Ctx; api: () => BtdClient; query: string; from: string; to: string; view: string; onClose: () => void }) {
+  const [all, setAll] = useState<{ events: CalendarEvent[]; loading: boolean; error: string | null }>({ events: [], loading: true, error: null });
+  useEffect(() => {
+    let live = true;
+    api().calendarEvents(WIDE.from, WIDE.to).then(({ events }) => { if (live) setAll({ events, loading: false, error: null }); },
+      (error) => { if (live) setAll((a) => ({ ...a, loading: false, error: error instanceof Error ? error.message : String(error) })); });
+    return () => { live = false; };
+  }, [api]);
+  const loaded = [...ctx.days.values()].flatMap((d) => d.events ?? []);
+  const hits = useMemo(() => searchCalendar({ query, items: ctx.feed.items, states: ctx.feed.states, events: [...loaded, ...all.events],
+    from, to, anchor: ctx.selected, timeZone: ZONE }).slice(0, 200), [query, ctx.feed, ctx.days, all.events, from, to, ctx.selected]);
+  const groups: { tier: SearchTier; label: string }[] = [
+    { tier: 'exact', label: 'Matches' }, { tier: 'inView', label: `Similar in ${view}` }, { tier: 'elsewhere', label: 'Similar on other dates' }];
+  const year = ctx.today.slice(0, 4);
+  const dateLabel = (day: string | null) => !day ? 'No date' : day === ctx.today ? 'Today'
+    : fmt(day, { weekday: 'short', month: 'short', day: 'numeric', ...(day.slice(0, 4) !== year ? { year: 'numeric' } : {}) });
+  const row = (hit: SearchHit) => {
+    const go = () => { if (hit.day) ctx.select(hit.day); };
+    const date = <span className="w-32 shrink-0 text-caption-sm-regular text-tertiary">{dateLabel(hit.day)}</span>;
+    if (hit.kind === 'event') {
+      const e = hit.event;
+      return (
+        <li key={'e' + e.calendarId + e.id}>
+          <EventPopover event={e} onClick={go}>
+            <span className="btd-search-row">
+              {date}
+              <span className="btd-event-dot" style={{ background: calendarColor(e) }} />
+              <span className="min-w-0 truncate text-body-sm-regular text-primary">{e.title}</span>
+              <span className="ml-auto shrink-0 truncate text-caption-sm-regular text-tertiary">{e.allDay ? 'All day' : time(e.start)}{e.location ? ` · ${e.location}` : ''}</span>
+            </span>
+          </EventPopover>
+        </li>
+      );
+    }
+    const item = hit.item, state = ctx.feed.states.find((s) => s.id === item.state_id), closed = state ? isClosedGroup(state.group) : false;
+    return (
+      <li key={'i' + item.id}>
+        <button type="button" className="btd-search-row w-full text-left hover:bg-layer-1-hover" onClick={() => { go(); ctx.onOpen(item.id); }}>
+          {date}
+          <StateIcon state={state} />
+          <span className={`min-w-0 truncate text-body-sm-regular ${closed ? 'text-tertiary line-through' : 'text-primary'}`}>{item.name}</span>
+          <span className="ml-auto shrink-0 text-caption-sm-regular text-tertiary">{item.key}</span>
+        </button>
+      </li>
+    );
+  };
+  return (
+    <div role="region" aria-label="Search results" className="btd-search-sheet" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+      <header className="flex shrink-0 items-center gap-2 border-b border-subtle px-4 py-2">
+        <h3 className="text-body-sm-medium text-primary">{hits.length ? `${hits.length}${hits.length === 200 ? '+' : ''} results for “${query.trim()}”` : `Nothing matches “${query.trim()}”`}</h3>
+        {all.loading && <span className="text-caption-sm-regular text-tertiary"><LoadingDots>Searching every date</LoadingDots></span>}
+        {all.error && <span className="text-caption-sm-regular text-danger-primary">Events beyond these days did not load: {all.error}</span>}
+        <span className="flex-1" />
+        <IconButton label="Close search" onClick={onClose}><CloseOutline /></IconButton>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {groups.map(({ tier, label }) => {
+          const list = hits.filter((h) => h.tier === tier);
+          return list.length ? (
+            <section key={tier} aria-label={label} className="pb-2">
+              <h4 className="px-2 py-1 text-caption-sm-medium text-tertiary">{label}</h4>
+              <ul>{list.map(row)}</ul>
+            </section>
+          ) : null;
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -230,13 +343,14 @@ function ScreenFooter({ day }: { day: CalendarDay | undefined }) {
 function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day: string) => void }) {
   const month = monthOf(ctx.selected);
   const cells = useRef<HTMLDivElement>(null);
-  const [capacity, setCapacity] = useState(2);
+  // How many 24px entries fit under the date row; one fewer when "+N more" needs its line.
+  const [room, setRoom] = useState(3);
   // Keep the date, overflow action and activity footer visible at every height.
   useEffect(() => {
     const node = cells.current;
     if (!node) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setCapacity(Math.max(0, Math.min(8, Math.floor((entry.contentRect.height / 6 - 76) / 36))));
+      if (entry) setRoom(Math.max(0, Math.min(10, Math.floor((entry.contentRect.height / 6 - 28 - 6) / 26))));
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -257,24 +371,24 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
             ...timed.map((e) => <EventLine key={e.id} ctx={ctx} event={e} block />),
             ...placed.done.map((i) => <ItemLine key={i.id} ctx={ctx} item={i} done block />),
           ];
-          const shown = rows.slice(0, capacity), more = rows.length - shown.length;
+          const shown = rows.length <= room ? rows : rows.slice(0, Math.max(0, room - 1)), more = rows.length - shown.length;
           const isToday = day === ctx.today, isSelected = day === ctx.selected, inMonth = monthOf(day) === month;
           return (
             <div key={day} data-selected={isSelected} data-outside={!inMonth} onClick={() => ctx.select(day)}
-              className="btd-month-cell flex min-h-0 min-w-0 flex-col gap-1 overflow-hidden border-b border-r border-subtle px-2 pb-2">
-              <div className={`flex h-8 shrink-0 items-center gap-1 text-caption-sm-regular ${inMonth ? 'text-primary' : 'text-tertiary'}`}>
+              className="btd-month-cell flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-subtle px-1.5 pb-1.5">
+              <div className={`flex h-7 shrink-0 items-center gap-1.5 text-caption-sm-regular ${inMonth ? 'text-primary' : 'text-tertiary'}`}>
                 <button type="button" className="btd-date" aria-current={isToday ? 'date' : undefined} aria-pressed={isSelected}
                   aria-label={`Select ${fmt(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}`} onClick={() => ctx.select(day)}>
                   {Number(day.slice(8))}
                 </button>
                 {day.endsWith('-01') && <span className="font-medium">{fmt(day, { month: 'short' })}</span>}
                 <span className="flex-1" />
+                {/* Screen time and score share the date row, so every other line holds an entry. */}
+                {day <= ctx.today && <ScreenFooter day={data} />}
                 <Weather day={data} />
               </div>
               {shown}
-              {more > 0 && <button type="button" onClick={(e) => { e.stopPropagation(); onDay(day); }} className="px-1 text-left text-caption-md-medium text-tertiary hover:text-secondary">+{more} more</button>}
-              <span className="flex-1" />
-              {day <= ctx.today && <ScreenFooter day={data} />}
+              {more > 0 && <button type="button" onClick={(e) => { e.stopPropagation(); onDay(day); }} className="btd-month-more">+{more} more</button>}
             </div>
           );
         })}
@@ -406,7 +520,9 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
         ) : undefined} />
       {(selectedData?.weather || total > 0 || selectedData?.score != null) && (
         <section aria-label="The selected day" className="space-y-2 border-b border-subtle px-3 py-3">
-          {selectedData?.weather && <p className="text-caption-sm-regular text-secondary"><Weather day={selectedData} /> · {selectedData.weather.headline}{selectedData.mood ? ` · ${selectedData.mood}` : ''}</p>}
+          {/* The brief's weather line; its longer summary of the day stays a tooltip. */}
+          {selectedData?.weather && <p className="btd-day-brief text-caption-sm-regular text-secondary" title={selectedData.mood ? `${selectedData.weather.headline}. ${selectedData.mood}` : selectedData.weather.headline}>
+            <Weather day={selectedData} /> · {selectedData.weather.headline}</p>}
           {total > 0 && (<>
             <div className="flex items-baseline justify-between text-caption-sm-regular">
               <span className="text-secondary">Screen time {hours(total)}</span>

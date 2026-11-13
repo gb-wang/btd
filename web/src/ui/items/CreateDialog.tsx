@@ -33,20 +33,26 @@ export function CreateDialog({ feed, store, projectId, onClose, onCreated, due }
     ...draft } as WorkItem;
   const set = (patch: ItemPatch) => setDraft((d) => ({ ...d, ...patch }));
   // The title reads the btd syntax too: tokens fill their fields when the item is created.
-  const capture = useMemo(() => parseCapture(draft.name ?? '', { projects: feed.projects, states: feed.states, labels: feed.labels, defaultProject: project, today: localDay() }),
-    [draft.name, feed, project]);
+  const capture = useMemo(() => parseCapture(draft.name ?? '', { projects: feed.projects, states: feed.states, labels: feed.labels, defaultProject: project, today: localDay(), start: draft.target_date ?? undefined }),
+    [draft.name, feed, project, draft.target_date]);
   const save = async () => {
     const name = capture.name.trim();
     if (!name || !project || busy) return;
     const target = capture.projectId ?? project;
     const moved = target !== project;
     setBusy(true);
-    const created = await store.create({ ...draft, name, project_id: target,
+    const fields = { ...draft, name, project_id: target,
       state_id: capture.stateId ?? (moved ? defaultState(target) : draft.state_id),
       priority: capture.priority ?? draft.priority,
       label_ids: capture.labelIds.length ? capture.labelIds : moved ? [] : draft.label_ids,
       parent_id: moved ? null : draft.parent_id,
-      target_date: capture.targetDate ?? draft.target_date, start_date: capture.startDate ?? draft.start_date });
+      target_date: capture.targetDate ?? draft.target_date, start_date: capture.startDate ?? draft.start_date };
+    // A repeating title makes one work item per date, each due that day; the first is opened.
+    let created: Awaited<ReturnType<typeof store.create>> = null;
+    for (const date of capture.series ?? [null]) {
+      const one = await store.create(date ? { ...fields, target_date: date } : fields);
+      created ??= one;
+    }
     setBusy(false);
     if (!created) return;
     if (more) setDraft(blank(project));

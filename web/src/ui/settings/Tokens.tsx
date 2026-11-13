@@ -107,17 +107,35 @@ export function Tokens({ store }: { store: Store }) {
       </form>
     )}
     <Group title={`Access tokens${tokens ? ` · ${tokens.length}` : ''}`}>
-      {!tokens ? <Row label="Loading tokens…" /> : !tokens.length ? <Row label="No access tokens yet" help="Create a token above to connect a device or script." /> : tokens.map((token) => (
-        <Row key={token.id} wide label={<>{token.name}
-          {token.current && <Badge>This browser</Badge>}
-          {token.kind === 'session' && <Badge>Web session</Badge>}</>}
-          help={`${token.preview} · created ${date(token.createdAt)} · last used ${token.lastUsedAt ? date(token.lastUsedAt) : 'never'} · ${token.expiresAt ? 'expires ' + date(token.expiresAt) : 'never expires'}`}>
-          <div className="flex min-w-0 flex-1 flex-wrap gap-1">
-            {(token.scopes.length >= 12 ? ['all scopes'] : token.scopes).map((s) => <code key={s} className="rounded bg-layer-2 px-1 font-mono text-caption-sm-regular text-secondary">{s}</code>)}
-          </div>
-          <Button tone="quiet" onClick={() => void revoke(token)}>{token.current ? 'Sign out' : 'Revoke'}</Button>
-        </Row>
-      ))}
+      {!tokens ? <Row label="Loading tokens…" /> : !tokens.length ? <Row label="No access tokens yet" help="Create a token above to connect a device or script." /> : (
+        <div className="btd-table-wrap">
+          <table className="btd-table btd-token-table">
+            <thead><tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Expires</th><th scope="col">Scopes</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {tokens.map((token) => {
+                const named = token.scopes.filter((s) => s !== 'all');
+                // Every scope but the recorder's is everything a person or app uses.
+                const all = token.scopes.includes('all') || (scopes.length > 0 && scopes.every((s) => s.name === 'recorder' || token.scopes.includes(s.name)));
+                return (
+                  <tr key={token.id}>
+                    <th scope="row"><span className="flex flex-wrap items-center gap-1.5">{token.name}
+                      {token.current && <Badge>This browser</Badge>}{token.kind === 'session' && <Badge>Web session</Badge>}</span></th>
+                    <td className="font-mono text-secondary">{token.preview}</td>
+                    <td className="text-secondary">{date(token.createdAt)}</td>
+                    <td className="text-secondary">{token.lastUsedAt ? date(token.lastUsedAt) : 'Never'}</td>
+                    <td className="text-secondary">{token.expiresAt ? date(token.expiresAt) : 'Never'}</td>
+                    <td title={all ? undefined : named.join(', ')}>
+                      {all ? 'All scopes' : named.length <= 3 ? <span className="flex flex-wrap gap-1">{named.map((s) => <code key={s} className="rounded bg-layer-2 px-1 font-mono text-caption-sm-regular text-secondary">{s}</code>)}</span>
+                        : `${named.length} scopes`}
+                    </td>
+                    <td className="btd-num"><Button tone="quiet" onClick={() => void revoke(token)}>{token.current ? 'Sign out' : 'Revoke'}</Button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Group>
   </>);
 }
