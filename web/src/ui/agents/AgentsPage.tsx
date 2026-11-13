@@ -16,7 +16,7 @@ import { confirmAction } from '../banners';
 import type { AgentsStore } from './store';
 import { BotPanel, type PanelTab } from './BotPanel';
 import { BotMark, Thread, ThreadBoundary } from './Thread';
-import { SOURCE_LABELS, groupSessions, isLive, relativeTime, sessionTitle } from './model';
+import { SOURCE_LABELS, groupSessions, relativeTime, sessionTitle } from './model';
 
 export type AgentRoute = { profile: string | null; session: string | null };
 type Props = { store: AgentsStore; api: () => BtdClient; route: AgentRoute; onOpen: (profile: string | null, session: string | null) => void };
@@ -84,7 +84,7 @@ export function AgentsPage({ store, api, route, onOpen }: Props) {
           <div className="btd-bots" role="tablist" aria-label="Bots">
             <button type="button" role="tab" aria-selected={!state.filter} onClick={() => onOpen(null, null)}><span className="btd-bot-all" aria-hidden>∗</span><span>All</span></button>
             {profiles.map((p) => <button key={p.name} type="button" role="tab" aria-selected={state.filter === p.name} title={p.description || p.label} onClick={() => onOpen(p.name, null)} data-nokey={!p.hasKey || undefined}>
-              <BotMark profile={p} size={24} />{state.sessions.some((s) => s.profile === p.name && isLive(s)) && <span className="btd-dot btd-bot-live" aria-label="live" />}<span>{p.label}</span></button>)}
+              <BotMark profile={p} size={24} />{state.sessions.some((s) => s.profile === p.name && store.isUnread(s)) && <span className="btd-dot btd-bot-live" aria-label="unread" />}<span>{p.label}</span></button>)}
           </div>
           {unconfigured && <EmptyState title="Hermes is not connected" action={<a href="/?settings=agents#settings" className="btd-button btd-button-primary">Open Settings</a>}>Enter the Hermes API address and a key for each bot in Settings › Agents.</EmptyState>}
           {!unconfigured && state.sessionsError && !state.sessions.length && <EmptyState title="The chats could not be loaded">{state.sessionsError}</EmptyState>}
@@ -94,7 +94,7 @@ export function AgentsPage({ store, api, route, onOpen }: Props) {
           <div className="btd-chat-list">
             {groups.map((group) => <section key={group.label} aria-label={group.label}>
               <h2 className="btd-chat-group">{group.label}</h2>
-              {group.sessions.map((s) => <ChatRow key={`${s.profile}/${s.id}`} session={s} profile={profiles.find((p) => p.name === s.profile)} showBot={!state.filter} active={open?.id === s.id && open.profile === s.profile} onOpen={() => onOpen(s.profile, s.id)} />)}
+              {group.sessions.map((s) => <ChatRow key={`${s.profile}/${s.id}`} session={s} profile={profiles.find((p) => p.name === s.profile)} showBot={!state.filter} active={open?.id === s.id && open.profile === s.profile} unread={store.isUnread(s)} onOpen={() => onOpen(s.profile, s.id)} />)}
             </section>)}
           </div>
         </nav>
@@ -113,13 +113,12 @@ export function AgentsPage({ store, api, route, onOpen }: Props) {
   );
 }
 
-function ChatRow({ session, profile, showBot, active, onOpen }: { session: AgentSession; profile: AgentProfile | undefined; showBot: boolean; active: boolean; onOpen: () => void }) {
-  const live = isLive(session);
-  return <button type="button" className="btd-chat-row" aria-current={active ? 'true' : undefined} onClick={onOpen}>
+function ChatRow({ session, profile, showBot, active, unread, onOpen }: { session: AgentSession; profile: AgentProfile | undefined; showBot: boolean; active: boolean; unread: boolean; onOpen: () => void }) {
+  return <button type="button" className="btd-chat-row" aria-current={active ? 'true' : undefined} data-unread={unread || undefined} onClick={onOpen}>
     {showBot ? <BotMark profile={profile} size={24} /> : <span className="btd-chat-spacer" aria-hidden />}
     <span className="btd-chat-text">
       <span className="btd-chat-title">{sessionTitle(session)}</span>
-      <span className="btd-chat-meta">{live && <span className="btd-dot" aria-label="live" />}{showBot && <>{profile?.label ?? session.profile} · </>}{session.messageCount} messages{session.source !== 'telegram' && <> · {SOURCE_LABELS[session.source] ?? session.source}</>} · {relativeTime(session.lastActive)}</span>
+      <span className="btd-chat-meta">{unread && <span className="btd-dot" aria-label="unread" />}{showBot && <>{profile?.label ?? session.profile} · </>}{session.messageCount} messages{session.source !== 'telegram' && <> · {SOURCE_LABELS[session.source] ?? session.source}</>} · {relativeTime(session.lastActive)}</span>
     </span>
   </button>;
 }

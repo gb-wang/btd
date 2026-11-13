@@ -112,3 +112,17 @@ describe('the chat list', () => {
     expect(sessionTitle(session('a', 0, { source: 'api_server' }))).toBe('New chat');
   });
 });
+
+describe('unread marks', () => {
+  test('a chat is unread when it moved after it was last opened; one never opened counts only while live', async () => {
+    const { AgentsStore } = await import('./store');
+    const store = new AgentsStore(() => ({}) as never);
+    const now = Date.now() / 1000;
+    const s = (id: string, lastActive: number) => ({ profile: 'default', id, source: 'telegram', title: null, preview: null, startedAt: lastActive - 10, endedAt: null, endReason: null, lastActive, messageCount: 1, toolCallCount: 0, model: null, parentSessionId: null, pinned: false, archived: false, estimatedCostUsd: null, inputTokens: 0, outputTokens: 0 }) as AgentSession;
+    expect(store.isUnread(s('a', now - 60))).toBe(true);
+    expect(store.isUnread(s('b', now - 3600))).toBe(false);
+    store.markSeen('default', 'a', now - 60);
+    expect(store.isUnread(s('a', now - 60))).toBe(false);
+    expect(store.isUnread(s('a', now))).toBe(true);
+  });
+});

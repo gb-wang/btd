@@ -199,7 +199,7 @@ function About({ api, profile }: { api: () => BtdClient; profile: AgentProfile }
       {data && (data.skills.length ? <ul className="btd-skills">{data.skills.map((s) => <li key={s.name} data-off={!s.enabled || undefined}><strong>{s.name}</strong>{s.description && <span>{s.description}</span>}</li>)}</ul> : <p className="btd-panel-empty">No skills listed.</p>)}
       {!data && !error && <p className="btd-panel-empty"><LoadingDots>Loading</LoadingDots></p>}
     </Section>
-    <Section title="Live"><p className="text-body-sm-regular text-secondary">A live chat is one still open that spoke in the last 15 minutes; its dot shows in the chat list.</p>{null}</Section>
+    <Section title="Unread"><p className="text-body-sm-regular text-secondary">A green dot marks a chat that moved since you last opened it here, and the bot it belongs to. Opening the chat clears it.</p>{null}</Section>
   </>;
 }
 export { isLive };

@@ -17,20 +17,24 @@
 /* The rail: bots, then chats grouped by day. */
 .btd-agents-rail { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--btd-divider); background: var(--geist-background-100); }
 @media (max-width: 1023px) { .btd-agents-rail { border-right: 0; } }
-.btd-bots { display: flex; gap: 4px; overflow-x: auto; padding: 10px 12px; border-bottom: 1px solid var(--btd-divider); scrollbar-width: none; }
-.btd-bots button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 56px; padding: 6px 6px 4px; border-radius: var(--btd-radius-control); font-size: 12px; line-height: 16px; color: var(--txt-secondary); transition: background-color 150ms ease, color 150ms ease; }
+/* The bots, pinned at the top of the chats as Messages pins contacts: a grid that wraps, never a sideways scroll. */
+.btd-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--btd-divider); }
+.btd-bots button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; padding: 8px 4px 6px; border-radius: var(--btd-radius-control); font-size: 12px; line-height: 16px; color: var(--txt-secondary); transition: background-color 150ms ease, color 150ms ease; }
+.btd-bots button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-bots .btd-bot-mark, .btd-bots .btd-bot-all { width: 32px; height: 32px; font-size: 14px; }
 .btd-bots button:hover { background: var(--geist-gray-100); color: var(--txt-primary); }
 .btd-bots button[aria-selected="true"] { background: var(--geist-gray-200); color: var(--txt-primary); }
 .btd-bots button[data-nokey] .btd-bot-mark { opacity: .4; }
 .btd-bot-all { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px dashed var(--geist-gray-500); font-size: 14px; }
 .btd-bot-mark { display: inline-grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 12px; line-height: 1; }
-.btd-bot-live { position: absolute; top: 6px; right: 12px; }
+.btd-bot-live { position: absolute; top: 8px; right: calc(50% - 20px); }
 .btd-dot { display: inline-block; width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--geist-green-700); box-shadow: 0 0 0 2px var(--geist-background-100); }
 .btd-chat-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .btd-chat-group { position: sticky; top: 0; z-index: 1; padding: 12px 16px 4px; background: var(--geist-background-100); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--txt-secondary); }
 .btd-chat-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 16px; text-align: left; transition: background-color 120ms ease; }
 .btd-chat-row:hover { background: var(--geist-gray-100); }
 .btd-chat-row[aria-current] { background: var(--geist-gray-200); }
+.btd-chat-row[data-unread] .btd-chat-title { font-weight: 500; }
 .btd-chat-row .btd-bot-mark { margin-top: 1px; }
 .btd-chat-spacer { width: 0; }
 .btd-chat-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
@@ -181,7 +185,11 @@
 .btd-bot-panel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--btd-divider); background: var(--geist-background-100); }
 .btd-bot-panel-head { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--btd-divider); }
 .btd-bot-panel-head h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
-.btd-bot-panel .btd-tabs { margin: 8px 16px 0; }
+.btd-bot-panel .btd-tabs { margin: 8px 16px 0; flex-shrink: 0; }
+/* The tabs root and the selected panel hand their height down, so the body is what scrolls. */
+.btd-bot-panel > :not(.btd-bot-panel-head) { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.btd-bot-panel .btd-settings-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.btd-bot-panel .btd-settings-panel[hidden] { display: none; }
 .btd-bot-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; }
 .btd-panel-section { padding: 12px 0; }
 .btd-panel-section + .btd-panel-section { border-top: 1px solid var(--btd-divider); }

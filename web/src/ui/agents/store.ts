@@ -7,7 +7,7 @@
  */
 import type { AgentMessage, AgentProfile, AgentSession, AgentsStatus } from '@btd/shared/agents';
 import type { BtdClient } from '../../api';
-import { applyEvent, isActive, newRun, type LiveRun } from './model';
+import { applyEvent, isActive, isLive, newRun, type LiveRun } from './model';
 
 export type AgentsState = {
   status: AgentsStatus | null;
@@ -20,11 +20,15 @@ export type AgentsState = {
   /** Oldest first. */
   messages: AgentMessage[]; hasOlder: boolean; nextOffset: number; cursor: number | null; messagesLoading: boolean; messagesError: string | null;
   run: LiveRun | null;
+  /** The last activity seen per chat (`profile/id` → Unix seconds); a chat newer than its mark is unread. */
+  seen: Record<string, number>;
 };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 /** Turns streaming in this tab, across stores; the updater must not reload the page while one runs. */
 export const turnsInFlight = { count: 0 };
 const FILTER_KEY = 'btd.agents.filter';
+const SEEN_KEY = 'btd.agents.seen';
+const key = (profile: string, id: string) => `${profile}/${id}`;
 const PAGE = 120;
 
 export class AgentsStore {
@@ -39,14 +43,41 @@ export class AgentsStore {
   onError: (message: string) => void = () => {};
 
   constructor(private readonly api: () => BtdClient) {
-    let filter: string | null = null;
-    try { filter = localStorage.getItem(FILTER_KEY); } catch { /* private window */ }
+    let filter: string | null = null, seen: Record<string, number> = {};
+    try { filter = localStorage.getItem(FILTER_KEY); seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}') as Record<string, number>; } catch { /* private window */ }
     this.state = { status: null, profiles: [], filter, sessions: [], sessionsLoading: false, sessionsError: null, sessionErrors: [], current: null, session: null,
-      messages: [], hasOlder: false, nextOffset: 0, cursor: null, messagesLoading: false, messagesError: null, run: null };
+      messages: [], hasOlder: false, nextOffset: 0, cursor: null, messagesLoading: false, messagesError: null, run: null, seen };
   }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
   private set(patch: Partial<AgentsState>) { this.state = { ...this.state, ...patch }; for (const l of this.listeners) l(); }
+
+  // ── Unread ─────────────────────────────────────────────────────────────
+
+  /** A chat is unread when it moved since it was last open here; one never opened counts only while live. */
+  isUnread(session: AgentSession): boolean {
+    const mark = this.state.seen[key(session.profile, session.id)];
+    if (mark === undefined) return isLive(session);
+    return session.lastActive > mark + 1;
+  }
+  /** Records the chat as seen up to its latest activity. */
+  markSeen(profile: string, id: string, lastActive: number) {
+    const k = key(profile, id);
+    if ((this.state.seen[k] ?? 0) >= lastActive) return;
+    const seen = { ...this.state.seen, [k]: lastActive };
+    // Keep the record small: the newest two hundred chats.
+    const trimmed = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 200));
+    this.set({ seen: trimmed });
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(trimmed)); } catch { /* fine */ }
+  }
+  /** The open chat has been read up to now. */
+  private seeCurrent() {
+    const { current, session, sessions, messages } = this.state;
+    if (!current) return;
+    const row = session ?? sessions.find((s) => s.profile === current.profile && s.id === current.id);
+    const latest = Math.max(row?.lastActive ?? 0, messages.length ? messages[messages.length - 1]!.timestamp : 0, Date.now() / 1000);
+    this.markSeen(current.profile, current.id, latest);
+  }
 
   // ── Bots and the list ──────────────────────────────────────────────────
 
@@ -68,6 +99,7 @@ export class AgentsStore {
       const page = await this.api().agentSessions({ ...(this.state.filter ? { profile: this.state.filter } : {}), limit: 60 });
       if (generation !== this.generation) return;
       this.set({ sessions: page.sessions, sessionErrors: page.errors, sessionsError: null });
+      this.seeCurrent();
     } catch (error) { if (generation === this.generation) this.set({ sessionsError: message(error) }); }
     finally { if (generation === this.generation) this.set({ sessionsLoading: false }); }
   }
@@ -85,6 +117,7 @@ export class AgentsStore {
       const [page, detail] = await Promise.all([this.api().agentMessages(profile, id, { limit: PAGE }), known ? Promise.resolve(null) : this.api().agentSession(profile, id).catch(() => null)]);
       if (generation !== this.generation) return;
       this.set({ messages: page.messages, hasOlder: page.hasOlder, nextOffset: page.nextOffset, cursor: page.cursor, messagesError: null, ...(detail ? { session: detail.session } : {}) });
+      this.seeCurrent();
     } catch (error) { if (generation === this.generation) this.set({ messagesError: message(error) }); }
     finally { if (generation === this.generation) this.set({ messagesLoading: false }); }
   }
@@ -120,6 +153,7 @@ export class AgentsStore {
     const fresh = rows.filter((m) => typeof m.id === 'number' && !have.has(m.id));
     if (!fresh.length && cursor === this.state.cursor) return;
     this.set({ messages: [...this.state.messages, ...fresh].sort((a, b) => a.id - b.id), cursor: Math.max(cursor ?? 0, this.state.cursor ?? 0) || cursor });
+    if (!document.hidden) this.seeCurrent();
   }
 
   /** Follows the open chat and the list until `signal` aborts. */
