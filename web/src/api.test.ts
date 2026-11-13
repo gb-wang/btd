@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BtdApiError, BtdClient, BtdConflictError } from './api';
+import { BtdApiError, BtdClient } from './api';
 import { TaskDatabase } from '../../server/src/store';
 import { application } from '../../server/src/app';
 
@@ -8,7 +8,7 @@ function client(handler: (path: string, init?: RequestInit) => Response | Promis
   return new BtdClient('http://localhost:3000', 'sk-demo-token', (async (url, init) => handler(new URL(String(url)).pathname, init)) as typeof fetch);
 }
 
-describe('HTTP adapter against bkemo route shapes', () => {
+describe('HTTP adapter', () => {
   test('uses a raw device array and summary.total', async () => {
     const api = client((path) => path.endsWith('/devices')
       ? json([{ id: 1, name: 'Synthetic Mac', connected: true, lastUploadAt: null }])
@@ -33,7 +33,7 @@ describe('HTTP adapter against bkemo route shapes', () => {
 
   test('health keeps unavailable settings unknown and never invents token lifetime', async () => {
     const api = client((path) => {
-      if (path.endsWith('/tasks')) return json({ protocol: 1, cursor: 1, tasks: [], hasMore: false, nextAfterId: 0 });
+      if (path.endsWith('/plane/items')) return json({ connected: false, syncedAt: null, error: null, user: null, projects: [], items: [] });
       if (path.endsWith('/profile')) return json({ user: { name: 'Synthetic owner' } });
       if (path.endsWith('/devices')) return json([]);
       if (path.endsWith('/day')) return json({ summary: null, spans: [] });
@@ -47,7 +47,7 @@ describe('HTTP adapter against bkemo route shapes', () => {
 
   test('disconnected or malformed uploads cannot report recent recording', async () => {
     const api = client((path) => {
-      if (path.endsWith('/tasks')) return json({ protocol: 1, cursor: 1, tasks: [], hasMore: false, nextAfterId: 0 });
+      if (path.endsWith('/plane/items')) return json({ connected: false, syncedAt: null, error: null, user: null, projects: [], items: [] });
       if (path.endsWith('/profile')) return json({ user: {} });
       if (path.endsWith('/devices')) return json([{ id: 1, name: 'Synthetic Mac', connected: false, lastUploadAt: '2026-10-27T11:00:00Z' }]);
       if (path.endsWith('/day')) return json({ summary: { total: 60 }, spans: [] });
@@ -56,62 +56,52 @@ describe('HTTP adapter against bkemo route shapes', () => {
     expect((await api.health(new Date('2026-10-27T12:00:00Z'))).parts.find((p) => p.id === 'screentime')?.status).toBe('warn');
   });
 
-  test('pagination refuses a stuck cursor rather than looping forever', async () => {
-    const api = client(() => json({ protocol: 1, cursor: 1, tasks: [], hasMore: true, nextAfterId: 0 }));
-    await expect(api.bootstrapTasks()).rejects.toThrow('did not advance');
+  test('health reports overdue work items, never silently fine', async () => {
+    const item = { id: 'i', projectId: 'p', identifier: 'SYN-1', title: 'Synthetic', state: null, priority: 'none', start: null, due: '2026-10-20', completedAt: null, updatedAt: null, assigneeIds: [], parentId: null, link: '' };
+    const tasks = async (feed: Record<string, unknown>) => (await client((path) => path.endsWith('/plane/items')
+      ? json({ connected: true, syncedAt: '2026-10-27T11:58:00Z', error: null, user: null, projects: [], items: [], ...feed }) : json({ error: 'Not found' }, 404))
+      .health(new Date('2026-10-27T12:00:00Z'))).parts.find((p) => p.id === 'tasks')!;
+    expect(await tasks({})).toMatchObject({ status: 'ok', detail: 'Nothing overdue', value: '0 open' });
+    expect(await tasks({ items: [item] })).toMatchObject({ status: 'warn', detail: '1 overdue', action: '/tasks' });
+    const down = await client(() => json({ error: 'Unavailable' }, 503)).health(new Date('2026-10-27T12:00:00Z'));
+    expect(down.parts.find((p) => p.id === 'server')?.status).toBe('bad');
+    expect(down.parts.some((p) => p.id === 'tasks')).toBe(false);
   });
 
-  test('pagination keeps the first cursor', async () => {
-    let calls = 0;
-    const api = client(() => json({ protocol: 1, cursor: ++calls, tasks: [], hasMore: calls < 2, nextAfterId: calls }));
-    expect((await api.bootstrapTasks()).cursor).toBe(1);
-    expect(calls).toBe(2);
-  });
-
-  test('requests carry authentication, platform, JSON and expected revision', async () => {
-    let body: any;
-    const api = client((_path, init) => {
+  test('requests carry authentication, platform and JSON', async () => {
+    let body: any, seen = '';
+    const api = client((path, init) => {
       const headers = new Headers(init?.headers);
       expect(headers.get('Authorization')).toBe('Bearer sk-demo-token');
       expect(headers.get('X-Btd-Platform')).toBe('web');
       expect(headers.get('Content-Type')).toBe('application/json');
-      body = JSON.parse(String(init?.body));
-      return json({ protocol: 1, ok: false, conflict: { portableId: 'synthetic' } });
+      body = JSON.parse(String(init?.body)); seen = path;
+      return json({ error: 'This token lacks tasks:write' }, 403);
     });
-    await expect(api.deleteTask('synthetic', 7)).rejects.toBeInstanceOf(BtdConflictError);
-    expect(body.expectedRevision).toBe(7);
-    expect(body.operationId).toBeString();
+    await expect(api.updatePlaneItem('synthetic', { done: true })).rejects.toMatchObject({ status: 403, message: 'This token lacks tasks:write' });
+    expect(seen).toBe('/api/v1/plane/item/update');
+    expect(body).toEqual({ id: 'synthetic', done: true });
   });
 
-  test('uncertain capture retries use the same immutable operation, but successful new captures do not', async () => {
+  test('work items read and write through the real server routes', async () => {
     const db = new TaskDatabase();
     try {
-      const owner = await db.addAccount('synthetic-retry-owner', 'synthetic-password');
+      const owner = await db.addAccount('synthetic-owner', 'synthetic-password');
       db.mint(owner, 'sk-demo-token');
       const app = application(db);
-      const bodies: string[] = [];
-      let loseReply = true;
-      const api = new BtdClient('http://localhost:3000', 'sk-demo-token', (async (url, init) => {
-        bodies.push(String(init?.body));
-        const response = await app(new Request(url, init));
-        if (loseReply) { loseReply = false; throw new TypeError('Synthetic lost response after commit'); }
-        return response;
-      }) as typeof fetch);
-      const input = { title: 'Synthetic retry', tags: ['original'] };
-      await expect(api.createTask(input)).rejects.toThrow('lost response');
-      input.tags.push('edited');
-      await api.createTask({ tags: ['original'], title: input.title });
-      expect(bodies[0]).toBe(bodies[1]);
-      expect(db.tasks(owner)).toHaveLength(1);
-      await api.createTask({ title: input.title, tags: ['original'] });
-      expect(db.tasks(owner)).toHaveLength(2);
-      expect(bodies[2]).not.toBe(bodies[0]);
-      await api.createTask(input);
-      expect(db.tasks(owner)).toHaveLength(3);
+      const api = new BtdClient('http://localhost:3000', 'sk-demo-token', (async (url, init) => app(new Request(url, init))) as typeof fetch);
+      expect(await api.planeItems()).toMatchObject({ connected: true, projects: [], items: [] });
+      await api.projectsWrite('promote', { tag: 'SYN', name: 'Synthetic' });
+      const project = (await api.planeItems()).projects[0]!;
+      expect(project.states.map((s) => s.name)).toEqual(['Backlog', 'Todo', 'In Progress', 'Done', 'Cancelled']);
+      const created = await api.createPlaneItem({ projectId: project.id, title: 'Synthetic errand', due: '2026-11-11' });
+      expect(created).toMatchObject({ identifier: 'SYN-1', due: '2026-11-11', state: { name: 'Backlog' } });
+      expect((await api.planeItems()).items.map((i) => i.title)).toEqual(['Synthetic errand']);
+      expect((await api.planeRange('2026-11-10', '2026-11-12')).items).toHaveLength(1);
+      expect((await api.updatePlaneItem(created.id, { done: true })).state?.group).toBe('completed');
+      expect((await api.planeItems()).items).toEqual([]);
+      expect((await api.updatePlaneItem(created.id, { done: false })).state?.name).toBe('Backlog');
+      await expect(api.createPlaneItem({ projectId: crypto.randomUUID(), title: 'Synthetic refused' })).rejects.toBeInstanceOf(BtdApiError);
     } finally { db.close(); }
-  });
-
-  test('rejects incompatible task responses', async () => {
-    await expect(client(() => json({ protocol: 99, tasks: [] })).bootstrapTasks()).rejects.toThrow('protocol 99');
   });
 });

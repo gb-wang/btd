@@ -5,11 +5,26 @@
   "type": "module",
   "scripts": {
     "dev": "bun run dev.ts",
-    "mock": "bun run mock.ts",
     "build": "bun ../scripts/build-web.ts",
     "test": "bun test ./src"
   },
   "dependencies": {
-    "@btd/shared": "workspace:*"
+    "@btd/shared": "workspace:*",
+    "@makeplane/propel": "0.9.9",
+    "@ui-sdk/core": "^0.1.0-beta.1",
+    "@ui-sdk/react": "^0.1.0-beta.1",
+    "geist": "1.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.10",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "bun-plugin-tailwind": "0.1.2",
+    "tailwindcss": "4.3.5"
   }
 }

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One account's native timer controller. Pass TaskClient.accountDirectory, and replace this
+/// One account's native timer controller. Pass the account's cache directory, and replace this
 /// instance when accounts change. Transport and cache scope cannot change under in-flight work.
 /// Cached state is read-only offline; only an explicitly retried uncertain online request is retained.
 @Observable @MainActor public final class ProjectTimerModel {
@@ -198,25 +198,15 @@ import Observation
     }
     public func display(at date: Date? = nil) -> String { ProjectTimerSession.display(seconds: elapsed(at: date)) }
 
-    @discardableResult public func start(task: BtdTask, reopenDone: Bool = false) async -> Bool {
-        guard task.deletedAt == nil else { error = "This task is no longer available."; return false }
-        guard task.stage != .done || reopenDone else { error = "Reopen this Done task before starting its timer."; return false }
-        guard task.archivedAt == nil || (task.stage == .done && reopenDone) else {
-            error = "This task is no longer available."; return false
-        }
+    /// Starts a timer on a project, optionally for one Plane work item or with a note.
+    /// The same project and item on the same local day continues that day's session.
+    @discardableResult public func start(project: String, item: PlaneItem? = nil, note: String? = nil) async -> Bool {
         guard active == nil else { error = "Stop the current timer before starting another project."; return false }
-        return await performAndNotify(.init(action: .start, deviceId: deviceId, taskId: task.id, reopenDone: reopenDone,
-                                            timeZone: TimeZone.current.identifier))
-    }
-
-    @discardableResult public func start(text: String) async -> Bool {
-        guard active == nil else { error = "Stop the current timer before starting another project."; return false }
-        do {
-            // There is no native relation resolver in this controller. Never silently drop an arrow.
-            let capture = try TaskGrammar.capture(text, at: now())
-            guard capture.arrow == nil else { error = "Choose the related task before starting a timer with a relation."; return false }
-            return await performAndNotify(.init(action: .start, deviceId: deviceId, createTask: .init(task: capture.task)))
-        } catch { self.error = error.localizedDescription; return false }
+        let tag = project.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (item?.title ?? note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, text.count <= 255, !text.contains(where: \.isNewline) else { error = "Choose a project; a note is one line."; return false }
+        return await performAndNotify(.init(action: .start, deviceId: deviceId, project: tag, itemId: item?.id,
+                                            title: text.isEmpty ? nil : text, timeZone: TimeZone.current.identifier))
     }
 
     @discardableResult public func pause() async -> Bool {
@@ -271,14 +261,15 @@ import Observation
         return await perform(.init(action: .stop, deviceId: deviceId, sessionId: active.id))
     }
 
-    @discardableResult public func edit(session: ProjectTimerSession, taskId: String? = nil,
+    /// Changes a stopped session's times, and optionally moves it to another project.
+    @discardableResult public func edit(session: ProjectTimerSession, project: String? = nil,
                                        segments: [ProjectTimerSegment]) async -> Bool {
         guard session.status == .stopped else { error = "Only stopped sessions can be edited."; return false }
-        guard taskId == nil || UUID(uuidString: taskId!) != nil, valid(segments: segments) else {
+        guard project.map({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? true, valid(segments: segments) else {
             error = "Check the session's project and start/end times."; return false
         }
         return await perform(.init(action: .edit, sessionId: session.id, expectedRevision: session.revision,
-                                   taskId: taskId, segments: segments))
+                                   project: project, segments: segments))
     }
     @discardableResult public func split(session: ProjectTimerSession, at: Date) async -> Bool {
         guard session.status == .stopped, at > session.startedAt, let end = session.endedAt, at < end else {
@@ -286,11 +277,11 @@ import Observation
         }
         return await perform(.init(action: .split, sessionId: session.id, expectedRevision: session.revision, at: at))
     }
-    /// Records finished work on a task, for example a period assigned to it from screen time.
+    /// Records finished work on a project, for example a period assigned to it from screen time.
     /// The server refuses any overlap with another session.
-    @discardableResult public func log(taskId: String, segments: [ProjectTimerSegment]) async -> Bool {
-        guard UUID(uuidString: taskId) != nil, valid(segments: segments) else { error = "Check the task and times to record."; return false }
-        return await perform(.init(action: .log, deviceId: deviceId, taskId: taskId, segments: segments))
+    @discardableResult public func log(project: String, item: PlaneItem? = nil, segments: [ProjectTimerSegment]) async -> Bool {
+        guard !project.trimmingCharacters(in: .whitespaces).isEmpty, valid(segments: segments) else { error = "Check the project and times to record."; return false }
+        return await perform(.init(action: .log, deviceId: deviceId, project: project, itemId: item?.id, title: item?.title, segments: segments))
     }
     @discardableResult public func delete(session: ProjectTimerSession) async -> Bool {
         guard session.status == .stopped else { error = "Only stopped sessions can be deleted."; return false }

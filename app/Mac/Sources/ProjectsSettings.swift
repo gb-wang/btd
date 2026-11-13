@@ -1,11 +1,10 @@
 import SwiftUI
 import BtdKit
 
-/// Settings › Screen time: projects (promoted tags) and the rules that send
+/// Settings › Screen time: projects (one for each Plane project, and any added here) and the rules that send
 /// screen time to them. Changes go to the server; offline, this is view only.
 struct ProjectsSettings: View {
     @Bindable var projects: ProjectsModel
-    let tags: [String]
     @State private var newTag = ""
     @State private var editing: RuleDraft?
     @State private var demoting: String?
@@ -28,7 +27,7 @@ struct ProjectsSettings: View {
         .sheet(item: $editing) { draft in RuleEditor(projects: projects, draft: draft) }
         .confirmationDialog("Make #\(demoting ?? "") a plain tag?", isPresented: Binding(get: { demoting != nil }, set: { if !$0 { demoting = nil } }), titleVisibility: .visible) {
             Button("Make plain tag", role: .destructive) { if let tag = demoting { Task { await projects.demote(tag) } } }
-        } message: { Text("Its rules are deleted. The tag stays on its tasks, and time assigned by hand to it stops counting.") }
+        } message: { Text("Its rules are deleted, and time assigned by hand to it stops counting. A project that stands for a Plane project comes back at the next refresh.") }
     }
 
     // MARK: projects
@@ -39,7 +38,7 @@ struct ProjectsSettings: View {
         }) {
             VStack(spacing: 0) {
                 if projects.state.projects.isEmpty {
-                    GlassNote("A project is a tag that collects time. Promote one of your tags below; tasks with that tag and matching screen time then count toward it.")
+                    GlassNote("A project collects time: its timer sessions, matching screen time and time you assign by hand. Each Plane project switched on gets one; add others below.")
                         .padding(16)
                 }
                 ForEach(projects.state.projects, id: \.tag) { project in
@@ -47,12 +46,7 @@ struct ProjectsSettings: View {
                     GlassHairline()
                 }
                 HStack(spacing: 8) {
-                    let candidates = tags.filter { projects.project($0) == nil }
-                    Menu("Promote a tag") {
-                        ForEach(candidates, id: \.self) { tag in Button("#" + tag) { Task { await projects.promote(tag) } } }
-                        if candidates.isEmpty { Text("Every tag is already a project") }
-                    }.fixedSize().disabled(!projects.canEdit)
-                    TextField("or a new tag", text: $newTag).textFieldStyle(.roundedBorder).frame(width: 160)
+                    TextField("A new project's tag, one word", text: $newTag).textFieldStyle(.roundedBorder).frame(width: 220)
                         .onSubmit(promoteNew)
                     Button("Add", action: promoteNew).disabled(!projects.canEdit || newTag.trimmingCharacters(in: .whitespaces).isEmpty)
                     Spacer()
@@ -125,7 +119,7 @@ struct ProjectsSettings: View {
                     if !rules.isEmpty {
                         HStack(spacing: 6) {
                             ProjectSwatch(color: Color(projectHex: project.color))
-                            Text("#" + project.tag).font(Typo.sn(12, .semibold))
+                            Text(project.title).font(Typo.sn(12, .semibold))
                             Spacer()
                         }.padding(.horizontal, 16).padding(.top, 10)
                         ForEach(rules) { rule in ruleRow(rule) }

@@ -10,6 +10,7 @@
 import { serve } from 'bun';
 import { watch } from 'node:fs';
 import { join } from 'node:path';
+import tailwind from 'bun-plugin-tailwind';
 
 const root = import.meta.dir;
 const port = Number(process.env.PORT ?? 5173);
@@ -23,6 +24,8 @@ async function build(): Promise<Built> {
   const result = await Bun.build({
     entrypoints: [join(root, 'index.html')],
     target: 'browser',
+    plugins: [tailwind],
+    define: { 'process.env.NODE_ENV': JSON.stringify('development') },
     minify: false,
     sourcemap: 'inline',
   });
@@ -56,6 +59,9 @@ const server = serve({
       return fetch(new Request(forwarded, { headers, redirect: 'manual' }));
     }
 
+    // The manifest and icons are served as they are; the service worker only runs in builds.
+    const asset = Bun.file(join(root, 'public', path.slice(1)));
+    if (!path.includes('..') && path !== '/sw.js' && await asset.exists()) return new Response(asset);
     const file = built.files.get(path.slice(1)) ?? built.files.get(built.entry);
     if (!file) return new Response('Not found', { status: 404 });
     return new Response(file);
@@ -63,7 +69,7 @@ const server = serve({
 });
 
 watch(join(root, 'src'), { recursive: true }, async (_event, filename) => {
-  if (!filename || !/\.(ts|css)$/.test(filename)) return;
+  if (!filename || !/\.(tsx?|css)$/.test(filename)) return;
   try {
     built = await build();
     console.log(`Rebuilt after ${filename}`);

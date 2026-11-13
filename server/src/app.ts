@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { join, resolve } from 'node:path';
 import { HttpError } from './contract';
-import { Words } from './terms';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports, type ReportWriter } from './screenReport';
 import { ProjectsDatabase } from './projects';
 import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
+
+/**
+ * Everything the Mac recorder calls. The recorder ships rarely (docs/adr/0004), so this
+ * list is its contract: keep these routes and their shapes stable.
+ */
+export const RECORDER_ROUTES = new Set(['POST /api/v1/screen-time/days', 'POST /api/v1/screen-time/icons',
+  'GET /api/v1/screen-time/icons/known', 'GET /api/v1/screen-time/settings']);
 import { AiKeys } from './aiKey';
 import { openApiDocument } from './openapi';
 import { Briefs } from './brief/brief';
@@ -21,17 +27,18 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
+  const work = store.workItems;
   const build = options.build ?? DEVELOPMENT_BUILD;
   const aiKeys = options.aiKeys ?? new AiKeys(store, null);
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer !== undefined ? options.writer : (account) => aiKeys.writer(account));
   const screen = reports.screen;
-  const words = new Words(store);
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
+  reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
     const path = new URL(request.url).pathname;
-    const maximum = path === '/api/v1/btd/history' || path === '/api/v1/screen-time/days' ? 26 * 1024 * 1024 : 2_000_000;
+    const maximum = path === '/api/v1/screen-time/days' ? 26 * 1024 * 1024 : 2_000_000;
     if (Number(request.headers.get('content-length') ?? 0) > maximum) throw new HttpError(413, 'Request too large');
     const reader = request.body?.getReader();
     if (!reader) throw new HttpError(400, 'Expected JSON');
@@ -100,15 +107,15 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       let scope: string | null = null;
       if (path === '/api/v1/btd/tokens/scopes') scope = null;
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
-      else if (path.startsWith('/api/v1/btd/files')) scope = request.method === 'GET' ? 'files:read' : 'files:write';
-      else if (path.startsWith('/api/v1/btd/') || path === '/api/v1/note/events') scope = request.method === 'GET' || path.endsWith('/changes') ? 'tasks:read' : 'tasks:write';
-      else if (path.startsWith('/api/v1/analytics/')) scope = request.method === 'GET' ? 'analytics:read' : 'settings:write';
+      else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
+      else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
       else if (path.startsWith('/api/v1/calendar/')) scope = 'calendar:read';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
-      if (scope && !account.scopes.includes(scope)) throw new HttpError(403,'This token lacks ' + scope);
+      const recorderRoute = RECORDER_ROUTES.has(request.method + ' ' + path) && account.scopes.includes('recorder');
+      if (scope && !account.scopes.includes(scope) && !recorderRoute) throw new HttpError(403,'This token lacks ' + scope);
       // Every timer POST (including heartbeat) returns account state, not just a write acknowledgement.
       if (path.startsWith('/api/v1/btd/timer/') && request.method === 'POST' && !account.scopes.includes('tasks:read')) {
         throw new HttpError(403, 'This token lacks tasks:read');
@@ -138,9 +145,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
       }
-      if (path === '/api/v1/analytics/terms' && request.method === 'GET') return json(words.get(owner,url.searchParams));
-      if (path === '/api/v1/analytics/term-settings' && request.method === 'POST') return json(words.update(owner,await body(request)));
-      if (path === '/api/v1/note/events' && request.method === 'GET') {
+      // Any valid token may listen: the signal says only that something changed.
+      if (path === '/api/v1/events' && request.method === 'GET') {
         let unsubscribe = () => {}, timer: ReturnType<typeof setInterval>;
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -149,7 +155,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
             const cleanup = () => { unsubscribe(); clearInterval(timer); };
             send('event: ready\ndata: {}\n\n');
             unsubscribe = store.subscribe(owner, () => {
-              try { store.authenticate(token); send('event: dirty\ndata: {"kind":"note"}\n\n'); }
+              try { store.authenticate(token); send('event: dirty\ndata: {}\n\n'); }
               catch { cleanup(); try { controller.close(); } catch {} }
             });
             timer = setInterval(() => {
@@ -162,12 +168,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         });
         return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' } });
       }
-      if (path === '/api/v1/btd/tasks' && request.method === 'GET') return json(store.bootstrap(owner, page.parse(url.searchParams.get('afterId') ?? undefined), limitOf.parse(url.searchParams.get('limit') ?? undefined)));
-      if (path === '/api/v1/btd/changes' && request.method === 'POST') {
-        const input = z.object({ cursor: page, limit: limitOf }).parse(await body(request));
-        return json(store.changes(owner, input.cursor, input.limit));
-      }
-      if (path === '/api/v1/btd/task' && request.method === 'GET') return json({ protocol: 1, task: store.task(owner, z.string().uuid().parse(url.searchParams.get('portableId'))) });
       if (path === '/api/v1/btd/timer/state' && request.method === 'GET') return json(store.timer.state(owner));
       if (path === '/api/v1/btd/timer/history' && request.method === 'GET') return json(store.timer.history(owner, url.searchParams.get('cursor') ?? undefined));
       if (path === '/api/v1/btd/timer/session' && request.method === 'GET') return json({ session: store.timer.session(owner, url.searchParams.get('id')) });
@@ -182,7 +182,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         if (path === '/api/v1/btd/projects/demote') return json(projects.demote(owner, await body(request)));
         if (path === '/api/v1/btd/projects/rename') return json(projects.rename(owner, await body(request)));
         if (path === '/api/v1/btd/projects/suggestions/dismiss') return json(projects.dismissSuggestion(owner, await body(request)));
-        if (path === '/api/v1/btd/projects/task') return json(projects.chooseTaskProject(owner, await body(request)));
         if (path === '/api/v1/btd/projects/rules/create') return json(projects.createRule(owner, await body(request)));
         if (path === '/api/v1/btd/projects/rules/update') return json(projects.updateRule(owner, await body(request)));
         if (path === '/api/v1/btd/projects/rules/delete') return json(projects.deleteRule(owner, await body(request)));
@@ -198,23 +197,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         if (path === '/api/v1/btd/timer/edit') return json(store.timer.edit(owner, await body(request)));
         if (path === '/api/v1/btd/timer/split') return json(store.timer.split(owner, await body(request)));
         if (path === '/api/v1/btd/timer/delete') return json(store.timer.delete(owner, await body(request)));
-        if (path === '/api/v1/btd/task/create') return json(store.create(owner, await body(request)));
-        if (path === '/api/v1/btd/task/update') return json(store.update(owner, await body(request)));
-        if (path === '/api/v1/btd/task/delete') return json(store.remove(owner, await body(request)));
-        if (path === '/api/v1/btd/task/restore') return json(store.remove(owner, await body(request), true));
-        if (path === '/api/v1/btd/task/link') return json(store.link(owner, await body(request)));
-        if (path === '/api/v1/btd/task/unlink') return json(store.link(owner, await body(request), true));
-        if (path === '/api/v1/btd/history') return json(store.pushAudit(owner, await body(request)));
-        if (path === '/api/v1/btd/files') {
-          const name = z.string().min(1).max(500).parse(url.searchParams.get('name'));
-          const bytes = new Uint8Array(await request.arrayBuffer());
-          return json(store.upload(owner, name, request.headers.get('Content-Type') ?? 'application/octet-stream', bytes, url.searchParams.get('operationId') ?? undefined));
-        }
-      }
-      if (path === '/api/v1/btd/history' && request.method === 'GET') return json(store.audit(owner, page.parse(url.searchParams.get('cursor') ?? undefined)));
-      if (/^\/api\/v1\/btd\/files\/\d+$/.test(path) && request.method === 'GET') {
-        const file = store.file(owner, Number(path.split('/').at(-1)));
-        return new Response(new Uint8Array(file.bytes).buffer, { headers: { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}` } });
       }
       if (path === '/api/v1/screen-time/devices' && request.method === 'GET') return json(screen.devices(owner));
       if (path === '/api/v1/screen-time/day' && request.method === 'GET') return json(screen.day(owner, url.searchParams.get('date') ?? ''));
@@ -257,7 +239,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         void briefs.build();
         return json(briefs.status());
       }
-      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, briefs, screen }, owner, account.scopes, url.searchParams));
+      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
       if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
@@ -267,6 +249,25 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json(google.status(owner));
       }
       if (path === '/api/v1/google/disconnect' && request.method === 'POST') return json(await google.disconnect(owner));
+      if (path === '/api/v1/work-items' && request.method === 'GET') return json(work.feed(owner, url.searchParams));
+      if (path === '/api/v1/work-items/item' && request.method === 'GET') return json(work.detail(owner, url.searchParams.get('id')));
+      if (request.method === 'POST') {
+        if (path === '/api/v1/work-items/create') return json(work.create(owner, await body(request)));
+        if (path === '/api/v1/work-items/update') return json(work.update(owner, await body(request)));
+        if (path === '/api/v1/work-items/archive') return json(work.archive(owner, await body(request)));
+        if (path === '/api/v1/work-items/restore') return json(work.restore(owner, await body(request)));
+        if (path === '/api/v1/work-items/delete') return json(work.delete(owner, await body(request)));
+        if (path === '/api/v1/work-items/states/create') return json(work.createState(owner, await body(request)));
+        if (path === '/api/v1/work-items/states/update') return json(work.updateState(owner, await body(request)));
+        if (path === '/api/v1/work-items/states/delete') return json(work.deleteState(owner, await body(request)));
+        if (path === '/api/v1/work-items/labels/create') return json(work.createLabel(owner, await body(request)));
+        if (path === '/api/v1/work-items/labels/update') return json(work.updateLabel(owner, await body(request)));
+        if (path === '/api/v1/work-items/labels/delete') return json(work.deleteLabel(owner, await body(request)));
+      }
+      // The Plane-mirror routes the SwiftUI apps and the old web client still call, now served from work items.
+      if (path === '/api/v1/plane/items' && request.method === 'GET') return json(work.legacyFeed(owner, url.searchParams));
+      if (path === '/api/v1/plane/item/create' && request.method === 'POST') return json(work.legacyCreate(owner, await body(request)));
+      if (path === '/api/v1/plane/item/update' && request.method === 'POST') return json(work.legacyUpdate(owner, await body(request)));
       throw new HttpError(404, 'Route not found');
     } catch (error) {
       if (error instanceof z.ZodError) return json({ error: 'Invalid request', issues: error.issues.map((i) => ({ path: i.path, message: i.message })) }, 400);

@@ -72,43 +72,44 @@ public struct TaskImportanceBars: View {
     }
 }
 
-/// Platform-neutral row layout. Hosts provide actions and their native trailing menu.
-public struct NativeTaskRow<Trailing: View>: View {
-    public let task: BtdTask
+/// A Plane work item on any platform: the ring marks it done, the title opens it,
+/// and hosts add their own trailing menu.
+public struct WorkItemRow<Trailing: View>: View {
+    public let item: PlaneItem
+    let project: String?
     let compact: Bool
-    let progress: String?
     let onOpen: () -> Void
-    let onAdvance: () -> Void
+    let onToggle: () -> Void
     let trailing: Trailing
-    public init(task: BtdTask, compact: Bool = false, progress: String? = nil,
-                onOpen: @escaping () -> Void, onAdvance: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
-        self.task = task; self.compact = compact; self.progress = progress
-        self.onOpen = onOpen; self.onAdvance = onAdvance; self.trailing = trailing()
+    public init(item: PlaneItem, project: String? = nil, compact: Bool = false,
+                onOpen: @escaping () -> Void, onToggle: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
+        self.item = item; self.project = project; self.compact = compact
+        self.onOpen = onOpen; self.onToggle = onToggle; self.trailing = trailing()
     }
     public var body: some View {
         HStack(spacing: 10) {
-            Button(action: onAdvance) { TaskStageRing(stage: task.stage, urgency: task.urgency(), size: compact ? 18 : 14).padding(compact ? 10 : 5) }
+            Button(action: onToggle) { TaskStageRing(stage: item.stage, urgency: item.urgency(), size: compact ? 18 : 14).padding(compact ? 10 : 5) }
                 .buttonStyle(.plain).frame(minWidth: compact ? 44 : 0, minHeight: compact ? 44 : 0)
-                .accessibilityLabel("\(task.stage.title): \(task.title)").accessibilityHint("Move to \(task.stage.next.title)")
+                .accessibilityLabel("\(item.state?.name ?? "Open"): \(item.title)").accessibilityHint(item.isOpen ? "Mark done in Plane" : "Reopen in Plane")
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(task.title).strikethrough(task.stage == .done).foregroundStyle(task.stage == .done ? .secondary : .primary)
+                    Text("\(Text(item.identifier).foregroundStyle(.secondary).font(.caption.monospacedDigit()))  \(item.title)")
+                        .strikethrough(!item.isOpen).foregroundStyle(item.isOpen ? .primary : .secondary)
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                     if compact { metadata }
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(task.title)
-                .accessibilityValue([task.due.map { LineTasks.dueLabel($0) }, task.tags.first.map { "#" + $0 }].compactMap { $0 }.joined(separator: ", "))
-            if let progress { Text(progress).foregroundStyle(.secondary).font(.caption) }
-            TaskImportanceBars(level: task.importance)
+            }.buttonStyle(.plain).accessibilityLabel(item.title)
+                .accessibilityValue([item.due.map { DayKey.label($0) }, project, item.state?.name].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityHint("Opens in Plane")
+            TaskImportanceBars(level: item.priority.bars)
             if !compact { metadata }
             trailing
         }.frame(minHeight: compact ? 52 : 40).contentShape(Rectangle())
     }
     private var metadata: some View {
         HStack(spacing: 8) {
-            if let due = task.due { Text(LineTasks.dueLabel(due)).foregroundStyle(TaskColors.urgency(task.urgency()) ?? .secondary).lineLimit(1) }
-            if task.repeat != nil { Image(systemName: "repeat").foregroundStyle(.secondary).accessibilityLabel("Repeating task") }
-            if let tag = task.tags.first { Text("#\(tag)").foregroundStyle(.secondary).lineLimit(1) }
+            if let due = item.due { Text(DayKey.label(due)).foregroundStyle(TaskColors.urgency(item.urgency()) ?? .secondary).lineLimit(1) }
+            if let project { Text(project).foregroundStyle(.secondary).lineLimit(1) }
         }.font(.caption)
     }
 }

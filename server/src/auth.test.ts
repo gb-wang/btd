@@ -62,8 +62,8 @@ describe('access tokens', () => {
     const created = await (await call('/api/v1/btd/tokens/create', { token: web, body: { name: 'Synthetic MacBook', scopes: ['tasks:read', 'screentime:write'], expiresInDays: 30 } })).json();
     expect(created).toMatchObject({ name: 'Synthetic MacBook', scopes: ['tasks:read', 'screentime:write'], expiresAt: '2026-12-02T12:00:00.000Z' });
     expect(created.token).toMatch(/^btd_[0-9a-f]{64}$/);
-    for (const platform of ['macos', 'ios', null]) expect((await call('/api/v1/btd/tasks', { token: created.token, platform })).status).toBe(200);
-    expect((await call('/api/v1/btd/task/create', { token: created.token, body: { operationId: crypto.randomUUID(), title: 'Synthetic' } })).status).toBe(403);
+    for (const platform of ['macos', 'ios', null]) expect((await call('/api/v1/plane/items', { token: created.token, platform })).status).toBe(200);
+    expect((await call('/api/v1/plane/item/create', { token: created.token, body: { projectId: crypto.randomUUID(), title: 'Synthetic' } })).status).toBe(403);
     const list = await (await call('/api/v1/btd/tokens', { token: web })).json();
     expect(list.map((t: { name: string; kind: string }) => [t.name, t.kind])).toEqual([['Web browser', 'session'], ['Synthetic MacBook', 'token']]);
     expect(list.find((t: { current: boolean }) => t.current).kind).toBe('session');
@@ -71,7 +71,7 @@ describe('access tokens', () => {
     expect(mac.lastUsedAt).toBe('2026-11-02T12:00:00.000Z');
     expect(JSON.stringify(list)).not.toContain(created.token);
     await call('/api/v1/btd/tokens/revoke', { token: web, body: { id: mac.id } });
-    expect((await call('/api/v1/btd/tasks', { token: created.token })).status).toBe(401);
+    expect((await call('/api/v1/plane/items', { token: created.token })).status).toBe(401);
   });
 
   test('tokens never widen their own scopes, and never-expiring tokens stay valid', async () => {
@@ -121,14 +121,13 @@ describe('OpenAPI', () => {
     const source = readFileSync(resolve(import.meta.dir, 'app.ts'), 'utf8');
     const served = new Set([...source.matchAll(/path === '(\/[^']+)'/g)].map((m) => m[1]).filter((p) => !p.endsWith('/')));
     for (const action of ['pause', 'resume', 'stop']) served.add('/api/v1/btd/timer/' + action);
-    served.add('/api/v1/btd/files/{id}');
     const documented = new Set(ROUTES.map((r) => r.path));
     expect([...served].filter((p) => !documented.has(p))).toEqual([]);
     expect([...documented].filter((p) => !served.has(p))).toEqual([]);
     const spec = await (await call('/api/openapi.json')).json();
     expect(spec.openapi).toBe('3.1.0');
-    expect(spec.paths['/api/v1/btd/task/create'].post['x-btd-scope']).toBe('tasks:write');
-    expect(spec.paths['/api/v1/btd/task/create'].post.requestBody.content['application/json'].schema.properties.title).toBeTruthy();
+    expect(spec.paths['/api/v1/work-items/create'].post['x-btd-scope']).toBe('tasks:write');
+    expect(spec.paths['/api/v1/work-items/create'].post.requestBody.content['application/json'].schema.properties.name).toBeTruthy();
     expect(spec.paths['/api/auth/status'].get.security).toEqual([]);
   });
 });

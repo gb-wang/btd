@@ -1,24 +1,18 @@
 /**
  * The btd server client.
  *
- * The web client is thin: it holds no store of its own, it asks the server
- * for tasks and writes them back. The wire shape is the shared contract in
- * `shared/lib/btdTask.ts`; the routes are the ones the server plan fixes
- * (`/v1/btd/*`, plus the auth and screen-time routes beside them).
- *
- * Task responses carry `protocol` and are checked before being accepted.
- * This is response validation, not a preflight guarantee about server writes.
+ * The web client is thin: it holds no store of its own. Tasks are work items,
+ * read here through the server's older `/v1/plane/*` routes until the React UI
+ * replaces this client; projects, the timer and screen time sit beside them.
  */
 import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/shared/projects';
-import { BTD_PROTOCOL_VERSION } from '@btd/shared/protocol';
-import type { BtdTask } from '@btd/shared/types';
+import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/shared/plane';
+import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 import type { ScreenDayReport } from '@btd/shared/screen-report';
 
 export const BTD_PLATFORM = 'web';
 
-export type BtdConflict = { ok: false; conflict: BtdTask };
-export type BtdWrite = { ok: true; task: BtdTask; replayed: boolean; successor?: BtdTask };
-export type BtdWriteResult = BtdWrite | BtdConflict;
+export type PlaneItemPatch = Partial<{ title: string; due: string | null; start: string | null; priority: PlanePriority; stateId: string; done: boolean }>;
 
 export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'failed' | 'capped' | 'pending' | 'off'; error: string | null };
 
@@ -42,6 +36,15 @@ export type OpenApiOperation = { tags: string[]; summary: string; description: s
 export type OpenApiDocument = { info: { title: string; version: string; description: string }; servers: { url: string }[]
   paths: Record<string, Record<string, OpenApiOperation>>; components: { 'x-btd-scopes': { name: string; description: string }[] } };
 
+/** A project timer session as the server keeps it (server/src/timer.ts). */
+export type TimerSession = {
+  id: string; project: string | null; itemId: string | null; title: string; deviceId: string;
+  startedAt: string; endedAt: string | null; status: 'running' | 'paused' | 'stopped';
+  lastHeartbeatAt: string; stopReason: null | 'manual' | 'disconnected' | 'taskChanged'; pauseReason?: null | 'manual' | 'away';
+  segments: { start: string; end: string | null }[]; revision: number;
+};
+export type TimerState = { serverNow: string; heartbeatSeconds: number; leaseSeconds: number; active: TimerSession | null; sessions: TimerSession[] };
+
 export class BtdApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -50,13 +53,6 @@ export class BtdApiError extends Error {
 }
 
 /** A write the server refused because the task moved on (D11). */
-export class BtdConflictError extends Error {
-  constructor(readonly current: BtdTask) {
-    super('This task changed on another device.');
-    this.name = 'BtdConflictError';
-  }
-}
-
 export type Session = {
   token: string;
   /** The account's display name, when the server told us. */
@@ -83,11 +79,10 @@ export type HealthReport = {
   checkedAt: string;
 };
 
-export type ProjectsState = { projects: Project[]; rules: ProjectRule[]; taskProjects: { taskId: string; project: string }[] };
+export type ProjectsState = { projects: Project[]; rules: ProjectRule[] };
 export type ProjectRangeTotals = Omit<DayAttribution, 'pieces'> & { from: string; to: string; days: (Omit<DayAttribution, 'pieces'> & { date: string })[] };
 
 export class BtdClient {
-  private captures = new Map<string, { body: string; inFlight?: Promise<BtdWriteResult> }>();
   constructor(readonly baseUrl: string, private token: string | null = null, private transport: typeof fetch = fetch) {}
 
   get hasToken(): boolean {
@@ -95,7 +90,6 @@ export class BtdClient {
   }
 
   setToken(token: string | null): void {
-    if (token !== this.token) this.captures.clear();
     this.token = token;
   }
 
@@ -209,126 +203,73 @@ export class BtdClient {
     this.setToken(null);
   }
 
-  // ── Tasks ──────────────────────────────────────────────────────────────
+  // ── Work items ─────────────────────────────────────────────────────────
 
-  /** Every task of the account, page by page, and the change cursor to start from. */
-  async bootstrapTasks(): Promise<{ tasks: BtdTask[]; cursor: number | null }> {
-    const tasks: BtdTask[] = [];
-    let afterId: number | undefined;
-    let cursor: number | null = null;
+  /** Work items with the projects, states and labels to draw them. */
+  workItems(query: Record<string, string> = {}): Promise<WorkItemFeed> { return this.request('/api/v1/work-items', { query }); }
+  workItem(id: string): Promise<{ item: WorkItem; sub_items: WorkItem[]; activity: WorkItemActivity[] }> { return this.request('/api/v1/work-items/item', { query: { id } }); }
+  /** create, update, archive, restore or delete. */
+  workItemWrite(action: 'create' | 'update' | 'archive' | 'restore', body: unknown): Promise<{ item: WorkItem }> { return this.post(`/api/v1/work-items/${action}`, body); }
+  deleteWorkItem(id: string): Promise<{ ok: true }> { return this.post('/api/v1/work-items/delete', { id }); }
+  stateWrite(action: 'create' | 'update', body: unknown): Promise<{ state: State }> { return this.post(`/api/v1/work-items/states/${action}`, body); }
+  labelWrite(action: 'create' | 'update', body: unknown): Promise<{ label: Label }> { return this.post(`/api/v1/work-items/labels/${action}`, body); }
+
+  /**
+   * Calls `onDirty` each time the server says something changed, until `signal` aborts.
+   * Resolves when the stream ends; the caller reconnects. Read with fetch so the bearer
+   * token travels in a header, which EventSource cannot do.
+   */
+  async listen(onDirty: () => void, signal: AbortSignal): Promise<void> {
+    const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM, Accept: 'text/event-stream' });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    const response = await this.transport(new URL(this.url('/api/v1/events')), { headers, signal });
+    if (!response.ok || !response.body) throw new BtdApiError(response.status, 'The change stream is not available');
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
     for (;;) {
-      const page = await this.request<{
-        protocol: number;
-        cursor: number | null;
-        tasks: BtdTask[];
-        nextAfterId: number;
-        hasMore: boolean;
-      }>('/api/v1/btd/tasks', { query: afterId === undefined ? {} : { afterId: String(afterId) } });
-      this.assertProtocol(page.protocol);
-      if (cursor === null) cursor = page.cursor;
-      tasks.push(...page.tasks);
-      if (!page.hasMore) break;
-      if (!Number.isInteger(page.nextAfterId) || page.nextAfterId <= (afterId ?? 0)) {
-        throw new BtdApiError(502, 'The task page did not advance.');
-      }
-      afterId = page.nextAfterId;
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) if (line.startsWith('event:') && line.slice(6).trim() === 'dirty') onDirty();
     }
-    return { tasks, cursor };
   }
 
-  /** The tasks that changed after a cursor. */
-  async taskChanges(cursor: number): Promise<{ cursor: number; tasks: BtdTask[]; removedIds: number[]; hasMore: boolean }> {
-    const page = await this.post<{ protocol: number; cursor: number; tasks: BtdTask[]; removedIds: number[]; hasMore: boolean }>(
-      '/api/v1/btd/changes',
-      { cursor },
-    );
-    this.assertProtocol(page.protocol);
-    return page;
+  /** Events, weather, screen time and score for each local day in a range (at most 62 days). */
+  calendarDays(from: string, to: string, timeZone: string): Promise<{ days: import('./ui/calendar/model').CalendarDay[] }> {
+    return this.request('/api/v1/calendar/days', { query: { from, to, timeZone } });
   }
 
-  async createTask(input: {
-    title: string;
-    notes?: string;
-    stage?: BtdTask['stage'];
-    importance?: BtdTask['importance'];
-    due?: string | null;
-    repeat?: string | null;
-    tags?: string[];
-    portableId?: string;
-    parentIds?: string[];
-    childIds?: string[];
-  }): Promise<BtdWriteResult> {
-    const key = JSON.stringify(Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))));
-    let attempt = this.captures.get(key);
-    if (!attempt) {
-      attempt = { body: JSON.stringify({ operationId: crypto.randomUUID(), ...JSON.parse(key) }) };
-      this.captures.set(key, attempt);
-    }
-    if (attempt.inFlight) return attempt.inFlight;
-    const capture = attempt;
-    capture.inFlight = (async () => {
-      try {
-        const result = await this.request<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/create', { method: 'POST', body: capture.body });
-        const accepted = this.unwrap(result);
-        if (this.captures.get(key) === capture) this.captures.delete(key);
-        return accepted;
-      } catch (error) {
-        // Transport errors and 5xx replies leave the outcome uncertain.
-        if (error instanceof BtdApiError && error.status < 500 && error.status !== 408 && this.captures.get(key) === capture) this.captures.delete(key);
-        throw error;
-      } finally { capture.inFlight = undefined; }
-    })();
-    return capture.inFlight;
-  }
+  // ── Project timer ──────────────────────────────────────────────────────
 
-  async updateTask(portableId: string, expectedRevision: number, patch: Partial<{
-    title: string;
-    notes: string;
-    stage: BtdTask['stage'];
-    importance: BtdTask['importance'];
-    due: string | null;
-    repeat: string | null;
-  }>): Promise<BtdWriteResult> {
-    const result = await this.post<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/update', {
-      operationId: crypto.randomUUID(),
-      portableId,
-      expectedRevision,
-      patch,
-    });
-    return this.unwrap(result);
+  timerState(): Promise<TimerState> { return this.request('/api/v1/btd/timer/state'); }
+  /** Starts on a project, optionally a work item or a note; the same project and item today continues today's session. */
+  timerStart(input: { deviceId: string; project: string; itemId?: string | null; title?: string; timeZone: string }): Promise<TimerState> {
+    return this.post('/api/v1/btd/timer/start', { operationId: crypto.randomUUID(), ...input });
   }
-
-  async deleteTask(portableId: string, expectedRevision: number): Promise<BtdWriteResult> {
-    const result = await this.post<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/delete', {
-      operationId: crypto.randomUUID(),
-      portableId,
-      expectedRevision,
-    });
-    return this.unwrap(result);
+  timerAction(action: 'pause' | 'resume' | 'stop', sessionId: string, deviceId: string, reason?: 'away'): Promise<TimerState> {
+    return this.post(`/api/v1/btd/timer/${action}`, { operationId: crypto.randomUUID(), sessionId, deviceId, ...(reason ? { reason } : {}) });
   }
+  /** Keeps a running session leased to this device; the server pauses it as away 35 seconds after the last one. */
+  timerHeartbeat(sessionId: string, deviceId: string): Promise<TimerState> { return this.post('/api/v1/btd/timer/heartbeat', { sessionId, deviceId }); }
 
-  async restoreTask(portableId: string, expectedRevision: number): Promise<BtdWriteResult> {
-    const result = await this.post<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/restore', {
-      operationId: crypto.randomUUID(),
-      portableId,
-      expectedRevision,
-    });
-    return this.unwrap(result);
+  // ── Work items (older shape) ───────────────────────────────────────────────────
+
+  /** Every open work item, with the projects switched on and the state of the mirror. */
+  planeItems(): Promise<PlaneFeed> { return this.request('/api/v1/plane/items'); }
+  /** Items due, starting or finished in a range of local days. */
+  planeRange(from: string, to: string): Promise<PlaneFeed> { return this.request('/api/v1/plane/items', { query: { from, to } }); }
+  async createPlaneItem(input: { projectId: string; title: string; due?: string | null; start?: string | null; priority?: PlanePriority }): Promise<PlaneItem> {
+    return (await this.post<{ item: PlaneItem }>('/api/v1/plane/item/create', input)).item;
   }
-
-  /** Makes `childId` a subtask of `parentId`. */
-  async linkTask(childId: string, parentId: string): Promise<BtdWriteResult> {
-    const result = await this.post<BtdWriteResult & { protocol: number }>('/api/v1/btd/task/link', {
-      operationId: crypto.randomUUID(),
-      childId,
-      parentId,
-    });
-    return this.unwrap(result);
+  async updatePlaneItem(id: string, patch: PlaneItemPatch): Promise<PlaneItem> {
+    return (await this.post<{ item: PlaneItem }>('/api/v1/plane/item/update', { id, ...patch })).item;
   }
 
   // ── Projects ───────────────────────────────────────────────────────────
 
-  /** Projects (promoted tags), their rules and per-task choices. */
+  /** Projects and their rules. */
   projects(): Promise<ProjectsState> { return this.request('/api/v1/btd/projects'); }
   /** A projects write (promote, update, rename, demote, rules/…); the reply is the whole state. */
   projectsWrite(route: string, body: unknown): Promise<ProjectsState> { return this.post(`/api/v1/btd/projects/${route}`, body); }
@@ -338,6 +279,21 @@ export class BtdClient {
   projectDay(date: string, timeZone: string): Promise<Omit<DayAttribution, 'pieces'>> {
     return this.request('/api/v1/btd/projects/day', { query: { date, timeZone } });
   }
+  /** A day's attribution with its pieces: each stretch of time and the project it went to. */
+  projectDayPieces(date: string, timeZone: string): Promise<DayAttribution> {
+    return this.request('/api/v1/btd/projects/day', { query: { date, timeZone } });
+  }
+
+  // ── Screen time, whole ─────────────────────────────────────────────────
+
+  /** One recorded day as the server keeps it: summary, spans, blocks and insights; summary is null when nothing was recorded. */
+  screenDay(date: string): Promise<import('./ui/screen/model').ScreenDay> { return this.request('/api/v1/screen-time/day', { query: { date } }); }
+  /** Each recorded day's summary in a range. */
+  screenOverview(from: string, to: string): Promise<{ days: import('./ui/screen/model').ScreenOverviewDay[] }> {
+    return this.request('/api/v1/screen-time/overview', { query: { from, to } });
+  }
+  /** App icons as base64 PNG by bundle id; unknown ids are left out. */
+  screenIcons(bundleIds: string[]): Promise<Record<string, string>> { return this.post('/api/v1/screen-time/icons/get', { bundleIds }); }
   async projectSuggestions(today: string): Promise<RuleSuggestion[]> {
     return (await this.request<{ suggestions: RuleSuggestion[] }>('/api/v1/btd/projects/suggestions', { query: { today } })).suggestions;
   }
@@ -406,26 +362,18 @@ export class BtdClient {
   async health(now = new Date()): Promise<HealthReport> {
     const parts: HealthPart[] = [];
 
-    // The server itself: a task list that comes back is the server working.
-    let tasks: BtdTask[] | null = null;
+    // The server itself.
+    let feed: PlaneFeed | null = null;
     let serverDetail = 'No answer';
     let serverStatus: HealthPart['status'] = 'bad';
     try {
-      const page = await this.bootstrapTasks();
-      tasks = page.tasks;
+      feed = await this.planeItems();
       serverStatus = 'ok';
-      serverDetail = `Server reachable, protocol ${BTD_PROTOCOL_VERSION}`;
+      serverDetail = 'Server reachable';
     } catch (error) {
       serverDetail = error instanceof BtdApiError ? `${error.status}: ${error.message}` : String(error);
     }
-    parts.push({
-      id: 'server',
-      name: 'Server',
-      status: serverStatus,
-      detail: serverDetail,
-      value: tasks === null ? null : `${tasks.length} tasks`,
-      action: null,
-    });
+    parts.push({ id: 'server', name: 'Server', status: serverStatus, detail: serverDetail, value: null, action: null });
 
     // Authentication: the token still works for the account.
     try {
@@ -449,18 +397,11 @@ export class BtdClient {
       });
     }
 
-    // Task lifecycle: how much is overdue, and how much is waiting.
-    if (tasks) {
-      const open = tasks.filter((t) => t.stage !== 'done' && !t.deletedAt);
-      const overdue = open.filter((t) => t.due && t.due < todayKey(now)).length;
-      parts.push({
-        id: 'tasks',
-        name: 'Tasks',
-        status: overdue > 0 ? 'warn' : 'ok',
-        detail: overdue > 0 ? `${overdue} overdue` : 'Nothing overdue',
-        value: `${open.length} open`,
-        action: '/tasks',
-      });
+    // Work items: how much is overdue.
+    if (feed) {
+      const overdue = feed.items.filter((t) => t.due && t.due < todayKey(now)).length;
+      parts.push({ id: 'tasks', name: 'Work items', status: overdue > 0 ? 'warn' : 'ok', detail: overdue > 0 ? `${overdue} overdue` : 'Nothing overdue',
+        value: `${feed.items.length} open`, action: '/tasks' });
     }
 
     // Screen time: the Mac that records it, and whether it has spoken today.
@@ -525,21 +466,6 @@ export class BtdClient {
     }
 
     return { parts, checkedAt: now.toISOString() };
-  }
-
-  // ── Helpers ────────────────────────────────────────────────────────────
-
-  private assertProtocol(protocol: number): void {
-    if (protocol !== BTD_PROTOCOL_VERSION) {
-      throw new BtdApiError(409, `This server speaks btd protocol ${protocol}, this client speaks ${BTD_PROTOCOL_VERSION}.`);
-    }
-  }
-
-  /** Turns a conflict response into an exception, so callers can catch one thing. */
-  private unwrap(result: BtdWriteResult & { protocol: number }): BtdWriteResult {
-    this.assertProtocol(result.protocol);
-    if (!result.ok) throw new BtdConflictError(result.conflict);
-    return result;
   }
 }
 

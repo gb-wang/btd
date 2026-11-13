@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { createInput, HttpError, instant, operation } from './contract';
+import { projectKey } from '@btd/shared/projects';
+import { HttpError, instant, operation } from './contract';
 import type { TaskDatabase } from './store';
-import type { BtdTask } from '@btd/shared/task';
 
 export const HEARTBEAT_SECONDS = 10;
 export const LEASE_SECONDS = 35;
@@ -10,19 +10,21 @@ export const LEASE_SECONDS = 35;
 export const PAUSE_LIMIT_SECONDS = 8 * 3600;
 const uuid = z.string().uuid();
 const deviceId = z.string().trim().min(1).max(200);
-const capture = createInput.pick({ title: true, notes: true, tags: true, due: true, repeat: true, importance: true, parentIds: true, childIds: true }).strict();
+/** A project's tag as the owner typed it; the stored spelling wins. */
+const projectName = z.string().trim().min(1).max(100);
+/** What the session is about: a work item's title, or a note. */
+const label = z.string().trim().max(255).refine((s) => !/[\r\n]/.test(s));
 const timeZone = z.string().max(100).refine((zone) => { try { new Intl.DateTimeFormat('en-CA', { timeZone: zone }); return true; } catch { return false; } }, 'Invalid time zone');
-export const startInput = operation.extend({ deviceId, taskId: uuid.optional(), createTask: capture.optional(), reopenDone: z.boolean().optional(), timeZone: timeZone.optional() }).strict()
-  .refine((v) => Number(!!v.taskId) + Number(!!v.createTask) === 1, 'Choose exactly one of taskId and createTask');
+export const startInput = operation.extend({ deviceId, project: projectName, itemId: uuid.nullable().optional(), title: label.optional(), timeZone: timeZone.optional() }).strict();
 export const actionInput = operation.extend({ sessionId: uuid, deviceId, reason: z.literal('away').optional() }).strict();
 export const heartbeatInput = z.object({ sessionId: uuid, deviceId }).strict();
 export const revisionInput = operation.extend({ sessionId: uuid, expectedRevision: z.number().int().positive() });
 const segmentInput = z.object({ start: instant, end: instant }).strict();
-export const editInput = revisionInput.extend({ taskId: uuid.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
+export const editInput = revisionInput.extend({ project: projectName.optional(), itemId: uuid.nullable().optional(), title: label.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
 export const splitInput = revisionInput.extend({ at: instant }).strict();
 export const deleteInput = revisionInput.strict();
-/** Records finished work on a task, for example a period assigned to it from the screen-time view. */
-export const logInput = operation.extend({ deviceId, taskId: uuid, segments: z.array(segmentInput).min(1).max(1000) }).strict();
+/** Records finished work on a project, for example a period assigned to it from the screen-time view. */
+export const logInput = operation.extend({ deviceId, project: projectName, itemId: uuid.nullable().optional(), title: label.optional(), segments: z.array(segmentInput).min(1).max(1000) }).strict();
 const historyPosition = z.object({
   startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     .refine((s) => Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s),
@@ -31,9 +33,17 @@ const historyPosition = z.object({
 
 export type TimerSegment = { start: string; end: string | null };
 export type TimerSession = {
-  id: string; taskId: string; taskTitle: string; deviceId: string;
+  id: string;
+  /** The project's tag. Null only for sessions recorded against a btd task that had no project. */
+  project: string | null;
+  /** The work item this time is for, when one was chosen. */
+  itemId: string | null;
+  /** The work item's title when the session started, or the owner's note; may be empty. */
+  title: string; deviceId: string;
   startedAt: string; endedAt: string | null; status: 'running' | 'paused' | 'stopped';
-  lastHeartbeatAt: string; stopReason: null | 'manual' | 'disconnected' | 'taskChanged';
+  /** 'taskChanged' is only found on sessions from btd's first task store. */
+  lastHeartbeatAt: string;
+  stopReason: null | 'manual' | 'disconnected' | 'taskChanged';
   /** Why a paused session is paused: the owner's choice, or sleep, lock or a lapsed lease. */
   pauseReason?: null | 'manual' | 'away';
   segments: TimerSegment[]; revision: number;
@@ -42,7 +52,7 @@ export type TimerState = { serverNow: string; heartbeatSeconds: 10; leaseSeconds
 export type TimerHistory = { sessions: TimerSession[]; nextCursor: string | null };
 type Row = { snapshot: string };
 
-/** Account-scoped task-work ledger. All writes use server time. A paused session still owns
+/** Account-scoped project-work ledger. All writes use server time. A paused session still owns
  * the account's one active slot. Lease expiry and server restart pause a running session at
  * its last acknowledged heartbeat (never at the lease deadline); the owner resumes it.
  * A pause that lasts PAUSE_LIMIT_SECONDS stops the session at the start of that pause.
@@ -56,6 +66,7 @@ export class TaskTimerDatabase {
       CREATE UNIQUE INDEX IF NOT EXISTS task_timer_active ON task_timer_sessions(account) WHERE status != 'stopped';
       CREATE INDEX IF NOT EXISTS task_timer_recent ON task_timer_sessions(account,started DESC);
       CREATE INDEX IF NOT EXISTS task_timer_history ON task_timer_sessions(account,started DESC,id DESC);`);
+    this.adoptTaskSessions();
     // A new server process must never implicitly continue work from its predecessor.
     store.db.transaction(() => {
       for (const row of this.activeRows()) {
@@ -63,6 +74,44 @@ export class TaskTimerDatabase {
         if (session.status === 'running') this.away(row.account, session);
       }
     })();
+  }
+  /**
+   * Sessions recorded while btd had its own tasks named a task. Once, each takes that
+   * task's project (its chosen project, else its first project tag) and keeps the task's
+   * title, so earlier project time stays where it was.
+   */
+  private adoptTaskSessions() {
+    const db = this.store.db;
+    if (db.query('SELECT 1 FROM meta WHERE key=?').get('timer-projects')) return;
+    const has = (table: string) => !!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+    db.transaction(() => {
+      for (const row of db.query('SELECT account,id,snapshot FROM task_timer_sessions').all() as { account: number; id: string; snapshot: string }[]) {
+        const old = JSON.parse(row.snapshot) as Partial<TimerSession> & { taskId?: string; taskTitle?: string };
+        if ('project' in old) continue;
+        let project: string | null = null, title = old.taskTitle ?? '';
+        const tag = (key: string) => !has('projects') ? null : (db.query('SELECT tag FROM projects WHERE account=? AND key=?').get(row.account, key) as { tag: string } | null)?.tag ?? null;
+        if (old.taskId && has('projectTaskChoices')) {
+          const choice = db.query('SELECT project FROM projectTaskChoices WHERE account=? AND task=?').get(row.account, old.taskId) as { project: string } | null;
+          if (choice) project = tag(choice.project);
+        }
+        if (old.taskId && has('tasks')) {
+          const task = db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(row.account, old.taskId) as Row | null;
+          const value = task ? JSON.parse(task.snapshot) as { title?: string; tags?: string[] } : null;
+          if (value?.title) title = value.title;
+          for (const name of project ? [] : value?.tags ?? []) { project = tag(projectKey(name)); if (project) break; }
+        }
+        const { taskId: _task, taskTitle: _title, ...rest } = old;
+        db.query('UPDATE task_timer_sessions SET snapshot=? WHERE account=? AND id=?').run(JSON.stringify({ ...rest, project, itemId: null, title: title.slice(0, 255) }), row.account, row.id);
+      }
+      db.query('INSERT INTO meta VALUES (?,?)').run('timer-projects', '1');
+    })();
+  }
+  /** The stored spelling of an open project, so sessions and rules agree on its name. */
+  private openProject(account: number, name: string): string {
+    const row = this.store.db.query('SELECT tag,archivedOn FROM projects WHERE account=? AND key=?').get(account, projectKey(name)) as { tag: string; archivedOn: string | null } | null;
+    if (!row) throw new HttpError(404, 'Unknown project');
+    if (row.archivedOn) throw new HttpError(409, 'This project is archived');
+    return row.tag;
   }
   private activeRows(account?: number) {
     return (account === undefined
@@ -79,9 +128,11 @@ export class TaskTimerDatabase {
     if (!row) throw new HttpError(404, 'Timer session not found');
     return JSON.parse(row.snapshot);
   }
+  /** A session about a work item shows that item's current title. */
   private title(account: number, session: TimerSession): TimerSession {
-    const row = this.store.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(account, session.taskId) as Row | null;
-    return { ...session, taskTitle: row ? (JSON.parse(row.snapshot) as BtdTask).title : session.taskTitle };
+    if (!session.itemId) return session;
+    const title = this.store.workItems.title(account, session.itemId);
+    return title !== null ? { ...session, title: title.slice(0, 255) } : session;
   }
   /** Pauses at the last confirmed contact, so unconfirmed time is never counted. */
   private away(account: number, session: TimerSession) {
@@ -111,18 +162,9 @@ export class TaskTimerDatabase {
         if (session.status === 'running' && now - Date.parse(session.lastHeartbeatAt) >= LEASE_SECONDS * 1000) this.away(row.account, session);
         if (session.status === 'paused' && now - this.pausedSince(session) >= PAUSE_LIMIT_SECONDS * 1000) {
           this.finish(row.account, session, 'disconnected');
-          continue;
         }
-        const task = this.store.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(row.account, session.taskId) as Row | null;
-        const value = task ? JSON.parse(task.snapshot) as BtdTask : null;
-        if (!value || value.stage === 'done' || value.deletedAt) this.finish(row.account, session, 'taskChanged');
       }
     })();
-  }
-  // Observe task changes at their server acceptance time, not an offline editedAt.
-  // Hooked into task persistence so a Done -> reopened transition between polls is not missed.
-  observeTask(account: number, task: BtdTask) {
-    if (task.stage === 'done' || task.deletedAt) this.sweep(account);
   }
   state(account: number): TimerState {
     this.sweep(account);
@@ -141,7 +183,7 @@ export class TaskTimerDatabase {
   /** Sessions that may hold work between two instants (milliseconds), oldest first. */
   work(account: number, from: number, to: number): TimerSession[] {
     this.sweep(account);
-    // One session per task per day, and an 8 hour pause limit, keep sessions short; a week covers any overlap.
+    // One session per project and work item per day, and an 8 hour pause limit, keep sessions short; a week covers any overlap.
     const rows = this.store.db.query('SELECT snapshot FROM task_timer_sessions WHERE account=? AND started>=? AND started<? ORDER BY started,id')
       .all(account, new Date(from - 7 * 86400000).toISOString(), new Date(to).toISOString()) as Row[];
     const now = this.store.now().valueOf();
@@ -202,43 +244,31 @@ export class TaskTimerDatabase {
     const input = startInput.parse(value);
     return this.mutate(account, 'start', input, () => {
       if (this.activeRows(account).length) throw new HttpError(409, 'Stop the active timer before starting another');
-      let task: BtdTask;
-      if (input.createTask) {
-        const result = this.store.create(account, { ...input.createTask, stage: 'doing', portableId: crypto.randomUUID(), operationId: crypto.randomUUID() });
-        if (!result.ok) throw new HttpError(409, 'Task changed');
-        task = result.task;
-      } else {
-        task = this.store.task(account, input.taskId!);
-        if (task.deletedAt) throw new HttpError(409, 'Cannot start a deleted task');
-        if (task.stage === 'done' && !input.reopenDone) throw new HttpError(409, 'Explicitly reopen this Done task before starting');
-        if (task.stage !== 'doing') {
-          const result = this.store.update(account, { operationId: crypto.randomUUID(), portableId: task.portableId, expectedRevision: task.revision, patch: { stage: 'doing' } });
-          if (!result.ok) throw new HttpError(409, 'Task changed');
-          task = result.task;
-        }
-      }
+      const project = this.openProject(account, input.project), itemId = input.itemId ?? null;
       const now = this.store.now().toISOString(), id = crypto.randomUUID();
-      // One session per task per local day: starting it again continues that day's session.
-      const continuing = input.taskId && input.timeZone ? this.today(account, task.portableId, input.timeZone) : undefined;
+      const draft: TimerSession = { id, project, itemId, title: input.title ?? '', deviceId: input.deviceId,
+        startedAt: now, endedAt: null, status: 'running', lastHeartbeatAt: now, stopReason: null, pauseReason: null, segments: [{ start: now, end: null }], revision: 1 };
+      const title = this.title(account, draft).title;
+      // One session per project and work item per local day: starting it again continues that day's session.
+      const continuing = input.timeZone ? this.today(account, project, itemId, input.timeZone) : undefined;
       if (continuing) {
         continuing.segments.push({ start: now, end: null });
-        Object.assign(continuing, { taskTitle: task.title, deviceId: input.deviceId, endedAt: null, status: 'running', lastHeartbeatAt: now,
+        Object.assign(continuing, { title: title || continuing.title, deviceId: input.deviceId, endedAt: null, status: 'running', lastHeartbeatAt: now,
           stopReason: null, pauseReason: null, revision: continuing.revision + 1 });
         this.save(account, continuing);
         return [continuing.id];
       }
-      this.save(account, { id, taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId,
-        startedAt: now, endedAt: null, status: 'running', lastHeartbeatAt: now, stopReason: null, segments: [{ start: now, end: null }], revision: 1 });
+      this.save(account, { ...draft, title });
       return [id];
     });
   }
-  /** The newest stopped session of this task that started on the current local day. */
-  private today(account: number, taskId: string, zone: string): TimerSession | undefined {
+  /** The newest stopped session of this project and work item that started on the current local day. */
+  private today(account: number, project: string, itemId: string | null, zone: string): TimerSession | undefined {
     const day = (iso: string | number) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
     const now = this.store.now(), since = new Date(now.valueOf() - 26 * 3600 * 1000).toISOString();
     const rows = this.store.db.query("SELECT snapshot FROM task_timer_sessions WHERE account=? AND status='stopped' AND started>=? ORDER BY started DESC,id DESC").all(account, since) as Row[];
     return rows.map((r) => JSON.parse(r.snapshot) as TimerSession)
-      .find((s) => s.taskId === taskId && day(s.startedAt) === day(now.valueOf()) && s.segments.every((x) => x.end !== null && Date.parse(x.end) <= now.valueOf()));
+      .find((s) => !!s.project && projectKey(s.project) === projectKey(project) && (s.itemId ?? null) === itemId && day(s.startedAt) === day(now.valueOf()) && s.segments.every((x) => x.end !== null && Date.parse(x.end) <= now.valueOf()));
   }
   private ownedActive(account: number, id: string, device: string, crossDevice = false) {
     const session = this.get(account, id);
@@ -293,7 +323,7 @@ export class TaskTimerDatabase {
       const other: TimerSession = JSON.parse(row.snapshot);
       for (const a of normalized) for (const b of other.segments) {
         if (Date.parse(a.start) < (b.end ? Date.parse(b.end) : this.store.now().valueOf()) && Date.parse(b.start) < Date.parse(a.end)) {
-          throw new HttpError(409, 'Segments overlap another task-work session');
+          throw new HttpError(409, 'Segments overlap another work session');
         }
       }
     }
@@ -303,10 +333,9 @@ export class TaskTimerDatabase {
     const input = editInput.parse(value);
     return this.mutate(account, 'edit', input, () => {
       const session = this.stopped(account, input);
-      if (input.taskId) {
-        const task = this.store.task(account, input.taskId);
-        session.taskId = task.portableId; session.taskTitle = task.title;
-      }
+      if (input.project !== undefined) session.project = this.openProject(account, input.project);
+      if (input.itemId !== undefined) session.itemId = input.itemId;
+      if (input.title !== undefined) session.title = input.title;
       session.segments = this.validateSegments(account, session.id, input.segments);
       session.startedAt = session.segments[0]!.start; session.endedAt = session.segments.at(-1)!.end;
       session.lastHeartbeatAt = session.endedAt!; session.revision++;
@@ -336,10 +365,9 @@ export class TaskTimerDatabase {
   log(account: number, value: unknown) {
     const input = logInput.parse(value);
     return this.mutate(account, 'log', input, () => {
-      const task = this.store.task(account, input.taskId);
-      if (task.deletedAt) throw new HttpError(409, 'Cannot log time on a deleted task');
+      const project = this.openProject(account, input.project);
       const id = crypto.randomUUID(), segments = this.validateSegments(account, id, [...input.segments].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)));
-      this.save(account, { id, taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId, startedAt: segments[0]!.start, endedAt: segments.at(-1)!.end,
+      this.save(account, { id, project, itemId: input.itemId ?? null, title: this.title(account, { itemId: input.itemId ?? null, title: input.title ?? '' } as TimerSession).title, deviceId: input.deviceId, startedAt: segments[0]!.start, endedAt: segments.at(-1)!.end,
         status: 'stopped', lastHeartbeatAt: segments.at(-1)!.end, stopReason: 'manual', pauseReason: null, segments, revision: 1 });
       return [id];
     });

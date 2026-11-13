@@ -126,6 +126,8 @@ type Day = ReturnType<ScreenTimeDatabase['day']>;
 
 export class ScreenReports {
   /** Project minutes for a day, set by the app once projects exist; the report and its prose include them. */
+  /** Work items completed between two Unix seconds; the application wires this to the work item store. */
+  tasksDone: (account: number, from: number, to: number) => number = () => 0;
   projectTotals: (account: number, date: string) => { project: string; minutes: number; tasks: { title: string; minutes: number }[] }[] = () => [];
   private running = new Set<string>();
   private jobs = new Map<number, BackfillJob>();
@@ -168,8 +170,7 @@ export class ScreenReports {
     const yesterday = new Date((start - 43200) * 1000).toISOString().slice(0, 10);
     const history = from <= yesterday ? this.screen.overview(account, from, yesterday).days.filter((d) => d.date < date).map((d) => d.summary.total) : [];
     const end = day.dayEnd ?? start + 86400;
-    const tasksDone = this.screen.store.tasks(account).filter((t) => t.stage === 'done' && !t.deletedAt && t.finishedAt
-      && Date.parse(t.finishedAt) / 1000 >= start && Date.parse(t.finishedAt) / 1000 < end).length;
+    const tasksDone = this.tasksDone(account, start, end);
     return screenDayReport({ date, timeZone: day.timeZone, dayStart: day.dayStart, dayEnd: day.dayEnd, spans: day.spans, history, tasksDone });
   }
 

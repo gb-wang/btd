@@ -16,14 +16,22 @@ function provision(db: TaskDatabase) {
     db.mint(account, 'sk-demo-timer-' + account);
   }
 }
-function create(fields: Record<string, unknown> = {}, owner = 1) {
-  const result = store.create(owner, { operationId: op(), title: 'Synthetic project', ...fields });
-  if (!result.ok) throw new Error('Unexpected conflict');
-  return result.task;
+let made = 0;
+/** A synthetic project; timers run on projects. */
+function create(fields: { tag?: string } = {}, owner = 1) {
+  const tag = fields.tag ?? 'Synthetic' + (++made);
+  store.db.query('INSERT INTO projects(account,key,tag,color) VALUES (?,?,?,?)').run(owner, tag.toLowerCase(), tag, '#4F6BED');
+  return { tag };
 }
-function update(taskId: string, patch: Record<string, unknown>, extra: Record<string, unknown> = {}) {
-  return store.update(1, { operationId: op(), portableId: taskId, expectedRevision: store.task(1, taskId).revision, patch, ...extra });
+/** A synthetic work item, in a project of its own. */
+function item(title: string, owner = 1) {
+  if (!store.db.query("SELECT 1 FROM projects WHERE account=? AND key='items'").get(owner)) {
+    store.db.query("INSERT INTO projects(account,key,tag,color) VALUES (?,'items','Items','#4F6BED')").run(owner);
+  }
+  const project = store.workItems.feed(owner, new URLSearchParams()).projects.find((p) => p.identifier === 'Items')!.id;
+  return store.workItems.create(owner, { project_id: project, name: title }).item.id;
 }
+function rename(id: string, title: string) { store.workItems.update(1, { id, name: title }); }
 async function request(action: string, body?: unknown, token = 'sk-demo-timer-1') {
   return app(new Request('http://127.0.0.1/api/v1/btd/timer/' + action, {
     method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -37,8 +45,7 @@ async function success(action: string, body?: unknown): Promise<TimerState> {
   return response.json();
 }
 async function start(fields: Record<string, unknown> = {}): Promise<TimerSession> {
-  const taskId = create().portableId;
-  return (await success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId, ...fields })).active!;
+  return (await success('start', { operationId: op(), deviceId: 'synthetic-mac', project: create().tag, ...fields })).active!;
 }
 async function action(kind: string, session: TimerSession, fields: Record<string, unknown> = {}) {
   return success(kind, { operationId: op(), sessionId: session.id, deviceId: session.deviceId, ...fields });
@@ -90,7 +97,7 @@ test('all timer routes require read scope; all POSTs also require write, over ac
     expect(split.affectedSessions).toHaveLength(2);
     const deleted = split.affectedSessions![1];
     expect((await authorized('delete', { operationId: op(), sessionId: deleted.id, expectedRevision: deleted.revision })).affectedSessions).toEqual([]);
-    const input = { operationId: op(), taskId: session.taskId, deviceId: session.deviceId };
+    const input = { operationId: op(), project: session.project, deviceId: session.deviceId };
     expect((await http('start', 'sk-demo-timer-write', input)).status).toBe(403);
     expect(store.timer.state(1).active).toBeNull();
     const started = await authorized('start', input);
@@ -103,14 +110,13 @@ test('all timer routes require read scope; all POSTs also require write, over ac
   } finally { await server.stop(true); }
 });
 
-test('start moves the existing task to Doing; one active includes paused; stop is cross-device and never completes', async () => {
-  const task = create({ notes: 'Keep notes', tags: ['synthetic-tag'], importance: 2 });
-  const input = { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' };
+test('start names a project and optionally a work item; one active includes paused; stop is cross-device', async () => {
+  const project = create({ tag: 'Thesis' }), work = item('Synthetic chapter');
+  const input = { operationId: op(), project: 'thesis', itemId: work, deviceId: 'synthetic-mac' };
   const state = await success('start', input), session = state.active!;
-  expect(session).toEqual({ id: expect.any(String), taskId: task.portableId, taskTitle: task.title, deviceId: input.deviceId,
-    startedAt: now.toISOString(), endedAt: null, status: 'running', lastHeartbeatAt: now.toISOString(), stopReason: null,
+  expect(session).toEqual({ id: expect.any(String), project: project.tag, itemId: work, title: 'Synthetic chapter', deviceId: input.deviceId,
+    startedAt: now.toISOString(), endedAt: null, status: 'running', lastHeartbeatAt: now.toISOString(), stopReason: null, pauseReason: null,
     segments: [{ start: now.toISOString(), end: null }], revision: 1 });
-  expect(store.task(1, task.portableId)).toMatchObject({ stage: 'doing', notes: 'Keep notes', tags: ['synthetic-tag'], importance: 2 });
   expect((await success('start', input)).active!.id).toBe(session.id);
   expect((await request('start', { ...input, operationId: op() })).status).toBe(409);
   tick(5); const paused = (await action('pause', session)).active!;
@@ -119,39 +125,21 @@ test('start moves the existing task to Doing; one active includes paused; stop i
   tick(5); const stopped = await action('stop', paused, { deviceId: 'synthetic-phone' });
   expect(stopped.active).toBeNull(); expect(stopped.sessions[0].stopReason).toBe('manual');
   expect(stopped.sessions[0].endedAt).toBe(now.toISOString());
-  expect(store.task(1, task.portableId).stage).toBe('doing');
 });
 
-test('atomic parsed capture starts Doing with links, repeat and stable retry identities; invalid link rolls everything back', async () => {
-  const parent = create({ title: 'Synthetic parent' }), child = create({ title: 'Synthetic child' });
-  const input = { operationId: op(), deviceId: 'synthetic-mac', createTask: {
-    title: 'Parsed project', notes: 'Parsed notes', tags: ['parsed'], due: '2026-10-30', repeat: 'daily', importance: 3,
-    parentIds: [parent.portableId], childIds: [child.portableId],
-  } };
-  const first = (await success('start', input)).active!;
-  const replay = (await success('start', input)).active!;
-  expect(replay).toEqual(first); expect(store.tasks(1)).toHaveLength(3);
-  expect(store.task(1, first.taskId)).toMatchObject({ title: 'Parsed project', notes: 'Parsed notes', stage: 'doing', repeat: 'daily', tags: ['parsed'], parentIds: [parent.portableId] });
-  expect(store.task(1, child.portableId).parentIds).toEqual([first.taskId]);
-  await action('stop', first);
-  const cursor = store.cursor(1), operations = store.db.query('SELECT count(*) AS n FROM operations').get();
-  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', createTask: { title: 'Rollback', parentIds: [op()] } })).status).toBe(404);
-  expect(store.tasks(1)).toHaveLength(3); expect(store.cursor(1)).toBe(cursor);
-  expect(store.db.query('SELECT count(*) AS n FROM operations').get()).toEqual(operations);
-  expect(store.timer.state(1).active).toBeNull();
-});
-
-test('Done needs explicit reopen; missing/deleted tasks cannot start; validation rejects ambiguous or unparsed capture', async () => {
-  const done = create({ stage: 'done' });
-  const input = { operationId: op(), taskId: done.portableId, deviceId: 'synthetic-mac' };
-  expect((await request('start', input)).status).toBe(409);
-  const session = (await success('start', { ...input, reopenDone: true })).active!;
-  expect(store.task(1, done.portableId)).toMatchObject({ stage: 'doing', finishedAt: null, archivedAt: null });
-  await action('stop', session);
-  store.remove(1, { operationId: op(), portableId: done.portableId, expectedRevision: store.task(1, done.portableId).revision });
-  expect((await request('start', { ...input, operationId: op() })).status).toBe(409);
-  expect((await request('start', { ...input, operationId: op(), taskId: op() })).status).toBe(404);
-  for (const fields of [{}, { taskId: done.portableId, createTask: { title: 'Both' } }, { createTask: { title: 'No stage override', stage: 'done' } }, { createTask: { title: '' } }, { createTask: { title: 'Bad date', due: '2026-02-30' } }]) {
+test('a note stands in when no work item is named; unknown and archived projects and malformed input cannot start', async () => {
+  const project = create();
+  const noted = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', project: project.tag, title: 'Synthetic reading' })).active!;
+  expect(noted).toMatchObject({ project: project.tag, itemId: null, title: 'Synthetic reading' });
+  await action('stop', noted);
+  // An item the mirror does not hold keeps the title the client sent.
+  const unknown = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', project: project.tag, itemId: op(), title: 'Synthetic unsynced' })).active!;
+  expect(unknown.title).toBe('Synthetic unsynced');
+  await action('stop', unknown);
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', project: 'nowhere' })).status).toBe(404);
+  store.db.query("UPDATE projects SET archivedOn='2026-10-28' WHERE account=1 AND key=?").run(project.tag.toLowerCase());
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', project: project.tag })).status).toBe(409);
+  for (const fields of [{}, { project: '' }, { project: 'x', itemId: 'not-a-uuid' }, { project: 'x', title: 'two\nlines' }, { project: 'x', taskId: op() }, { project: 'x', createTask: { title: 'Gone' } }]) {
     expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', ...fields })).status).toBe(400);
   }
 });
@@ -170,9 +158,9 @@ test('device ownership protects heartbeat/pause/resume; account isolation covers
       : { operationId: op(), sessionId: session.id, deviceId: session.deviceId };
     expect((await request(kind, body, 'sk-demo-timer-2')).status).toBe(404);
   }
-  expect((await request('start', { operationId: op(), deviceId: session.deviceId, taskId: session.taskId }, 'sk-demo-timer-2')).status).toBe(404);
+  expect((await request('start', { operationId: op(), deviceId: session.deviceId, project: session.project }, 'sk-demo-timer-2')).status).toBe(404);
   const other = create({}, 2);
-  expect((await request('start', { operationId: op(), deviceId: session.deviceId, taskId: other.portableId }, 'sk-demo-timer-2')).status).toBe(200);
+  expect((await request('start', { operationId: op(), deviceId: session.deviceId, project: other.tag }, 'sk-demo-timer-2')).status).toBe(200);
   expect(store.timer.state(1).active!.id).toBe(session.id);
 });
 
@@ -209,7 +197,7 @@ test('lease expiry is inclusive at 35 seconds and pauses at the last heartbeat; 
   tick(5); const resumed = (await action('resume', session)).active!;
   expect(resumed).toMatchObject({ status: 'running', pauseReason: null });
   expect(resumed.segments.at(-1)).toEqual({ start: now.toISOString(), end: null });
-  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: create().portableId })).status).toBe(409);
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', project: create().tag })).status).toBe(409);
 });
 
 test('manual pause is marked manual; a pause of 8 hours stops the session where the pause began', async () => {
@@ -226,8 +214,8 @@ test('manual pause is marked manual; a pause of 8 hours stops the session where 
   expect(state.sessions[0]).toMatchObject({ id: session.id, status: 'stopped', stopReason: 'disconnected', endedAt: pausedAt, pauseReason: null });
 });
 
-test('starting a task again the same local day continues that day\'s session; another day or no time zone starts anew', async () => {
-  const task = create(), begin = (fields: Record<string, unknown> = {}) => success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId, timeZone: 'America/New_York', ...fields });
+test('starting a project again the same local day continues that day\'s session; another day, another work item or no time zone starts anew', async () => {
+  const task = create(), begin = (fields: Record<string, unknown> = {}) => success('start', { operationId: op(), deviceId: 'synthetic-mac', project: task.tag, timeZone: 'America/New_York', ...fields });
   const first = (await begin()).active!; tick(600);
   await action('stop', first); tick(1800);
   const continued = (await begin({ deviceId: 'synthetic-phone' })).active!;
@@ -235,13 +223,21 @@ test('starting a task again the same local day continues that day\'s session; an
   expect(continued.segments).toHaveLength(2); expect(continued.segments[1]).toEqual({ start: now.toISOString(), end: null });
   expect(continued.revision).toBeGreaterThan(first.revision);
   tick(60); await action('stop', continued);
+  // A named work item is its own session, and continues only itself.
+  const work = item('Synthetic section'), onItem = (await begin({ itemId: work })).active!;
+  expect(onItem.id).not.toBe(first.id); tick(60); await action('stop', onItem); tick(60);
+  expect((await begin({ itemId: work })).active!.id).toBe(onItem.id);
+  tick(60); await action('stop', onItem);
+  const again = (await begin()).active!;
+  expect(again.id).toBe(first.id); expect(again.segments.at(-1)).toEqual({ start: now.toISOString(), end: null });
+  tick(60); await action('stop', again);
   // 12:00Z on Oct 29 is the same New York day until 04:00Z on Oct 30.
   tick(16 * 3600);
   const nextDay = (await begin()).active!;
   expect(nextDay.id).not.toBe(first.id); tick(5); await action('stop', nextDay);
-  const untimed = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId })).active!;
+  const untimed = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', project: task.tag })).active!;
   expect(untimed.id).not.toBe(nextDay.id);
-  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: task.portableId, timeZone: 'Mars/Olympus' })).status).toBe(400);
+  expect((await request('start', { operationId: op(), deviceId: 'synthetic-mac', project: task.tag, timeZone: 'Mars/Olympus' })).status).toBe(400);
 });
 
 test('GET pauses expired leases at the last heartbeat, not the deadline; paused sessions do not lease-expire', async () => {
@@ -256,83 +252,45 @@ test('GET pauses expired leases at the last heartbeat, not the deadline; paused 
   expect(store.timer.state(1).active).toMatchObject({ id: next.id, status: 'paused', pauseReason: 'manual', segments: paused.segments });
 });
 
-test('replay after expiry returns fresh stopped state, and operation ids cannot cross requests or CRUD namespaces', async () => {
-  const task = create(), input = { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' };
+test('replay after expiry returns fresh paused state, and an operation id cannot be reused for another request', async () => {
+  const task = create(), input = { operationId: op(), project: task.tag, deviceId: 'synthetic-mac' };
   const first = (await success('start', input)).active!;
   tick(35); const replay = await success('start', input);
   expect(replay.active).toMatchObject({ id: first.id, status: 'paused', pauseReason: 'away' });
   expect(replay.sessions).toHaveLength(1); expect(replay.affectedSessions).toEqual(replay.sessions);
   expect((await request('start', { ...input, deviceId: 'synthetic-phone' })).status).toBe(409);
-  expect(() => store.create(1, { operationId: input.operationId, title: 'Collision' })).toThrow('Operation id reused');
-  const taskOp = op(); create({ operationId: taskOp });
-  expect((await request('start', { ...input, operationId: taskOp })).status).toBe(409);
+  expect((await request('pause', { operationId: input.operationId, sessionId: first.id, deviceId: 'synthetic-mac' })).status).toBe(409);
 });
 
-test('task Done/delete stop immediately at observation (not offline timestamp), including reopen before a state poll', async () => {
-  const session = await start(); tick(10); const observed = now.toISOString();
-  update(session.taskId, { stage: 'done' }, { editedAt: '2026-10-20T12:00:00Z' });
-  update(session.taskId, { stage: 'todo' });
-  const first = (await success('state')).sessions[0];
-  expect(first).toMatchObject({ status: 'stopped', endedAt: observed, stopReason: 'taskChanged' });
-  const next = await start(); tick(10);
-  store.remove(1, { operationId: op(), portableId: next.taskId, expectedRevision: store.task(1, next.taskId).revision, editedAt: '2026-10-20T12:00:00Z' });
-  const state = await success('state'); expect(state.active).toBeNull();
-  expect(state.sessions[0]).toMatchObject({ endedAt: now.toISOString(), stopReason: 'taskChanged' });
-});
-
-test('state and sweep detect missing/changed tasks even outside normal task writes; stale lease takes precedence', async () => {
-  const first = await start(); tick(4);
-  store.db.query('DELETE FROM tasks WHERE account=? AND portable=?').run(1, first.taskId);
-  expect((await success('state')).sessions[0]).toMatchObject({ taskTitle: first.taskTitle, endedAt: now.toISOString(), stopReason: 'taskChanged' });
-  // A lapsed lease pauses at the last heartbeat first, so the Done stop ends there too.
-  const second = await start(); tick(35); update(second.taskId, { stage: 'done' });
-  expect(store.timer.state(1).sessions[0]).toMatchObject({ endedAt: second.startedAt, stopReason: 'taskChanged' });
-});
-
-test('manual stop leaves repeat/subtask completion to existing task update flow, which creates exactly one successor', async () => {
-  const parent = create({ repeat: 'daily', due: '2026-10-29' }), child = create({ parentIds: [parent.portableId] });
-  const session = (await success('start', { operationId: op(), deviceId: 'synthetic-mac', taskId: parent.portableId })).active!;
+test('a session about a work item shows its current title; without the item it keeps the last one', async () => {
+  const work = item('Synthetic draft'), session = await start({ itemId: work });
+  expect(session.title).toBe('Synthetic draft');
+  rename(work, 'Synthetic draft, renamed');
+  expect((await success('state')).active!.title).toBe('Synthetic draft, renamed');
   tick(5); await action('stop', session);
-  expect(store.tasks(1)).toHaveLength(2); expect(store.task(1, parent.portableId).repeat).toBe('daily');
-  expect(store.task(1, child.portableId).stage).toBe('backlog');
-  const input = { operationId: op(), portableId: parent.portableId, expectedRevision: store.task(1, parent.portableId).revision, patch: { stage: 'done' } };
-  const result = store.update(1, input); store.update(1, input);
-  expect(result.ok && result.successor?.due).toBe('2026-10-30'); expect(store.tasks(1)).toHaveLength(3);
-  expect(store.task(1, child.portableId).stage).toBe('backlog');
-});
-
-test('live title reads follow task rename; title fallback survives lifecycle purge and history remains', async () => {
-  const session = await start(); update(session.taskId, { title: 'Renamed synthetic project', tags: ['renamed'] });
-  expect((await success('state')).active!.taskTitle).toBe('Renamed synthetic project');
-  tick(5); await action('stop', session);
-  expect((await success('state')).sessions[0].taskTitle).toBe('Renamed synthetic project');
-  const task = store.task(1, session.taskId);
-  store.remove(1, { operationId: op(), portableId: task.portableId, expectedRevision: task.revision });
-  tick(31 * 86400); store.lifecycle();
+  store.workItems.delete(1, { id: work });
   const state = store.timer.state(1);
-  expect(state.sessions).toHaveLength(1); expect(state.sessions[0].taskTitle.length).toBeGreaterThan(0);
-  expect(() => store.task(1, session.taskId)).toThrow('Task not found');
+  expect(state.sessions).toHaveLength(1); expect(state.sessions[0]).toMatchObject({ itemId: work, title: 'Synthetic draft' });
 });
 
-test('edit requires stopped revision, validates finite ordered past intervals, supports task reassignment without stage mutation', async () => {
+test('edit requires stopped revision, validates finite ordered past intervals, supports moving to another project and work item', async () => {
   const session = await start();
   const segments = [{ start: '2026-10-29T10:00:00Z', end: '2026-10-29T11:00:00Z' }];
   const base = { operationId: op(), sessionId: session.id, expectedRevision: session.revision, segments };
   expect((await request('edit', base)).status).toBe(409);
   tick(10); const stopped = (await action('stop', session)).sessions[0];
   expect((await request('edit', base)).status).toBe(409);
-  const done = create({ stage: 'done' });
-  const input = { ...base, expectedRevision: stopped.revision, taskId: done.portableId };
+  const done = create(), work = item('Synthetic moved');
+  const input = { ...base, expectedRevision: stopped.revision, project: done.tag, itemId: work };
   const edited = (await success('edit', input)).sessions[0];
-  expect(edited).toMatchObject({ taskId: done.portableId, taskTitle: done.title, startedAt: '2026-10-29T10:00:00.000Z', endedAt: '2026-10-29T11:00:00.000Z', revision: stopped.revision + 1 });
-  expect(store.task(1, done.portableId).stage).toBe('done');
+  expect(edited).toMatchObject({ project: done.tag, itemId: work, title: 'Synthetic moved', startedAt: '2026-10-29T10:00:00.000Z', endedAt: '2026-10-29T11:00:00.000Z', revision: stopped.revision + 1 });
   expect((await success('edit', input)).sessions[0]).toEqual(edited);
   const invalid = [[], [{ start: 'NaN', end: now.toISOString() }], [{ start: 'Infinity', end: now.toISOString() }],
     [{ start: '2026-10-29T13:00:00Z', end: '2026-10-29T14:00:00Z' }], [{ start: segments[0].end, end: segments[0].start }],
     [{ start: segments[0].start, end: segments[0].start }], [segments[0], segments[0]],
     [{ start: '2026-10-29T11:00:00Z', end: '2026-10-29T11:30:00Z' }, segments[0]]];
   for (const bad of invalid) expect((await request('edit', { ...input, operationId: op(), expectedRevision: edited.revision, segments: bad })).status).toBe(400);
-  expect((await request('edit', { ...input, operationId: op(), expectedRevision: edited.revision, taskId: create({}, 2).portableId })).status).toBe(404);
+  expect((await request('edit', { ...input, operationId: op(), expectedRevision: edited.revision, project: create({}, 2).tag })).status).toBe(404);
 });
 
 test('edit checks overlap against every account-local task-work session, but not other accounts or raw screen records', async () => {
@@ -349,11 +307,11 @@ test('edit checks overlap against every account-local task-work session, but not
   const edited = await success('edit', { ...input, segments: [{ start: new Date(now.valueOf() - 5000).toISOString(), end: now.toISOString() }] });
   expect(edited.sessions.find((s) => s.id === first.id)!.revision).toBe(stopped.revision + 1);
   const other = create({}, 2);
-  store.timer.start(2, { operationId: op(), taskId: other.portableId, deviceId: 'synthetic-other' });
+  store.timer.start(2, { operationId: op(), project: other.tag, deviceId: 'synthetic-other' });
   tick(2);
   // Account 2's live work does not constrain account 1 edits.
   await success('edit', { ...input, operationId: op(), expectedRevision: stopped.revision + 1, segments: [{ start: new Date(now.valueOf() - 2000).toISOString(), end: now.toISOString() }] });
-  expect(store.timer.state(2).active!.taskId).toBe(other.portableId);
+  expect(store.timer.state(2).active!.project).toBe(other.tag);
   expect(store.db.query('SELECT * FROM screenDays').all()).toEqual(rawBefore);
 });
 
@@ -366,14 +324,13 @@ test('split partitions work and paused gaps, preserves task, and split/delete re
   const left = split.sessions.find((s) => s.id === session.id)!, right = split.sessions.find((s) => s.id !== session.id)!;
   expect(left.segments).toEqual([{ start: session.startedAt, end: '2026-10-29T12:00:10.000Z' }]);
   expect(right.segments).toEqual([{ start: '2026-10-29T12:00:20.000Z', end: now.toISOString() }]);
-  expect(right.taskId).toBe(left.taskId); expect(left.revision).toBe(stopped.revision + 1); expect(right.revision).toBe(1);
+  expect(right.project).toBe(left.project); expect(left.revision).toBe(stopped.revision + 1); expect(right.revision).toBe(1);
   expect((await success('split', input)).sessions).toEqual(split.sessions);
   expect((await request('split', { ...input, operationId: op() })).status).toBe(409);
   const deletion = { operationId: op(), sessionId: right.id, expectedRevision: right.revision };
   expect((await success('delete', deletion)).sessions).toHaveLength(1);
   expect((await success('split', input)).sessions).toHaveLength(1); // Never resurrect the deleted half.
   expect((await success('delete', deletion)).sessions).toHaveLength(1);
-  expect(store.task(1, session.taskId).stage).toBe('doing');
 });
 
 test('split at an interior instant conserves duration; invalid boundaries, live split/delete, stale deletes are rejected', async () => {
@@ -393,7 +350,8 @@ test('sessions and operation replay persist across reinstantiate; restart pauses
   try {
     const path = join(folder, 'synthetic.sqlite');
     db = new TaskDatabase(path, () => now); provision(db);
-    const input = { operationId: op(), deviceId: 'synthetic-mac', createTask: { title: 'Durable synthetic project' } };
+    db.db.query('INSERT INTO projects(account,key,tag,color) VALUES (1,?,?,?)').run('durable', 'Durable', '#4F6BED');
+    const input = { operationId: op(), deviceId: 'synthetic-mac', project: 'Durable', title: 'Durable synthetic work' };
     const first = db.timer.start(1, input).active!;
     tick(10); db.timer.heartbeat(1, { sessionId: first.id, deviceId: first.deviceId }); const lastHeartbeat = now.toISOString();
     db.close(); tick(1); db = new TaskDatabase(path, () => now);
@@ -401,9 +359,8 @@ test('sessions and operation replay persist across reinstantiate; restart pauses
     expect(state.active).toMatchObject({ id: first.id, status: 'paused', pauseReason: 'away', endedAt: null });
     expect(state.active!.segments).toEqual([{ start: first.startedAt, end: lastHeartbeat }]);
     expect(state.affectedSessions).toEqual(state.sessions);
-    expect(db.tasks(1)).toHaveLength(1); expect(db.task(1, first.taskId).stage).toBe('doing');
     db.timer.action(1, 'stop', { operationId: op(), sessionId: first.id, deviceId: first.deviceId });
-    const next = db.timer.start(1, { operationId: op(), taskId: first.taskId, deviceId: first.deviceId }).active!;
+    const next = db.timer.start(1, { operationId: op(), project: 'Durable', deviceId: first.deviceId }).active!;
     tick(3); const paused = db.timer.action(1, 'pause', { operationId: op(), sessionId: next.id, deviceId: next.deviceId }).active!;
     db.close(); db = new TaskDatabase(path, () => now);
     expect(db.timer.state(1).active).toMatchObject({ id: next.id, status: 'paused', pauseReason: 'manual', segments: paused.segments });
@@ -413,10 +370,10 @@ test('sessions and operation replay persist across reinstantiate; restart pauses
 test('state bounds recent sessions to 200 newest and includes a separately queried active session', () => {
   const task = create();
   for (let i = 0; i < 205; i++) {
-    const session = store.timer.start(1, { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' }).active!;
+    const session = store.timer.start(1, { operationId: op(), project: task.tag, deviceId: 'synthetic-mac' }).active!;
     tick(1); store.timer.action(1, 'stop', { operationId: op(), sessionId: session.id, deviceId: session.deviceId }); tick(1);
   }
-  const newest = store.timer.start(1, { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' }).active!;
+  const newest = store.timer.start(1, { operationId: op(), project: task.tag, deviceId: 'synthetic-mac' }).active!;
   const state = store.timer.state(1);
   expect(state.sessions).toHaveLength(200); expect(state.sessions[0].id).toBe(newest.id); expect(state.active!.id).toBe(newest.id);
   expect(state.sessions.map((s) => s.startedAt)).toEqual(state.sessions.map((s) => s.startedAt).sort().reverse());
@@ -434,9 +391,8 @@ test('index runs the lease sweep without requests and shuts down cleanly', async
     const reader = child.stdout.getReader();
     const startup = await Promise.race([reader.read(), Bun.sleep(5000).then(() => { throw new Error('Synthetic server startup timed out'); })]);
     expect(new TextDecoder().decode(startup.value)).toContain('btd server: http://127.0.0.1:'); reader.releaseLock();
-    const task = db.create(1, { operationId: op(), title: 'Synthetic sweep project' });
-    if (!task.ok) throw new Error('Unexpected conflict');
-    const session = db.timer.start(1, { operationId: op(), taskId: task.task.portableId, deviceId: 'synthetic-mac' }).active!;
+    db.db.query('INSERT INTO projects(account,key,tag,color) VALUES (1,?,?,?)').run('sweep', 'Sweep', '#4F6BED');
+    const session = db.timer.start(1, { operationId: op(), project: 'Sweep', deviceId: 'synthetic-mac' }).active!;
     const stale = new Date(Date.now() - 40000).toISOString();
     // Synthetic persisted active row. No timer state read or request can perform this expiry.
     db.db.query('UPDATE task_timer_sessions SET snapshot=? WHERE account=1 AND id=?').run(JSON.stringify({ ...session, startedAt: stale, lastHeartbeatAt: stale, segments: [{ start: stale, end: null }] }), session.id);
@@ -452,13 +408,13 @@ test('index runs the lease sweep without requests and shuts down cleanly', async
 }, 10000);
 
 /** Synthetic historical rows with tied starts exercise the full (started,id) keyset. */
-function seedHistory(count: number, taskId: string, account = 1): TimerSession[] {
+function seedHistory(count: number, project: string, account = 1, itemId: string | null = null): TimerSession[] {
   const sessions: TimerSession[] = [];
   store.db.transaction(() => {
     for (let i = 0; i < count; i++) {
       if (i % 5 === 0) tick(2);
       const startedAt = now.toISOString(), endedAt = new Date(now.valueOf() + 1000).toISOString();
-      const session: TimerSession = { id: op(), taskId, taskTitle: 'Synthetic fallback', deviceId: 'synthetic-history',
+      const session: TimerSession = { id: op(), project, itemId, title: 'Synthetic fallback', deviceId: 'synthetic-history',
         startedAt, endedAt, lastHeartbeatAt: endedAt, status: 'stopped', stopReason: 'manual',
         segments: [{ start: startedAt, end: endedAt }], revision: 2 };
       store.db.query('INSERT INTO task_timer_sessions(account,id,snapshot,status,started) VALUES (?,?,?,?,?)')
@@ -483,7 +439,7 @@ async function detail(id: string): Promise<TimerSession> {
 }
 
 test('history pages beyond 200 by stable descending start/id; detail reads older owner records and live titles', async () => {
-  const task = create(), sessions = seedHistory(405, task.portableId);
+  const task = create(), work = item('Synthetic first title'), sessions = seedHistory(405, task.tag, 1, work);
   const expected = [...sessions].sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
   const first = await history();
   expect(first.sessions.map((s) => s.id)).toEqual(expected.slice(0, 200).map((s) => s.id));
@@ -491,7 +447,7 @@ test('history pages beyond 200 by stable descending start/id; detail reads older
   expect((await success('state')).sessions.map((s) => s.id)).toEqual(first.sessions.map((s) => s.id));
   expect((await success('state')).affectedSessions).toBeUndefined();
   // A new head cannot shift subsequent pages; the cursor does not require its boundary row to exist.
-  seedHistory(1, task.portableId);
+  seedHistory(1, task.tag, 1, work);
   const boundary = first.sessions.at(-1)!;
   await success('delete', { operationId: op(), sessionId: boundary.id, expectedRevision: boundary.revision });
   const second = await history(first.nextCursor!);
@@ -499,12 +455,12 @@ test('history pages beyond 200 by stable descending start/id; detail reads older
   expect(second.sessions).toHaveLength(200); expect(third.sessions).toHaveLength(5); expect(third.nextCursor).toBeNull();
   expect([...first.sessions, ...second.sessions, ...third.sessions].map((s) => s.id)).toEqual(expected.map((s) => s.id));
   const oldest = expected.at(-1)!;
-  update(task.portableId, { title: 'Live title on old history' });
-  expect(await detail(oldest.id)).toMatchObject({ id: oldest.id, taskTitle: 'Live title on old history' });
-  expect((await history(second.nextCursor!)).sessions.every((s) => s.taskTitle === 'Live title on old history')).toBe(true);
+  rename(work, 'Live title on old history');
+  expect(await detail(oldest.id)).toMatchObject({ id: oldest.id, title: 'Live title on old history' });
+  expect((await history(second.nextCursor!)).sessions.every((s) => s.title === 'Live title on old history')).toBe(true);
   expect((await request('session?id=' + oldest.id, undefined, 'sk-demo-timer-2')).status).toBe(404);
   expect((await history(first.nextCursor!, 'sk-demo-timer-2')).sessions).toEqual([]);
-  seedHistory(1, create({}, 2).portableId, 2);
+  seedHistory(1, create({}, 2).tag, 2);
   expect((await history(undefined, 'sk-demo-timer-2')).sessions).toHaveLength(1);
   expect((await request('session?id=' + op())).status).toBe(404);
   for (const query of ['', '?id=', '?id=not-a-uuid', '?id=' + encodeURIComponent("' OR 1=1 --")]) {
@@ -515,7 +471,7 @@ test('history pages beyond 200 by stable descending start/id; detail reads older
 
 test('history has no continuation for empty or exactly 200 rows', async () => {
   expect(await history()).toEqual({ sessions: [], nextCursor: null });
-  seedHistory(200, create().portableId);
+  seedHistory(200, create().tag);
   const page = await history();
   expect(page.sessions).toHaveLength(200); expect(page.nextCursor).toBeNull();
 });
@@ -533,12 +489,12 @@ test('history rejects malformed, oversized, noncanonical or unbounded cursor pos
 });
 
 test('mutation replay resolves durable affected IDs outside recent 200, returns fresh records and never resurrects deletes', async () => {
-  const task = create(), startInput = { operationId: op(), taskId: task.portableId, deviceId: 'synthetic-mac' };
+  const task = create(), work = item('Synthetic affected'), startInput = { operationId: op(), project: task.tag, itemId: work, deviceId: 'synthetic-mac' };
   const original = (await success('start', startInput)).active!;
   tick(10);
   const stopInput = { operationId: op(), sessionId: original.id, deviceId: 'synthetic-phone' };
   const stopped = (await success('stop', stopInput)).affectedSessions![0];
-  seedHistory(205, task.portableId);
+  seedHistory(205, task.tag);
   const current = (await success('start', { ...startInput, operationId: op() })).active!;
   const replay = await success('stop', stopInput);
   expect(replay.active!.id).toBe(current.id); expect(replay.sessions).toHaveLength(200);
@@ -549,8 +505,8 @@ test('mutation replay resolves durable affected IDs outside recent 200, returns 
   const editInput = { operationId: op(), sessionId: original.id, expectedRevision: stopped.revision,
     segments: [{ start: '2026-10-29T10:00:00Z', end: '2026-10-29T11:00:00Z' }] };
   const edited = (await success('edit', editInput)).affectedSessions![0];
-  update(task.portableId, { title: 'Fresh affected title' });
-  expect((await success('stop', stopInput)).affectedSessions).toEqual([{ ...edited, taskTitle: 'Fresh affected title' }]);
+  rename(work, 'Fresh affected title');
+  expect((await success('stop', stopInput)).affectedSessions).toEqual([{ ...edited, title: 'Fresh affected title' }]);
   const splitInput = { operationId: op(), sessionId: original.id, expectedRevision: edited.revision, at: '2026-10-29T10:30:00Z' };
   const split = await success('split', splitInput);
   expect(split.affectedSessions).toHaveLength(2);
@@ -584,7 +540,7 @@ test('mutation replay resolves durable affected IDs outside recent 200, returns 
 });
 
 test('legacy timer operation results never infer affected sessions from recent state or request IDs', async () => {
-  const startInput = { operationId: op(), deviceId: 'synthetic-mac', createTask: { title: 'Legacy operation' } };
+  const startInput = { operationId: op(), deviceId: 'synthetic-mac', project: create().tag, title: 'Legacy operation' };
   const session = (await success('start', startInput)).active!;
   const stopInput = { operationId: op(), sessionId: session.id, deviceId: session.deviceId };
   tick(5); await success('stop', stopInput);

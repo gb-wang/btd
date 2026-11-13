@@ -11,6 +11,10 @@ public struct TrackerSettings: Codable, Sendable {
     public var recordObsidianNotes: Bool? = false
     public var findOpenDocuments: Bool? = false
     public var matchGitRepos: Bool? = false
+    /// The whole page address, query and fragment included. On unless turned off; needs website hosts.
+    public var recordFullURLs: Bool? = true
+    /// The focused control's role and name, read through Accessibility. On unless turned off; needs window titles.
+    public var recordFocusedElement: Bool? = true
     public var idleThreshold: TimeInterval { TimeInterval(max(1, idleMinutes ?? 15) * 60) }
     public init() {}
 }
@@ -27,11 +31,14 @@ public struct ScreenSpan: Codable, Sendable, Identifiable {
     /// Optional until the recorder sends them; project rules read them (see ProjectAttribution).
     public var page: String?
     public var repo: String?
+    /// The whole page address and the focused control's name; optional recorder signals.
+    public var url: String?
+    public var element: String?
     public var idle: Bool?
     public init(_ span: ActivitySpan) {
         start = span.start.timeIntervalSince1970; end = span.end.timeIntervalSince1970
         bundleId = span.bundleID; appName = span.appName; title = span.title; path = span.path; domain = span.domain
-        page = span.page; repo = span.repo; idle = span.idle == true ? true : nil
+        page = span.page; repo = span.repo; url = span.url; element = span.element; idle = span.idle == true ? true : nil
     }
 }
 public struct ScreenTotal: Codable, Sendable, Identifiable {

@@ -3,12 +3,13 @@ import BtdKit
 
 /// Editing work intervals never alters the raw Mac activity recording.
 struct MobileProjectSessionEditor: View {
-    @Bindable var client: TaskClient
     @Bindable var timer: ProjectTimerModel
     let session: ProjectTimerSession
+    /// Open projects the session may be moved to.
+    let projects: [BtdProject]
     var embedded = false
     let saved: () -> Void
-    @State private var taskId: String
+    @State private var project: String
     @State private var intervals: [WorkInterval]
     @State private var splitAt: Date
     @State private var confirmDelete = false
@@ -20,9 +21,9 @@ struct MobileProjectSessionEditor: View {
         var end: Date
     }
 
-    init(client: TaskClient, timer: ProjectTimerModel, session: ProjectTimerSession, embedded: Bool = false, saved: @escaping () -> Void) {
-        self.client = client; self.timer = timer; self.session = session; self.embedded = embedded; self.saved = saved
-        _taskId = State(initialValue: session.taskId)
+    init(timer: ProjectTimerModel, session: ProjectTimerSession, projects: [BtdProject], embedded: Bool = false, saved: @escaping () -> Void) {
+        self.timer = timer; self.session = session; self.projects = projects; self.embedded = embedded; self.saved = saved
+        _project = State(initialValue: session.project ?? "")
         _intervals = State(initialValue: session.segments.map { WorkInterval(start: $0.start, end: $0.end ?? session.endedAt ?? session.lastHeartbeatAt) })
         _splitAt = State(initialValue: session.startedAt.addingTimeInterval((session.endedAt ?? session.lastHeartbeatAt).timeIntervalSince(session.startedAt) / 2))
     }
@@ -37,14 +38,14 @@ struct MobileProjectSessionEditor: View {
         }
         return true
     }
-    /// Work time never overlaps another session, of any task or project; the server enforces it too.
+    /// Work time never overlaps another session, of any project; the server enforces it too.
     private var conflict: String? {
         let now = Date.now.addingTimeInterval(timer.serverOffset)
         for other in timer.allSessions where other.id != session.id {
             for segment in other.segments {
                 let end = segment.end ?? now
                 guard intervals.contains(where: { $0.start < end && segment.start < $0.end }) else { continue }
-                let title = client.tasks.first { $0.id == other.taskId }?.title ?? other.taskTitle
+                let title = other.label()
                 return "Overlaps \(title), \(segment.start.formatted(date: .omitted, time: .shortened))–\(end.formatted(date: .omitted, time: .shortened))."
             }
         }
@@ -57,11 +58,13 @@ struct MobileProjectSessionEditor: View {
     var body: some View {
         Group {
             Section("Project") {
-                Picker("Task", selection: $taskId) {
-                    if !client.tasks.contains(where: { $0.id == session.taskId && $0.deletedAt == nil }) {
-                        Text("\(session.taskTitle) (removed task)").tag(session.taskId)
+                if !session.title.isEmpty { Text(session.title).font(.headline) }
+                Picker("Project", selection: $project) {
+                    // A session keeps showing its own project even when that one is archived, removed or was never set.
+                    if !projects.contains(where: { ProjectAttribution.key($0.tag) == ProjectAttribution.key(session.project ?? "") }) {
+                        Text(session.project.map { "#\($0) (not an open project)" } ?? "No project").tag(session.project ?? "")
                     }
-                    ForEach(client.tasks.filter { $0.deletedAt == nil }) { task in Text(task.title).tag(task.id) }
+                    ForEach(projects, id: \.tag) { value in Text(value.title).tag(value.tag) }
                 }.disabled(!canChange)
                 LabeledContent("Status", value: session.status.rawValue.capitalized)
                 if session.status != .stopped { Text("Stop the timer before editing this session.").font(.caption).foregroundStyle(.secondary) }
@@ -95,12 +98,12 @@ struct MobileProjectSessionEditor: View {
                     Task {
                         working = true
                         let segments = intervals.sorted { $0.start < $1.start }.map { ProjectTimerSegment(start: $0.start, end: $0.end) }
-                        let success = await timer.edit(session: session, taskId: taskId == session.taskId ? nil : taskId, segments: segments)
+                        let success = await timer.edit(session: session, project: project == (session.project ?? "") ? nil : project, segments: segments)
                         working = false
                         if success { saved() }
                     }
                 }.disabled(!canChange || !valid)
-                if let conflict { Text(conflict + " Another task already has this time.").font(.caption).foregroundStyle(.orange) }
+                if let conflict { Text(conflict + " Another session already has this time.").font(.caption).foregroundStyle(.orange) }
                 else if !valid { Text("Check interval order and end times before saving.").font(.caption).foregroundStyle(.secondary) }
             }
             if !embedded {

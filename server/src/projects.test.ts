@@ -3,7 +3,7 @@ import { TaskDatabase } from './store';
 import { application } from './app';
 import { ScreenTimeDatabase } from './screenTime';
 
-// Synthetic accounts, tasks and recordings only.
+// Synthetic accounts, work items and recordings only.
 const op = () => crypto.randomUUID();
 const dayStart = Date.parse('2026-10-27T00:00:00Z') / 1000;
 const at = (hours: number) => dayStart + hours * 3600;
@@ -33,11 +33,6 @@ async function ok(route: string, body?: unknown, token?: string) {
   return response.json() as Promise<any>;
 }
 async function status(route: string, body?: unknown, token?: string) { return (await call(route, body, token)).status; }
-function task(tags: string[], account = 1) {
-  const result = store.create(account, { operationId: op(), title: 'Synthetic task', tags });
-  if (!result.ok) throw new Error('Unexpected conflict');
-  return result.task.portableId;
-}
 function record(spans: Record<string, unknown>[], account = 1) {
   new ScreenTimeDatabase(store).upload(account, { deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date: '2026-10-27', timeZone: 'UTC',
     dayStart, dayEnd: dayStart + 86400, spans });
@@ -45,7 +40,7 @@ function record(spans: Record<string, unknown>[], account = 1) {
 
 test('promoting is idempotent per tag, and archiving ends rules on that day', async () => {
   let state = await ok('projects/promote', { tag: '#calc' });
-  expect(state.projects).toEqual([{ tag: 'calc', color: '#4F6BED', archivedOn: null }]);
+  expect(state.projects).toEqual([{ tag: 'calc', color: '#4F6BED', archivedOn: null, name: null, planeId: null }]);
   state = await ok('projects/promote', { tag: 'Calc', color: '#000000' });
   expect(state.projects).toHaveLength(1);
   expect(await status('projects/promote', { tag: 'two words' })).toBe(400);
@@ -95,9 +90,10 @@ test('a day is attributed by manual period, then timer, then the most specific r
     { start: at(11), end: at(12), bundleId: 'com.vscodium', appName: 'VSCodium', title: 'hw3 — main.c' },
     { start: at(12), end: at(13), bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'youtube.com', title: 'video' },
   ]);
-  const taskId = task(['Daily', 'ip']);
+  const taskId = op();
   // Timer work 12:00–13:30: the video is leisure and left out, the rest counts with nothing recorded.
-  await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', taskId, segments: [{ start: iso(12), end: iso(13.5) }] });
+  const logged = (await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'IP', itemId: taskId, title: 'Synthetic homework', segments: [{ start: iso(12), end: iso(13.5) }] })).affectedSessions[0];
+  expect(logged).toMatchObject({ project: 'ip', itemId: taskId, title: 'Synthetic homework' });
   const period = (await ok('projects/periods/create', { start: at(10.5), end: at(11), project: 'calc' })).period;
 
   const day = await ok('projects/day?date=2026-10-27');
@@ -112,27 +108,30 @@ test('a day is attributed by manual period, then timer, then the most specific r
   // The title rule outranks the app rule on VSCodium.
   expect(day.pieces.find((p: any) => p.start === at(11)).ruleId).toBe((await ok('projects')).rules.find((r: any) => r.kind === 'title').id);
 
-  // A task's chosen project overrides its first project tag.
-  await ok('projects/task', { taskId, project: 'fys' });
+  expect(day.itemTitles).toEqual({ [taskId]: 'Synthetic homework' });
+  // Moving the session to another project moves its time; a session with no work item is in no item total.
+  const moved = (await ok('timer/edit', { operationId: op(), sessionId: logged.id, expectedRevision: logged.revision, project: 'fys', segments: [{ start: iso(12), end: iso(13.5) }] })).affectedSessions[0];
   expect((await ok('projects/day?date=2026-10-27')).tasks).toEqual([{ taskId, project: 'fys', seconds: 1800 }]);
-  await ok('projects/task', { taskId, project: null });
-  expect((await ok('projects/day?date=2026-10-27')).tasks[0].project).toBe('ip');
+  await ok('timer/edit', { operationId: op(), sessionId: logged.id, expectedRevision: moved.revision, project: 'ip', itemId: null, segments: [{ start: iso(12), end: iso(13.5) }] });
+  const plain = await ok('projects/day?date=2026-10-27');
+  expect(plain.tasks).toEqual([]);
+  expect(plain.projects.find((p: any) => p.project === 'ip').timer).toBe(1800);
 
   await ok('projects/periods/delete', { id: period.id });
   expect(await status('projects/periods/delete', { id: period.id })).toBe(404);
   expect((await ok('projects/day?date=2026-10-27')).projects.find((p: any) => p.project === 'calc').seconds).toBe(3600);
 
-  // Other accounts see nothing and cannot touch this account's tasks.
+  // Other accounts see nothing and cannot touch this account's sessions.
   expect(await status('projects/day?date=2026-10-27', undefined, 'sk-demo-projects-2')).toBe(400);
   expect((await ok('projects/day?date=2026-10-27&timeZone=UTC', undefined, 'sk-demo-projects-2')).total).toBe(0);
   await ok('projects/promote', { tag: 'ip' }, 'sk-demo-projects-2');
-  expect(await status('projects/task', { taskId, project: 'ip' }, 'sk-demo-projects-2')).toBe(404);
+  expect(await status('timer/edit', { operationId: op(), sessionId: logged.id, expectedRevision: 1, segments: [{ start: iso(12), end: iso(13) }] }, 'sk-demo-projects-2')).toBe(404);
 });
 
 test('days without a recording use the given zone, and ranges add days', async () => {
   await ok('projects/promote', { tag: 'ip' });
-  const taskId = task(['ip']);
-  await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', taskId, segments: [{ start: '2026-10-27T03:30:00.000Z', end: '2026-10-27T04:30:00.000Z' }] });
+  const taskId = op();
+  await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'ip', itemId: taskId, segments: [{ start: '2026-10-27T03:30:00.000Z', end: '2026-10-27T04:30:00.000Z' }] });
   expect(await status('projects/day?date=2026-10-27')).toBe(400);
   expect(await status('projects/day?date=2026-10-27&timeZone=Nowhere/Zone')).toBe(400);
   // 03:30–04:30 UTC is 23:30–00:30 in New York: half on each local day.
@@ -145,17 +144,18 @@ test('days without a recording use the given zone, and ranges add days', async (
 });
 
 test('logged work never overlaps other sessions and replays by operation id', async () => {
-  const taskId = task([]), other = task([]);
-  const operationId = op(), body = { operationId, deviceId: 'synthetic-mac', taskId, segments: [{ start: iso(14), end: iso(15) }, { start: iso(9), end: iso(10) }] };
+  await ok('projects/promote', { tag: 'ip' }); await ok('projects/promote', { tag: 'old' });
+  const operationId = op(), body = { operationId, deviceId: 'synthetic-mac', project: 'ip', segments: [{ start: iso(14), end: iso(15) }, { start: iso(9), end: iso(10) }] };
   const first = await ok('timer/log', body);
-  expect(first.affectedSessions[0]).toEqual(expect.objectContaining({ taskId, status: 'stopped', startedAt: iso(9), endedAt: iso(15), stopReason: 'manual' }));
+  expect(first.affectedSessions[0]).toEqual(expect.objectContaining({ project: 'ip', itemId: null, title: '', status: 'stopped', startedAt: iso(9), endedAt: iso(15), stopReason: 'manual' }));
   const again = await ok('timer/log', body);
   expect(again.affectedSessions[0].id).toBe(first.affectedSessions[0].id);
   expect(again.sessions).toHaveLength(1);
-  expect(await status('timer/log', { ...body, operationId: op(), taskId: other, segments: [{ start: iso(9.5), end: iso(11) }] })).toBe(409);
+  expect(await status('timer/log', { ...body, operationId: op(), project: 'old', segments: [{ start: iso(9.5), end: iso(11) }] })).toBe(409);
   expect(await status('timer/log', { ...body, operationId: op(), segments: [{ start: '2026-10-29T00:00:00.000Z', end: '2026-10-29T01:00:00.000Z' }] })).toBe(400);
-  store.remove(1, { operationId: op(), portableId: other, expectedRevision: store.task(1, other).revision });
-  expect(await status('timer/log', { ...body, operationId: op(), taskId: other, segments: [{ start: iso(16), end: iso(17) }] })).toBe(409);
+  await ok('projects/update', { tag: 'old', archived: true, date: '2026-10-28' });
+  expect(await status('timer/log', { ...body, operationId: op(), project: 'old', segments: [{ start: iso(16), end: iso(17) }] })).toBe(409);
+  expect(await status('timer/log', { ...body, operationId: op(), project: 'nowhere', segments: [{ start: iso(16), end: iso(17) }] })).toBe(404);
 });
 
 test('periods are bounded, and attribution reads need screen-time scope', async () => {
@@ -207,26 +207,24 @@ test('recorder signals reach attribution: page paths, repos and idle stretches',
 
 test('a 25 hour local day and edge cases across accounts', async () => {
   await ok('projects/promote', { tag: 'ip' });
-  const taskId = task(['ip']);
+  const taskId = op();
   // 2026-11-01 in New York ends daylight time: the local day has 25 hours.
   now = new Date('2026-11-03T12:00:00.000Z');
-  await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', taskId, segments: [{ start: '2026-11-01T04:00:00.000Z', end: '2026-11-02T05:00:00.000Z' }] });
+  await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'ip', itemId: taskId, segments: [{ start: '2026-11-01T04:00:00.000Z', end: '2026-11-02T05:00:00.000Z' }] });
   const nyc = await ok('projects/totals?from=2026-11-01&to=2026-11-01&timeZone=America/New_York');
   expect(nyc.total).toBe(25 * 3600);
   expect((await ok('projects/day?date=2026-11-01&timeZone=America/New_York')).dayEnd - (await ok('projects/day?date=2026-11-01&timeZone=America/New_York')).dayStart).toBe(25 * 3600);
 
   // Operation ids are per request: the same id with another body is refused.
   const operationId = op();
-  await ok('timer/log', { operationId, deviceId: 'synthetic-mac', taskId, segments: [{ start: '2026-11-02T10:00:00.000Z', end: '2026-11-02T11:00:00.000Z' }] });
-  expect(await status('timer/log', { operationId, deviceId: 'synthetic-mac', taskId, segments: [{ start: '2026-11-02T12:00:00.000Z', end: '2026-11-02T13:00:00.000Z' }] })).toBe(409);
+  await ok('timer/log', { operationId, deviceId: 'synthetic-mac', project: 'ip', itemId: taskId, segments: [{ start: '2026-11-02T10:00:00.000Z', end: '2026-11-02T11:00:00.000Z' }] });
+  expect(await status('timer/log', { operationId, deviceId: 'synthetic-mac', project: 'ip', itemId: taskId, segments: [{ start: '2026-11-02T12:00:00.000Z', end: '2026-11-02T13:00:00.000Z' }] })).toBe(409);
 
   const rule = (await ok('projects/rules/create', { kind: 'app', pattern: 'Safari', project: 'ip', from: '2026-09-01' })).rules[0];
   await ok('projects/promote', { tag: 'old' });
   await ok('projects/update', { tag: 'old', archived: true, date: '2026-11-02' });
   expect(await status('projects/rules/update', { id: rule.id, project: 'old' })).toBe(409);
   expect(await status('projects/rules/copy', { from: 'ip', to: 'old', start: '2026-11-03' })).toBe(409);
-  // A task may still choose an archived project: its history stays attributed.
-  expect((await ok('projects/task', { taskId, project: 'old' })).taskProjects).toEqual([{ taskId, project: 'old' }]);
   expect((await ok('projects/update', { tag: 'old', archived: false })).projects.find((p: any) => p.tag === 'old').archivedOn).toBeNull();
 
   // Another account can see or change none of it.
@@ -288,34 +286,52 @@ test('repeated hand assignments suggest a rule; dismissing or creating it stops 
   expect(result.seconds).toBe(4 * 1800);
 });
 
-test('renaming a project renames its tag on tasks, rules, choices and periods', async () => {
+test('renaming a project renames its tag on rules, periods and timer sessions', async () => {
   await ok('projects/promote', { tag: 'calc' });
   await ok('projects/promote', { tag: 'fys' });
-  const both = task(['Daily', 'Calc']), plain = task(['calc3']), other = task(['fys']);
   await ok('projects/rules/create', { kind: 'app', pattern: 'Safari', project: 'calc', from: '2026-09-01' });
-  await ok('projects/task', { taskId: other, project: 'calc' });
   const period = (await ok('projects/periods/create', { start: at(1), end: at(2), project: 'calc' })).period;
-  const revision = store.task(1, both).revision;
+  const session = (await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'calc', segments: [{ start: iso(3), end: iso(4) }] })).affectedSessions[0];
+  const kept = (await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'fys', segments: [{ start: iso(5), end: iso(6) }] })).affectedSessions[0];
   expect(await status('projects/rename', { tag: 'calc', to: 'fys' })).toBe(409);
-  expect(store.task(1, both).revision).toBe(revision);
   expect(await status('projects/rename', { tag: 'calc', to: 'two words' })).toBe(400);
   const state = await ok('projects/rename', { tag: 'calc', to: 'calc3' });
   expect(state.projects.map((p: any) => p.tag)).toEqual(['calc3', 'fys']);
   expect(state.rules[0].project).toBe('calc3');
-  expect(state.taskProjects).toEqual([{ taskId: other, project: 'calc3' }]);
-  // Each tagged task is a normal update: a new revision (the change sequence) that syncs to devices.
-  expect(store.task(1, both).tags).toEqual(['Daily', 'calc3']);
-  expect(store.task(1, both).revision).toBeGreaterThan(revision);
-  expect(store.task(1, plain).tags).toEqual(['calc3']);
-  expect(store.task(1, other).tags).toEqual(['fys']);
+  expect(state.taskProjects).toBeUndefined();
+  expect((await ok('timer/session?id=' + session.id)).session).toMatchObject({ project: 'calc3', revision: session.revision });
+  expect((await ok('timer/session?id=' + kept.id)).session.project).toBe('fys');
   expect((await ok(`projects/periods?from=${at(0)}&to=${at(24)}`)).periods).toEqual([{ ...period, project: 'calc3' }]);
+  expect((await ok('projects/day?date=2026-10-27&timeZone=UTC')).projects.map((p: any) => [p.project, p.seconds])).toEqual([['calc3', 7200], ['fys', 3600]]);
   expect(await status('projects/rename', { tag: 'gone', to: 'x' })).toBe(404);
-  // Only this account's tasks change.
-  const theirs = task(['calc3'], 2);
+  // Only this account's projects change.
   await ok('projects/promote', { tag: 'calc3' }, 'sk-demo-projects-2');
+  const theirs = (await ok('timer/log', { operationId: op(), deviceId: 'synthetic-mac', project: 'calc3', segments: [{ start: iso(3), end: iso(4) }] }, 'sk-demo-projects-2')).affectedSessions[0];
   await ok('projects/rename', { tag: 'calc3', to: 'calculus' }, 'sk-demo-projects-2');
-  expect(store.task(2, theirs).tags).toEqual(['calculus']);
-  expect(store.task(1, plain).tags).toEqual(['calc3']);
+  expect((await ok('timer/session?id=' + theirs.id, undefined, 'sk-demo-projects-2')).session.project).toBe('calculus');
+  expect((await ok('timer/session?id=' + session.id)).session.project).toBe('calc3');
+});
+
+test('work items follow their project through a rename, and keep it from being removed', async () => {
+  await ok('projects/promote', { tag: 'ess', name: 'Essays' });
+  const feed = async () => (await (await app(new Request('http://127.0.0.1/api/v1/work-items', { headers: { Authorization: 'Bearer sk-demo-projects-1' } }))).json()) as any;
+  const project = (await feed()).projects[0];
+  expect(project).toMatchObject({ identifier: 'ess', name: 'Essays' });
+  const item = store.workItems.create(1, { project_id: project.id, name: 'Synthetic draft' }).item;
+  expect(item.key).toBe('ess-1');
+  // The timer names the item and shows its current title.
+  const started = (await ok('timer/start', { operationId: op(), deviceId: 'synthetic-mac', project: 'ess', itemId: item.id })).active;
+  store.workItems.update(1, { id: item.id, name: 'Synthetic second draft' });
+  expect((await ok('timer/session?id=' + started.id)).session).toMatchObject({ project: 'ess', itemId: item.id, title: 'Synthetic second draft' });
+  // A rename keeps the project's id, so its items move with it and their keys follow.
+  await ok('projects/rename', { tag: 'ess', to: 'essays' });
+  const after = await feed();
+  expect(after.projects[0].id).toBe(project.id);
+  expect(after.items.map((i: any) => i.key)).toEqual(['essays-1']);
+  expect(await status('projects/demote', { tag: 'essays' })).toBe(409);
+  store.workItems.delete(1, { id: item.id });
+  await ok('projects/demote', { tag: 'essays' });
+  expect((await ok('projects')).projects).toEqual([]);
 });
 
 test('the day report carries project minutes and gives them to the writer', async () => {

@@ -1,29 +1,59 @@
 # Calendar
 
-The Calendar page puts four things on one grid: tasks, Google Calendar events,
-the morning brief and each day's screen time. The Mac has Month and Week; the
-iPhone has a compact month with the selected day below it.
+The Calendar is btd's main page. It puts four things on one grid, as Fantastical does:
+Plane work items, Google Calendar events, the morning brief and each day's screen time.
+The Mac has Day, Week and Month; the iPhone has a compact month with the selected day
+below it. Work items are edited where they appear; the Mac has no task page or window.
 
 ## What a day shows
 
-- **Month cell:** the date, the brief's weather glyph and high, then rows:
-  events (calendar colour dot, title, start time when the cell is wide enough),
-  open tasks due that day (stage ring), and tasks finished that day (quiet,
-  struck through). Overflow becomes "+N more". Past days and today end with a
-  footer: recorded screen time and the day report score (green 70+, yellow 45+,
-  orange below).
-- **Week:** an hour grid with timed events as blocks (overlaps share the
-  column), an all-day row for all-day events and tasks due, and a 3px strip on
-  each day's left edge coloured by screen-time category, hour by hour, so the
-  planned and the recorded day sit side by side. A line marks now.
-- **Inspector › Day:** weather and the brief's mood line, Schedule (events open
-  in Google Calendar), Tasks with an add field that sets `due:` to the day, and
-  Screen time (total, category bar, top three categories, the report headline
-  and a link to the full day report).
-- **Inspector › Brief:** the whole morning brief for that day.
+- **Month cell:** the date, the brief's weather glyph and high, then rows: all-day
+  events, open work items due that day (ring and title), timed events (calendar colour
+  dot, title, start time when the cell is wide enough), and items finished that day
+  (quiet, struck through). Work items come before timed events, so what is due is not
+  the row hidden behind "+N more". Past days and today end with a footer: recorded
+  screen time and the day report score (green 70+, yellow 45+, orange below).
+- **Week and Day:** an hour grid with timed events as blocks (overlaps share the
+  column), an all-day row for all-day events and items due, and a 3px strip on each
+  day's left edge coloured by screen-time category, hour by hour, so the planned and
+  the recorded day sit side by side. A line marks now.
+- **A work item, anywhere it appears:** the ring marks it done in Plane or reopens it.
+  The title opens a popover that edits title, due date, state and priority, each saved
+  to Plane as it changes, with links to open it in Plane and start its timer. A change
+  Plane refuses is shown there and the field goes back.
 
-Weather for the two days after the newest brief comes from its forecast and is
-drawn quieter.
+## The left column (Mac)
+
+Beside the grid, always visible:
+
+- **A small month** to move around in, with a dot for events and one for items due.
+  Picking a day selects it in the grid, which turns to that day if needed.
+- **An add row:** a title, and the Plane project it goes to. The item is due on the
+  selected day. ⌘N and the global shortcut bring btd forward with the cursor here. A
+  refused add keeps the draft.
+- **The day list:** the selected day and the days after it that hold anything, for three
+  weeks. Each has its weather, all-day events, work items and timed events. **Overdue
+  items wait under Today**, showing the date they were due.
+- **The selected day's extras:** the brief's weather and mood line, screen time with
+  the category bar, the report headline and links to the full report and brief.
+
+The search field in the header narrows events and work items everywhere on the calendar.
+Weather for the two days after the newest brief comes from its forecast and is drawn
+quieter.
+
+## On the web
+
+The web app (`web/src/ui/calendar/`) is the same calendar in React on Plane's design
+system, and it is the page btd opens on. Month, Week and Day share the grid rules above;
+the left column holds the small month (a dot marks days with events or items due), the
+add row with its project, the selected day's weather, screen time with the category bar
+and score, and the day list. A work item's ring completes or reopens it; its title opens
+the same detail panel as Work items, at `#calendar/<id>`. Keys, when not typing: T today,
+← → move, M W D switch the view. On a phone the left column is the whole page.
+
+Not yet on the web: the hourly screen-time strip in Week and Day (the per-day answer
+has no hours), Google calendar colours (a stable hue per calendar stands in), and the
+brief beyond its weather and mood line.
 
 ## Menu bar panel (Mac)
 
@@ -32,8 +62,9 @@ timer runs. Clicking it opens a panel with today's recorded time and day score,
 the top apps, the project timer, the month (dots for events and tasks due), then
 the selected day and the next six days that hold anything. Opening it does not
 bring btd's main window forward. Events open in Google Calendar, Join opens the
-Meet link, and a task's ring marks it done. Add a task, sync, Settings, Open btd
-and Quit are in the panel's footer.
+Meet link, a work item's ring marks it done and its title opens it in Plane. Add a
+task (which brings btd forward at the add row), refresh, Settings, Open btd and Quit
+are in the panel's footer.
 
 | Key | |
 | --- | --- |
@@ -153,7 +184,7 @@ were given `calendar:read` and `brief:read` where they held `tasks:read`, and
 
 | Route | Scope | |
 | --- | --- | --- |
-| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, done} (tasks:read), `events` (calendar:read), `weather` and `mood` (brief:read), `screenTime` and `score` (screentime:read). `included` lists them. |
+| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `weather` and `mood` (brief:read), `screenTime` and `score` (screentime:read). `included` lists them. |
 | `GET calendar/events?from&to` | calendar:read | Events from enabled calendars overlapping those days (UTC instants) |
 | `GET brief?date` | brief:read | One brief, or null, with build status |
 | `GET brief/days?from&to` | brief:read | Weather and mood line per day, forecasts marked |

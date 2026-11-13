@@ -1,15 +1,16 @@
 import { z } from 'zod';
-import type { BtdTask } from '@btd/shared/task';
 import { HttpError } from './contract';
 import type { TaskDatabase } from './store';
 import type { ScreenTimeDatabase } from './screenTime';
 import type { Briefs } from './brief/brief';
 import type { CalendarEvent, GoogleCalendar } from './google';
+import { planeOpen, type PlaneItem } from '@btd/shared/plane';
+import type { WorkItems } from './workItems';
 
 /**
  * Everything the calendar shows for a range of local days, in one call for
  * scripts and Shortcuts. Each section appears only when the token holds its
- * scope: tasks (tasks:read), events (calendar:read), weather and mood
+ * scope: work items (tasks:read), events (calendar:read), weather and mood
  * (brief:read), screen time and score (screentime:read).
  */
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -34,7 +35,7 @@ const localDate = (instant: string, timeZone: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(instant));
 const addDays = (date: string, n: number) => new Date(Date.parse(date + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
 
-export function calendarDays(parts: { store: TaskDatabase; google: GoogleCalendar; briefs: Briefs; screen: ScreenTimeDatabase },
+export function calendarDays(parts: { store: TaskDatabase; google: GoogleCalendar; work: WorkItems; briefs: Briefs; screen: ScreenTimeDatabase },
   account: number, scopes: string[], query: URLSearchParams) {
   const from = day.parse(query.get('from') ?? ''), to = day.parse(query.get('to') ?? '');
   const timeZone = query.get('timeZone') || parts.briefs.config.timeZone;
@@ -47,17 +48,12 @@ export function calendarDays(parts: { store: TaskDatabase; google: GoogleCalenda
   if (!dates.length) throw new HttpError(400, 'from must not be after to');
   const can = (scope: string) => scopes.includes(scope);
 
-  let tasks: BtdTask[] = [];
-  if (can('tasks:read')) {
-    tasks = (parts.store.db.query('SELECT snapshot FROM tasks WHERE account=?').all(account) as { snapshot: string }[])
-      .map((r) => JSON.parse(r.snapshot) as BtdTask).filter((t) => !t.deletedAt);
-  }
+  const tasks: PlaneItem[] = can('tasks:read') ? parts.work.range(account, from, to) : [];
   const events = can('calendar:read') ? parts.google.events(account, from, to).events : [];
   const weather = new Map(can('brief:read') ? (parts.briefs.days(from, to) as { date: string }[]).map((d) => [d.date, d]) : []);
   const screen = new Map(can('screentime:read') ? parts.screen.overview(account, from, to).days.map((d) => [d.date, d.summary]) : []);
   const scores = new Map(can('screentime:read')
     ? (parts.screen.reports(account, from, to) as { date: string; score?: number }[]).filter((r) => typeof r.score === 'number').map((r) => [r.date, r.score!]) : []);
-  const task = (t: BtdTask) => ({ portableId: t.portableId, title: t.title, stage: t.stage, importance: t.importance, tags: t.tags, due: t.due, finishedAt: t.finishedAt });
 
   const occurs = (event: CalendarEvent, date: string) => {
     if (event.allDay) return event.start <= date && date < event.end;
@@ -71,8 +67,9 @@ export function calendarDays(parts: { store: TaskDatabase; google: GoogleCalenda
     days: dates.map((date) => {
       const value: Record<string, unknown> = { date };
       if (can('tasks:read')) value.tasks = {
-        due: tasks.filter((t) => t.due === date && t.stage !== 'done' && !t.archivedAt).map(task),
-        done: tasks.filter((t) => t.stage === 'done' && t.finishedAt && localDate(t.finishedAt, timeZone) === date).map(task),
+        due: tasks.filter((t) => t.due === date && planeOpen(t)),
+        starting: tasks.filter((t) => t.start === date && t.due !== date && planeOpen(t)),
+        done: tasks.filter((t) => t.state?.group === 'completed' && t.completedAt && localDate(t.completedAt, timeZone) === date),
       };
       if (can('calendar:read')) value.events = events.filter((e) => occurs(e, date));
       if (can('brief:read')) {

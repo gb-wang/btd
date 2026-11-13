@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The page has no access to Rust: the shell only dispatches DOM events into it.",
+  "windows": ["main"],
+  "permissions": []
+}

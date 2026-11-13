@@ -36,11 +36,9 @@ struct SettingsView: View {
                     case .screenTime:
                         if let screen = model.screenTime { screenTime(screen) }
                         else { Text("Sign in to configure recording for this Mac.") }
-                        if let projects = model.projects { ProjectsSettings(projects: projects, tags: model.allTags) }
+                        if let projects = model.projects { ProjectsSettings(projects: projects) }
                     case .calendar: CalendarSettingsPanel(model: model)
-                    case .sync:
-                        if let sync = model.sync { syncPanel(sync) }
-                        else { FloatingPanel(title: "Sync is disconnected") { GlassNote("Sign in from Account to connect. Local data stays on this Mac.").padding(16) } }
+                    case .sync: planePanel
                     case .security:
                         if !model.demo && model.session != nil { accessTokens }
                         else { FloatingPanel(title: "Access tokens") { GlassNote("Sign in to manage server access for your devices.").padding(16) } }
@@ -82,7 +80,7 @@ struct SettingsView: View {
             }
         }
     }
-    private var needsSignIn: Bool { model.session != nil && (model.api == nil || model.sync?.state == .needsReauthentication) }
+    private var needsSignIn: Bool { model.session != nil && (model.api == nil || model.plane?.error == BtdError.unauthorized.localizedDescription) }
     private var accountStatus: String {
         if model.demo { return "Demo account" }
         if needsSignIn { return "Sign in required" }
@@ -180,14 +178,14 @@ struct SettingsView: View {
     }
 
     private var captureAndStartup: some View {
-        FloatingPanel(title: "Capture and startup") {
+        FloatingPanel(title: "Shortcuts and startup") {
             VStack(spacing: 0) {
                 GlassRow(label: "Show or hide main window") { Text("⌃Q").monospaced() }
                 if let error = model.native.windowShortcutError {
                     Text(error).foregroundStyle(.orange).padding(16)
                 }
                 GlassHairline()
-                GlassRow(label: "Global shortcut") {
+                GlassRow(label: "Add a work item", detail: "From any app: brings btd forward with the cursor in the calendar's add row.") {
                     GlassSwitchBar(title: "Global shortcut", selection: $shortcut, options: [
                         GlassSwitchOption(value: 0, label: "⌃W"),
                         GlassSwitchOption(value: 1, label: "⌥W"),
@@ -242,6 +240,12 @@ struct SettingsView: View {
                 signal("Record page paths", "Host and path, never the query. Lets rules match github.com/org/… Needs website hosts.",
                        \.recordPagePaths, screen, needs: screen.settings.recordWebsites == true)
                 GlassHairline()
+                signal("Record whole page addresses", "The full URL with its query and fragment, uploaded to your server. Search terms and links with tokens in them are kept; sign-in details in an address never are. Needs website hosts.",
+                       \.recordFullURLs, screen, needs: screen.settings.recordWebsites == true, fallback: true)
+                GlassHairline()
+                signal("Record the focused control", "Its role and name from Accessibility, such as \"text field: Search\". Never what you type. Also finds the page in Firefox and Zen. Needs window titles.",
+                       \.recordFocusedElement, screen, needs: screen.settings.recordTitles == true, fallback: true)
+                GlassHairline()
                 signal("Record the open Obsidian note", "Read from the vault's workspace file on this Mac. Needs window titles.",
                        \.recordObsidianNotes, screen, needs: screen.settings.recordTitles == true)
                 GlassHairline()
@@ -267,10 +271,10 @@ struct SettingsView: View {
         }
     }
 
-    /// One optional recorder signal for project rules, off by default.
-    private func signal(_ label: String, _ detail: String, _ key: WritableKeyPath<TrackerSettings, Bool?>, _ screen: ScreenTimeModel, needs: Bool) -> some View {
+    /// One optional recorder signal. `fallback` is its state before the owner has touched it.
+    private func signal(_ label: String, _ detail: String, _ key: WritableKeyPath<TrackerSettings, Bool?>, _ screen: ScreenTimeModel, needs: Bool, fallback: Bool = false) -> some View {
         GlassRow(label: label, detail: detail) {
-            Toggle(label, isOn: Binding(get: { screen.settings[keyPath: key] ?? false }, set: { screen.settings[keyPath: key] = $0; screen.configure() }))
+            Toggle(label, isOn: Binding(get: { needs && (screen.settings[keyPath: key] ?? fallback) }, set: { screen.settings[keyPath: key] = $0; screen.configure() }))
                 .labelsHidden().disabled(model.demo || !needs)
         }
     }
@@ -278,8 +282,8 @@ struct SettingsView: View {
     private var projectTimer: some View {
         FloatingPanel(title: "Project timer") {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Start an existing task or name a new one; timing sets it to Doing. A task's time counts toward its project tag.")
-                Text("The server keeps one timer across your devices. Sleep, lock or a lost connection pauses it at the last confirmed moment; coming back within 30 minutes resumes it. Starting the same task again that day continues its session.")
+                Text("Start the timer on a project, for one of its Plane work items or with a note. Nothing in Plane changes when a timer starts or stops.")
+                Text("The server keeps one timer across your devices. Sleep, lock or a lost connection pauses it at the last confirmed moment; coming back within 30 minutes resumes it. Starting the same project and work item again that day continues its session.")
                     .foregroundStyle(Linear.silver)
                 Text("Timer time and screen time on a project are added together, each minute once. Pauses are not counted.")
                     .foregroundStyle(Linear.silver)
@@ -288,27 +292,22 @@ struct SettingsView: View {
         }
     }
 
-    private func syncPanel(_ sync: SyncEngine) -> some View {
-        FloatingPanel(title: "Sync") {
+    /// Plane is connected on the web, where the server keeps its key; the Mac only shows the state.
+    private var planePanel: some View {
+        FloatingPanel(title: "Plane") {
             VStack(spacing: 0) {
-                GlassRow(label: sync.label, detail: sync.lastSyncedAt.map { "Last synced \($0.formatted(date: .abbreviated, time: .standard))" }) {
-                    Button("Sync now") { model.syncNow() }.buttonStyle(.glass).tint(.clear)
+                GlassRow(label: model.plane?.connected == true ? "Connected" : "Not connected", detail: model.syncLabel) {
+                    Button("Refresh now") { model.syncNow() }.buttonStyle(.glass).tint(.clear).disabled(model.plane == nil || model.demo)
                 }
                 GlassHairline()
-                GlassRow(label: "Queued operations", detail: "\(model.pendingCount)") {
-                    EmptyView()
-                }
-                if !sync.epochAvailable {
-                    GlassHairline()
-                    GlassNote("This server does not advertise a dataset epoch. Restore detection is limited until the server adds it.")
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                }
-                if (try? model.store?.metadata("missingRemote")) != nil {
-                    GlassHairline()
-                    GlassRow(label: "Missing task") {
-                        Button("Keep the preserved local task as a new task") { model.perform { try model.store?.recoverMissingTask() } }
-                            .buttonStyle(.glass).tint(.clear)
+                if let plane = model.plane, !plane.projects.isEmpty {
+                    ForEach(plane.projects) { project in
+                        GlassRow(label: project.name, detail: "\(project.identifier) · \(plane.items.count { $0.projectId == project.id }) open") { EmptyView() }
+                        GlassHairline()
                     }
+                }
+                GlassRow(label: "Connection and projects", detail: "The server holds the Plane address and token, and which projects appear. Changes made here go straight to Plane; there is nothing queued on this Mac.") {
+                    Button("Open on the web") { openWebSettings() }.buttonStyle(.glass).tint(.clear)
                 }
             }
         }
@@ -331,22 +330,22 @@ struct SettingsView: View {
 }
 
 private enum SettingsCategory: String, CaseIterable, Identifiable {
-    case account = "Account", general = "General", focus = "Project timer", screenTime = "Screen time", calendar = "Calendar", sync = "Sync", security = "Security & API", about = "About"
+    case account = "Account", general = "General", focus = "Project timer", screenTime = "Screen time", calendar = "Calendar", sync = "Plane", security = "Security & API", about = "About"
     var id: String { String(describing: self) }
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"; case .general: "gearshape"; case .focus: "timer"
-        case .screenTime: "chart.bar.xaxis"; case .calendar: "calendar"; case .sync: "arrow.triangle.2.circlepath"; case .security: "key"; case .about: "info.circle"
+        case .screenTime: "chart.bar.xaxis"; case .calendar: "calendar"; case .sync: "checklist"; case .security: "key"; case .about: "info.circle"
         }
     }
     var detail: String {
         switch self {
         case .account: "Your identity, server and sign in status."
-        case .general: "Capture shortcuts and how btd starts."
-        case .focus: "Track intentional work against your tasks."
+        case .general: "Shortcuts and how btd starts."
+        case .focus: "Track intentional work against your projects."
         case .screenTime: "Recording and privacy on this Mac, and the projects screen time counts toward."
         case .calendar: "Google Calendar events and the morning brief."
-        case .sync: "Background sync and changes waiting to upload."
+        case .sync: "Where tasks live. btd reads and writes work items through your server."
         case .security: "Manage access tokens for your devices."
         case .about: "Version, local storage and credits."
         }

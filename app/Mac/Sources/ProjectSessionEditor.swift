@@ -3,18 +3,19 @@ import BtdKit
 
 /// Edits a stopped session on a timeline: drag an interval's edges or body, drag across empty
 /// time to add one, click to select. Recorded screen activity is drawn behind for reference.
-/// Other sessions' intervals and the present are walls: work time never overlaps another task.
+/// Other sessions' intervals and the present are walls: work time never overlaps another session.
 struct ProjectSessionEditor: View {
-    typealias Save = ([ProjectTimerSegment], _ taskId: String?) async -> Bool
+    typealias Save = ([ProjectTimerSegment], _ project: String?) async -> Bool
     @Bindable var timer: ProjectTimerModel
     let session: ProjectTimerSession
-    let tasks: [BtdTask]
+    /// Open projects the session may be moved to.
+    let projects: [BtdProject]
     var day: ScreenDay? = nil
     /// Replaces the server edit, for the synthetic demo.
     var save: Save? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var segments: [ProjectTimerSegment]
-    @State private var taskId: String
+    @State private var project: String
     @State private var selected: Int?
     @State private var drag: Drag?
     @State private var hover: Date?
@@ -29,21 +30,21 @@ struct ProjectSessionEditor: View {
     private struct Blocker: Identifiable { let id: String; let start: Date; let end: Date; let title: String }
 
     /// `others` defaults to every cached session of the account.
-    init(timer: ProjectTimerModel, session: ProjectTimerSession, tasks: [BtdTask], day: ScreenDay? = nil,
+    init(timer: ProjectTimerModel, session: ProjectTimerSession, projects: [BtdProject], day: ScreenDay? = nil,
          others: [ProjectTimerSession]? = nil, save: Save? = nil) {
-        self.timer = timer; self.session = session; self.tasks = tasks; self.day = day; self.save = save
+        self.timer = timer; self.session = session; self.projects = projects; self.day = day; self.save = save
         let now = Date.now.addingTimeInterval(timer.serverOffset)
         blockers = (others ?? timer.allSessions).filter { $0.id != session.id }.flatMap { other in
             other.segments.enumerated().compactMap { index, segment in
                 let end = segment.end ?? now
                 guard end > segment.start else { return nil }
-                let title = tasks.first { $0.id == other.taskId }?.title ?? other.taskTitle
+                let title = other.label(projects.first { ProjectAttribution.key($0.tag) == ProjectAttribution.key(other.project ?? "") })
                 return Blocker(id: "\(other.id)-\(index)", start: segment.start, end: end, title: title)
             }
         }
         let closed = session.segments.map { ProjectTimerSegment(start: $0.start, end: $0.end ?? session.endedAt ?? session.lastHeartbeatAt) }
         _segments = State(initialValue: closed)
-        _taskId = State(initialValue: session.taskId)
+        _project = State(initialValue: session.project ?? "")
         _selected = State(initialValue: closed.isEmpty ? nil : closed.count - 1)
         let quarter = 900.0
         let first = closed.map(\.start).min() ?? session.startedAt, last = closed.compactMap(\.end).max() ?? first
@@ -61,9 +62,13 @@ struct ProjectSessionEditor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.glass)
             }
             if let error = timer.error { Text(error).foregroundStyle(.orange).textSelection(.enabled) }
-            Picker("Task", selection: $taskId) {
-                if !tasks.contains(where: { $0.id == session.taskId && $0.deletedAt == nil }) { Text(session.taskTitle + " (removed)").tag(session.taskId) }
-                ForEach(tasks.filter { $0.deletedAt == nil }) { task in Text(task.title).tag(task.id) }
+            if !session.title.isEmpty { Text(session.title).font(Typo.sn(13, .medium)).lineLimit(2) }
+            Picker("Project", selection: $project) {
+                // A session keeps showing its own project even when that one is archived, removed or was never set.
+                if !projects.contains(where: { ProjectAttribution.key($0.tag) == ProjectAttribution.key(session.project ?? "") }) {
+                    Text(session.project.map { "#\($0) (not an open project)" } ?? "No project").tag(session.project ?? "")
+                }
+                ForEach(projects, id: \.tag) { value in Text(value.title).tag(value.tag) }
             }
             HStack {
                 Text("\(segments.count) \(segments.count == 1 ? "interval" : "intervals") · \(ScreenPalette.duration(total)) tracked")
@@ -88,10 +93,10 @@ struct ProjectSessionEditor: View {
                 }
                 Button("Save") {
                     Task {
-                        let task = taskId == session.taskId ? nil : taskId
+                        let task = project == (session.project ?? "") ? nil : project
                         if let save {
                             if await save(segments, task) { dismiss() }
-                        } else if await timer.edit(session: session, taskId: task, segments: segments) {
+                        } else if await timer.edit(session: session, project: task, segments: segments) {
                             if timer.recoverySession?.id == session.id { timer.clearRecovery() }
                             dismiss()
                         }
@@ -216,7 +221,7 @@ struct ProjectSessionEditor: View {
     }
     private func blocked(_ date: Date) -> Blocker? { blockers.first { $0.start <= date && date < $0.end } }
     private var hoverText: String {
-        guard let hover else { return "Breaks are not counted · other tasks' time is a wall" }
+        guard let hover else { return "Breaks are not counted · other sessions' time is a wall" }
         if let blocker = blocked(hover) { return "\(clock(hover)) · \(blocker.title) already has this time" }
         return clock(hover)
     }
@@ -290,7 +295,7 @@ struct ProjectSessionEditor: View {
     }
 
     private var total: TimeInterval { segments.reduce(0) { $0 + max(0, ($1.end ?? $1.start).timeIntervalSince($1.start)) } }
-    private var isDirty: Bool { segments != session.segments || taskId != session.taskId }
+    private var isDirty: Bool { segments != session.segments || project != (session.project ?? "") }
     private var valid: Bool {
         guard !segments.isEmpty else { return false }
         let now = Date.now.addingTimeInterval(timer.serverOffset)

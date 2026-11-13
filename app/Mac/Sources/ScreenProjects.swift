@@ -13,9 +13,9 @@ struct ProjectLens {
     let core: ProjectDayLens
     let projects: ProjectsModel
     let sessions: [ProjectTimerSession]
-    init(day: ScreenDay, attribution: DayAttribution, projects: ProjectsModel, tasks: [BtdTask], sessions: [ProjectTimerSession]) {
+    init(day: ScreenDay, attribution: DayAttribution, projects: ProjectsModel, sessions: [ProjectTimerSession]) {
         self.day = day; self.projects = projects; self.sessions = sessions
-        core = ProjectDayLens(day: day, attribution: attribution, state: projects.state, tasks: tasks, sessions: sessions)
+        core = ProjectDayLens(day: day, attribution: attribution, state: projects.state, sessions: sessions)
     }
 
     var attribution: DayAttribution { core.attribution }
@@ -52,16 +52,15 @@ typealias ProjectRun = ProjectDayLens.Run
 @MainActor final class ProjectLensCache {
     private var key = ""
     private var value: DayAttribution?
-    func attribution(day: ScreenDay, projects: ProjectsModel, sessions: [ProjectTimerSession], tasks: [BtdTask], now: Date) -> DayAttribution {
+    func attribution(day: ScreenDay, projects: ProjectsModel, sessions: [ProjectTimerSession], now: Date) -> DayAttribution {
         let minute = Int(now.timeIntervalSince1970 / 60)
         var hasher = Hasher()
         hasher.combine(projects.state)
         for period in projects.periods.values.sorted(by: { $0.id < $1.id }) { hasher.combine(period) }
         for session in sessions { hasher.combine(session.id); hasher.combine(session.revision); hasher.combine(session.status.rawValue) }
-        for task in tasks { hasher.combine(task.id); hasher.combine(task.tags) }
         let key = "\(day.date)|\(day.spans.count)|\(day.spans.last?.end ?? 0)|\(minute)|\(hasher.finalize())"
         if key == self.key, let value { return value }
-        let result = projects.attribute(day: day, sessions: sessions, tasks: tasks, now: now)
+        let result = projects.attribute(day: day, sessions: sessions, now: now)
         self.key = key; value = result
         return result
     }
@@ -330,18 +329,20 @@ struct ProjectTimeline: View {
 struct ProjectActions {
     var canEdit: Bool
     var canEditSessions: Bool
-    /// Open tasks by project, for "Add to a task".
+    /// Open work items by project, for "Add to a work item".
     var tasks: [ProjectTaskGroup]
     var assign: (_ ranges: [ProjectRange], _ project: String?) -> Void
-    var addToTask: (_ ranges: [ProjectRange], _ task: BtdTask) -> Void
+    var addToTask: (_ ranges: [ProjectRange], _ project: String, _ item: PlaneItem) -> Void
     var makeRule: (_ kind: ProjectRule.Kind, _ pattern: String, _ project: String) -> Void
     var editor: (ProjectTimerSession) -> ProjectSessionEditor
 }
 
 struct ProjectTaskGroup: Identifiable {
-    let project: String?
-    let tasks: [BtdTask]
-    var id: String { project ?? "" }
+    /// The btd project's tag and what to call it.
+    let project: String
+    let title: String
+    let tasks: [PlaneItem]
+    var id: String { project }
 }
 
 /// The ranges a set of pieces covers, joined across gaps of a minute or less.
@@ -359,10 +360,10 @@ struct ProjectAssignMenu: View {
                 }
                 Button("Unassign") { actions.assign(projectRanges(pieces), nil) }
             }
-            Section("Add to a task") {
+            Section("Add to a work item") {
                 ForEach(actions.tasks) { group in
-                    Menu(group.project.map { "#" + $0 } ?? "No project") {
-                        ForEach(group.tasks) { task in Button(task.title) { actions.addToTask(projectRanges(pieces), task) } }
+                    Menu(group.title) {
+                        ForEach(group.tasks) { task in Button(task.title) { actions.addToTask(projectRanges(pieces), group.project, task) } }
                     }
                 }
             }
@@ -404,7 +405,7 @@ struct ProjectAssignPopover: View {
                     }.buttonStyle(.plain)
                     Spacer()
                     ForEach(Array((actions.tasks.first { $0.project == project.tag }?.tasks ?? []).prefix(3))) { task in
-                        Button(task.title) { actions.addToTask([range], task); done() }.buttonStyle(.plain).lineLimit(1)
+                        Button(task.title) { actions.addToTask([range], project.tag, task); done() }.buttonStyle(.plain).lineLimit(1)
                             .font(Typo.sn(11)).padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.06), in: Capsule())
                     }
                 }.font(Typo.sn(12))

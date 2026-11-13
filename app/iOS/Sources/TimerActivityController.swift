@@ -34,7 +34,7 @@ import BtdKit
             return total + max(0, end.timeIntervalSince(segment.start))
         }
         let open = session.status == .running ? session.segments.last.flatMap { $0.end == nil ? $0.start : nil } : nil
-        return .init(title: session.taskTitle, running: open != nil, elapsed: closed,
+        return .init(title: session.label(), running: open != nil, elapsed: closed,
                      runningSince: open?.addingTimeInterval(-timer.serverOffset), away: session.pauseReason == .away,
                      onThisDevice: session.deviceId == timer.deviceId)
     }
@@ -50,7 +50,7 @@ struct TimerActivitySync: ViewModifier {
     let present: () -> Void
     private var key: String {
         guard let session = timer?.active else { return "none" }
-        return "\(session.id)|\(session.status.rawValue)|\(session.revision)|\(session.segments.count)|\(session.taskTitle)"
+        return "\(session.id)|\(session.status.rawValue)|\(session.revision)|\(session.segments.count)|\(session.label())"
     }
     func body(content: Content) -> some View {
         content

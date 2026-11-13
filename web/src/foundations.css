@@ -1,0 +1,190 @@
+/* btd's web foundation: Geist (docs/DESIGN.md) mapped onto Propel's semantics.
+ * Keep this after Propel so portals inherit the same tokens from the document.
+ * Mapping tables: docs/WEB-DESIGN.md.
+ */
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Geist's type roles, under Propel's utility names. */
+@theme {
+  --font-heading: "Geist", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-body: "Geist", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-code: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-weight-regular: 400;
+
+  /* heading-20 */
+  --text-h4-regular: 20px; --text-h4-regular--line-height: 26px; --text-h4-regular--letter-spacing: -0.4px;
+  --text-h4-medium: 20px; --text-h4-medium--line-height: 26px; --text-h4-medium--letter-spacing: -0.4px;
+  --text-h4-semibold: 20px; --text-h4-semibold--line-height: 26px; --text-h4-semibold--letter-spacing: -0.4px;
+  /* heading-16 */
+  --text-h5-regular: 16px; --text-h5-regular--line-height: 24px; --text-h5-regular--letter-spacing: -0.32px;
+  --text-h5-medium: 16px; --text-h5-medium--line-height: 24px; --text-h5-medium--letter-spacing: -0.32px;
+  --text-h5-semibold: 16px; --text-h5-semibold--line-height: 24px; --text-h5-semibold--letter-spacing: -0.32px;
+  --text-h6-regular: 16px; --text-h6-regular--line-height: 24px; --text-h6-regular--letter-spacing: -0.32px;
+  --text-h6-medium: 16px; --text-h6-medium--line-height: 24px; --text-h6-medium--letter-spacing: -0.32px;
+  --text-h6-semibold: 16px; --text-h6-semibold--line-height: 24px; --text-h6-semibold--letter-spacing: -0.32px;
+  /* label-14 / copy-14 */
+  --text-body-sm-regular: 14px; --text-body-sm-regular--line-height: 20px;
+  --text-body-sm-medium: 14px; --text-body-sm-medium--line-height: 20px;
+  --text-body-sm-semibold: 14px; --text-body-sm-semibold--line-height: 20px;
+  /* copy-13 */
+  --text-body-xs-regular: 13px; --text-body-xs-regular--line-height: 18px;
+  --text-body-xs-medium: 13px; --text-body-xs-medium--line-height: 18px;
+  --text-body-xs-semibold: 13px; --text-body-xs-semibold--line-height: 18px;
+  /* label-12: Geist's floor, so caption-sm is no longer 11px */
+  --text-caption-md-regular: 12px; --text-caption-md-regular--line-height: 16px;
+  --text-caption-md-medium: 12px; --text-caption-md-medium--line-height: 16px;
+  --text-caption-md-semibold: 12px; --text-caption-md-semibold--line-height: 16px;
+  --text-caption-sm-regular: 12px; --text-caption-sm-regular--line-height: 16px;
+  --text-caption-sm-medium: 12px; --text-caption-sm-medium--line-height: 16px;
+  --text-caption-sm-semibold: 12px; --text-caption-sm-semibold--line-height: 16px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Geist dark theme, from Vercel's published stylesheet (2026-11-11). */
+  --geist-background-100: #0a0a0a;
+  --geist-background-200: #000000;
+  --geist-gray-100: #1a1a1a;
+  --geist-gray-200: #1f1f1f;
+  --geist-gray-300: #292929;
+  --geist-gray-400: #2e2e2e;
+  --geist-gray-500: #454545;
+  --geist-gray-600: #878787;
+  --geist-gray-700: #8f8f8f;
+  --geist-gray-900: #a1a1a1;
+  --geist-gray-1000: #ededed;
+  --geist-blue-100: #0f1c2e; --geist-blue-400: #0d3868; --geist-blue-700: #0072f5; --geist-blue-900: #52a8ff;
+  --geist-red-100: #2a1314; --geist-red-400: #671e21; --geist-red-700: #e5484d; --geist-red-800: #d93036; --geist-red-900: #ff6166;
+  --geist-amber-100: #291800; --geist-amber-400: #573300; --geist-amber-700: #ffb224; --geist-amber-800: #ff990a; --geist-amber-900: #f2a20d;
+  --geist-green-100: #0b2212; --geist-green-400: #0c451b; --geist-green-700: #45a557; --geist-green-900: #62c073;
+  --geist-teal-700: #12a594; --geist-teal-900: #0ac7b4;
+  --geist-purple-700: #8e4ec6; --geist-purple-900: #bf7af0;
+  --geist-pink-700: #ea3e83; --geist-pink-900: #f75f8f;
+  --geist-shadow-menu: 0 0 0 1px #ffffff25, 0 1px 1px #00000005, 0 4px 8px -4px #0000000a, 0 16px 24px -8px #0000000f;
+  --geist-shadow-modal: 0 0 0 1px #ffffff25, 0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000000f;
+  --btd-focus: var(--geist-blue-900);
+  --btd-radius-control: 6px;
+  --btd-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --btd-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --btd-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --btd-radius-panel: 12px;
+  --btd-divider: var(--geist-gray-100);
+  --btd-panel-edge: var(--geist-gray-300);
+  /* Hover steps Geist does not name: Gray 1000 and Red 800 one step deeper. */
+  --btd-primary-hover: #cccccc;
+  --btd-danger-hover: #c0262c;
+  --btd-on-danger: #ffffff;
+
+  /* Propel semantics on Geist steps. */
+  --bg-canvas: var(--geist-background-100);
+  --bg-surface-1: var(--geist-background-200);
+  --bg-surface-2: var(--geist-gray-100);
+  --bg-layer-1: var(--geist-gray-100);
+  --bg-layer-1-hover: var(--geist-gray-200);
+  --bg-layer-1-active: var(--geist-gray-300);
+  --bg-layer-1-selected: var(--geist-gray-300);
+  --bg-layer-2: var(--geist-gray-200);
+  --bg-layer-2-hover: var(--geist-gray-300);
+  --bg-layer-2-active: var(--geist-gray-300);
+  --bg-layer-2-selected: var(--geist-gray-300);
+  --bg-layer-3: var(--geist-gray-300);
+  --bg-layer-3-hover: var(--geist-gray-300);
+  --bg-layer-3-active: var(--geist-gray-400);
+  --bg-layer-3-selected: var(--geist-gray-400);
+  --bg-layer-transparent-hover: #ffffff0f;
+  --bg-layer-transparent-active: #ffffff17;
+  --bg-layer-transparent-selected: #ffffff17;
+  --border-subtle: var(--geist-gray-400);
+  --border-subtle-1: var(--geist-gray-500);
+  --border-strong: var(--geist-gray-600);
+  --border-strong-1: var(--geist-gray-900);
+  --border-disabled: var(--geist-gray-400);
+  --txt-primary: var(--geist-gray-1000);
+  --txt-secondary: var(--geist-gray-900);
+  --txt-tertiary: var(--geist-gray-900);
+  --txt-placeholder: var(--geist-gray-700);
+  --txt-disabled: var(--geist-gray-700);
+  --txt-icon-primary: var(--txt-primary);
+  --txt-icon-secondary: var(--txt-secondary);
+  --txt-icon-tertiary: var(--txt-tertiary);
+  --txt-icon-placeholder: var(--txt-placeholder);
+
+  --bg-accent-primary: var(--geist-blue-700);
+  --bg-accent-primary-hover: #0062d1;
+  --bg-accent-subtle: var(--geist-blue-100);
+  --border-accent-strong: var(--geist-blue-700);
+  --border-accent-subtle: var(--geist-blue-400);
+  --txt-accent-primary: var(--geist-blue-900);
+  --txt-info-primary: var(--geist-blue-900);
+  --bg-info-subtle: var(--geist-blue-100);
+  --border-info-subtle: var(--geist-blue-400);
+  --txt-danger-primary: var(--geist-red-900);
+  --txt-icon-danger-primary: var(--geist-red-900);
+  --bg-danger-primary: var(--geist-red-800);
+  --bg-danger-subtle: var(--geist-red-100);
+  --border-danger-subtle: var(--geist-red-400);
+  --border-danger-strong: var(--geist-red-900);
+  --txt-success-primary: var(--geist-green-900);
+  --bg-success-primary: var(--geist-green-700);
+  --bg-success-subtle: var(--geist-green-100);
+  --border-success-subtle: var(--geist-green-400);
+  --txt-warning-primary: var(--geist-amber-900);
+  --txt-icon-warning-primary: var(--geist-amber-900);
+  --bg-warning-primary: var(--geist-amber-700);
+  --bg-warning-subtle: var(--geist-amber-100);
+  --border-warning-subtle: var(--geist-amber-400);
+}
+
+@layer base {
+  body {
+    color: var(--text-color-primary);
+    font-family: var(--font-body);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code, kbd, samp, pre { font-family: var(--font-code); }
+  :where(input, textarea)::placeholder { opacity: 1; }
+  :where(button, input, select, textarea):disabled { cursor: not-allowed; }
+}
+
+/* Geist's focus ring: a Background 1 gap, then Blue 900. Unlayered so
+ * outline-none utilities cannot hide it on Propel controls or portalled menus. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--btd-focus, Highlight);
+  outline-offset: 2px;
+}
+/* A popup's search field opens already focused and is the only text field there; its caret
+ * shows focus, so the ring is left to the popup's items. */
+:is([role="menu"], [data-slot="combobox-content"]) input:not([type="checkbox"], [type="radio"]):focus-visible { outline: none; }
+
+@media (prefers-contrast: more) {
+  :root[data-theme="dark"] { --btd-divider: var(--geist-gray-600); --btd-panel-edge: var(--geist-gray-600); }
+  :root[data-theme="dark"] {
+    --border-subtle: var(--geist-gray-600);
+    --border-subtle-1: var(--geist-gray-900);
+    --txt-secondary: var(--geist-gray-1000);
+    --txt-tertiary: var(--geist-gray-1000);
+    --txt-placeholder: var(--geist-gray-900);
+  }
+}
+
+@media (forced-colors: active) {
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline-color: Highlight;
+  }
+}

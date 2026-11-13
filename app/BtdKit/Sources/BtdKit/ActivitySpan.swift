@@ -13,18 +13,22 @@ public struct ActivitySpan: Codable, Hashable, Sendable {
     public var title: String?
     /// The focused window's document, when the app reports one.
     public var path: String?
-    /// The page's host in a browser, e.g. `github.com`. Never the full URL.
+    /// The page's host in a browser, e.g. `github.com`.
     public var domain: String?
     /// Page host and path, never the query or fragment (see `ScreenLocation.clean`).
     public var page: String?
     /// The git remote of the open file or folder, cleaned like `page`.
     public var repo: String?
+    /// The whole page address with its query and fragment, never credentials (see `ScreenLocation.address`).
+    public var url: String?
+    /// The focused control as Accessibility names it, e.g. `text field: Search`; never what it contains.
+    public var element: String?
     /// No keyboard or mouse input during the span. Idle spans upload apart from
     /// activity and count only toward projects (docs/PROJECTS.md).
     public var idle: Bool?
 
     public init(start: Date, end: Date, bundleID: String, appName: String, title: String? = nil, path: String? = nil, domain: String? = nil,
-                page: String? = nil, repo: String? = nil, idle: Bool? = nil) {
+                page: String? = nil, repo: String? = nil, url: String? = nil, element: String? = nil, idle: Bool? = nil) {
         self.start = start
         self.end = end
         self.bundleID = bundleID
@@ -34,6 +38,8 @@ public struct ActivitySpan: Codable, Hashable, Sendable {
         self.domain = domain
         self.page = page
         self.repo = repo
+        self.url = url
+        self.element = element
         self.idle = idle
     }
     public var isIdle: Bool { idle == true }
@@ -43,7 +49,7 @@ public struct ActivitySpan: Codable, Hashable, Sendable {
     /// Whether `other` is the same activity, so the two can be one span.
     public func continues(_ other: ActivitySpan) -> Bool {
         bundleID == other.bundleID && title == other.title && path == other.path && domain == other.domain
-            && page == other.page && repo == other.repo && isIdle == other.isIdle
+            && page == other.page && repo == other.repo && url == other.url && element == other.element && isIdle == other.isIdle
     }
 
     /// Splits the span at each midnight it crosses.
@@ -77,6 +83,32 @@ public enum ScreenLocation {
         s = s.replacingOccurrences(of: "\\.git/?$", with: "", options: .regularExpression)
         while s.hasSuffix("/") { s.removeLast() }
         return s
+    }
+}
+
+extension ScreenLocation {
+    /// A whole page address as the owner chose to record it: http, https or file only, with
+    /// its query and fragment, never credentials. Mirrors `address()` in server/src/screenTime.ts.
+    public static func address(_ value: String) -> String? {
+        guard var parts = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) else { return nil }
+        if scheme != "file", (parts.host ?? "").isEmpty { return nil }
+        parts.user = nil; parts.password = nil
+        guard let text = parts.string, !text.isEmpty else { return nil }
+        return String(text.prefix(4000))
+    }
+
+    /// A focused control on one line: its role and name, never its value.
+    public static func element(role: String?, name: String?) -> String? {
+        func line(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let flat = value.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined()
+                .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+            return flat.isEmpty ? nil : flat
+        }
+        guard let role = line(role) else { return nil }
+        let text = line(name).map { "\(role): \($0)" } ?? role
+        return String(text.prefix(300))
     }
 }
 

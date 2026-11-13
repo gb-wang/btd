@@ -8,15 +8,19 @@
   "workspaces": [
     "shared",
     "web",
-    "server"
+    "server",
+    "shell"
   ],
   "scripts": {
     "clean": "bun scripts/clean.ts",
-    "test": "bun test ./shared/lib ./web/src ./server/src",
+    "test": "bun test ./shared/lib ./server/src && bun test ./web/src",
     "typecheck": "tsc --noEmit",
-    "classify": "bun scripts/btd-classify.ts",
     "web:dev": "bun run --cwd web dev",
     "web:build": "bun scripts/build-web.ts",
+    "shell:dev": "bun run --cwd shell dev",
+    "shell:build": "bun run --cwd shell build",
+    "build:recorder": "sh scripts/build-recorder.sh --production",
+    "build:recorder:local": "sh scripts/build-recorder.sh --local",
     "web:test": "bun run --cwd web test",
     "server:dev": "bun run --cwd server dev",
     "server:test": "bun run --cwd server test",
@@ -38,6 +42,7 @@
     "test:macos-production": "sh scripts/test-macos-production.sh"
   },
   "devDependencies": {
+    "bun-plugin-tailwind": "0.1.2",
     "bun-types": "1.3.14",
     "typescript": "5.9.3"
   },

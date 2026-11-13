@@ -20,11 +20,14 @@ public struct ProjectDayLens: Sendable {
     public let state: ProjectsState
     private let titles: [String: String]
 
-    public init(day: ScreenDay, attribution: DayAttribution, state: ProjectsState, tasks: [BtdTask], sessions: [ProjectTimerSession]) {
+    public init(day: ScreenDay, attribution: DayAttribution, state: ProjectsState, sessions: [ProjectTimerSession]) {
         spans = day.attributableSpans; self.attribution = attribution; self.state = state
         var titles: [String: String] = [:]
-        for session in sessions { titles[session.taskId] = session.taskTitle }
-        for task in tasks { titles[task.id] = task.title }
+        // A piece carries a work item id only when its session named one; the session id finds a note.
+        for session in sessions where !session.title.isEmpty {
+            titles[session.id] = session.title
+            if let item = session.itemId { titles[item] = session.title }
+        }
         self.titles = titles
     }
 
@@ -69,15 +72,15 @@ public struct ProjectDayLens: Sendable {
         let idle = span(piece)?.idle == true ? " · idle, kept" : ""
         switch piece.source {
         case .manual: return "Assigned by hand"
-        case .timer: return "Timer · " + (taskTitle(piece.taskId) ?? "a task") + idle
+        case .timer: return "Timer" + ((taskTitle(piece.taskId) ?? taskTitle(piece.sessionId)).map { " · " + $0 } ?? "") + idle
         case .rule:
             guard let rule = state.rules.first(where: { $0.id == piece.ruleId }) else { return "Rule" }
             return "\(rule.kind.label) \(rule.pattern) → #\(rule.project)" + idle
         case .none:
-            if piece.flag == .leisure { return "Leisure during the \(taskTitle(piece.taskId) ?? "task") timer · left out" }
+            if piece.flag == .leisure { return "Leisure during the \(taskTitle(piece.taskId) ?? taskTitle(piece.sessionId) ?? "project") timer · left out" }
             if piece.flag == .idle { return "Idle with no timer or idle-friendly rule · not counted" }
             if piece.periodId != nil { return "Cleared by hand" }
-            if piece.taskId != nil { return "Timer · \(taskTitle(piece.taskId) ?? "a task") · task has no project" }
+            if piece.sessionId != nil { return "Timer · \(taskTitle(piece.taskId) ?? taskTitle(piece.sessionId) ?? "a session") · no project" }
             return "No rule matched"
         }
     }
@@ -86,7 +89,7 @@ public struct ProjectDayLens: Sendable {
         return piece.source == .timer ? "Timer" : piece.source == .manual ? "Assigned by hand" : "Not recorded"
     }
     public func windowTitle(_ piece: AttributedPiece) -> String? {
-        guard let span = span(piece) else { return taskTitle(piece.taskId) }
+        guard let span = span(piece) else { return taskTitle(piece.taskId) ?? taskTitle(piece.sessionId) }
         return span.title ?? span.domain
     }
     /// The most specific location a span offers, for a detail line.

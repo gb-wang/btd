@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, rm } from 'node:fs/promises';
+import { cp, readFile, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pkg from '../package.json';
+import tailwind from 'bun-plugin-tailwind';
 
 const root = resolve(import.meta.dir, '..');
 const hash = createHash('sha256');
@@ -13,7 +14,7 @@ async function sources(directory: string): Promise<void> {
     else { hash.update(path); hash.update(await readFile(resolve(root, path))); }
   }
 }
-for (const directory of ['server/src', 'shared', 'web/src']) await sources(directory);
+for (const directory of ['server/src', 'shared', 'web/src', 'web/public']) await sources(directory);
 for (const path of ['package.json', 'bun.lock', 'web/index.html', 'scripts/build-web.ts']) {
   hash.update(path); hash.update(await readFile(resolve(root, path)));
 }
@@ -30,7 +31,9 @@ const build = { version: pkg.version, buildNumber, buildId: hash.digest('hex').s
 if (process.env.NODE_ENV === 'production' && (dirty || !revision)) throw new Error('Production builds require a clean Git revision.');
 await Bun.write(resolve(root, 'build-info.json'), JSON.stringify(build, null, 2) + '\n');
 await rm(resolve(root, 'web/dist'), { recursive: true, force: true });
-const result = await Bun.build({ entrypoints: [resolve(root, 'web/index.html')], outdir: resolve(root, 'web/dist'), target: 'browser', minify: true, define: { __BTD_BUILD__: JSON.stringify(build) } });
+const result = await Bun.build({ entrypoints: [resolve(root, 'web/index.html')], outdir: resolve(root, 'web/dist'), target: 'browser', minify: true, plugins: [tailwind], define: { __BTD_BUILD__: JSON.stringify(build), 'process.env.NODE_ENV': JSON.stringify('production') } });
 if (!result.success) throw new AggregateError(result.logs, 'Browser build failed');
 await Bun.write(resolve(root, 'web/dist/build-info.json'), JSON.stringify(build) + '\n');
+// The manifest, icons and service worker are served as they are, from the site root.
+await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: true });
 console.log(`btd ${build.version} · build ${build.buildNumber} · ${build.buildId}`);

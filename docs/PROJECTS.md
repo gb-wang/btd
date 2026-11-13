@@ -3,40 +3,31 @@ id: projects
 type: module-design
 status: draft
 title: Projects, screen-time attribution and timer revision
-tags: [projects, tags, screen-time, timer, rules]
+tags: [projects, plane, screen-time, timer, rules]
 ---
 
-Decided with the owner on November 3, 2026. The timer revision below is
-implemented on the server, Mac and iPhone (see [project-timer](PROJECT-TIMER.md)).
-Projects, rules, manual periods and attribution are implemented on the server
-with a shared engine and its Swift port (see [Server and engine](#server-and-engine)),
-and on the Mac's Screen time page and Settings (see [Mac presentation](#mac-presentation)).
-The recorder collects the optional signals and records idle stretches (see
-[Recorder](#recorder)). The web, the iPhone, analytics, tag chips, the AI report,
-renaming and rule suggestions are built too (see [Everywhere else](#everywhere-else)). Where this design and
-[project-timer](PROJECT-TIMER.md) or [product](PRODUCT.md) disagree, this
-document describes the intended behavior and those documents describe what
-ships today.
+Decided with the owner on November 3, 2026, and revised on November 10 when tasks became
+[work items](WORK-ITEMS.md). Projects, rules, manual periods and attribution are implemented on
+the server with a shared engine and its Swift port, and on the Mac and the web. The
+iPhone shows them read only. The recorder collects the signals below.
 
 ## Responsibility
 
-Time tracking should need as little effort as possible. The owner groups work into
-projects, gives tasks to projects, and btd sends screen time to the right
-project or task semi-automatically, using rules that the owner can switch on and off.
+Time tracking should need as little effort as possible. btd sends screen time to the
+right project semi-automatically, using rules the owner can switch on and off.
 
 ## Projects
 
-A project is a **promoted tag**. Promoting a tag gives it a color, rules and
-an archived state. Other tags (`#Daily`, `#lights`) stay plain labels with no
-time attribution. Renaming a project renames the tag on every task. There is
-no project entity apart from the tag: the project record is keyed by
-the tag name and only holds that metadata.
+A project is a short **tag** with a color, rules and an archived state, plus an optional
+display name. It also holds work items: the tag prefixes their keys (`calc-3`), and a
+rename keeps the project's id, so its items, rules, periods and timer sessions all follow.
+A project that still holds work items cannot be removed. See [work items](WORK-ITEMS.md).
 
-A task carrying several project tags gives its time to one primary project,
-its first project tag by default, changeable per task. Archiving a project at
-term end gives every one of its rules an end date. Its history stays
-attributed and it leaves the pickers. "Copy rules" lets a new project (for example
-next term's course) reuse the same matchers.
+Removing a project deletes its rules and leaves its time unassigned. One that stands for
+a Plane project comes back at the next refresh unless that Plane project is switched off.
+Archiving at term end gives every rule an end date. Its history stays attributed and it
+leaves the pickers. "Copy rules" lets a new project reuse the same matchers. Renaming
+changes the tag on its rules, periods and timer sessions.
 
 ## Attribution
 
@@ -44,10 +35,10 @@ Each second of screen time belongs to **at most one** project, so project
 totals add up to recorded time. Precedence, first match wins:
 
 1. **Manual period.** A timeline range or list row assigned by hand. It can
-   target a project or a task. Assigning to a task creates a stopped work
-   session on that task, subject to the timer's no-overlap rule.
-2. **Running timer.** Time during a timer session goes to that session's task
-   and project, overriding project rules. Social & entertainment time is
+   target a project or a work item. Assigning to a work item creates a stopped
+   session on its project, subject to the timer's no-overlap rule.
+2. **Running timer.** Time during a timer session goes to that session's project
+   and work item, overriding project rules. Social & entertainment time is
    left out and flagged, so the owner can add it if it really was work.
 3. **Most specific enabled rule.** Specificity is file path, then git repo, then
    site (host or host + path), then title contains, then app. Equal rules go to the
@@ -55,7 +46,7 @@ totals add up to recorded time. Precedence, first match wins:
 4. **Unassigned.** There is no inference from neighboring spans and no automatic
    AI assignment. Unassigned time is still shown by category.
 
-Project and task time is the **union** of timer intervals, manual periods
+Project and work item time is the **union** of timer intervals, manual periods
 and rule-matched screen spans, counted once on the clock. Leisure during a
 timer is excluded. This replaces the rule that timer time and screen time are
 never combined.
@@ -168,14 +159,34 @@ These are built and tested, so the recorder (part 3) and iOS and web (part 4) on
 
 ## Recorder
 
-Each new signal has its own switch in Settings › Screen time, off by default like
-titles and sites. `RecorderSignals` (BtdKit) resolves them off the main thread, with
-caches, and `FocusTracker` stores the result on the span.
+Each signal has its own switch in Settings › Screen time. `RecorderSignals` (BtdKit)
+resolves them off the main thread, with caches, and `FocusTracker` stores the result on
+the span. No pixels are captured: btd takes no screenshots or video and never asks for
+Screen Recording.
+
+- **Whole page address** (`recordFullURLs`, needs website hosts; on unless turned off).
+  The front tab's URL with its query and fragment, http, https or file only. Credentials
+  in the address are removed, on the Mac and again on the server. It is stored in `url`
+  and uploaded with the day, so the server's database and backups hold search terms and
+  any tokens that sites put in links. The AI day report does not read it.
+- **Focused control** (`recordFocusedElement`, needs window titles; on unless turned
+  off). The Accessibility role and name of the focused control, such as
+  `text field: Search`, stored in `element`. Its value is never read, so typed text and
+  passwords cannot be recorded.
+- **Browsers without Apple Events.** Firefox, Zen and similar expose the page as an
+  Accessibility web area. btd reads its address from the focused control's ancestors,
+  else a walk of the window bounded to 250 elements and 60 ms. This needs window titles.
+  It also covers a browser that refused Automation.
+
+Because these two are on unless turned off, an existing setup with titles and websites
+on starts collecting them after the update. Rules still match host and path; nothing
+yet displays `url` or `element`. Each change of address or focused control starts a new
+span.
 
 - **Page paths** (`recordPagePaths`, needs website hosts). The host and path of the
   front tab, from the same Apple Event that reads the host, cleaned by
   `ScreenLocation.page(fromURL:)`: http(s) only, no `www.`, credentials, query or
-  fragment. The URL itself is never kept.
+  fragment. Off by default. This is what site rules match.
 - **Obsidian note** (`recordObsidianNotes`, needs window titles). The open vaults come
   from `~/Library/Application Support/obsidian/obsidian.json`. The vault is the one
   named in the window title ("Note - Vault - Obsidian"), else the most recently used one.
@@ -216,8 +227,8 @@ Mac sleeps or locks. Idle spans are stored with `idle: true` and uploaded in the
   After longer, it stays paused and the menu bar offers Resume. A session
   paused for 8 hours stops. The server's 35-second lease expiry pauses at the last
   heartbeat instead of stopping.
-- **One session per task per day.** Starting a task again on the same day
-  continues that day's session as a new interval.
+- **One session per project and work item per day.** Starting it again on the same
+  day continues that day's session as a new interval.
 - **Edit on the timeline.** Work intervals are bars in the project lane of the
   day timeline. Drag edges to adjust, drag across empty time to add, and click to
   delete or reassign. This replaces the start/end/interval form.
@@ -239,7 +250,7 @@ Chosen from the demo: **two-lane timeline** and **tabbed lists**.
   Clicking a block opens Activity details. Hovering shows the reason for that moment.
 - **Lists:** Projects (or Categories) · Apps · Windows · Sites tabs. Picking a
   project filters the other tabs, the chart and the timeline. Each row shows
-  its project split and an Assign menu: this period, add to a task, or always
+  its project split and an Assign menu: this period, add to a work item, or always
   (a new rule prefilled with the most specific matcher).
 - **Activity details** groups rows by project. Each row shows its reason
   ("Site webwork… → #calc", "Timer · Problem set 7", "Leisure during a timer") and an Assign menu.
@@ -247,25 +258,20 @@ Chosen from the demo: **two-lane timeline** and **tabbed lists**.
   unassigned, a dashed outline for idle time that is not counted, and marks for idle-kept
   time and for leisure during a timer.
 
-Project time also appears on Tasks tag chips (this week's time), in Analytics
-(per project and task) and in the AI daily report.
+Project time also appears on the web's project chips and in the AI daily report.
 
 ## Everywhere else
 
-- **Tag chips** on the Mac sidebar and the web show a project's time this calendar week
-  (`ProjectsModel.loadTotals`, refreshed every 10 minutes on the Mac, and on each
-  refresh on the web).
-- **Analytics.** The Mac's Projects panel and the iPhone's Projects section show this
-  week or 30 days per project, split into timer, rules and by hand, with the top three
-  tasks.
+- **Project chips** on the web show a project's time this calendar week
+  (refreshed on each load).
 - **AI day report.** The report response carries `projects` (minutes per project and
-  its top tasks). The writer's prompt includes them and the system prompt names them.
+  its top work items). The writer's prompt includes them and the system prompt names them.
   The Mac shows them in a Projects block.
-- **Web.** Settings › Projects & rules promotes, recolors, renames, archives and demotes
-  projects. It adds, turns off and deletes rules, and accepts or dismisses suggestions.
+- **Web.** Settings › Projects & rules adds, recolors, renames, archives, removes and
+  ties projects to Plane. It adds, turns off and deletes rules, and accepts or dismisses suggestions.
   Screen time shows today by project.
 - **iPhone.** Settings › Projects is a read-only list of projects, this week's time and
-  each rule's state and dates. Analytics has the Projects section.
+  each rule's state and dates.
 - **Mac.** Settings › Screen time shows suggested rules and a Rename sheet. Project mode
   shows the first suggestion under the lists.
 
@@ -275,7 +281,7 @@ Project time also appears on Tasks tag chips (this week's time), in Analytics
 `<account>/projects/projects.json`, and changes them only through the server.
 Offline, it shows the cached state and refuses edits. The Mac attributes each day
 itself, with the same engine, from the day's spans (all devices once the server day
-is loaded), the timer's sessions and the task list. That way the view works offline
+is loaded), and the timer's sessions. That way the view works offline
 and follows the running timer minute by minute. Week and month totals come from
 `/projects/totals`.
 
@@ -284,14 +290,14 @@ and follows the running timer minute by minute. Week and month totals come from
   Windows / Sites tabs and the two-lane timeline. The separate Task time panel is
   replaced by the project lane.
 - **Assign menu:** this period (one manual period per contiguous run) to a project or
-  to none; add to a task, which records `timer/log` segments around time other sessions
+  to none; add to a work item, which records `timer/log` segments around time other sessions
   already hold; or always, which creates a rule with the most specific matcher, starting
   on the viewed day.
-- **Timeline:** dragging selects a range and offers projects and their recent tasks.
+- **Timeline:** dragging selects a range and offers projects and their open work items.
   Clicking a stopped timer block opens its session editor, and clicking any other block
   opens Activity details.
 - **Settings › Screen time** lists projects with a color, rule count, archive or unarchive,
-  copy rules, and make plain tag. It also lists rules by project with an on/off switch,
+  copy rules, and remove. It also lists rules by project with an on/off switch,
   kind, pattern, idle badge, dates, edit and delete. The rule editor's start date can
   reach into the past to backfill. Path patterns expand `~`.
 

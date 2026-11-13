@@ -4,8 +4,8 @@ import BtdKit
 /// Work sessions are independent of the Mac screen-activity recording.
 struct MobileProjectTimerCard: View {
     @Bindable var timer: ProjectTimerModel
-    @Bindable var client: TaskClient
-    let chooseTask: () -> Void
+    var projects: ProjectsModel?
+    let choose: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -27,9 +27,9 @@ struct MobileProjectTimerCard: View {
                         VStack(alignment: .leading) { controls(session) }
                     }
                 } else {
-                    Text("Choose a task, or create one, to start tracking work. Its project tags group the time.")
+                    Text("Choose a project, and a work item if you like, to start tracking work.")
                         .foregroundStyle(.secondary)
-                    Button("Start a project timer", action: chooseTask).buttonStyle(.borderedProminent)
+                    Button("Start a project timer", action: choose).buttonStyle(.borderedProminent)
                         .disabled(!timer.online || timer.busy || timer.hasPendingMutation)
                 }
                 if !timer.online {
@@ -37,7 +37,7 @@ struct MobileProjectTimerCard: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if timer.recoverySession != nil {
-                    Button(timer.recoverySession?.status == .paused ? "Resume paused session" : "Review interrupted session", action: chooseTask)
+                    Button(timer.recoverySession?.status == .paused ? "Resume paused session" : "Review interrupted session", action: choose)
                         .disabled(!timer.online || timer.busy)
                 }
                 if timer.hasPendingMutation {
@@ -57,11 +57,11 @@ struct MobileProjectTimerCard: View {
         }.buttonStyle(.bordered).disabled(!timer.online || timer.busy || timer.hasPendingMutation || session.deviceId != timer.deviceId || timer.recoverySession?.id == session.id)
         Button("Stop") { Task { await timer.stop() } }.buttonStyle(.borderedProminent)
             .disabled(!timer.online || timer.busy || timer.hasPendingMutation)
-        Button("Switch task", action: chooseTask).disabled(!timer.online || timer.busy || timer.hasPendingMutation)
+        Button("Switch project", action: choose).disabled(!timer.online || timer.busy || timer.hasPendingMutation)
     }
 
     private func title(for session: ProjectTimerSession) -> String {
-        client.tasks.first { $0.id == session.taskId }?.title ?? session.taskTitle
+        session.label(projects?.project(session.project))
     }
 }
 

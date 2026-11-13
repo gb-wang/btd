@@ -1,8 +1,196 @@
 # Implementation evidence
 
-Updated November 8, 2026. Current progress lives in [BTD.md](BTD.md).
-Native function evidence lives in [MACOS-VALIDATION.md](MACOS-VALIDATION.md);
-run instructions live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md).
+Updated November 10, 2026. Current progress lives in [BTD.md](BTD.md); run instructions
+live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md). The first section and Active
+architecture are current; the rest are dated records of work that still exists.
+
+## Geist components and the screen time day view, November 11
+
+The web follows Geist throughout ([DESIGN.md](DESIGN.md)). `ui/geist.tsx` rebuilds
+Geist's Kbd, Loading Dots, Pie Gauge, Project Banner, Clearable Input, Search Input
+and Filter Params on Propel's tokens. A task input parses `+project ~state !priority
+#label @due ^start` as you type (`items/capture.ts`, tested) and replaces the add rows
+on the calendar and Dashboard. Work items gain a URL-backed filter bar (state,
+priority, label, due). Shortcuts come from one registry and can be changed in
+Settings › Keyboard shortcuts. Failed operations and every destructive confirmation
+use the page banner instead of toasts and `window.confirm`. Screen time's day view is
+an activity tree (Unified, By category, Chronological) beside a lane timeline whose
+blocks and hours narrow the tree. Validation: 198 synthetic tests, typecheck, and the
+pages checked in the browser against a local synthetic server.
+
+## Shared web components, November 10
+
+The Geist-inspired foundation now reaches the calendar, work item list/board and
+inspector, create form, dashboard, screen time, timer, report, sign-in and all eight
+settings categories. `ui/primitives.tsx` and `components.css` define shared buttons,
+icon actions, fields, search, keyboard-operable segmented controls, metrics, empty
+states, toolbars and panels. [WEB-DESIGN.md](WEB-DESIGN.md) records their rules.
+
+Calendar dates are keyboard-focusable buttons; month-cell capacity follows the
+available height so busy days retain their overflow action and activity footer.
+The calendar uses the agenda at tablet widths below 1024px, and the inspector
+overlays the page below 1280px rather than squeezing its content. Shared settings
+rows stack their controls at narrower widths. Screen-time periods show loading
+instead of briefly presenting the previous period's figures.
+
+Visual review found native create-item dialogs obscured body-portalled controls.
+The create form now uses Propel's dialog; real date and state selection and their
+persisted values were verified through the resulting inspector. Popovers retain
+Propel behaviour and a neutral date-selection treatment.
+
+Validation: `bun install`, all 183 synthetic TypeScript tests, typecheck and the
+web build pass. Browser plugin unavailable; Playwright was installed only in
+`/private/tmp/btd-design-qa`, using installed headless Chrome and a throwaway
+synthetic server at `http://127.0.0.1:3097`. Checked at 1440×1000 and 390×844:
+sign-in, calendar modes, search/Escape and arrow selection, busy-cell footer
+containment, list/board, create/date/state/inspector, timer start/pause/resume/stop,
+screen-time periods and colour/list choices, report, and all settings categories.
+Checked document overflow at 768, 1024 and 1280px too, plus increased contrast,
+reduced motion and visible keyboard focus. No page or console errors in the run.
+Screenshots and the temporary harness remain outside the repository in that QA
+folder. No project dependencies were added. Safari, real touch/VoiceOver and
+external Google/AI services remain unverified; native apps were not changed.
+No commit, push or deployment.
+
+## Web design foundation, November 10
+
+The web foundation now follows Geist's separation of neutral backgrounds,
+component fills, borders and text, mapped to Propel's existing semantic tokens in
+`web/src/foundations.css`. Shared keyboard outlines cover native and portalled
+controls; increased contrast strengthens dividers and supporting text. Tabular
+figures stabilise changing numbers. Status, priority, project and category colours
+retain their existing semantics. As of November 11, [DESIGN.md](DESIGN.md) is the one
+Geist-based system for every platform and [WEB-DESIGN.md](WEB-DESIGN.md) its web
+implementation.
+
+Validation: `bun install`, all 183 synthetic TypeScript tests, typecheck and the
+web build pass. The first sandboxed test run could not bind loopback ports; the
+approved rerun passed both HTTP tests. Computed neutral text contrast on the three
+documented surfaces ranges from 6.80:1 to 16.91:1. Browser tools and Playwright were
+unavailable, so rendered appearance, keyboard traversal, portals and responsive
+acceptance remain unverified. No native implementation, commit or deployment.
+
+## Web: everything in React, November 10
+
+The rest of the web app is React on propel, and the earlier DOM views, their helpers and
+their 1,300-line stylesheet are removed. New on the web is the project timer, at the foot
+of the sidebar: start on a project, one of its open work items (search narrows them) or a
+note; pause, resume and stop; the tab confirms a running session it owns every ten
+seconds, so closing it lets the server pause the session as away; stopping a session
+about an open work item asks whether it is done, and any work item's panel can start
+it. Sign-in (with first-visit registration), the dashboard (health, numbers, add box,
+due, in progress and next), the day report (score ring, the day's landscape, periods,
+notes and badges, with Rewrite and day stepping) and all eight settings pages (account,
+access tokens, API docs, projects and rules with suggestions, AI day reports with
+backfill, Google Calendar, morning brief, version and health) were ported with the same
+server calls. The browser store now keeps only the session, health and projects. The
+earlier mock server, which served btd's first task model, is removed.
+
+Evidence, all synthetic: 183 TypeScript tests and typecheck, including the trimmed
+store (sign-out drops late answers, refused project writes change nothing) and the
+timer store (worked time, start payload, heartbeats only while owning a running
+session, the done question); headless Chrome against a synthetic server for sign-in,
+the timer from start through pause, resume, a kept lease, stop and the done question,
+the dashboard, every settings page, creating a token, the day report, sign-out, and the
+earlier work item, calendar and offline checks again, at desktop and phone widths, with
+no page errors.
+
+Not evidence of: Google, the brief writer or AI reports against real services; Safari.
+
+## Web screen time in React, November 10
+
+Screen time on the web is now React and follows the product page: Day, Week and Month
+with figures (total and active hours, focus share and sessions, longest focus, switches
+or late night, and the day score), the category bar, the day's timeline with its blocks,
+an hour-by-hour chart for a day or a day-by-day chart for a week or month, the busiest
+apps (with their icons), windows and sites, time by project split into timer, rules and
+by hand, and the day's insights. Colour by project draws the attribution's pieces on the
+timeline and the projects on the bar and chart. Week and Month merge the days with the
+shared summary code. The day report still opens the earlier dialog. The earlier
+screen-time view is removed.
+
+Evidence, all synthetic: 184 TypeScript tests, including period ranges, merging days and
+windows, the timeline window and joining project pieces; headless Chrome with six
+uploaded days and a project rule, at desktop and phone widths, for each period, both
+colourings and the report dialog, with no page errors.
+
+Not evidence of: real recorded days or app icons; Safari.
+
+## Web calendar in React, November 10
+
+The calendar is now React and the page btd opens on: Month, Week and Day grids with work
+items by due day and by completion day, Google events (overlaps share the hour column),
+the brief's weather, and each past day's screen time and score; a left column with a
+small month, an add row due on the selected day, the selected day's screen time by
+category, and three weeks of days with overdue items under Today. On a phone the left
+column is the page. Events come from `GET /api/v1/calendar/days`, items from the work
+item feed.
+
+Evidence, all synthetic: 180 TypeScript tests, including the month and week ranges, item
+placement by local day and time zone, overlap columns and the ring's done and reopen
+states; headless Chrome with synthetic events and uploaded screen time for the default
+page, the ring both ways, the small month, the add row and opening an item, with
+screenshots at desktop and phone widths.
+
+Not evidence of: real Google events or briefs; Safari.
+
+## Web: React on Plane's design system, November 10
+
+The web client is now a React shell on `@makeplane/propel` 0.9.9 (pinned, AGPL-3.0-only)
+with Tailwind 4. Work items are fully React: a list grouped by state or priority, a
+board with drag between columns (Plane's midpoint sort order), quick add in every group,
+and a side panel that edits the title and description in place and sets state,
+priority, labels (with add-from-search), start and due dates and the parent, with
+sub-items and history. The page follows the server's change stream, shows a change at
+once and puts it back if the server refuses. The dashboard, screen time, settings and
+sign-in are the earlier views inside the shell. A manifest, an icon flattened from
+`app/Brand` and a service worker make it installable and readable offline.
+
+Evidence, all synthetic: 175 TypeScript tests and typecheck, including the grouping,
+drop and sort-order rules; headless Chrome against a local synthetic server for sign-in,
+quick add, the priority menu, editing the title, adding a sub-item, the item address,
+a board drop that stamps `completed_at`, offline reading after a reload, and sign-out
+clearing the kept answers; screenshots at 1400 and 390 pixels wide.
+
+Not evidence of: Safari or an installed iPhone app; real data; drag with a real pointer
+(the drop was dispatched as events).
+
+## Plane-shaped work items, November 10
+
+Tasks are work items on btd's own server, with Plane's model and rules: states,
+priority, labels, sub-items, archive and history ([work items](WORK-ITEMS.md),
+[ADR 0003](adr/0003-plane-shaped-tasks.md)). The Plane mirror, its settings page, its
+webhook and project linking are removed. The older `plane/items` routes now read and
+write the same store, so the SwiftUI apps and the current web client keep working.
+`main` was fast-forwarded to v0.5.2 first, with the uncommitted work reapplied on top.
+Uncommitted and undeployed.
+
+Evidence, all synthetic: 170 TypeScript tests and typecheck, including the Plane rules,
+routes and scopes; 131 BtdKit tests, with the native HTTP suites against a local server
+creating and completing a work item; Mac and iOS Simulator Debug builds.
+
+Not evidence of: any UI for states, labels or sub-items, which comes with the React UI;
+migrating real data.
+
+## Plane and calendar, November 10
+
+Tasks moved to self-hosted Plane and the Mac became a calendar ([ADR 0002](adr/0002-tasks-in-plane.md),
+since superseded by the section above). Uncommitted and undeployed.
+
+Evidence, all synthetic: 167 TypeScript tests and typecheck, including a fake Plane on
+all three API shapes, the signed webhook, the real server routes driven by the web
+client, and the migration of a database from before Plane. 131 BtdKit tests. `test:local`
+ran the native HTTP suites against a temporary server (work items without a Plane
+connection, timer on projects with lost replies, projects, screen upload). The Mac Debug
+build and `--self-test` on demo data pass; so do `test:macos-permissions`,
+`test:macos-responsiveness` and `test:macos-recorder-safety`.
+
+Not evidence of: a connection to a real Plane; the recorder on real browsers; how the
+Mac layout looks. An off-screen render could not draw Liquid Glass, and terminal window
+capture has no permission, so the new layout has not been seen. `test:macos-window` does
+not compile, and `test:macos-production` and the Mac UI tests were not run. The iOS target
+builds for the Simulator, and its demo was launched and looked at once; `test:ios` and
+the iOS UI tests still describe the old UI. Open items are in [the roadmap](BTD.md#plane-and-calendar-november-10).
 
 ## v0.5.2 Mac menu bar calendar, November 8
 
@@ -33,35 +221,6 @@ Checks: 357 TypeScript tests and typecheck pass; Mac window, responsiveness and
 production checks pass; Debug and Release compile. Offscreen renders confirmed the
 layout at minimum and default widths. The Mac UI tests could not start from the agent
 shell because macOS did not enable automation mode, so they were not run.
-
-## Projects part 4: everywhere else, November 3
-
-Project time now shows outside Screen time too (see
-[projects](PROJECTS.md#everywhere-else)):
-- **Tag chips:** the Mac sidebar and the web show this week's time on project tags.
-- **Analytics:** Projects panels on the Mac and iPhone.
-- **AI day report:** carries project minutes and passes them to the writer.
-- **Web:** Settings › Projects & rules, and Screen time by project.
-- **iPhone:** a read-only Projects page.
-- **Rule suggestions:** from three or more hand assignments, accepted or dismissed on the Mac
-  and the web.
-- **Rename:** renaming a project retags every task through normal task updates.
-
-The project date check now refuses malformed dates as 400 instead of failing.
-
-Checks:
-- Shared: proposal and stem cases shared with Swift, and suggestion thresholds and
-  exclusions.
-- Server: suggestions end to end, including dismissal, an accepted rule, other accounts and
-  scope; rename across tasks, rules, choices, periods and accounts; report project minutes.
-- BtdKit: accepting, dismissing, week and month totals, rename, proposal parity.
-- The web page was driven in the browser against the synthetic local server: accepting the
-  suggestion, turning off and adding rules, renaming, week time on the chips and Screen
-  time by project, with no console errors.
-- The iPhone simulator showed the renamed tag after sync, Analytics week totals matching the
-  web, and the read-only Projects page.
-- The Mac preview showed the Analytics panel, week time on the #study chip, and the
-  suggestion card; accepting it moved its time into #study.
 
 ## Projects part 3: recorder signals, November 3
 
@@ -156,130 +315,6 @@ The existing day-boundary check is now `dayBounds()` in `screenTime.ts`.
 Checks: 343 TypeScript tests (13 shared projects, 5 server projects) and typecheck pass.
 BtdKit has 142 tests passing, including 4 project-attribution tests. Not deployed.
 
-## v0.5.0 timer revision and projects demo, November 3
-
-The timer now pauses instead of stopping when a device goes away. A lapsed 35 second
-lease or a server restart pauses a running session at its last confirmed heartbeat,
-marked `pauseReason: "away"`. Paused sessions no longer lease-expire. A pause of
-8 hours stops the session where the pause began. Starting a task again on the same
-local day (the client sends `timeZone`) continues that day's session. `pause`
-accepts `reason: "away"`. The server rejects both new fields as unknown keys if it
-predates this release, so the server must be deployed before these clients.
-
-The Mac pauses as away on screen lock and user switching, and resumes an away pause
-under 30 minutes old on wake or unlock. Older pauses ask in the timer sheet. The
-iPhone pauses on backgrounding (inside a background task) and resumes on return the
-same way; Control Center and banners are not away time. The Mac session editor is
-now a timeline: drag edges, move or add intervals over the recorded activity. Other
-sessions and the present are walls. The iPhone form editor also blocks overlaps
-with other sessions, and its timer copy describes pausing. The recorder idle default is
-15 minutes. Task capture already shares one grammar (`TaskGrammar`) across Mac
-and iPhone.
-
-The debug-only projects demo (`app/Mac/Sources/ProjectsDemo.swift`) prototypes the
-planned [projects](PROJECTS.md) design with synthetic data. It includes the chosen two-lane timeline,
-tabbed lists, an Unassigned filter, Activity details, drag-to-assign, a preview of the
-Settings rules, and a sample of the session editor that saves in memory.
-
-Checks: 325 TypeScript tests (27 timer, including new lease-pause, pause-limit and
-same-day cases) and typecheck pass. BtdKit reports 137 tests passing, including
-away-pause, wake-resume and time-zone encoding cases. Mac preview and iOS simulator
-builds pass. In the preview, the editor's wall and save were checked through
-accessibility, and the owner confirmed dragging works. Real sleep, lid, lock,
-backgrounding and network-return behavior, iOS on a device, and the iOS Live Activity
-remain open. No production connection, installation or deployment was performed.
-
-Deployed November 3: `scripts/deploy-server.sh` released `b208b20` to production.
-`/healthz` reports 0.5.0 at that clean revision, timer routes still require
-authorization, and the live OpenAPI document lists `timeZone` and `reason`.
-
-Follow-up: the iOS `btdTimerWidget` extension adds the Lock Screen and Dynamic Island Live
-Activity. `TimerActivityAttributes` is shared by the app and the extension. The app
-starts and updates the activity from the active session, and ends it on stop. Buttons are
-`btd://timer/resume` and `btd://timer/stop` links. They cancel the automatic resume, which
-now waits one second after a return so a link can claim it first. In an iOS 27 simulator
-against a local synthetic server, backgrounding paused the session as away and the Lock
-Screen showed the paused total. Resume continued the session, Stop saved it without an
-extra interval and asked Done/Not yet, and restarting the task continued the same session.
-BtdKit timer tests: 44 passing. A physical iPhone remains unverified.
-
-## Capture parsing and inline editing, October 30
-
-Mac and browser capture now recognize common English dates before importance is
-stripped, fixing the pinned `Review section 25 !! today` regression. Completed
-date/importance expressions become atomic highlighted inline blocks, with native
-TextKit attachments and browser noneditable spans serializing canonical grammar.
-Empty capture moves syntax examples into on-demand help. Existing arrow identity,
-native notes and browser failed-request retention remain at their existing
-capture boundaries. No server schema, persistence or dependency change is needed.
-
-Synthetic verification includes pinned-time grammar cases, separator deletion and
-adjacent typing, atomic deletion/replacement, undo/redo, clipboard, Unicode caret
-mapping, IME guards and midnight-safe canonical submission. The rerunnable native
-check is `./scripts/test-macos-capture-editor.sh`; the browser fixture command is
-in [local development](LOCAL-DEVELOPMENT.md#capture-recognition-checks).
-
-Final checks: 285 TypeScript tests and typecheck pass; the isolated native
-loopback suite reports 125 tests passing (optional Keychain case skipped).
-The extended Chromium fixture passes, including boundary edits, real double-click
-replacement, failed Enter retry across midnight and newer edits during an in-flight
-capture. An integrated localhost browser check confirms a clean title, changed due
-date and importance 2 reach the real server in one successful capture. The browser
-bundle and Mac preview build; the native harness passes 45 assertions. A 390px
-browser viewport has no horizontal overflow. Safari/Firefox and physical IME
-acceptance are not established by the Chromium fixture.
-
-The final full
-native AX capture run did **not** pass: it failed waiting for the capture field
-because the preview exposed no main window; an earlier attempt also reported AX
-helper authorization trouble. Some individual UI cases passed earlier, but those
-do not establish a green full UI suite. Physical IME, VoiceOver, installed-app
-shortcuts and full desktop appearance remain unverified. English recurrence
-parity remains open; explicit `every:` is the shared cross-client contract. No
-production connection, installation or deployment was performed for this work.
-
-## Project timer follow-up verification, October 30
-
-This follow-up retains the server-authoritative timer and adds acknowledgement
-barriers before starting/switching tasks, explicit re-resolution after parent
-completion, paginated session history with affected-record replay, and Mac
-away-interval subtraction without editing raw screen activity. The general task
-outbox remains compatibility behavior, not a claim that all offline writes have
-been removed. Broader Timing parity is not an implementation claim here.
-
-Current synthetic checks: 277 TypeScript tests and typecheck pass. The isolated
-native loopback suite reports 117 tests across 18 suites passing, with the opt-in
-host Keychain case skipped. Final Mac preview and iOS simulator builds pass, as
-do the preview executable's function smoke checks. In this follow-up the targeted
-Mac timer UI regression was attempted twice and failed because the preview
-exposed no application window; the earlier release receipt below is historical,
-not evidence that this current UI run passed. Live disconnect/idle/sleep/lock and
-physical-device acceptance remain open. This follow-up did not install, connect
-to production or deploy.
-
-Evidence: `/tmp/btd-project-timer-final-tests.log`,
-`/tmp/btd-project-timer-final-typecheck.log`,
-`/tmp/btd-project-timer-final-native.log`,
-`/tmp/btd-project-timer-final-macos.log`,
-`/tmp/btd-project-timer-final-ios.log`, and
-`/tmp/btd-project-timer-ui-retry.xcresult` (failed).
-
-## v0.3.0 server-authoritative project timer, October 29
-
-The task-linked elapsed project timer replaces Pomodoro on Dashboard, sidebar,
-menu bar and iOS; behavior is defined in [project-timer](PROJECT-TIMER.md). The
-server owns one active session per account, closes disconnected sessions at the
-last confirmed heartbeat and stops sessions whose task becomes Done or deleted.
-Clients report those task-changed stops and offer reassignment for deleted tasks.
-This release also carries the screen-time category work below. Regenerating the
-classifier for that work had dropped its app-category memo, making unknown-app
-days about 30× slower to aggregate (the responsiveness check caught it). The
-generator now emits the memo, so regeneration keeps it.
-
-Validation before release: 277 TypeScript tests, typecheck, 117 native tests,
-Mac and iOS simulator builds and the targeted Mac timer UI regression pass.
-Real-device sleep/lock/network behavior is not established by these checks.
-
 ## Screen-time app categories, October 29 (after v0.2.1; released in v0.3.0)
 
 The owner approved Readest as Reading & research, ThinkRail as Code and btd as
@@ -306,127 +341,6 @@ production connection, deployment or installation was performed for this follow-
 Evidence: `/tmp/btd-categories-before.log`, `/tmp/btd-categories-cache-before.log`,
 `/tmp/btd-categories-tests.log`, `/tmp/btd-categories-types.log`,
 `/tmp/btd-categories-native-all.log` and `/tmp/btd-categories-ui.log`.
-
-## v0.2.1 pipeline and targeted UI validation, October 29
-
-This release includes the unified Apple project and `app/` relocation below,
-priority/replay recovery, and explicit-null conflict-history encoding. Further
-synthetic regressions reproduce oversized history/day requests, incorrect local-day
-bounds and duplicate browser captures after a committed create loses its response.
-
-History uploads now share complete snapshot encoding with byte-aware selection:
-the normal target is 1,500,000 encoded bytes, with a single larger record allowed
-through on its own. Successful immutable batches alone are acknowledged. The
-server measures actual streamed bytes, allows up to 26 MiB for history and whole
-screen days (matching Bun and the deployed proxy), and retains the 2,000,000-byte
-ordinary JSON limit. There is no unlimited upload guarantee.
-
-Raw recorder files are unchanged. Shared native local/upload projections clip to
-the calendar day and remove overlapping checkpoint time while retaining uncovered
-tails and metadata. The server still rejects raw overlaps and wrong-day replacements;
-calendar bounds are checked against the declared timezone, including DST. Browser
-capture retries retain the original body/id in memory after uncertain failures.
-Deployment activation now rolls back the release link after restart failures as
-well as failed health checks; synthetic service stubs verify both failure paths.
-
-Two-device HTTP coverage verifies newest-edit-wins and preserved conflict losers
-in either upload order. Current checks pass: 249 TypeScript tests, typecheck,
-72 native tests, both iOS UI tests, Mac preview and unsigned iOS device builds.
-The targeted Mac category/interval UI test passes (one test, zero failures).
-It exposed a real plain-button hit-area gap, fixed with a rectangular padded hit
-area. Its native disclosure click now targets the arrow, and assertions accept
-macOS static text's AXValue as well as AXLabel. Temporary diagnostics were removed.
-The owner explicitly limited further UI execution to this problematic test;
-the earlier full Mac UI run had failures and is not claimed green.
-
-These are synthetic pre-deployment results, not a claim of installed production
-recovery. No task outbox, account, conflict history or recordings were cleared.
-Live release receipts are verified separately by the production deployment flow.
-Evidence: `/tmp/btd-v021-tests.log`, `/tmp/btd-v021-types.log`,
-`/tmp/btd-v021-native.log`, `/tmp/btd-v021-http-before.log`,
-`/tmp/btd-v021-audit-batch-before.log`, `/tmp/btd-v021-audit-batch-after.log`,
-`/tmp/btd-v021-ios-ui.log`, `/tmp/btd-v021-ios-device.log` and
-`/tmp/btd-v021-ui-passed.log`.
-
-## Sync priority recovery and Settings navigation, October 29
-
-A synthetic HTTP regression reproduces the reported priorityScore block using
-the current client and server together. When an offline task completion merges
-with another device's edit, native priority recalculation previously retained
-the old calculation timestamp. The server could keep its previous score, which
-the client misidentified as missing priority support. Retrying the same operation
-id then replayed that successful response indefinitely, blocking later writes.
-
-Merged scores now use a calculation instant no earlier than the content edits
-they rank. On a mismatched priority acknowledgement, sync checks the server's
-current priorityScores capability and transactionally rebases a fresh metadata
-update under a new operation id. Sent request bodies remain unchanged. Cached
-create replies repair as updates against the accepted task without duplicating
-it. Later local edits and the latest opening time survive. Unsupported servers
-retain the original queue; repair attempts are bounded. No server change is
-required for this client fix.
-
-Settings hides the native window toolbar back button. Done, Escape and sidebar
-navigation still return to the prior page with its task view retained.
-
-Validation: 64 native tests pass against the isolated synthetic localhost server,
-with the optional host Keychain test skipped. Coverage includes the original
-concurrent edit, actual HTTP replay recovery, capability recovery, cached creates
-and updates, later queued edits and duplicate prevention. The preview build and
-Settings UI regression pass, asserting the absence of toolbar buttons and the
-existing Done/Escape routes. All 242 TypeScript tests and typecheck pass. No
-installation, production connection, commit, push or deployment was performed.
-
-Receipts: `/tmp/btd-sync-before.log`, `/tmp/btd-sync-replay-before.log`,
-`/tmp/btd-sync-final-native.log`, `/tmp/btd-back-before.log`,
-`/tmp/btd-back-after.log`, `/tmp/btd-sync-typescript.log` and
-`/tmp/btd-sync-typecheck.log`.
-
-## Mac sidebar navigation, October 29
-
-Sidebar page buttons define a rectangular hit area across their full padded
-row, matching Settings. Icons and empty row space now navigate. The Go menu
-exposes Control 1 through 6 for Dashboard, Tasks, Calendar, Screen time,
-Analytics and Settings, matching sidebar order. Hover hints show the shortcuts.
-Page shortcuts close Settings and select the destination while preserving task
-view state and filters; they also work while the search field has focus.
-
-The synthetic UI regression failed before the fix when clicking Dashboard's
-empty trailing space from Settings. Both targeted UI regressions now pass,
-covering icons and trailing space on all five pages, each numbered page shortcut
-from search and Settings, and Control 6 for Settings. The preview build, all
-242 TypeScript tests and typecheck pass. No installation, production connection,
-commit, push or deployment was performed.
-
-Receipts: `/tmp/btd-sidebar-hit-before.log`, `/tmp/btd-sidebar-after.log`,
-`/tmp/btd-sidebar-tests.log` and `/tmp/btd-sidebar-typecheck.log`.
-
-## Nullable conflict-history upload, October 29
-
-Read-only diagnostics for the installed Mac's Account HTTP 400 identified repeated
-`POST /api/v1/btd/history` rejections. In-memory validation of pending audit
-metadata found missing nullable fields in a conflict snapshot. Production and
-local history schemas match. Task-write outboxes were empty; the error did not
-indicate an expired login. No tokens or task contents were printed or copied.
-
-Native history uploads now include explicit nulls for absent nullable fields in
-full task snapshots. Persisted snapshots and queue identities remain unchanged;
-server validation is not relaxed. A synthetic same-field edit conflict reproduces
-the exact HTTP 400 before the fix and syncs its preserved history to a second
-store afterward. Additional coverage verifies populated fields and absent
-snapshots survive. The existing preservation contract in PRODUCT.md is unchanged.
-
-Validation: all 66 native tests pass against the isolated synthetic loopback
-server, with the optional host Keychain check skipped. All 242 TypeScript tests,
-typecheck, Mac preview and iOS simulator builds pass. The fixed build has not yet
-been installed; live recovery is unverified. Production access was read-only,
-with owner authorization. Separate `POST /api/v1/screen-time/days` 400s were also
-observed and remain undiagnosed; this fix does not claim to resolve them. No
-production write, queue clearing, sign-out, commit, push or deployment occurred.
-
-Receipts: `/tmp/btd-history-null-before.log`, `/tmp/btd-history-null-after.log`,
-`/tmp/btd-history-tests.log`, `/tmp/btd-history-types.log`,
-`/tmp/btd-history-macos.log` and `/tmp/btd-history-ios.log`.
 
 ## Native app folder organization, October 29
 
@@ -482,52 +396,28 @@ Receipts: `/tmp/btd-unified-destinations.log`, `/tmp/btd-unified-macos.log`,
 
 ## Active architecture
 
-The new server lives in server/src. TaskDatabase owns SQLite task transactions,
-revision/operation handling, changes, tombstones, history, files and credentials.
-The HTTP adapter owns parsing, scope checks, route selection and SSE cleanup.
-Screen time and ranked Words use the shared pure rules and account scoped storage.
-The process binds only to loopback. The authorized production deployment uses
-Nginx HTTPS in front of that listener; see PRODUCTION.md for service, backup,
-transfer verification and Git based build details.
+The server lives in server/src and binds only to loopback; in production Nginx terminates
+HTTPS in front of it (see PRODUCTION.md). `store.ts` (TaskDatabase, a name kept from
+earlier) owns SQLite, accounts, bearer tokens, settings and the change signal. `plane.ts`
+owns the Plane connection and mirror, and `google.ts` the calendar. `timer.ts` is the
+project timer, `projects.ts` projects and attribution, `screenTime.ts` uploads. `app.ts`
+owns parsing, scope checks, route selection and SSE. `index.ts` runs the periodic work.
+Passwords use Bun's password hashing; bearer tokens are stored as SHA256 hashes. Screen
+time uploads replace a device's day.
 
-Server entry points are `server/src/index.ts`, `app.ts`, `store.ts`,
-`screenTime.ts` and `terms.ts`. Passwords use Bun's password hashing; bearer
-sessions are stored as SHA256 hashes and expire after 30 days. Routes enforce
-account ownership and token capabilities. Lifecycle checks run at startup and
-hourly, using finish/deletion age rather than capture age. Uploads retain stable
-operation ids, file routes enforce ownership/scopes, and screen time uploads
-replace a device/day. New AI reports remain unavailable until that integration
-is implemented. The archived server and its migrations are never imported.
+BtdKit holds `PlaneModel` (open items, the calendar's range, a cached copy, write-through
+changes), `CalendarModel`, the timer and projects models and the recorder core. There is
+no local task database. `Core.swift` has the wire helpers.
 
-BtdKit owns native task snapshots, history/events, metadata, queued edits and file
-bytes. SyncEngine first reads changes, uploads pending files, flushes task writes,
-then exchanges audit records. The HTTP adapter sends original offline timestamps
-and refuses a server without preservation capabilities. Native and server repeat
-completion coordinate through repeatHandled to avoid duplicate successors.
+Mac source is in app/Mac/. `CalendarPage` is the grid and `CalendarSidebar` the left
+column, the work item row and its popover. `AppModel` owns the session and follows the
+server's `events` stream, refreshing work items on each signal and every five minutes.
+Settings is embedded in the main window. RecorderPermissions owns an observable native
+permission snapshot. `FocusTracker` samples the front app and window every two seconds.
 
-Mac source lives in app/Mac/. Parent edits stay in the editor draft until an atomic
-Save. Analytics reads events, Words has a server backed offline cache, and recorder
-source is wired with recording off by default. The authorized
-[local UI test round](MACOS-VALIDATION.md#local-ui-test-round) verifies task flows,
-offline relaunch, attachments, timer and
-startup registration. Remaining UI/OS acceptance stays open. Main uses a single
-Window; screen time ranges are cached. Shared GlassSwitchBar controls use explicit
-typed option values, a native Liquid Glass selection lens and a non-glass track.
-The selected label is part of the glass view, rather than behind an independent
-effect. Selection has a stable morphing identity, with reduced motion, solid
-reduced transparency and increased contrast variants.
-Settings is embedded in the main window; sidebar, app menu, Command comma and
-the native menu action share that route. Closing Settings preserves the previous
-page, task view and filters. There is no separate Settings scene or sheet.
-RecorderPermissions owns an observable native permission snapshot. ScreenTimeModel
-refreshes it on activation, configuration and regular checks; Settings exposes a
-manual refresh and timestamp. Browser permission denials can be retried after
-returning from System Settings. Automatic Keychain reads skip authentication UI.
-
-The thin browser Store remains the route/data owner, with the hash as its browser
-adapter. Rendering does not fetch screen time. Capture now uses atomic server links
-and writes use returned task identities. Native durable queues are not a claim of
-browser offline capability.
+The thin browser Store is the route and data owner, with the hash as its adapter.
+Rendering does not fetch screen time. Writes go through the server and the reply replaces
+the item.
 
 ## Source provenance
 
@@ -548,10 +438,8 @@ server; no development account enters the new identity. Synthetic production
 checks cover host pinning, account isolation and repeat-safe preference handoff.
 Build probes work without initializing an account or starting the recorder.
 
-The remaining browser screens, iPhone widgets/share extension, external AI reports, Google Calendar,
-legacy writer retirement and signed distribution gates remain open in [the roadmap](BTD.md).
-The supplied snapshot's production import and backup restoration are verified;
-this does not establish retirement of the old applications or later legacy edits.
+The iPhone conversion, the checks listed in the first section above, signed distribution
+and a first real Plane connection remain open in [the roadmap](BTD.md).
 Final Accessibility remains a failed/open runtime check despite selecting the
 exact local app in System Settings. Physical hotkey, status menu, actual OS login,
 controlled sleep/wake/idle and full UI/design acceptance remain unverified.
@@ -611,220 +499,6 @@ connection, installation or deployment was performed for this change.
 Receipts: `/tmp/btd-screen-tests.log`, `/tmp/btd-screen-typecheck.log`,
 `/tmp/btd-screen-integration.log`, `/tmp/btd-screen-build.log`,
 `/tmp/btd-screen-smoke.log`, `/tmp/btd-window-check.log` and `/tmp/btd-screen-ui.log`.
-
-## Local responsiveness and settings fixes, October 28
-
-Control Q now hides NSApplication as well as ordering out the main window,
-so macOS can return focus to the preceding app. Presenting the main window or
-capture panel unhides the application. The synthetic window check asserts
-application hiding as well as window visibility and close recovery.
-
-SyncEngine keeps its observable status on the main actor and delegates protocol
-reconciliation, merging and database work to SyncWorker. TaskStore shares
-GRDB's serialized transactions across UI writes and background sync. API payload
-encoding and decoding use the concurrent executor. Sync publishes one callback
-per completed attempt; AppModel reads the resulting snapshot off the UI actor
-and ignores stale refreshes following a local edit or account change. Equal
-snapshots do not invalidate the task views.
-
-ScreenTimeRepository reads and aggregates recordings and caches on its own
-actor. Screen time publishes local activity before fetching the day and range
-concurrently. Local recordings remain authoritative when a stale server day
-returns, and unchanged navigation reuses the recent refresh. Dashboard has a
-separate today snapshot with total, category proportions and top applications,
-so inspecting history cannot replace today's dashboard. The timer schedules a
-throttled local refresh rather than rereading a day's file every second.
-
-App category inference caches repeated application lookups. The busy day
-harness measured 5,000 spans at about 34 ms after the change versus 1.18 seconds
-before it, and a main actor timer call around 0.02 ms versus 12 ms. These are
-synthetic Debug measurements, not installed app or production acceptance.
-Timeline span ribbons draw in one Canvas and compute their bounds once per
-render, while selectable blocks retain their interval details. App icon views
-load on appearance rather than resolving icons during every body evaluation.
-Browser Apple Events and Accessibility window queries run on a serial background
-actor. Cancelled, paused, reconfigured or superseded probes cannot record stale
-results; stopping the tracker removes its observers.
-
-Settings now has grouped categories and an account profile with the verified
-username, server and explicit signed in, signed out or reauthentication state.
-Connected accounts expose switch/sign out actions separately from the login
-form. Access tokens load when Security & API opens and reuse the active API
-client rather than rereading Keychain during rendering. Task layout and screen
-time interval/category selection survive page switches.
-
-Synthetic TypeScript tests (240), typecheck, native HTTP/package tests (48,
-with only the optional Keychain test skipped), preview compilation, window,
-permission state, recorder safety and responsiveness checks pass. The native
-suite includes a 1,500 task sync heartbeat check with a 100 ms maximum gap.
-Direct preview inspection verified the categorized account layout and the
-Dashboard total, category bar and top app rows. The dashboard/navigation UI
-regression passed after its accessibility labels were separated. Earlier runs
-passed settings categories, login mode switches, Done/Escape, retained Board
-selection and screen time/archive switches. The final three-test UI run is not
-a passing suite: another foreground window intercepted range clicks, and macOS
-then denied AX authorization for the settings launch. Installed app behavior,
-physical Control Q routing and live permission acceptance remain unverified.
-No production connection, installation, commit, push or deployment is part of
-this change.
-
-Receipts: `/tmp/btd-fixes-ts.log`, `/tmp/btd-fixes-types.log`,
-`/tmp/btd-native-tests.log`, `/tmp/btd-fixes-build.log`,
-`/tmp/btd-window-after.log`, `/tmp/btd-responsiveness-final.log`,
-`/tmp/btd-permissions-final.log`, `/tmp/btd-recorder-final.log`,
-`/tmp/btd-fixes-build-final.log`, `/tmp/btd-fixes-smoke.log`,
-`/tmp/btd-fixes-ui.log`, `/tmp/btd-fixes-ui-final.log`.
-
-## Ranked Dashboard feed, October 28
-
-Dashboard now defaults to a grouped local feed rather than the Due subset.
-DashboardFeed in BtdKit ranks open tasks, guarantees every overdue, Doing and
-due today task, and reserves 12 additional places across upcoming, important
-and undated work. Each task appears once. Important Backlog work is eligible;
-ordinary later deadlines remain in All. Extra recommendations expand inline,
-and neutral numeric scores expose the reasons through hover/accessibility.
-The full policy and score formulas live in [dashboard feed rules](DASHBOARD-FEED.md).
-
-DashboardTasks owns the feed controls and consumes the same filtered local
-collection as the figures. Figure filters can be cleared back to Feed, and
-completed task views include matching archived completions so the week count
-matches its list. Date context refreshes once a minute without a fetch. The
-shared TaskRow retains its stage, editor, action menu and keyboard behavior,
-with an optional feed score. Synthetic preview data now demonstrates all six
-feed groups, including older and important Backlog tasks.
-
-Validation: 240 TypeScript tests and typecheck pass. The 53 test native run
-uses the isolated synthetic loopback server; only the optional Keychain check
-is skipped. Five new policy tests cover mandatory overflow, uniqueness,
-recommendation diversity/backfill, eligibility, ranking stability and local
-midnight. The preview builds, its native smoke checks pass, and the new UI
-regression passes all six group checks, score explanation, figure filtering
-and clearing. Direct synthetic visual inspection confirms the grouped rows,
-priority numbers and readable explanation popover. No installation, commit,
-push, production connection or deployment occurred.
-
-Receipts: `/tmp/btd-feed-ts.log`, `/tmp/btd-feed-types.log`,
-`/tmp/btd-feed-integration.log`, `/tmp/btd-feed-build.log`,
-`/tmp/btd-feed-smoke.log` and `/tmp/btd-feed-ui-final.log`.
-
-## Overdue attention decay, October 28
-
-The owner's followup replaces ever-growing overdue urgency with attention
-recency. After three local calendar days without attention, overdue scores
-halve every seven days, down to a small importance-sensitive floor. A task's
-attention anchor is the latest of its deadline, original capture and explicit
-editor opening. Overdue tasks with a week without attention join Older overdue;
-sections follow their highest task score, so stale work can move below current
-work. All overdue tasks remain included regardless of score or recommendation
-budget. Opening an editor restores the fresh score without changing the date,
-stage or importance. The score can decay again later.
-
-TaskStore persists last-open times in account-local metadata. AppModel loads
-that map once per account and the shared editor presentation records openings
-from every native task route, including an editor closed with Cancel. No task
-revision, history event or outbox mutation is created. Ordinary sync updatedAt
-values do not refresh attention. Attention is currently local to this Mac,
-not part of the server task schema or cross-device sync.
-
-A native UI regression caught a stale numeric score after a row moved into its
-new section. Feed entries/sections now have explicit value equality and row
-presentation identity includes relevance state, so a task can keep its data
-while its score and explanation change. The regression verifies the actual
-score restoration immediately after opening and cancelling the editor.
-
-Validation: the preview build and native smoke checks pass. The 57-test native
-HTTP/package run uses an isolated synthetic server, with only optional Keychain
-coverage skipped. New tests cover gradual decay, opening/restoration, subsequent
-decay, retained visibility, placement below current work, future timestamps,
-sync timestamp isolation, account separation, persistence and unchanged
-contents/history/outbox. Both targeted UI regressions pass: the grouped feed,
-explanations/filters and opening a stale task to restore its score. TypeScript
-suite (240) and typecheck also pass. No installation, commit, push, production
-connection or deployment occurred.
-
-Receipts: `/tmp/btd-attention-native-final.log`,
-`/tmp/btd-attention-build.log`, `/tmp/btd-attention-smoke-final.log`,
-`/tmp/btd-attention-ui-final.log`, `/tmp/btd-attention-ts.log`,
-`/tmp/btd-attention-types.log`.
-
-## Hidden synced priority and native iOS client, October 28
-
-This followup supersedes the visible numeric scores and local only attention
-behavior described in the two historical sections above. The Mac and iOS task
-rows expose no priority score, including accessibility labels. Owner assigned
-importance bars remain. Priority is stored with each canonical task record as
-`priorityScore`, `priorityCalculatedAt` and `lastOpenedAt`. SQLite stores these
-fields in the task JSON snapshot under its portable id, both locally and on the
-server. REST create/update, bootstrap, changes, merge and native outbox writes
-carry them. The new bootstrap capability `priorityScores` prevents new clients
-from silently connecting to an older server that would discard the fields.
-Deploy the updated server before installing the new clients. No deployment was
-performed during this work.
-
-Opening an editor queues the restored score and explicit opening instant even
-when the editor is cancelled. Background refresh migrates legacy attention and
-updates changed scores once a minute and after local edits. Unchanged scores
-do not cause periodic revision churn. Metadata updates preserve the content
-edit timestamp, stage, due date and importance, and do not add user edit history.
-The most recent opening survives stale updates and native conflict merges.
-Legacy tasks without the fields remain decodable and acquire a score on refresh.
-
-The iOS 26 target in `app/iOS/` is a native SwiftUI iPhone/iPad app. It uses BtdKit's
-TaskStore, SyncEngine, TaskGrammar, DashboardFeed, repeat/link rules, attachments,
-audit models, screen summaries/classification/cache and Words client. BtdKit now
-also owns the portable TaskClient and PomodoroClock. The new BtdUI package
-product supplies actual task rows, stage rings, importance bars, priority colors
-and screen styles to both native apps. Mac wrappers retain their keyboard,
-context menu and child progress behavior. The earlier duplicate Mac helpers
-were replaced by shared controls or aliases.
-
-The phone has native tabs for Dashboard, Tasks, Calendar, Screen time and
-Analytics; capture/editor sheets; account, sync, timer and token settings. It
-keeps account scoped local SQLite stores and Keychain sessions, restores queued
-edits offline, and syncs while active without blocking network calls on editing.
-Task layouts include List, a four stage grouped Board, Matrix and Archive.
-The editor supports title/notes, stage, importance, dates/repeats, tags, parent
-links, attachments/Quick Look and history. The Dashboard uses the same decaying
-feed, followed by its timer and today's uploaded Mac activity.
-
-The phone reads Mac screen activity and caches it for offline use; it does not
-record phone usage. Screen time has Day/Week/Month, categories, charts,
-Apps/Windows/Sites, timeline detail and insights. Analytics includes task
-completion figures, a 14 day chart, tag totals and cached Words. iPhone widgets,
-share extension, background timer notifications and physical device acceptance
-remain separate work. The device build command only compiles unsigned output;
-Apple team signing and installation are still required for a real phone.
-
-The isolated iPhone test harness uses ad hoc simulator signing so real Keychain
-persistence is exercised. It starts its own synthetic Bun server and temporary
-database, creates/deletes its own iPhone 15 Pro simulator, stops and restarts its
-server during the test, and independently checks the final task records over
-HTTP. No real credentials are written to preferences or source. Demo task stores
-are in memory, and tests never connect to the production service.
-
-Validation: `bun install` makes no dependency changes. All 242 TypeScript tests
-and typecheck pass. The final 60 test Swift run uses the real isolated Bun
-server, with only the opt in host Keychain check skipped. It includes two native
-stores exchanging priority/opening metadata, offline controller persistence and
-account isolation, async priority refresh, legacy decoding and the 1500 task
-main actor heartbeat check. One earlier heartbeat run exceeded its 100 ms wall
-clock budget while several Xcode builds ran concurrently; isolated reruns pass.
-These measurements are synthetic checks, not installed production profiling.
-
-Both iPhone UI tests pass, including native edits/stages/tabs, all four Board
-stages, hidden score assertions, charts/settings, actual simulator Keychain
-login, server outage, offline capture, relaunch and reconnection. Independent
-HTTP verification finds each test task once with a numeric persisted score.
-All five Mac UI regressions pass, as do final native function smoke checks.
-Mac preview, signed simulator and unsigned generic device builds pass.
-Exported iPhone screenshots were inspected for feed, editor, activity and
-settings layout. No physical device install, commit, push or deployment occurred.
-
-Receipts: `/tmp/btd-priority-final-tests.log`,
-`/tmp/btd-priority-final-types.log`, `/tmp/btd-ios-native-final-validation.log`,
-`/tmp/btd-ios-background-final-ui.log`, `/tmp/btd-hidden-scores-mac-ui.log`,
-`/tmp/btd-reuse-final-mac-build.log`, `/tmp/btd-reuse-final-device-build.log`
-and `/tmp/btd-reuse-final-mac-smoke.log`.
 
 ## Screen time day report and badges, November 2, 2026
 

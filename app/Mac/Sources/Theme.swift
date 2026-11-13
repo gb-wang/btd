@@ -3,7 +3,7 @@ import BtdKit
 import BtdUI
 import CoreText
 
-/// Linear Dark tokens from docs/DESIGN.md.
+/// Earlier Linear Dark tokens, pending conversion to the Geist tokens in docs/DESIGN.md.
 enum Linear {
     static let canvas = Color(hex: 0x08090A)
     static let panel = Color(hex: 0x0F1011)

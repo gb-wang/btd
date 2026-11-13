@@ -2,15 +2,16 @@ import SwiftUI
 import BtdKit
 import BtdUI
 
-/// Month and Week over tasks, Google Calendar events, the morning brief's
-/// weather and each day's screen time, with the selected day beside it.
-/// The page is the only scroll view: Week shows the whole day and the day
-/// column stays short, opening sheets for an event, the brief and the report.
+/// Day, Week and Month over Google Calendar events, Plane work items, the morning
+/// brief's weather and each day's screen time. Work items sit among the day's events
+/// and are edited where they are, in a popover; there is no separate task page. The
+/// selected day's list lives in the sidebar (`CalendarSidebar`), which shares the
+/// selection through the app model. The page is the only scroll view.
 struct CalendarPage: View {
     @Bindable var model: AppModel
     @AppStorage("calendar.mode") private var mode = CalendarMode.month
-    @State private var anchor = Date.now
-    @State private var selected = Date.now
+    private var anchor: Date { get { model.calendarAnchor } nonmutating set { model.calendarAnchor = newValue } }
+    private var selected: Date { get { model.calendarDay } nonmutating set { model.calendarDay = newValue } }
     @State private var event: CalendarEvent?
     private var calendar: Calendar { var value = Calendar.current; value.firstWeekday = 2; return value }
     private var feed: CalendarModel? { model.calendar }
@@ -18,6 +19,7 @@ struct CalendarPage: View {
     private var dates: [Date] {
         switch mode {
         case .month: return CalendarGrid.month(of: anchor)
+        case .day: return [calendar.startOfDay(for: anchor)]
         case .week:
             guard let start = calendar.dateInterval(of: .weekOfYear, for: anchor)?.start else { return [] }
             return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
@@ -26,6 +28,7 @@ struct CalendarPage: View {
     private var title: String {
         switch mode {
         case .month: return anchor.formatted(.dateTime.month(.wide).year())
+        case .day: return anchor.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
         case .week:
             guard let first = dates.first, let last = dates.last else { return "" }
             let sameMonth = calendar.isDate(first, equalTo: last, toGranularity: .month)
@@ -35,22 +38,24 @@ struct CalendarPage: View {
 
     var body: some View {
         let dates = self.dates
-        let index = CalendarIndex(dates: dates + [selected], tasks: model.filtered, feed: feed)
+        let index = CalendarIndex(dates: dates + [selected], plane: model.plane, feed: feed, search: model.search)
         let rangeKey = (dates.first.map { DayKey.string(for: $0) } ?? "") + "|" + (dates.last.map { DayKey.string(for: $0) } ?? "")
-        HStack(alignment: .top, spacing: 16) {
-            FloatingPanel(title: title, trailing: { controls }) {
-                Group {
-                    switch mode {
-                    case .month: CalendarMonthGrid(model: model, dates: dates, anchor: anchor, selected: $selected, index: index)
-                    case .week: CalendarWeekGrid(model: model, dates: dates, selected: $selected, index: index) { event = $0 }
-                    }
-                }.modifier(ContentSwap(value: mode))
+        FloatingPanel(title: title, trailing: { controls }) {
+            switch mode {
+            case .month: CalendarMonthGrid(model: model, dates: dates, anchor: anchor, selected: $model.calendarDay, index: index)
+            case .week, .day: CalendarWeekGrid(model: model, dates: dates, selected: $model.calendarDay, index: index) { event = $0 }
             }
-            CalendarInspector(model: model, date: selected, day: index.day(selected)) { event = $0 }.frame(width: 340)
         }
         .task(id: rangeKey) {
             guard let first = dates.first, let last = dates.last else { return }
-            await feed?.load(from: first, to: last)
+            // Events and work items load side by side; neither waits for the other.
+            async let events: Void? = feed?.load(from: first, to: last)
+            async let items: Void? = model.plane?.load(from: first, to: last)
+            _ = await (events, items)
+        }
+        // The sidebar's mini month moves the selection; the grid follows it.
+        .onChange(of: model.calendarDay) { _, day in
+            if !dates.contains(where: { calendar.isDate($0, inSameDayAs: day) }) || mode == .day { anchor = day }
         }
         .sheet(item: $event) { value in CalendarEventSheet(event: value, source: feed?.sources[value.calendarId]) }
     }
@@ -60,58 +65,58 @@ struct CalendarPage: View {
             GlassSwitchBar(title: "Calendar view", selection: $mode, options: CalendarMode.allCases.map { GlassSwitchOption(value: $0, label: $0.rawValue) })
             HStack(spacing: 4) {
                 Button { shift(-1) } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel(mode == .month ? "Previous month" : "Previous week").keyboardShortcut(.leftArrow, modifiers: .command)
+                    .accessibilityLabel("Previous \(mode.rawValue.lowercased())").keyboardShortcut(.leftArrow, modifiers: .command)
                 Button("Today") { anchor = .now; selected = .now }
                 Button { shift(1) } label: { Image(systemName: "chevron.right") }
-                    .accessibilityLabel(mode == .month ? "Next month" : "Next week").keyboardShortcut(.rightArrow, modifiers: .command)
+                    .accessibilityLabel("Next \(mode.rawValue.lowercased())").keyboardShortcut(.rightArrow, modifiers: .command)
             }.buttonStyle(.glass).tint(.clear).foregroundStyle(Linear.ink)
         }
     }
     private func shift(_ value: Int) {
-        anchor = calendar.date(byAdding: mode == .month ? .month : .weekOfYear, value: value, to: anchor) ?? anchor
-        if mode == .week || !calendar.isDate(selected, equalTo: anchor, toGranularity: .month) {
-            selected = mode == .week ? (calendar.date(byAdding: .weekOfYear, value: value, to: selected) ?? anchor) : (calendar.dateInterval(of: .month, for: anchor)?.start ?? anchor)
+        let unit: Calendar.Component = mode == .month ? .month : mode == .week ? .weekOfYear : .day
+        let next = calendar.date(byAdding: unit, value: value, to: anchor) ?? anchor
+        anchor = next
+        if mode == .day { selected = next }
+        else if mode == .week || !calendar.isDate(selected, equalTo: next, toGranularity: .month) {
+            selected = mode == .week ? (calendar.date(byAdding: .weekOfYear, value: value, to: selected) ?? next) : (calendar.dateInterval(of: .month, for: next)?.start ?? next)
         }
     }
 }
 
-enum CalendarMode: String, CaseIterable, Hashable, Sendable { case month = "Month", week = "Week" }
+enum CalendarMode: String, CaseIterable, Hashable, Sendable { case day = "Day", week = "Week", month = "Month" }
 
 struct CalendarDay {
     let date: Date
     let key: String
     let events: [CalendarEvent]
-    let open: [BtdTask]
-    let done: [BtdTask]
+    /// Open work items due that day, and the ones finished on it.
+    let open: [PlaneItem]
+    let done: [PlaneItem]
     let weather: BriefDay?
     let screen: ScreenSummary?
     let score: Int?
     var count: Int { events.count + open.count + done.count }
 }
 
-/// Everything placed on the visible days: one pass over tasks per render, with
-/// events already indexed by day in the model.
+/// Everything placed on the visible days: one pass over work items per render, with
+/// events already indexed by day in the model. A search narrows both by title.
 struct CalendarIndex {
     private var days: [String: CalendarDay] = [:]
     private let feed: CalendarModel?
-    init(dates: [Date], tasks: [BtdTask], feed: CalendarModel?) {
+    init(dates: [Date], plane: PlaneModel?, feed: CalendarModel?, search: String = "") {
         self.feed = feed
-        let calendar = Calendar.current
         let keys = Set(dates.map { DayKey.string(for: $0) })
-        let start = dates.min().map { calendar.startOfDay(for: $0) } ?? .distantFuture
-        let end = dates.max().flatMap { calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0)) } ?? .distantPast
-        var open: [String: [BtdTask]] = [:], done: [String: [BtdTask]] = [:]
-        for task in tasks where task.deletedAt == nil {
-            if task.stage == .done {
-                if let finished = task.finishedAt, finished >= start, finished < end { let key = DayKey.string(for: finished); if keys.contains(key) { done[key, default: []].append(task) } }
-            } else if task.isActive, let due = task.due, keys.contains(due) { open[due, default: []].append(task) }
-        }
+        let query = search.trimmingCharacters(in: .whitespaces)
+        func shown(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
+        var open: [String: [PlaneItem]] = [:]
+        for item in plane?.items ?? [] { if let due = item.due, keys.contains(due), shown(item.identifier + " " + item.title) { open[due, default: []].append(item) } }
+        let done = Dictionary(uniqueKeysWithValues: keys.map { ($0, (plane?.finished(onDay: $0) ?? []).filter { shown($0.identifier + " " + $0.title) }) })
         for date in dates {
             let key = DayKey.string(for: date)
             guard days[key] == nil else { continue }
             days[key] = CalendarDay(date: date, key: key,
-                events: feed?.events(onDay: key) ?? [],
-                open: (open[key] ?? []).sorted { ($0.urgency(), $0.importance) > ($1.urgency(), $1.importance) },
+                events: (feed?.events(onDay: key) ?? []).filter { shown($0.title) },
+                open: (open[key] ?? []).sorted { PlaneAgenda.order($0, $1) },
                 done: done[key] ?? [], weather: feed?.briefDays[key], screen: feed?.screen[key], score: feed?.scores[key])
         }
     }
@@ -160,8 +165,9 @@ private struct CalendarMonthCell: View {
     private var isPast: Bool { day.date < Calendar.current.startOfDay(for: .now) || isToday }
 
     var body: some View {
-        Button(action: select) {
-            VStack(alignment: .leading, spacing: 3) {
+        // Not a Button: the work item rows inside have their own ring and popover.
+        VStack(alignment: .leading, spacing: 3) {
+            Group {
                 HStack(alignment: .center, spacing: 4) {
                     Text("\(Calendar.current.component(.day, from: day.date))")
                         .font(Typo.sn(12, isToday ? .semibold : .medium)).monospacedDigit()
@@ -178,23 +184,26 @@ private struct CalendarMonthCell: View {
                 Spacer(minLength: 0)
                 if isPast, let screen = day.screen, screen.total >= 60 { footer(screen) }
             }
+        }
             .padding(6).frame(maxWidth: .infinity, minHeight: 122, maxHeight: 122, alignment: .topLeading)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 132 } action: { width = $0 ? 140 : 120 }
             .opacity(inMonth ? 1 : 0.55)
             .background(.white.opacity(selected ? 0.08 : hovering ? 0.04 : 0.02), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Linear.violetText.opacity(0.6) : .clear))
             .contentShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain).onHover { hovering = $0 }
-        .accessibilityLabel(accessibility)
+        .onTapGesture(perform: select).onHover { hovering = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibility).accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: "Select day", select)
     }
 
     private enum Entry: Identifiable {
-        case event(CalendarEvent), task(BtdTask)
+        case event(CalendarEvent), task(PlaneItem)
         var id: String { switch self { case .event(let e): "e" + e.id; case .task(let t): "t" + t.id } }
     }
-    private var entries: [Entry] { day.events.map(Entry.event) + day.open.map(Entry.task) + day.done.map(Entry.task) }
+    /// All-day events lead, then open work items, so what is due is never the row hidden behind "+N more".
+    private var entries: [Entry] { day.events.filter(\.allDay).map(Entry.event) + day.open.map(Entry.task) + day.events.filter { !$0.allDay }.map(Entry.event) + day.done.map(Entry.task) }
 
     @ViewBuilder private func row(_ entry: Entry) -> some View {
         switch entry {
@@ -208,12 +217,7 @@ private struct CalendarMonthCell: View {
                 }
             }.font(Typo.sn(11)).frame(height: 15)
         case .task(let task):
-            HStack(spacing: 5) {
-                StageRing(stage: task.stage, urgency: task.urgency(), size: 9)
-                Text(task.title).lineLimit(1).strikethrough(task.stage == .done)
-                    .foregroundStyle(task.stage == .done ? Linear.quiet : Linear.ink)
-                Spacer(minLength: 0)
-            }.font(Typo.sn(11)).frame(height: 15)
+            WorkItemLabel(model: model, item: task, compact: true).frame(height: 15)
         }
     }
     private func footer(_ screen: ScreenSummary) -> some View {
@@ -230,7 +234,7 @@ private struct CalendarMonthCell: View {
     }
     private var accessibility: String {
         var parts = [day.date.formatted(date: .complete, time: .omitted)]
-        if day.count > 0 { parts.append("\(day.events.count) events, \(day.open.count) tasks due, \(day.done.count) done") }
+        if day.count > 0 { parts.append("\(day.events.count) events, \(day.open.count) work items due, \(day.done.count) done") }
         if let screen = day.screen, screen.total >= 60 { parts.append("Screen time \(ScreenStyle.duration(screen.total))") }
         if let score = day.score { parts.append("Day score \(score)") }
         return parts.joined(separator: ", ")
@@ -305,10 +309,7 @@ private struct CalendarWeekGrid: View {
                 }.buttonStyle(.plain)
             }
             ForEach(value.open.prefix(max(0, 3 - min(events.count, 2)))) { task in
-                HStack(spacing: 4) {
-                    StageRing(stage: task.stage, urgency: task.urgency(), size: 9)
-                    Text(task.title).lineLimit(1)
-                }.font(Typo.sn(11)).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading).padding(.horizontal, 4)
+                WorkItemLabel(model: model, item: task, compact: true).frame(maxWidth: .infinity, minHeight: 18, alignment: .leading).padding(.horizontal, 4)
             }
             if items > 3 { Text("+\(items - 3) more").font(Typo.sn(11)).foregroundStyle(Linear.quiet).padding(.horizontal, 4) }
         }.frame(maxWidth: .infinity, alignment: .topLeading).padding(.horizontal, 2)
@@ -378,12 +379,12 @@ private struct CalendarWeekGrid: View {
 
 // MARK: - The selected day
 
-private struct CalendarInspector: View {
+/// What the selected day has besides its events and work items: its weather, screen
+/// time with the day score, and the morning brief. Shown in the sidebar under the month.
+struct CalendarDayExtras: View {
     @Bindable var model: AppModel
     let date: Date
     let day: CalendarDay
-    let open: (CalendarEvent) -> Void
-    @State private var draft = ""
     @State private var showBrief = false
     @State private var showReport = false
     private var feed: CalendarModel? { model.calendar }
@@ -391,7 +392,7 @@ private struct CalendarInspector: View {
     private var brief: MorningBrief? { feed?.briefs[day.key]?.brief }
 
     var body: some View {
-        FloatingPanel(title: date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()), count: day.count > 0 ? day.count : nil) {
+        Group {
             VStack(alignment: .leading, spacing: 0) {
                 if let weather = day.weather {
                     HStack(spacing: 6) {
@@ -399,8 +400,6 @@ private struct CalendarInspector: View {
                         Text(weather.forecast ? "Forecast · " + weather.weather.headline : weather.weather.headline).font(Typo.sn(12)).foregroundStyle(Linear.silver).lineLimit(1)
                     }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .bottom) { GlassHairline() }
                 }
-                events
-                tasks
                 screen
                 briefSection
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -417,48 +416,6 @@ private struct CalendarInspector: View {
                 ScreenDayReportView(response: response, title: date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
                                     rewrite: response.status == "off" ? nil : { [date] in try await model.screenTime?.rewriteReport(date: date) })
             }
-        }
-    }
-
-    // MARK: Events
-
-    private var events: some View {
-        section("Events", count: day.events.count) {
-            if day.events.isEmpty {
-                if feed?.connected == true { quiet("No events") }
-                else {
-                    HStack {
-                        quiet("Google Calendar is not connected")
-                        Spacer()
-                        Button("Connect") { model.settingsOpensCalendar = true; model.settingsPresented = true }
-                            .buttonStyle(.glass).tint(.clear).foregroundStyle(Linear.ink).controlSize(.small)
-                    }
-                }
-            }
-            VStack(spacing: 2) {
-                ForEach(day.events) { event in
-                    Button { open(event) } label: { CalendarEventRow(event: event, source: feed?.sources[event.calendarId]) }
-                        .buttonStyle(CalendarRowStyle()).help("Show details")
-                }
-            }.padding(.horizontal, -8)
-        }
-    }
-
-    // MARK: Tasks
-
-    private var tasks: some View {
-        section("Tasks", count: day.open.count + day.done.count) {
-            if day.open.isEmpty && day.done.isEmpty { quiet("No tasks due") }
-            VStack(spacing: 0) {
-                ForEach(day.open + day.done) { TaskRow(model: model, task: $0).padding(.horizontal, -16) }
-            }
-            HStack(spacing: 8) {
-                TextField("Add a task for this day", text: $draft).textFieldStyle(.plain).font(Typo.sn(13)).onSubmit(addTask)
-                Button(action: addTask) { Image(systemName: "plus").foregroundStyle(Linear.ink) }.buttonStyle(.glass).tint(.clear)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add task for selected day")
-            }.padding(.horizontal, 10).frame(height: 32)
-                .background(.black.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.08)))
         }
     }
 
@@ -560,15 +517,10 @@ private struct CalendarInspector: View {
         HStack(spacing: 4) { Text(text); Image(systemName: "chevron.right").font(Typo.sn(10, .semibold)) }
             .font(Typo.sn(12, .medium)).foregroundStyle(Linear.violetText)
     }
-    private func addTask() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        if model.capture("\(text) due:\(day.key)") { draft = "" }
-    }
 }
 
 /// An event in the day list: time, title, location and calendar.
-private struct CalendarEventRow: View {
+struct CalendarEventRow: View {
     let event: CalendarEvent
     let source: CalendarSource?
     var body: some View {

@@ -1,6 +1,7 @@
 # Local task server storage
 
-Date: October 28, 2026. Status: implemented for local development.
+Date: October 28, 2026. Status: Bun and SQLite still stand; the task storage below was
+replaced by Plane in [ADR 0002](0002-tasks-in-plane.md).
 
 btd is a fresh, single owner application. Its local server uses Bun and SQLite
 rather than importing the archived bkemo Express/Prisma implementation. The

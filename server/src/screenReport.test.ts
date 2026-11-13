@@ -36,10 +36,10 @@ function setup(writer: ReportWriter | null, at = afterDay) {
   for (const id of [1, 2]) store.db.query('INSERT INTO accounts(id,name,password) VALUES (?,?,?)').run(id, `synthetic-${id}`, 'unused');
   const screen = new ScreenTimeDatabase(store);
   screen.upload(1, upload);
-  for (const hour of [9, 10, 11]) {
-    store.create(1, { operationId: crypto.randomUUID(), title: `Synthetic done ${hour}`, stage: 'done', finishedAt: new Date((input.dayStart + hour * 3600) * 1000).toISOString() });
-  }
-  return { store, screen, reports: new ScreenReports(screen, writer), setNow: (value: Date) => { now = value; } };
+  const reports = new ScreenReports(screen, writer);
+  // Three Plane work items finished that morning, as the application wires it from the mirror.
+  reports.tasksDone = (account, from, to) => account === 1 ? [9, 10, 11].filter((hour) => input.dayStart + hour * 3600 >= from && input.dayStart + hour * 3600 < to).length : 0;
+  return { store, screen, reports, setNow: (value: Date) => { now = value; } };
 }
 
 describe('server day reports', () => {

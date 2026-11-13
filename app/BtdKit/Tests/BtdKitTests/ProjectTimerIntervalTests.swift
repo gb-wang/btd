@@ -8,7 +8,7 @@ struct ProjectTimerIntervalTests {
         .init(start: origin.addingTimeInterval(start), end: origin.addingTimeInterval(end))
     }
     func session() -> ProjectTimerSession {
-        .init(id: UUID().uuidString, taskId: UUID().uuidString, taskTitle: "Synthetic work", deviceId: "demo",
+        .init(id: UUID().uuidString, project: "work", title: "Synthetic work", deviceId: "demo",
               startedAt: origin, endedAt: origin.addingTimeInterval(120), status: .stopped,
               lastHeartbeatAt: origin.addingTimeInterval(120), segments: [interval(0, 60), interval(90, 120)], revision: 1)
     }

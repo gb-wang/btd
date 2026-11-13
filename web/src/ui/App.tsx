@@ -1,0 +1,159 @@
+/**
+ * btd in the browser: one React shell on Plane's design system (propel). The sidebar
+ * holds the pages and the project timer; the store keeps the session, health and
+ * projects; work items, the calendar and screen time load their own data.
+ */
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { WorkItemsOutline, DashboardsOutline, MonitorOutline, SettingsOutline, CalendarLayoutOutline } from '@makeplane/propel/icons';
+import type { Store } from '../store';
+import { ItemsStore } from './items/store';
+import { ItemsPage, type Layout } from './items/ItemsPage';
+import { CalendarPage } from './calendar/CalendarPage';
+import { ScreenPage } from './screen/ScreenPage';
+import { Dashboard } from './Dashboard';
+import { Login } from './Login';
+import { SettingsPage } from './settings/SettingsPage';
+import { ReportDialog } from './report/ReportDialog';
+import { Timer } from './timer/Timer';
+import { TimerStore } from './timer/store';
+import { TimerContext } from './timer/context';
+import { updates } from './updateState';
+import { EmptyState } from './primitives';
+import { Banner, PieGauge } from './geist';
+import { showError, useBanner } from './banners';
+
+export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings'; item: string | null;
+  /** A project picked in the sidebar: `#project/<id>`. */
+  project?: string };
+
+/**
+ * `#calendar`, `#items`, either with `/<id>` for an open work item, `#dashboard`,
+ * `#screentime` and `#settings`. `#tasks` is the old name for items; the calendar is the default.
+ */
+export function parseHash(hash: string): Route {
+  const [name, rest] = hash.replace(/^#\/?/, '').split('/');
+  if (name === 'dashboard' || name === 'screentime' || name === 'settings') return { page: name, item: null };
+  if (name === 'project' && rest && /^[0-9a-f-]{36}$/i.test(rest)) return { page: 'items', item: null, project: rest };
+  const item = rest && /^[0-9a-f-]{36}$/i.test(rest) ? rest : null;
+  return { page: name === 'items' || name === 'tasks' ? 'items' : 'calendar', item };
+}
+const withItem = (page: Route['page']) => page === 'items' || page === 'calendar';
+export const routeHash = (route: Route) => `#${route.page}${withItem(route.page) && route.item ? `/${route.item}` : ''}`;
+
+function useHashRoute(): [Route, (route: Route) => void] {
+  const [route, setRoute] = useState(() => parseHash(location.hash));
+  useEffect(() => {
+    const changed = () => setRoute(parseHash(location.hash));
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, []);
+  const go = useCallback((next: Route) => { if (routeHash(next) !== location.hash) location.hash = routeHash(next); setRoute(next); }, []);
+  return [route, go];
+}
+
+const NAV = [
+  { page: 'calendar', label: 'Calendar', Glyph: CalendarLayoutOutline },
+  { page: 'items', label: 'Work items', Glyph: WorkItemsOutline },
+  { page: 'dashboard', label: 'Dashboard', Glyph: DashboardsOutline },
+  { page: 'screentime', label: 'Screen time', Glyph: MonitorOutline },
+  { page: 'settings', label: 'Settings', Glyph: SettingsOutline },
+] as const;
+
+export function App({ store }: { store: Store }) {
+  const session = useSyncExternalStore(store.subscribe.bind(store), () => store.current).session;
+  const api = useCallback(() => store.api, [store]);
+  const items = useMemo(() => new ItemsStore(api), [api]);
+  const timer = useMemo(() => new TimerStore(api), [api]);
+  const state = useSyncExternalStore(items.subscribe, items.snapshot);
+  const update = useSyncExternalStore(updates.subscribe, updates.snapshot);
+  const [route, go] = useHashRoute();
+  const [layout, setLayout] = useState<Layout>(() => localStorage.getItem('btd.items.layout') === 'board' ? 'board' : 'list');
+  const [report, setReport] = useState<string | null>(null);
+
+  useEffect(() => {
+    items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
+  }, [items]);
+  // Load and follow the server while signed in; the timer refreshes with every change.
+  useEffect(() => {
+    if (!session) return;
+    void items.refresh(); void timer.refresh(); void store.refreshHealth(); void store.refreshProjects();
+    const stop = new AbortController();
+    void items.follow(stop.signal);
+    let seen = items.snapshot().feed;
+    const off = items.subscribe(() => { const next = items.snapshot().feed; if (next !== seen) { seen = next; void timer.refresh(); } });
+    const poll = setInterval(() => void timer.refresh(), 30_000);
+    const focus = () => { void timer.refresh(); void items.refresh(); };
+    window.addEventListener('focus', focus);
+    return () => { stop.abort(); off(); clearInterval(poll); window.removeEventListener('focus', focus); };
+  }, [session?.token, items, timer, store]);
+
+  if (!session) return <Login store={store} />;
+  const feed = state.feed;
+  const loading = <EmptyState title={state.error ?? 'Loading your workspace…'} loading={!state.error} />;
+
+  return (
+    <TimerContext.Provider value={timer}>
+      <div className="flex h-dvh bg-canvas text-primary">
+        <nav aria-label="Main" className="btd-main-nav flex w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 md:w-[220px] md:items-stretch md:px-3">
+          <div className="mb-5 flex h-8 items-center gap-2.5 px-2"><img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className="hidden text-h5-semibold text-primary md:inline">btd</span></div>
+          {NAV.map(({ page, label, Glyph }) => (
+            <a key={page} href={`#${page}`} aria-current={route.page === page && !route.project ? 'page' : undefined} title={label}
+              className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${route.page === page && !route.project ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
+              <Glyph className="size-4 shrink-0" /><span className="hidden md:inline">{label}</span>
+            </a>
+          ))}
+          {/* Plane's Projects section: each opens its work items. */}
+          {feed && feed.projects.some((p) => !p.archived_on) && (
+            <div className="mt-5 hidden flex-col gap-1 pt-4 md:flex" aria-label="Projects">
+              <span className="px-2 pb-1 text-caption-sm-medium text-tertiary">Projects</span>
+              {feed.projects.filter((p) => !p.archived_on).map((p) => {
+                const own = feed.items.filter((i) => i.project_id === p.id && !i.parent_id);
+                const closed = own.filter((i) => ['completed', 'cancelled'].includes(feed.states.find((s) => s.id === i.state_id)?.group ?? '')).length;
+                const open = own.length - closed;
+                const done = own.length ? Math.round((closed / own.length) * 100) : 0;
+                return (
+                  <a key={p.id} href={`#project/${p.id}`} aria-current={route.project === p.id ? 'page' : undefined}
+                    className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-xs-medium ${route.project === p.id ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
+                    <span className="grid size-4 place-items-center"><span className="size-2 rounded-full" style={{ background: p.color }} /></span>
+                    <span className="truncate">{p.name}</span>
+                    <span className="ml-auto flex items-center gap-1.5 text-caption-md-regular text-tertiary" title={`${open} open · ${done}% done`}>{open}<PieGauge value={done} size={13} label={`${done}% done`} /></span>
+                  </a>
+                );
+              })}
+            </div>
+          )}
+          <span className="flex-1" />
+          <div className="btd-timer hidden md:block"><Timer timer={timer} feed={feed} items={items} /></div>
+          <div className="md:hidden"><Timer timer={timer} feed={feed} items={items} compact /></div>
+        </nav>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <PageBanner update={update.status} />
+          <div className="min-h-0 flex-1">
+          {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)
+            : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
+                onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
+            : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} go={(hash) => { location.hash = hash; }} /> : loading)
+            : route.page === 'screentime' ? <ScreenPage api={api} onReport={setReport} />
+            : <SettingsPage store={store} items={items} />}
+          </div>
+        </main>
+        {report && <ReportDialog store={store} date={report} onClose={() => setReport(null)} />}
+        {update.status === 'available' && (
+          <div role="status" className="btd-toast fixed bottom-4 right-4 z-40 px-4 py-2 text-body-sm-regular text-primary">
+            Update ready. Finish or clear your draft; this page will refresh when idle.
+          </div>
+        )}
+      </div>
+    </TimerContext.Provider>
+  );
+}
+
+/** The one banner: a confirmation, else an operation error, else an update that needs a reload. */
+function PageBanner({ update }: { update: string }) {
+  const banner = useBanner();
+  if (banner) return <Banner key={banner.id} variant={banner.variant} label={banner.label}
+    action={{ label: banner.action.label, onClick: () => void banner.action.run() }}
+    secondary={banner.cancel && { label: banner.cancel.label, onClick: banner.cancel.run }} />;
+  if (update === 'retry') return <Banner label="A new version of btd is ready. Reload this tab to use it." action={{ label: 'Reload Tab', onClick: () => location.reload() }} />;
+  return null;
+}

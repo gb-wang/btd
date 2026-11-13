@@ -13,14 +13,21 @@ public struct RecorderSignalOptions: Equatable, Sendable {
     public var obsidianNotes = false
     public var openDocuments = false
     public var gitRepos = false
-    public init(pagePaths: Bool = false, obsidianNotes: Bool = false, openDocuments: Bool = false, gitRepos: Bool = false) {
+    public var fullURLs = false
+    public var focusedElement = false
+    public init(pagePaths: Bool = false, obsidianNotes: Bool = false, openDocuments: Bool = false, gitRepos: Bool = false,
+                fullURLs: Bool = false, focusedElement: Bool = false) {
         self.pagePaths = pagePaths; self.obsidianNotes = obsidianNotes; self.openDocuments = openDocuments; self.gitRepos = gitRepos
+        self.fullURLs = fullURLs; self.focusedElement = focusedElement
     }
     public init(_ settings: TrackerSettings) {
         pagePaths = settings.recordWebsites == true && settings.recordPagePaths == true
         obsidianNotes = settings.recordObsidianNotes == true
         openDocuments = settings.findOpenDocuments == true
         gitRepos = settings.matchGitRepos == true
+        // These two follow their parent switch unless the owner turned them off.
+        fullURLs = settings.recordWebsites == true && settings.recordFullURLs != false
+        focusedElement = settings.recordTitles == true && settings.recordFocusedElement != false
     }
 }
 

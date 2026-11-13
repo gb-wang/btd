@@ -24,7 +24,7 @@ import Testing
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["BTD_TEST_SERVER"] != nil))
 @MainActor struct ProjectTimerHTTPTests {
-    @Test func actualHTTPGrammarLostRepliesFullSegmentCorrectionsAndArchivedReopen() async throws {
+    @Test func actualHTTPProjectTimerLostRepliesAndFullSegmentCorrections() async throws {
         let endpoint = try #require(URL(string: ProcessInfo.processInfo.environment["BTD_TEST_SERVER"] ?? ""))
         guard endpoint.scheme == "http", ["localhost", "127.0.0.1", "::1"].contains(endpoint.host ?? "") else { throw BtdError.insecureServer }
         let api = BtdAPIClient(configuration: try BtdSession(server: endpoint, account: "1"), token: "sk-demo-phase2")
@@ -35,8 +35,14 @@ import Testing
         await model.refresh()
         #expect(model.active == nil)
         #expect(model.heartbeatSeconds == 10 && model.leaseSeconds == 35)
+        let tag = "timer" + UUID().uuidString.prefix(8).lowercased()
+        let _: ProjectsState = try await api.post("btd/projects/promote", body: ["tag": .string(tag)])
+        // A timer cannot start on a project the server does not know; nothing stays pending.
+        #expect(await !model.start(project: "nowhere" + tag))
+        #expect(model.pendingMutation == nil && model.active == nil)
+        transport.mutations.removeAll()
         transport.loseNextReply = true
-        #expect(await !model.start(text: "HTTP timer project #synthetic !! due:2030-02-10 every:weekly\nCaptured notes"))
+        #expect(await !model.start(project: tag.uppercased(), note: "HTTP timer note"))
         let pending = try #require(model.pendingMutation)
         #expect(!model.online)
         let restarted = ProjectTimerModel(directory: folder, transport: transport)
@@ -49,12 +55,8 @@ import Testing
         #expect(restarted.recoverySession != nil)
         #expect(await restarted.continueRecovery())
         let running = try #require(restarted.active)
-        let tasks = try await api.bootstrap().tasks
-        let created = try #require(tasks.first { $0.id == running.taskId })
-        #expect(created.stage == .doing)
-        #expect(created.title == "HTTP timer project" && created.notes == "Captured notes")
-        #expect(created.tags == ["synthetic"] && created.importance == 2)
-        #expect(created.due == "2030-02-10" && created.repeat == "weekly")
+        // The server answers with the project's stored spelling and keeps the note.
+        #expect(running.project == tag && running.itemId == nil && running.title == "HTTP timer note")
         #expect(await restarted.pause())
         #expect(restarted.active?.segments.last?.end != nil)
         #expect(await restarted.resume())
@@ -67,7 +69,6 @@ import Testing
         let stopped = try #require(restarted.completionSession)
         #expect(stopped.status == .stopped && stopped.stopReason == .manual)
         #expect(stopped.segments.count == 2)
-        #expect(try await api.bootstrap().tasks.first { $0.id == created.id }?.stage == .doing)
         #expect(ProjectTimerModel(directory: folder).completionSession == stopped)
         restarted.clearCompletion()
         #expect(ProjectTimerModel(directory: folder).completionSession == nil)
@@ -83,24 +84,23 @@ import Testing
         #expect(await !restarted.edit(session: stopped, segments: segments)) // stale revision returns HTTP 409
         #expect(!restarted.hasPendingMutation && restarted.online)
         #expect(await restarted.split(session: edited, at: base.addingTimeInterval(30)))
-        let pieces = restarted.sessions.filter { $0.taskId == created.id }
+        let pieces = restarted.sessions.filter { $0.project == tag }
         #expect(pieces.count == 2)
         #expect(pieces.reduce(0) { $0 + $1.elapsed() } == 40)
         for piece in pieces { #expect(await restarted.delete(session: piece)) }
-        #expect(!restarted.sessions.contains { $0.taskId == created.id })
+        #expect(!restarted.sessions.contains { $0.project == tag })
 
-        var archived = BtdTask(title: "Archived Done HTTP timer fixture", now: .now.addingTimeInterval(-400_000))
-        archived.stage = .done; archived.finishedAt = archived.recordedAt; archived.archivedAt = archived.recordedAt
-        let saved = try await api.send(PendingMutation(kind: .create, task: archived))
-        var done = try #require(saved.task)
-        #expect(done.stage == .done)
-        // Simulate the native archive cache; server archive maintenance runs hourly, not on create.
-        // The timer must accept an explicitly reopened archived snapshot, not reject isActive=false.
-        done.archivedAt = archived.recordedAt
-        #expect(await !restarted.start(task: done))
-        #expect(await restarted.start(task: done, reopenDone: true))
-        let reopened = try #require(try await api.bootstrap().tasks.first { $0.id == done.id })
-        #expect(reopened.stage == .doing && reopened.archivedAt == nil && reopened.finishedAt == nil)
+        // The same project the same local day continues one session; a named work item is its own.
+        #expect(await restarted.start(project: tag))
+        #expect(await restarted.stop()); restarted.clearCompletion()
+        #expect(await restarted.start(project: tag))
+        #expect(restarted.sessions.filter { $0.project == tag }.count == 1 && restarted.active?.segments.count == 2)
+        #expect(await restarted.stop())
+        let continued = try #require(restarted.completionSession); restarted.clearCompletion()
+        #expect(await restarted.delete(session: continued))
+        let item = PlaneItem(id: UUID().uuidString.lowercased(), projectId: UUID().uuidString.lowercased(), identifier: "SYN-9", title: "Synthetic work item")
+        #expect(await restarted.start(project: tag, item: item))
+        #expect(restarted.active?.itemId == item.id && restarted.active?.title == "Synthetic work item")
         #expect(await restarted.stop())
         let final = try #require(restarted.completionSession)
         #expect(await restarted.delete(session: final))
@@ -116,13 +116,15 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let model = ProjectTimerModel(directory: folder, transport: transport, deviceId: "synthetic-history-http")
         await model.refresh()
-        #expect(await model.start(text: "Paginated timer HTTP fixture"))
+        let tag = "history" + UUID().uuidString.prefix(8).lowercased()
+        let _: ProjectsState = try await api.post("btd/projects/promote", body: ["tag": .string(tag)])
+        #expect(await model.start(project: tag, note: "Paginated timer HTTP fixture"))
         let original = try #require(model.active)
         transport.loseNextReply = true
         #expect(await !model.stop())
-        // Fill the bounded polling window without creating hundreds of unrelated tasks.
+        // Fill the bounded polling window. Without a time zone each start is its own session.
         for _ in 0..<201 {
-            let started = try await api.timerMutation(.init(action: .start, deviceId: "synthetic-history-peer", taskId: original.taskId))
+            let started = try await api.timerMutation(.init(action: .start, deviceId: "synthetic-history-peer", project: tag))
             let active = try #require(started.active)
             _ = try await api.timerMutation(.init(action: .stop, deviceId: "synthetic-history-peer", sessionId: active.id))
         }
@@ -146,7 +148,7 @@ import Testing
         let edited = try #require(model.allSessions.first { $0.id == original.id })
         #expect(edited.segments == segments)
         #expect(await model.split(session: edited, at: base.addingTimeInterval(30)))
-        let pieces = model.allSessions.filter { $0.taskId == original.taskId && $0.startedAt < base.addingTimeInterval(60) }
+        let pieces = model.allSessions.filter { $0.project == tag && $0.startedAt < base.addingTimeInterval(60) }
         #expect(pieces.count == 2)
         for piece in pieces { #expect(await model.delete(session: piece)) }
         #expect(!model.allSessions.contains { $0.id == original.id })

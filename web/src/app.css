@@ -1,0 +1,25 @@
+/*
+ * Tailwind, then Plane's design tokens (propel, AGPL-3.0-only). Everything on the page
+ * is Tailwind classes on propel's tokens, with btd's neutral foundation.
+ */
+@layer ui-sdk;
+@import "tailwindcss";
+@import "@makeplane/propel/styles";
+@import "./foundations.css";
+@import "./components.css";
+@source "./ui";
+
+html, body { background: var(--background-color-canvas); }
+
+/* The small month marks days that hold events or items due with a dot. */
+.btd-mini-month .btd-busy { position: relative; }
+.btd-mini-month .btd-busy::after {
+  content: ""; position: absolute; left: 50%; bottom: 3px; width: 3px; height: 3px; margin-left: -1.5px;
+  border-radius: 9999px; background: var(--text-color-tertiary);
+}
+
+/* The sidebar's small month is denser than propel's default picker, as Plane's sidebars are. */
+.btd-mini-month td, .btd-mini-month th, .btd-mini-month td > button { width: 2rem; height: 2rem; }
+.btd-mini-month td > button { font-size: 12px; }
+.btd-mini-month th { font-size: 12px; }
+.btd-mini-month button[class*="text-h5"] { font-size: 13px; height: 1.5rem; }

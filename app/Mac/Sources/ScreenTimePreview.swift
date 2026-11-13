@@ -43,7 +43,7 @@ enum ProjectsPreview {
                 ProjectRule(id: "preview-old", kind: .app, pattern: "com.apple.Preview", project: "spring", from: from, to: "2026-05-15", createdAt: created),
             ])
         // The week is the synthetic day, attributed by the same engine.
-        let today = ProjectsModel(synthetic: state).attribute(day: ScreenTimePreview.day(.now), sessions: [], tasks: [])
+        let today = ProjectsModel(synthetic: state).attribute(day: ScreenTimePreview.day(.now), sessions: [])
         let week = ProjectAttribution.merge([today])
         let totals = ProjectRangeTotals(from: DayKey.string(for: .now), to: DayKey.string(for: .now), days: [], projects: week.projects, tasks: week.tasks,
                                         unassigned: week.unassigned, leftOut: week.leftOut, total: week.total)

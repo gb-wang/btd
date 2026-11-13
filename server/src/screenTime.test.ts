@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { TaskDatabase } from './store';
-import { ScreenTimeDatabase, location } from './screenTime';
+import { address, ScreenTimeDatabase, location } from './screenTime';
 import { SUMMARY_VERSION, summarizeScreenTimeDay } from '../../shared/lib/screenTime';
 const start = Date.parse('2026-10-27T00:00:00Z') / 1000;
 const data = () => ({ deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date: '2026-10-27', timeZone: 'UTC', dayStart: start, dayEnd: start + 86400,
@@ -82,13 +82,25 @@ test('screen time settings and icons remain account scoped', () => {
     expect(screen.settings(1)).not.toHaveProperty('reportsAvailable');
   } finally { db.close(); }
 });
-test('attachment upload retry returns one stable file id', () => {
-  const db = new TaskDatabase();
+
+test('whole addresses keep their query but never credentials; a focused control is one clean line', () => {
+  const db = new TaskDatabase(), screen = new ScreenTimeDatabase(db);
   try {
-    const id = crypto.randomUUID(), bytes = new TextEncoder().encode('synthetic');
-    const first = db.upload(1,'test.txt','text/plain',bytes,id), second = db.upload(1,'test.txt','text/plain',bytes,id);
-    expect(first.id).toBe(second.id);
-    expect(() => db.upload(1,'test.txt','text/plain',new Uint8Array(),id)).toThrow('reused');
+    expect(address('https://user:hunter2@github.com/jhu-ip/hw3/issues?q=is%3Aopen&page=2#top')).toBe('https://github.com/jhu-ip/hw3/issues?q=is%3Aopen&page=2#top');
+    expect(address('file:///Users/synthetic/notes.html')).toBe('file:///Users/synthetic/notes.html');
+    for (const refused of ['javascript:alert(1)', 'chrome://settings', 'data:text/html,x', 'not a url', '']) expect(address(refused)).toBeNull();
+    screen.upload(1, { ...data(), spans: [
+      { start: start + 3600, end: start + 5400, bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'github.com', page: 'github.com/jhu-ip/hw3/issues',
+        url: 'https://owner:hunter2@github.com/jhu-ip/hw3/issues?q=is%3Aopen#top', element: 'text field:\tSearch\nissues' },
+      { start: start + 5400, end: start + 7200, bundleId: 'com.apple.Safari', appName: 'Safari', url: 'about:blank', element: '  \n ' },
+      { start: start + 7200, end: start + 9000, bundleId: 'com.apple.Terminal', appName: 'Terminal' }] });
+    const spans = screen.day(1, '2026-10-27').spans as any[];
+    expect(spans.map((s) => [s.url ?? null, s.element ?? null])).toEqual([
+      ['https://github.com/jhu-ip/hw3/issues?q=is%3Aopen#top', 'text field: Search issues'], [null, null], [null, null]]);
+    expect(JSON.stringify(db.db.query('SELECT payload FROM screenDays').get())).not.toContain('hunter2');
+    // Attribution and summaries are unchanged by the extra detail.
+    expect(screen.day(1, '2026-10-27').summary?.total).toBe(5400);
+    expect(() => screen.upload(1, { ...data(), spans: [{ start: start + 60, end: start + 120, bundleId: 'x', appName: 'X', url: 'h'.repeat(8001) }] })).toThrow();
   } finally { db.close(); }
 });
 

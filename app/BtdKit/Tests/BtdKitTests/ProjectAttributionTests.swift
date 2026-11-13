@@ -67,8 +67,5 @@ struct ProjectAttributionTests {
         #expect(!ProjectAttribution.matches(rule(.app, "Saf"), page))
         #expect(ProjectAttribution.matches(rule(.path, "/Users/me/Vault/Calc III/"), span { $0.path = "/Users/me/Vault/calc iii/Lecture 4.md" }))
         #expect(ProjectAttribution.normalizeLocation(" HTTPS://www.GitHub.com/Org/Repo?tab=1#x ") == "github.com/org/repo")
-        let projects = [BtdProject(tag: "calc", color: "#000000"), BtdProject(tag: "ip", color: "#000000")]
-        #expect(ProjectAttribution.taskProject(tags: ["Daily", "IP", "calc"], projects: projects) == "ip")
-        #expect(ProjectAttribution.taskProject(tags: ["Daily", "IP", "calc"], projects: projects, override: "Calc") == "calc")
     }
 }

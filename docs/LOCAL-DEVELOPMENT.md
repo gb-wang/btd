@@ -36,30 +36,37 @@ bun run web:dev
 
 The browser dev server uses port 5173 and proxies `/api/` requests, including
 method and body, to `http://localhost:3000`. Set `BTD_SERVER` to select another
-local test server. Views consume the Store's state; rendering does not fetch
-screen time. The browser has no durable offline queue.
+local test server. The client is React on Plane's design system (`@makeplane/propel`,
+pinned) with Tailwind 4 through `bun-plugin-tailwind`; every page is in `web/src/ui/`.
+`web/src/store.ts` keeps the session, health and projects; work items, the calendar,
+screen time and the timer keep their own stores beside their pages. Propel replaces
+Tailwind's type scale: use `text-body-sm-regular`, `text-caption-sm-regular`,
+`text-h4-semibold` and so on, not `text-sm`.
+The [design system](DESIGN.md) follows Geist; [WEB-DESIGN.md](WEB-DESIGN.md) records
+how `web/src/foundations.css` maps Propel's tokens and type roles onto it.
 
-For an isolated visual preview without the active server:
+Builds add a manifest and a service worker (`web/public/`), so the page installs on
+the iPhone and stays readable offline. Every GET goes to the network first and falls
+back to the last answer; writes are never queued, and signing out deletes the kept
+answers. The dev server does not register the worker.
 
-```sh
-bun run --cwd web mock
-```
+For a visual preview, run the real server with `BTD_LOCAL_DEMO=1` on a throwaway
+database (see the top of this page) and add synthetic projects and work items through
+the browser or the API. The earlier mock server was removed: it served btd's first
+task model, which no longer exists.
 
-The mock uses port 3000 by default and accepts any name and password. It lacks
-real authorization, idempotency, restore, changes replay, cycle checks and
-lifecycle behavior; unknown API routes return 501. Actual functionality tests
-use `server/src`, not this mock.
+The web project timer runs in the tab: the tab is a device with its own id
+(`btd.timer.device` in local storage) and confirms a running session every ten
+seconds while it owns it. Closing the tab lets the lease lapse, and the server pauses
+the session as away at the last heartbeat.
 
 ## Native build
 
 `app/BtdKit/` is the shared Swift 6 package targeting macOS 26 and iOS 26. `app/Mac/`
-contains the active SwiftUI app with AppKit capture, menu bar and Carbon shortcut
-registration. Control Q shows or hides the main window globally; the capture
-shortcut remains separate and configurable. Within the app, Control 1 through 6
-open Dashboard, Tasks, Calendar, Screen time, Analytics and Settings in sidebar
-order. The Go menu lists these shortcuts, which also work while search is focused.
-The whole sidebar row, including its icon and empty space, is clickable.
-Settings returns through Done or Escape without a window toolbar back button.
+contains the active SwiftUI app with the AppKit menu bar and Carbon shortcut registration.
+Control Q shows or hides the main window globally; the add shortcut (Control W by
+default) is separate and configurable. Within the app, Control 1, 2 and 3 open Calendar,
+Screen time and Settings. Settings returns through Done or Escape.
 XcodeGen generates `app/btd.xcodeproj` from `app/project.yml`; its layered
 icon lives in `app/Brand/AppIcon.icon`. `app/iOS/` contains the native iPhone/iPad app,
 sharing BtdKit and BtdUI with the Mac.
@@ -102,6 +109,23 @@ and require a clean Git revision and an installed signing identity. Set
 `BTD_SIGNING_IDENTITY` to choose one explicitly. Developer ID signing and
 notarization for public distribution remain separate acceptance gates. See
 [production operations](PRODUCTION.md) for the authorized release workflow.
+
+## Recorder and Mac shell
+
+The Mac is two apps ([ADR 0004](adr/0004-stable-recorder.md)): btd Recorder holds the
+macOS grants and rarely changes; the Tauri shell shows the web UI from the server.
+
+```sh
+bun run build:recorder:local      # app/Recorder/build/me.gbwang.btd.recorder.local/…/btd Recorder.app, uploads to 127.0.0.1:3000
+bun run build:recorder            # production, bundle id btd.gbwang.me; needs committed source
+BTD_SHELL_URL=http://localhost:5173 BTD_RECORDER_ID=me.gbwang.btd.recorder.local bun run shell:dev
+bun run shell:build               # shell/src-tauri/target/release/bundle/macos/btd.app, loads btd.gbwang.me
+```
+
+The shell needs Rust (`~/.cargo/bin`, installed with rustup). Launching the local recorder
+(`me.gbwang.btd.recorder.local`) records this Mac, so open it only when you mean to;
+only the production recorder registers itself to open at login. Connect it with a recorder token from Settings › Projects & time › Mac
+recorder. `bun run test:local` checks the recorder token's whole contract over HTTP.
 
 ## Installed app and the server address
 
@@ -201,8 +225,7 @@ recording, settings or permission.
 A plain bun run test:swift checks the Swift package; without BTD_TEST_SERVER its
 HTTP cases are skipped. A passing plain package run is not HTTP integration evidence.
 
-Historical receipts, observed UI results and open OS checks live in
-[Mac validation](MACOS-VALIDATION.md).
+Open OS checks are listed in [the roadmap](BTD.md#still-open).
 
 ## Refreshing recorder permissions
 
@@ -243,43 +266,23 @@ The next native build may need to fetch Swift packages again. Run
 `node_modules/`, lockfiles, the tracked Xcode project, `.btd-local/`, private
 `.btd-evidence/`, recordings, databases and installed apps are retained.
 
-## Capture recognition checks
+## Work items in development
 
-Pinned-time capture grammar regressions run with `bun run test` and
-`swift test --package-path app/BtdKit --filter CaptureRegressionTests`.
-The standalone browser DOM fixture uses an existing Playwright installation:
-
-```sh
-PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs bun web/src/captureEditor.browser.ts
-```
-
-It starts its own ephemeral loopback fixture, uses synthetic tasks and closes its
-browser/server afterward. It exercises actual contenteditable selection, atomic
-block deletion, undo, clipboard, composition guards and failed-submit retries;
-it does not use the owner's session or production service. Optional
-`CAPTURE_SCREENSHOT=/tmp/btd-capture.png` saves a synthetic fixture screenshot.
-Run `./scripts/test-macos-capture-editor.sh` for the actual AppKit editor's
-synthetic editing checks; it rebuilds the isolated preview, needs no server or
-Accessibility automation, and installs nothing. Native XCTest capture cases use
-the preview's `--demo` mode. Full native keyboard,
-VoiceOver and physical IME acceptance are separate from grammar and build checks.
-See [task-capture](CAPTURE.md) for the editing contract.
+Work items live in the local server's database; see `server/src/workItems.test.ts` and
+[work items](WORK-ITEMS.md). Add a project in Settings › Projects & rules and it gets
+Plane's default states. Mac `--demo` shows synthetic work items, changes nothing, and has
+no server.
 
 ## Project timer
 
-Native Dashboard, sidebar/menu bar and iOS use a task-linked elapsed timer rather
-than Pomodoro. The server version must support `/api/v1/btd/timer/*` before these
-controls can run; an older server produces an explicit connection/API error.
-Building this change does not deploy that server or update an installed app.
+The Mac sidebar, menu bar and iOS use an elapsed timer on a project, optionally for one
+Plane work item or with a note. The server enforces one running or paused session per
+account. Building this change does not deploy that server or update an installed app.
 
-Start requires a selected task or an explicit new task through the shared capture
-grammar. The server moves it to Doing and enforces one running/paused session per
-account. Native controls wait for pending task writes before starting a selected
-task, and recheck its stage after a parent completion may have finished it.
 A lapsed heartbeat lease pauses the session at its last confirmed contact. Mac
 wake/unlock and iOS return resume an away pause under 30 minutes old; older pauses
-ask. A pause of 8 hours stops the session. Starting a task again the same day continues
-its session. Stopped sessions are corrected on the Mac's timeline editor or the iOS form.
+ask. A pause of 8 hours stops the session. Starting the same project and work item again
+the same day continues its session. Stopped sessions are corrected on the Mac's timeline editor or the iOS form.
 In the preview build, Screen time › Color by Project shows synthetic projects and rules
 (`ProjectsPreview`) over the synthetic day, and Settings › Screen time edits them in memory.
 `--page=screen-time -screen.colorBy project` opens straight into that view.
@@ -288,10 +291,9 @@ After an intended change to project attribution, regenerate the shared seeded ca
 
 Session history has keyset pagination and account-scoped single-record lookup;
 older records are not limited by the latest-200 polling window. Work intervals
-can be corrected, reassigned, split or deleted without changing raw recordings.
-All timer changes require both task read/write scopes and server acknowledgement;
-cached sessions are read-only offline. Existing general task editing still has
-its durable compatibility outbox and is not globally converted by this change.
+can be corrected, moved to another project, split or deleted without changing raw
+recordings. All timer changes require both `tasks:read` and `tasks:write` and server
+acknowledgement; cached sessions are read-only offline.
 The authoritative contract is [project-timer](PROJECT-TIMER.md).
 
 `bun run test:local` runs native timer HTTP tests against its own temporary
@@ -327,15 +329,16 @@ routing and full installed-app acceptance remain separate from these checks.
 It verifies a cheap main actor timer tick, local data before HTTP completes,
 and preservation of local activity after a stale server response. It never
 starts recording or reads real recorder preferences, credentials or activity.
-The Swift suite also runs a 1,500 task sync with a main actor heartbeat and
-checks that the sync publishes one completion notification.
 
 ## iPhone and iPad development
 
+`test:ios` and the iOS UI tests still describe the old task UI and will fail until they
+are rewritten (see [the roadmap](BTD.md#plane-and-calendar-november-10)). `bun run
+build:ios` works.
+
 The iOS destination supports iOS 26 and later and uses `app/project.yml`
 and the same `btd` scheme as macOS.
-The app uses a full account scoped SQLite store, shared outbox/merge logic and
-Keychain sessions. Native controls and charts adapt to iPhone and iPad.
+The app shares `PlaneModel` and the calendar with the Mac and keeps Keychain sessions. Native controls and charts adapt to iPhone and iPad.
 
 ```sh
 bun run build:ios
@@ -350,17 +353,10 @@ Use Xcode with the owner's development team for physical device signing.
 No physical device installation or production acceptance is implied by a build.
 
 `test:ios` creates and deletes its own iPhone 15 Pro simulator on iOS 26.5 and
-its own temporary synthetic Bun server/database. It tests native capture and
-editing, tabs, login, server outage, offline capture, relaunch and reconnection.
-It verifies the final task records and hidden scores independently over HTTP.
+its own temporary synthetic Bun server/database.
 It never uses the production service or another simulator's data.
-Debug `--demo` launches synthetic previews with an in memory task store.
+Debug `--demo` launches synthetic previews with synthetic work items.
 
-Deploy the server version supporting the `priorityScores` bootstrap capability
-before installing these native clients. Login rejects an older incompatible
-server rather than silently dropping task priority fields. Scores and last
-opening times live in each task's canonical JSON snapshot in SQLite, travel
-through REST/bootstrap/changes, and never appear as numbers in task rows.
 The app starts signed out. The displayed production address is only a form
 default; it makes no request before explicit sign in. Screen time reads the
 Mac's uploaded recordings and cached results; iOS does not record phone usage.

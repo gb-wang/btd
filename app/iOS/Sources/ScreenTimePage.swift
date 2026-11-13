@@ -4,13 +4,13 @@ import BtdKit
 import BtdUI
 
 struct MobileScreenTime: View {
-    @Bindable var client: TaskClient
+    @Bindable var client: MobileClient
     @State private var reader: ScreenTimeReader
     @State private var date = Date.now
     @State private var range = 1
     @State private var ranking = "Apps"
     @State private var showingReport = false
-    init(client: TaskClient) {
+    init(client: MobileClient) {
         self.client = client
         _reader = State(initialValue: ScreenTimeReader(directory: client.accountDirectory))
     }

@@ -39,7 +39,7 @@ struct ScreenTimePage: View {
                     categories(summary, day: day)
                     insights(day, summary: summary)
                     if let timer = model.projectTimer {
-                        ProjectWorkTimeline(timer: timer, tasks: model.tasks, date: date, day: day)
+                        ProjectWorkTimeline(timer: timer, projects: model.projects?.state.projects ?? [], date: date, day: day)
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 16) {
@@ -75,9 +75,8 @@ struct ScreenTimePage: View {
             GlassNote("No projects yet. Promote a tag to a project in Settings › Screen time, then add rules or assign time here.")
         }
         if range == 1 {
-            let lens = ProjectLens(day: day, attribution: lensCache.attribution(day: day, projects: projects, sessions: model.projectTimer?.allSessions ?? [],
-                                                                               tasks: model.tasks, now: Date.now.addingTimeInterval(model.projectTimer?.serverOffset ?? 0)),
-                                   projects: projects, tasks: model.tasks, sessions: model.projectTimer?.allSessions ?? [])
+            let lens = ProjectLens(day: day, attribution: lensCache.attribution(day: day, projects: projects, sessions: model.projectTimer?.allSessions ?? [], now: Date.now.addingTimeInterval(model.projectTimer?.serverOffset ?? 0)),
+                                   projects: projects, sessions: model.projectTimer?.allSessions ?? [])
             let actions = projectActions(projects, day: day)
             ProjectSummaryPanel(lens: lens, focus: $focus)
             insights(day, summary: summary)
@@ -111,14 +110,14 @@ struct ScreenTimePage: View {
             assign: { ranges, project in
                 Task { for range in ranges { guard await projects.assign(start: range.start, end: range.end, project: project) else { break } } }
             },
-            addToTask: { ranges, task in
-                Task { [model] in _ = await model.addToTask(ranges, task: task) }
+            addToTask: { ranges, project, item in
+                Task { [model] in _ = await model.addTime(ranges, project: project, item: item) }
             },
             makeRule: { kind, pattern, project in
                 Task { await projects.addRule(kind: kind, pattern: pattern, project: project, from: ruleStart) }
             },
             editor: { [model] session in
-                ProjectSessionEditor(timer: model.projectTimer!, session: session, tasks: model.tasks, day: day)
+                ProjectSessionEditor(timer: model.projectTimer!, session: session, projects: model.projects?.active ?? [], day: day)
             })
     }
     private func loadProjects() async {
@@ -249,7 +248,7 @@ struct ScreenTimePage: View {
     }
     private func openReport(_ day: ScreenDay) async {
         let calendar = Calendar.current
-        let done = model.tasks.filter { $0.deletedAt == nil && $0.stage == .done && $0.finishedAt.map { calendar.isDate($0, inSameDayAs: date) } == true }.count
+        let done = model.plane?.finished(onDay: DayKey.string(for: date, calendar: calendar), calendar: calendar).count ?? 0
         report = await model.screenTime?.report(date: date, day: day, tasksDone: done)
     }
     private func chartsAndRankings(_ summary: ScreenSummary?, day: ScreenDay, screen: ScreenTimeModel) -> some View {

@@ -9,7 +9,15 @@ public struct BtdProject: Codable, Sendable, Hashable {
     public var tag: String
     public var color: String
     public var archivedOn: String?
-    public init(tag: String, color: String, archivedOn: String? = nil) { self.tag = tag; self.color = color; self.archivedOn = archivedOn }
+    /// What to show instead of the tag, for example the Plane project's name.
+    public var name: String?
+    /// The Plane project this one stands for.
+    public var planeId: String?
+    public init(tag: String, color: String, archivedOn: String? = nil, name: String? = nil, planeId: String? = nil) {
+        self.tag = tag; self.color = color; self.archivedOn = archivedOn; self.name = name; self.planeId = planeId
+    }
+    /// The Plane project's name when there is one, else the tag.
+    public var title: String { name?.isEmpty == false ? name! : "#" + tag }
 }
 
 public struct ProjectRule: Codable, Sendable, Hashable, Identifiable {
@@ -42,7 +50,8 @@ public struct ManualPeriod: Codable, Sendable, Hashable, Identifiable {
 public struct TimerWork: Codable, Sendable, Hashable {
     public struct Segment: Codable, Sendable, Hashable { public var start: Double; public var end: Double }
     public var sessionId: String
-    public var taskId: String
+    /// The Plane work item the session names, if any.
+    public var taskId: String?
     public var project: String?
     public var segments: [Segment]
 }
@@ -124,13 +133,6 @@ public enum ProjectAttribution {
         var value = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.hasPrefix("#") { value.removeFirst() }
         return value.lowercased()
-    }
-
-    /// The project a task's time goes to: an explicit choice, else its first project tag.
-    public static func taskProject(tags: [String], projects: [BtdProject], override: String? = nil) -> String? {
-        let known = Dictionary(projects.map { (key($0.tag), $0.tag) }, uniquingKeysWith: { _, b in b })
-        if let override, let project = known[key(override)] { return project }
-        return tags.lazy.compactMap { known[key($0)] }.first
     }
 
     /// Lowercases and strips a scheme and `www.`, so `https://www.GitHub.com/org` matches `github.com/org`.

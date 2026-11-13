@@ -1,0 +1,320 @@
+/**
+ * Work items, laid out as Plane lays them out (apps/web/components/issues/issue-layouts):
+ * a header with the breadcrumb, layout, display options and Add work item; a list grouped
+ * by state or priority with a + on every group header and sub-items nested under their
+ * parent; or a board of columns. The detail panel opens beside them.
+ */
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuSeparator } from '@makeplane/propel/components/menu';
+import { AddOutline, ListLayoutOutline, BoardLayoutOutline, SearchOutline, ChevronDownOutline, ChevronRightOutline, SubWorkItemsOutline, DisplayOutline, WorkItemsOutline } from '@makeplane/propel/icons';
+import type { StateGroup, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
+import type { BtdClient } from '../../api';
+import type { ItemsStore } from './store';
+import { DEFAULT_FILTERS, DUE_TITLES, GROUP_ORDER, GROUP_TITLES, PRIORITY_TITLES, dropPatch, groupItems, localDay, sortOrderBetween, type DueFacet, type Facets, type Filters, type Group, type GroupBy } from './model';
+import { FilterBar, Kbd, readFilter, useSearchParams, type FilterParam } from '../geist';
+import { useShortcut } from '../shortcuts';
+import { PRIORITIES, type Priority } from '@btd/shared/work-items';
+import { DateMenu, DateRangeMenu, LabelsMenu, PriorityIcon, PriorityMenu, StateIcon, StateMenu, isClosed } from './properties';
+import { StateGroupIcon } from '@makeplane/propel/icons';
+import { Peek } from './Peek';
+import { capturedItem, parseCapture } from './capture';
+import { CAPTURE_KINDS, CaptureMarks, SYNTAX_HINT } from './TaskInput';
+import { moveRow } from './motion';
+import { CreateDialog } from './CreateDialog';
+import { Button, EmptyState, SearchField, SegmentedControl } from '../primitives';
+
+export type Layout = 'list' | 'board';
+type Props = { feed: WorkItemFeed; store: ItemsStore; api: () => BtdClient; layout: Layout; onLayout: (layout: Layout) => void; open: string | null; onOpen: (id: string | null) => void;
+  /** A project chosen in the sidebar. */
+  project?: string | null };
+
+const FILTERS_KEY = 'btd.items.filters.v2';
+function savedFilters(): { filters: Filters; groupBy: GroupBy } {
+  try { const value = JSON.parse(localStorage.getItem(FILTERS_KEY) ?? 'null'); if (value?.filters) return { filters: { ...DEFAULT_FILTERS, ...value.filters, search: '' }, groupBy: value.groupBy ?? 'state' }; }
+  catch { /* A broken saved value falls back to the defaults. */ }
+  return { filters: DEFAULT_FILTERS, groupBy: 'state' };
+}
+
+export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, project: pinned }: Props) {
+  const [{ filters, groupBy }, setView] = useState(savedFilters);
+  const [creating, setCreating] = useState(false);
+  const update = (patch: Partial<Filters>, by = groupBy) => {
+    const next = { filters: { ...filters, ...patch }, groupBy: by };
+    setView(next);
+    localStorage.setItem(FILTERS_KEY, JSON.stringify(next));
+  };
+  useEffect(() => { if (pinned !== undefined && pinned !== filters.projectId) update({ projectId: pinned }); }, [pinned]);
+  // A project that no longer exists is no filter.
+  const projectId = filters.projectId && feed.projects.some((p) => p.id === filters.projectId) ? filters.projectId : null;
+  const effective = { ...filters, projectId };
+  const [params, setParams] = useSearchParams();
+  const filterParams = useMemo(() => itemFilters(feed), [feed]);
+  const facets: Facets = {
+    groups: readFilter(params, { key: 'state' }) as StateGroup[], priorities: readFilter(params, { key: 'priority' }) as Priority[],
+    labels: readFilter(params, { key: 'label' }), due: readFilter(params, { key: 'due' }) as DueFacet[],
+  };
+  const faceted = facets.groups.length + facets.priorities.length + facets.labels.length + facets.due.length > 0;
+  const groups = useMemo(() => groupItems(feed, effective, groupBy, facets, localDay()),
+    [feed, effective.projectId, effective.showClosed, effective.showSubItems, effective.search, groupBy, params.toString()]);
+  useShortcut('newItem', () => { if (feed.projects.some((p) => !p.archived_on)) setCreating(true); });
+  const project = feed.projects.find((p) => p.id === projectId);
+  const openProjects = feed.projects.filter((p) => !p.archived_on);
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const defaultProject = projectId ?? openProjects[0]?.id ?? null;
+
+  return (
+    <div className="flex h-full min-h-0">
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="btd-toolbar min-w-0 [&>*]:shrink-0">
+          {/* Breadcrumb: the page, then the project, as in Plane's header. */}
+          <span className="hidden items-center gap-1.5 text-body-sm-medium text-secondary sm:flex"><WorkItemsOutline className="size-4" />Work items</span>
+          <span className="hidden text-tertiary sm:inline">/</span>
+          <Menu>
+            <MenuTrigger render={<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-body-sm-medium text-primary hover:bg-layer-transparent-hover">
+              {project && <span className="size-2 rounded-full" style={{ background: project.color }} />}{project ? project.name : 'All projects'}<ChevronDownOutline className="size-3.5 text-tertiary" /></button>} />
+            <MenuContent>
+              <MenuItem label="All projects" selected={!projectId} onClick={() => update({ projectId: null })} />
+              {openProjects.map((p) => <MenuItem key={p.id} label={p.name} secondaryText={p.identifier} selected={p.id === projectId} onClick={() => update({ projectId: p.id })}
+                icon={<span className="size-2 rounded-full" style={{ background: p.color }} />} />)}
+            </MenuContent>
+          </Menu>
+          <span className="hidden rounded-md bg-layer-2 px-1.5 text-caption-md-medium text-tertiary sm:inline">{total}</span>
+          <span className="flex-1" />
+          <SearchField label="Search work items" value={filters.search} onChange={(search) => update({ search })} />
+          <SegmentedControl label="Layout" value={layout} onChange={onLayout} options={[{ value: 'list', label: 'List', icon: <ListLayoutOutline className="size-4" /> }, { value: 'board', label: 'Board', icon: <BoardLayoutOutline className="size-4" /> }]} />
+          <Menu>
+            <MenuTrigger render={<Button aria-label="Display">
+              <DisplayOutline className="size-3.5" /><span className="hidden sm:inline">Display</span></Button>} />
+            <MenuContent align="end">
+              {(['state', 'priority', 'none'] as const).map((by) => <MenuItem key={by} label={by === 'none' ? 'No grouping' : `Group by ${by}`} selected={groupBy === by} onClick={() => update({}, by)} />)}
+              <MenuSeparator />
+              <MenuCheckboxItem label="Show completed and cancelled" checked={filters.showClosed} onCheckedChange={(showClosed) => update({ showClosed })} />
+              <MenuCheckboxItem label="Show sub-work items as rows" checked={filters.showSubItems} onCheckedChange={(showSubItems) => update({ showSubItems })} />
+            </MenuContent>
+          </Menu>
+          <Button tone="primary" aria-label="Add work item" disabled={!openProjects.length} onClick={() => setCreating(true)}>
+            <AddOutline className="size-3.5" /><span className="hidden sm:inline">Add work item</span></Button>
+        </header>
+
+        <FilterBar filters={filterParams} label="Work item filters" />
+        {feed.projects.length === 0 ? (
+          <EmptyState title="No projects yet" action={<a href="#settings" className="btd-button btd-button-secondary">Open Settings</a>}>
+            Work items live in projects. Add one in Settings › Projects &amp; rules to get started.
+          </EmptyState>
+        ) : total === 0 && (filters.search.trim() || faceted) ? (
+          <EmptyState title="No matching work items" action={<Button onClick={() => { update({ search: '' }); const next = new URLSearchParams(params); for (const k of ['state', 'priority', 'label', 'due']) next.delete(k); setParams(next); }}>Clear search and filters</Button>}>
+            Try another title or work item key, or remove a filter.
+          </EmptyState>
+        ) : layout === 'list'
+          ? <ListLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} nest={!filters.showSubItems} />
+          : <BoardLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} />}
+      </section>
+      {open && feed.items.some((i) => i.id === open) && (
+        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent"><Peek id={open} feed={feed} store={store} api={api} onClose={() => onOpen(null)} onOpen={onOpen} /></div>
+      )}
+      {creating && <CreateDialog feed={feed} store={store} projectId={defaultProject} onClose={() => setCreating(false)} onCreated={(id) => onOpen(id)} />}
+    </div>
+  );
+}
+
+/** The filter bar's filters: state group, priority, label (by name across projects) and due date. */
+function itemFilters(feed: WorkItemFeed): FilterParam[] {
+  const labels = [...new Map(feed.labels.map((l) => [l.name.trim().toLowerCase(), l.name.trim()])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  return [
+    { key: 'state', name: 'State', type: 'multi-select', options: GROUP_ORDER.map((g) => ({ value: g, label: GROUP_TITLES[g], icon: <StateGroupIcon stateGroup={g} size="sm" /> })) },
+    { key: 'priority', name: 'Priority', type: 'multi-select', options: PRIORITIES.map((p) => ({ value: p, label: PRIORITY_TITLES[p], icon: <PriorityIcon priority={p} /> })) },
+    ...(labels.length ? [{ key: 'label', name: 'Label', type: 'multi-select' as const, options: labels.map(([value, label]) => ({ value, label })) }] : []),
+    { key: 'due', name: 'Due', type: 'multi-select', options: (Object.keys(DUE_TITLES) as DueFacet[]).map((d) => ({ value: d, label: DUE_TITLES[d] })), suggestion: ['overdue'] },
+  ];
+}
+
+type LayoutProps = { groups: Group[]; feed: WorkItemFeed; store: ItemsStore; defaultProject: string | null; open: string | null; onOpen: (id: string) => void };
+
+function GroupIcon({ group }: { group: Group }) {
+  if (group.state) return <StateIcon state={group.state} />;
+  if (group.priority) return <PriorityIcon priority={group.priority} />;
+  return (GROUP_ORDER as readonly string[]).includes(group.id) ? <StateGroupIcon stateGroup={group.id as StateGroup} size="md" /> : null;
+}
+
+function ListLayout({ groups, feed, store, defaultProject, open, onOpen, nest }: LayoutProps & { nest: boolean }) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [adding, setAdding] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const children = useMemo(() => {
+    const map = new Map<string, WorkItem[]>();
+    for (const i of feed.items) if (i.parent_id) map.set(i.parent_id, [...map.get(i.parent_id) ?? [], i]);
+    for (const list of map.values()) list.sort((a, b) => a.sort_order - b.sort_order);
+    return map;
+  }, [feed.items]);
+  const rows = (item: WorkItem, depth: number): React.ReactNode[] => {
+    const subs = nest ? children.get(item.id) ?? [] : [];
+    const isOpen = expanded.has(item.id);
+    return [
+      <ListRow key={item.id} item={item} feed={feed} store={store} active={open === item.id} onOpen={onOpen} depth={depth}
+        expand={subs.length ? { open: isOpen, toggle: () => setExpanded((s) => { const n = new Set(s); if (isOpen) n.delete(item.id); else n.add(item.id); return n; }) } : null} />,
+      ...(isOpen ? subs.flatMap((s) => rows(s, depth + 1)) : []),
+    ];
+  };
+  return (
+    <div className="btd-item-list btd-motion-scope flex-1 overflow-y-auto">
+      {groups.map((group) => {
+        const shut = collapsed.has(group.id);
+        return (
+          <section key={group.id} aria-label={group.title}>
+            {/* Plane's group header: icon, title, count, then +. */}
+            <div className="btd-item-group-header sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-subtle bg-surface-1 py-2 pl-3 pr-3 md:pl-5">
+              <GroupIcon group={group} />
+              <button type="button" aria-expanded={!shut} onClick={() => setCollapsed((c) => { const n = new Set(c); if (shut) n.delete(group.id); else n.add(group.id); return n; })}
+                className="flex min-w-0 flex-1 items-center gap-1 text-left outline-none">
+                <span className="truncate text-body-sm-medium text-primary">{group.title}</span>
+                <span className="pl-2 text-body-xs-medium text-tertiary">{group.items.length}</span>
+              </button>
+              <button type="button" aria-label={`Add to ${group.title}`} onClick={() => { setCollapsed((c) => { const n = new Set(c); n.delete(group.id); return n; }); setAdding(group.id); }}
+                className="grid size-6 place-items-center rounded-md text-tertiary hover:bg-layer-transparent-hover hover:text-secondary"><AddOutline className="size-4" /></button>
+            </div>
+            {!shut && (<>
+              {/* With nesting on, the grouping leaves sub-items out; they open under their parent. */}
+              {group.items.flatMap((item) => rows(item, 0))}
+              <QuickAdd group={group} feed={feed} store={store} defaultProject={defaultProject} adding={adding === group.id} setAdding={(on) => setAdding(on ? group.id : null)} />
+            </>)}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A row's properties: Plane's pill chips, with start and due merged when both are set. */
+function Properties({ item, feed, store }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore }) {
+  const closed = isClosed(item, feed.states);
+  return (
+    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+      <StateMenu item={item} states={feed.states} onChange={(state_id) => moveRow(item.id, () => void store.update(item.id, { state_id }))} />
+      <PriorityMenu item={item} onChange={(priority) => moveRow(item.id, () => void store.update(item.id, { priority }))} />
+      <LabelsMenu item={item} labels={feed.labels} onChange={(label_ids) => moveRow(item.id, () => void store.update(item.id, { label_ids }))} onCreate={(n) => store.createLabel(item.project_id, n)} />
+      {item.start_date && item.target_date
+        ? <DateRangeMenu start={item.start_date} target={item.target_date} closed={closed} onChange={(start_date, target_date) => moveRow(item.id, () => void store.update(item.id, { start_date, target_date }))} />
+        : <DateMenu kind="target" value={item.target_date} closed={closed} onChange={(target_date) => moveRow(item.id, () => void store.update(item.id, { target_date }))} />}
+      {item.sub_issues_count > 0 && <span className="inline-flex h-6 items-center gap-1 rounded-md border border-transparent bg-layer-2 px-1.5 text-body-xs-regular text-secondary" title="Sub-work items">
+        <SubWorkItemsOutline className="size-3.5" />{item.sub_issues_count}</span>}
+    </div>
+  );
+}
+
+function ListRow({ item, feed, store, active, onOpen, depth, expand }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore; active: boolean; onOpen: (id: string) => void;
+  depth: number; expand: { open: boolean; toggle: () => void } | null }) {
+  return (
+    <div role="button" tabIndex={0} data-item-id={item.id} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
+      className={`btd-item-list-row group relative flex min-h-11 cursor-pointer flex-col gap-2 border-b py-2.5 pl-3 pr-3 outline-none transition-colors md:flex-row md:items-center md:gap-3 md:pl-5 ${active ? 'border-accent-strong bg-layer-transparent-hover' : 'border-subtle hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-hover'}`}>
+      <div className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: depth * 20 }}>
+        <span className="w-16 shrink-0 font-code text-caption-md-medium text-tertiary">{item.key}</span>
+        <span className="grid size-4 shrink-0 place-items-center">
+          {expand && <button type="button" aria-label={expand.open ? 'Hide sub-work items' : 'Show sub-work items'} aria-expanded={expand.open}
+            onClick={(e) => { e.stopPropagation(); expand.toggle(); }} className="grid size-4 place-items-center rounded-sm text-placeholder hover:text-tertiary">
+            <ChevronRightOutline className={`size-4 transition-transform ${expand.open ? 'rotate-90' : ''}`} /></button>}
+        </span>
+        <span className="min-w-0 truncate text-body-xs-medium text-primary" title={item.name}>{item.name}</span>
+      </div>
+      <Properties item={item} feed={feed} store={store} />
+    </div>
+  );
+}
+
+/** Adds an item to this group: in its state or priority, in the filtered project. */
+function QuickAdd({ group, feed, store, defaultProject, compact, adding, setAdding }: { group: Group; feed: WorkItemFeed; store: ItemsStore; defaultProject: string | null; compact?: boolean;
+  adding?: boolean; setAdding?: (on: boolean) => void }) {
+  const [ownAdding, setOwnAdding] = useState(false);
+  const isAdding = adding ?? ownAdding, set = setAdding ?? setOwnAdding;
+  const [name, setName] = useState('');
+  const [scroll, setScroll] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (isAdding) input.current?.focus(); }, [isAdding]);
+  const baseProject = group.state?.project_id ?? defaultProject;
+  // The btd syntax works here as in the calendar's task input: +project ~state !priority #label @due ^start.
+  const capture = useMemo(() => parseCapture(name, { projects: feed.projects, states: feed.states, labels: feed.labels, defaultProject: baseProject, today: localDay() }),
+    [name, feed, baseProject]);
+  if (!baseProject) return null;
+  const projectId = capture.projectId ?? baseProject;
+  const sync = () => setScroll(input.current?.scrollLeft ?? 0);
+  const submit = async () => {
+    if (!name.trim()) { set(false); return; }
+    const item = capturedItem(capture, { projectId: baseProject, stateId: group.state?.id, priority: group.priority,
+      stateGroup: group.state?.group ?? (GROUP_ORDER.includes(group.id as StateGroup) ? group.id as StateGroup : undefined) }, feed.states);
+    if (item && await store.create(item)) { setName(''); setScroll(0); }
+  };
+  if (!isAdding) {
+    return (
+      <button type="button" onClick={() => set(true)} className={`btd-item-draft-trigger ${compact ? 'is-compact' : ''}`}>
+        <AddOutline className="size-3.5" />New work item
+      </button>
+    );
+  }
+  const identifier = feed.projects.find((p) => p.id === projectId)?.identifier;
+  const resolved = capture.tokens.filter((t) => t.ok);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className={`btd-item-draft ${compact ? 'is-compact' : ''}`}>
+      {!compact && <span className="btd-item-draft-key">{identifier}</span>}
+      {!compact && <GroupIcon group={group} />}
+      <span className="btd-item-draft-field">
+        <span className="btd-item-draft-marks" aria-hidden><CaptureMarks text={name} tokens={capture.tokens} scroll={scroll} /></span>
+        <input ref={input} aria-label={`New work item in ${group.title}`} placeholder={compact ? `New in ${identifier}` : 'Work item title'} value={name}
+          aria-description={`Optional: ${SYNTAX_HINT}`} spellCheck={false}
+          onChange={(e) => { setName(e.target.value); requestAnimationFrame(sync); }} onScroll={sync} onSelect={sync} enterKeyHint="done"
+          onBlur={() => { if (!name.trim()) set(false); }} onKeyDown={(e) => { if (e.key === 'Escape') { setName(''); set(false); } }} />
+      </span>
+      {!compact && (resolved.length
+        ? <span className="btd-item-draft-hint" aria-live="polite">{resolved.map((t, i) => <span key={i} className="btd-chip"><span className="btd-chip-kind">{CAPTURE_KINDS[t.kind]}</span>{t.display}</span>)}</span>
+        : <span className="btd-item-draft-hint" aria-hidden>{name ? <><Kbd small>Enter</Kbd> to add</> : <code>{SYNTAX_HINT}</code>}</span>)}
+    </form>
+  );
+}
+
+function BoardLayout({ groups, feed, store, defaultProject, open, onOpen }: LayoutProps) {
+  // The dragged item is kept in a ref as well as state: drag events can arrive before React redraws.
+  const [dragging, setDraggingState] = useState<string | null>(null);
+  const dragged = useRef<string | null>(null);
+  const setDragging = (id: string | null) => { dragged.current = id; setDraggingState(id); };
+  const [over, setOver] = useState<{ group: string; index: number } | null>(null);
+  const drop = (group: Group, index: number) => {
+    const item = feed.items.find((i) => i.id === dragged.current);
+    setDragging(null); setOver(null);
+    if (!item) return;
+    const patch = dropPatch(group, item, feed);
+    if (!patch) return;
+    const rest = group.items.filter((i) => i.id !== item.id);
+    void store.update(item.id, { ...patch, sort_order: sortOrderBetween(rest[index - 1], rest[index]) });
+  };
+  const target = (group: Group, index: number) => ({
+    onDragOver: (e: DragEvent) => { if (dragged.current) { e.preventDefault(); e.stopPropagation(); setOver({ group: group.id, index }); } },
+    onDrop: (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); drop(group, index); },
+  });
+  return (
+    <div className="btd-motion-scope flex flex-1 gap-5 overflow-x-auto bg-canvas p-5">
+      {groups.map((group) => (
+        <section key={group.id} aria-label={group.title} className="flex w-[340px] shrink-0 flex-col" {...target(group, group.items.length)}>
+          <div className="flex items-center gap-2 px-1 py-2">
+            <GroupIcon group={group} />
+            <span className="truncate text-body-sm-medium text-primary">{group.title}</span>
+            <span className="text-body-xs-medium text-tertiary">{group.items.length}</span>
+          </div>
+          <div className="flex min-h-12 flex-1 flex-col gap-2 overflow-y-auto pb-2">
+            {group.items.map((item, index) => (
+              <div key={item.id} {...target(group, index)}>
+                {over?.group === group.id && over.index === index && dragging !== item.id && <div className="mb-2 h-0.5 rounded bg-accent-primary" />}
+                <article draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.key); setDragging(item.id); }} onDragEnd={() => { setDragging(null); setOver(null); }}
+                  role="button" tabIndex={0} data-item-id={item.id} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
+                  className={`btd-item-card cursor-pointer space-y-3 border outline-none ${open === item.id ? 'border-accent-strong' : 'border-subtle hover:border-strong'} ${dragging === item.id ? 'opacity-50' : ''}`}>
+                  <div className="text-caption-md-medium text-tertiary">{item.key}</div>
+                  <div className="line-clamp-2 text-body-xs-medium text-primary">{item.name}</div>
+                  <Properties item={item} feed={feed} store={store} />
+                </article>
+              </div>
+            ))}
+            {over?.group === group.id && over.index === group.items.length && <div className="h-0.5 rounded bg-accent-primary" />}
+            <QuickAdd group={group} feed={feed} store={store} defaultProject={defaultProject} compact />
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

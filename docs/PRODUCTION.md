@@ -107,47 +107,22 @@ A new version refreshes only while visible and idle, without a draft or pending
 write. A per target guard prevents stale proxies from causing a reload loop.
 The browser retains its session. This mechanism does not install Mac binaries.
 
-## Transfer receipt, October 28, 2026
+## Plane cutover
 
-The owner approved the exact classifier selection from the encrypted export:
-34 tasks retained, including 15 converted Done tasks archived, and 130 other
-notes omitted from the active task database. The original encrypted export and
-recovery key retain all source notes. No legacy bkemo records were deleted.
+Not done yet; deploying needs the owner's go-ahead. The server and clients must move
+together, because the old task routes are gone: installed Mac and iPhone apps lose their
+tasks and timer the moment this server is live, until they are updated.
 
-The transactional import retained one attachment, 49 nonestimated canonical task
-events, 33 historical revisions, 22 recorder days containing 22,476 spans,
-117 app icons and 20 historical reports. Two legacy overlapping samples were
-preserved, together with the source durations; fresh uploads retain stricter
-validation. Existing reports are available through the authenticated
-`/api/v1/screen-time/reports?from=YYYY-MM-DD&to=YYYY-MM-DD` route.
-Daily AI reports start once the owner saves an Anthropic or OpenRouter key in web
-Settings → Security & API (or `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` is in `config/server.env`); see
-docs/AI-REPORT.md. The production owner already exists, so web registration is
-closed there. Mac and iPhone sign in with access tokens made on the web. Their
-field shape was read from production, keys and types only, on November 2, 2026.
+Before it can run, `test:macos-window` must compile: `scripts/deploy.sh` stops at it.
 
-An independent verifier compared all task fields, attachment and icon hashes,
-every recorder span and historical report against the encrypted source, checked
-SQLite integrity and foreign keys, then repeated verification on a restored
-backup. The local `export` folder was deleted only after these checks passed.
-Private conversion evidence stays in ignored `.btd-evidence` storage; real
-content, exports, keys and runtime data never enter the source repository.
+1. Deploy. `deploy-server.sh` takes a backup first, which matters because the first start
+   rewrites timer sessions once, in place, onto projects. It also adds columns to
+   `projects` and creates the work item tables. The old task tables are left as they are
+   and are no longer read.
+2. Each project gets Plane's default states the first time work items are read. No tasks
+   are imported ([work items](WORK-ITEMS.md#not-yet)).
+3. Install the Mac and iPhone apps.
 
-This is a transfer from the supplied export snapshot. Legacy writers have not
-been retired or frozen, and later edits to bkemo are not automatically imported.
-Browser feature gaps, iPhone support, native distribution and long term daily
-acceptance remain tracked in [the roadmap](BTD.md). A working deployment does not close them.
-
-## Version 0.2.0 release
-
-This release includes native window hiding and settings fixes, background sync
-and screen time responsiveness work, the ranked Dashboard feed with hidden
-synced priority metadata, and the shared native iOS source. The server advertises
-`priorityScores`; activate it before installing the new Mac client. Native
-priority fields live inside the existing per task JSON snapshots and need no
-destructive database migration. Existing sessions and recorder storage remain
-in place. iOS physical signing and installation are not part of the Mac release.
-
-The authorized release uses the existing deploy pipeline: synthetic validation,
-signed Release compilation, commit/push, locked server deployment with a backup
-and startup rollback, then installation of the same clean revision on this Mac.
+After the first upload from the new Mac app, the server's recorded days and its backups
+hold whole page addresses. Turn off Settings › Screen time › Record whole page addresses
+to keep them off.

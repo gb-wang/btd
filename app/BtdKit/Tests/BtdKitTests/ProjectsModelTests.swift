@@ -106,27 +106,30 @@ import Testing
         #expect(await model.addRule(kind: .app, pattern: "   ", project: "fys", from: "2026-09-01") == false)
     }
 
-    @Test func attributesWithTimersPeriodsAndTaskChoices() async {
+    @Test func attributesWithTimersAndPeriods() async {
         let server = FakeProjectsServer()
         server.state = ProjectsState(projects: [BtdProject(tag: "calc", color: "#4F6BED"), BtdProject(tag: "ip", color: "#2E9E6B")],
                                      rules: [ProjectRule(id: "r", kind: .site, pattern: "webwork.jhu.edu", project: "calc", from: "2026-09-01", createdAt: "2026-09-01T00:00:00.000Z")])
         let model = ProjectsModel(directory: directory(), transport: server)
         await model.refresh()
-        var task = BtdTask(title: "Synthetic homework")
-        task.tags = ["Daily", "ip"]
-        let session = ProjectTimerSession(id: "s", taskId: task.id, taskTitle: task.title, deviceId: "synthetic", startedAt: Date(timeIntervalSince1970: 3600),
+        let session = ProjectTimerSession(id: "s", project: "IP", itemId: "item-1", title: "Synthetic homework", deviceId: "synthetic", startedAt: Date(timeIntervalSince1970: 3600),
                                           status: .running, lastHeartbeatAt: Date(timeIntervalSince1970: 3600), segments: [ProjectTimerSegment(start: Date(timeIntervalSince1970: 3600), end: nil)], revision: 1)
         let screen = day([span(0, 1800, "Safari", domain: "webwork.jhu.edu"), span(1800, 3600, "Notes")])
         #expect(await model.assign(start: 1800, end: 2700, project: "calc"))
         await model.loadPeriods(from: 0, to: 86400)
-        let result = model.attribute(day: screen, sessions: [session], tasks: [task], now: Date(timeIntervalSince1970: 5400))
+        let result = model.attribute(day: screen, sessions: [session], now: Date(timeIntervalSince1970: 5400))
         #expect(result.projects == [ProjectTotal(project: "calc", seconds: 2700, manual: 900, timer: 0, rule: 1800),
                                     ProjectTotal(project: "ip", seconds: 1800, manual: 0, timer: 1800, rule: 0)])
         #expect(result.total == 5400)
-        #expect(model.taskProject(task) == "ip")
-        server.state.taskProjects = [TaskProjectChoice(taskId: task.id, project: "calc")]
+        // The session's tag takes the project's stored spelling; its work item gets its own total.
+        #expect(result.tasks == [TaskTotal(taskId: "item-1", project: "ip", seconds: 1800)])
+        var plain = session; plain.itemId = nil
+        #expect(model.attribute(day: screen, sessions: [plain], now: Date(timeIntervalSince1970: 5400)).tasks.isEmpty)
+        // A Plane project finds the btd project that stands for it.
+        server.state.projects[1].planeId = "plane-ip"; server.state.projects[1].name = "Intermediate Programming"
         await model.refresh()
-        #expect(model.attribute(day: screen, sessions: [session], tasks: [task], now: Date(timeIntervalSince1970: 5400)).tasks.first?.project == "calc")
+        #expect(model.project(planeId: "plane-ip")?.tag == "ip" && model.project(planeId: "elsewhere") == nil && model.project(planeId: nil) == nil)
+        #expect(model.project("IP")?.title == "Intermediate Programming" && model.project("calc")?.title == "#calc")
     }
 
     @Test func syntheticModelsChangeOnlyInMemory() async {
@@ -167,11 +170,10 @@ import Testing
 
     @Test func renameRefusesSpacesAndRenamesInMemory() async {
         let model = ProjectsModel(synthetic: ProjectsState(projects: [BtdProject(tag: "calc", color: "#4F6BED")],
-            rules: [ProjectRule(id: "r", kind: .app, pattern: "Safari", project: "calc", from: "2026-01-01", createdAt: "2026-01-01T00:00:00.000Z")],
-            taskProjects: [TaskProjectChoice(taskId: "t", project: "calc")]))
+            rules: [ProjectRule(id: "r", kind: .app, pattern: "Safari", project: "calc", from: "2026-01-01", createdAt: "2026-01-01T00:00:00.000Z")]))
         #expect(await model.rename("calc", to: "two words") == false)
         #expect(await model.rename("calc", to: "#calc3"))
-        #expect(model.state.projects.map(\.tag) == ["calc3"] && model.state.rules[0].project == "calc3" && model.state.taskProjects[0].project == "calc3")
+        #expect(model.state.projects.map(\.tag) == ["calc3"] && model.state.rules[0].project == "calc3")
     }
 
     @Test func proposalsMatchTheSharedCases() throws {

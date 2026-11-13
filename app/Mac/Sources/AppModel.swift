@@ -3,40 +3,38 @@ import BtdKit
 import Observation
 
 enum Page: String, CaseIterable, Identifiable {
-    case dashboard = "Dashboard", tasks = "Tasks", calendar = "Calendar", screenTime = "Screen time", analytics = "Analytics"
+    case calendar = "Calendar", screenTime = "Screen time"
     var id: Self { self }
     var symbol: String {
-        switch self { case .dashboard: "square.grid.2x2"; case .tasks: "checklist"; case .calendar: "calendar"; case .screenTime: "chart.bar.xaxis"; case .analytics: "chart.xyaxis.line" }
+        switch self { case .calendar: "calendar"; case .screenTime: "chart.bar.xaxis" }
     }
     var shortcut: KeyEquivalent {
-        switch self { case .dashboard: "1"; case .tasks: "2"; case .calendar: "3"; case .screenTime: "4"; case .analytics: "5" }
+        switch self { case .calendar: "1"; case .screenTime: "2" }
     }
 }
 
+/// The Mac app's state. Tasks are Plane work items, read and written through the btd
+/// server (`PlaneModel`); the calendar, the project timer, projects and the recorder
+/// sit beside them. Nothing here keeps its own copy of a task.
 @Observable @MainActor final class AppModel {
-    var tasks: [BtdTask] = []
-    var taskEvents: [TaskEvent] = []
-    var taskOpenedAt: [String: Date] = [:]
-    var page: Page = .dashboard
-    #if DEBUG
-    var taskView = DevelopmentChecks.tasksView
-    #else
-    var taskView = "List"
-    #endif
+    var page: Page = .calendar
+    /// The day selected in the calendar, shared by the grid and the sidebar, and the date the grid is turned to.
+    var calendarDay = Date.now
+    var calendarAnchor = Date.now
     var screenDate = Date.now
     var screenRange = 1
     var screenCategory: String?
-    var tag: String?
+    /// The Plane project picked in the sidebar, or nil for every item.
+    var projectFilter: String?
     var search = ""
-    var selected: BtdTask?
     var notice: String?
     var error: String?
     var session: BtdSession?
     var accountName: String?
     @ObservationIgnored private(set) var api: BtdAPIClient?
-    var sync: SyncEngine?
+    /// Open work items and the ones around the calendar's range.
+    var plane: PlaneModel?
     var screenTime: ScreenTimeModel?
-    var words: WordsModel?
     var calendar: CalendarModel?
     @ObservationIgnored private var menuFeed: (page: CalendarModel, menu: CalendarModel)?
     /// The menu bar calendar browses its own month, so it never competes with the
@@ -54,22 +52,15 @@ enum Page: String, CaseIterable, Identifiable {
     var settingsPresented = false
     /// Opens Settings at Calendar the next time it appears.
     var settingsOpensCalendar = false
-    var pendingCount = 0
-    var completionCandidate: BtdTask?
-    var confirmation: GlassConfirmation?
     let demo: Bool
-    @ObservationIgnored var store: TaskStore?
     @ObservationIgnored let native = NativeServices()
-    @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var sessionGeneration = 0
-    @ObservationIgnored private var refreshGeneration = 0
-    @ObservationIgnored private var priorityTask: Task<Void, Never>?
-    @ObservationIgnored private var lastPriorityRefresh = Date.distantPast
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private var projectsTask: Task<Void, Never>?
+    @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private let launch = LaunchOptions.parse()
     /// The account folder the recorder writes to.
     ///
@@ -93,20 +84,19 @@ enum Page: String, CaseIterable, Identifiable {
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("me.gbwang.btd")
         do {
             if demo {
-                store = try TaskStore(); try store?.seed(Self.demoTasks())
-                notice = "Demo · changes stay in memory"
+                plane = Self.demoPlane()
+                notice = "Demo · nothing is saved"
             } else if let saved = preferences.data(forKey: "session") {
                 let savedSession = try BtdJSON.decoder().decode(BtdSession.self, from: saved)
                 session = try BtdSession(server: savedSession.server, account: savedSession.account)
                 accountName = preferences.string(forKey: "accountName.\(savedSession.key)")
-                try openStore(for: savedSession)
+                plane = PlaneModel(transport: nil, directory: directory.appendingPathComponent(savedSession.key).appendingPathComponent("plane"))
                 recorderKey = savedSession.key
                 let timerDirectory = directory.appendingPathComponent(savedSession.key).appendingPathComponent("project-timer")
                 projectTimer = ProjectTimerModel(directory: timerDirectory, api: nil)
                 timerAway = ProjectTimerAwayReview(directory: timerDirectory)
                 projects = ProjectsModel(directory: directory.appendingPathComponent(savedSession.key).appendingPathComponent("projects"), transport: nil)
             }
-            refresh()
             if demo { screenTime = ScreenTimeModel(directory: FileManager.default.temporaryDirectory, api: nil, demo: true) }
             #if DEBUG
             if demo { calendar = CalendarPreview.model(); projects = ProjectsPreview.model() }
@@ -117,15 +107,23 @@ enum Page: String, CaseIterable, Identifiable {
             applyLaunchServer()
         } catch { self.error = error.localizedDescription }
     }
-    var allTags: [String] { Set(tasks.filter { $0.deletedAt == nil }.flatMap(\.tags)).sorted() }
-    var active: [BtdTask] { tasks.filter(\.isActive) }
-    var filtered: [BtdTask] {
-        tasks.filter { task in
-            (tag == nil || task.tags.contains(tag!)) && (search.isEmpty || (task.title + " " + task.notes).localizedCaseInsensitiveContains(search))
+    /// Open items after the sidebar's project filter and the search field.
+    var filtered: [PlaneItem] {
+        (plane?.items ?? []).filter { item in
+            (projectFilter == nil || item.projectId == projectFilter)
+                && (search.isEmpty || (item.identifier + " " + item.title).localizedCaseInsensitiveContains(search))
         }
     }
     var connected: Bool { demo || session != nil }
-    var syncLabel: String { demo ? "Demo · offline" : sync?.label ?? (session == nil ? "Sign in to begin" : "Sign in again") }
+    /// One line under the sidebar: where the work items stand.
+    var syncLabel: String {
+        if demo { return "Demo · offline" }
+        guard session != nil, let plane else { return "Sign in to begin" }
+        if let error = plane.error { return error }
+        guard let at = plane.syncedAt else { return plane.loading ? "Loading work items…" : "Waiting for the server" }
+        return "Work items · refreshed " + at.formatted(date: .omitted, time: .shortened)
+    }
+    var planeHealthy: Bool { demo || (plane?.connected == true && plane?.error == nil) }
     /// The server named on the command line, if any. Settings offers it as the
     /// address to sign in to.
     var launchServer: String? { launch.server.map(ServerAddress.canonical) }
@@ -149,15 +147,11 @@ enum Page: String, CaseIterable, Identifiable {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
-        native.captureContent = { [weak self] in
-            guard let self else { return AnyView(EmptyView()) }
-            return AnyView(CapturePanel(model: self))
-        }
+        native.showCalendar = { [weak self] in self?.settingsPresented = false; self?.page = .calendar }
         native.registerShortcut(choice: preferences.integer(forKey: "captureShortcut"))
-        if !demo, let session, let store {
+        if !demo, let session {
             if let token = TokenKeychain.token(for: session) {
-                let api = BtdAPIClient(configuration: session, token: token)
-                installSync(store: store, api: api)
+                install(api: BtdAPIClient(configuration: session, token: token))
             } else {
                 // Local activity and permission checks must remain available if
                 // a rebuilt binary needs sign in before it can read its token.
@@ -169,12 +163,6 @@ enum Page: String, CaseIterable, Identifiable {
             // waiting to sign in.
             installRecorder(api: nil)
         }
-    }
-    private func openStore(for session: BtdSession) throws {
-        let folder = directory.appendingPathComponent(session.key)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        store = try TaskStore(path: folder.appendingPathComponent("tasks.sqlite").path)
-        taskOpenedAt = try store?.taskOpenDates() ?? [:]
     }
     /// Applies `--url` from the command line.
     ///
@@ -193,11 +181,8 @@ enum Page: String, CaseIterable, Identifiable {
         }
         guard let server = launch.server else { return }
         if let session, launch.matches(session) { return }
-        // A different server means a different account and a different local
-        // store. Show an empty, signed out app and keep the saved session.
-        session = nil; accountName = nil; api = nil; store = nil; sync?.stop(); syncTask?.cancel(); sync = nil; calendar = nil
-        pendingCount = 0
-        tasks = []; taskEvents = []; taskOpenedAt = [:]; selected = nil
+        // A different server means a different account. Show an empty, signed out app and keep the saved session.
+        session = nil; accountName = nil; api = nil; eventsTask?.cancel(); plane = nil; calendar = nil
         notice = "Using \(ServerAddress.canonical(server)). Sign in to connect."
         error = nil
     }
@@ -217,20 +202,18 @@ enum Page: String, CaseIterable, Identifiable {
             let identity = try await BtdAPIClient(configuration: temporary, token: bearer).account()
             let configuration = try BtdSession(server: url, account: String(identity.id))
             let api = BtdAPIClient(configuration: configuration, token: bearer)
-            _ = try await api.bootstrap()
+            // The token must at least read work items; a narrower one is refused here, not later.
+            _ = try await api.planeItems()
             try Task.checkCancellation()
             guard generation == sessionGeneration else { return }
             try TokenKeychain.save(bearer, for: configuration)
             projectTimer?.suspend(); projectTimer = nil; timerAway = nil
-            sync?.stop(); syncTask?.cancel()
-            try openStore(for: configuration)
             accountName = identity.name
             preferences.set(identity.name, forKey: "accountName.\(configuration.key)")
             session = configuration; preferences.set(try BtdJSON.encoder().encode(configuration), forKey: "session")
             recorderKey = configuration.key
-            tag = nil; search = ""; selected = nil; self.error = nil
-            refresh()
-            if let store { installSync(store: store, api: api) }
+            projectFilter = nil; search = ""; self.error = nil
+            install(api: api)
             settingsPresented = false
         } catch { self.error = error.localizedDescription }
     }
@@ -240,18 +223,21 @@ enum Page: String, CaseIterable, Identifiable {
         do {
             if let session { try TokenKeychain.remove(for: session) }
             projectTimer?.suspend(); projectTimer = nil; timerAway = nil; timerPresented = false; projects = nil; projectsTask?.cancel()
-            screenTime?.stop(); screenTime = nil; words = nil; calendar = nil
-            sync?.stop(); syncTask?.cancel(); sync = nil; store = nil; session = nil; accountName = nil; api = nil
+            screenTime?.stop(); screenTime = nil; calendar = nil
+            eventsTask?.cancel(); plane = nil; session = nil; accountName = nil; api = nil
             preferences.removeObject(forKey: "session")
-            tasks = []; taskOpenedAt = [:]; selected = nil; pendingCount = 0
+            projectFilter = nil
             // The recorder keeps its folder, so the recorded activity of the
             // account that just left stays on this Mac.
             recorderKey = nil
-            notice = "Signed out · offline data stays on this Mac"
+            notice = "Signed out · recorded activity stays on this Mac"
         } catch { self.error = error.localizedDescription }
     }
-    private func installSync(store: TaskStore, api: BtdAPIClient) {
+    /// Everything that needs the server: work items, the change signal, the calendar,
+    /// the timer, projects and the recorder's uploads.
+    private func install(api: BtdAPIClient) {
         self.api = api
+        let folder = directory.appendingPathComponent(api.configuration.key)
         if accountName == nil {
             Task { [weak self] in
                 guard let identity = try? await api.account(), let self, self.session == api.configuration else { return }
@@ -259,34 +245,50 @@ enum Page: String, CaseIterable, Identifiable {
                 self.preferences.set(identity.name, forKey: "accountName.\(api.configuration.key)")
             }
         }
-        let engine = SyncEngine(store: store, api: api)
-        engine.onChange = { [weak self] in
-            Task { [weak self] in
-                await self?.refreshAfterSync()
-                await self?.words?.prefetch()
-            }
-        }
-        sync = engine; engine.start()
-        calendar = CalendarModel(api: api, directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("calendar"))
+        let plane = PlaneModel(transport: api, directory: folder.appendingPathComponent("plane"))
+        self.plane = plane
+        calendar = CalendarModel(api: api, directory: folder.appendingPathComponent("calendar"))
         projectTimer?.suspend()
-        let timer = ProjectTimerModel(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"), api: api)
-        timer.onTasksChanged = { [weak self, weak engine] in
-            await engine?.sync()
-            await self?.refreshAfterSync()
-        }
+        let timer = ProjectTimerModel(directory: folder.appendingPathComponent("project-timer"), api: api)
         projectTimer = timer
-        timerAway = ProjectTimerAwayReview(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("project-timer"))
+        timerAway = ProjectTimerAwayReview(directory: folder.appendingPathComponent("project-timer"))
         timer.startPolling()
-        let projects = ProjectsModel(directory: directory.appendingPathComponent(api.configuration.key).appendingPathComponent("projects"), transport: api)
+        let projects = ProjectsModel(directory: folder.appendingPathComponent("projects"), transport: api)
         self.projects = projects
         projectsTask?.cancel()
-        // Week totals feed the tag chips; suggestions appear in Screen time and Settings.
+        // Week totals feed the project chips; suggestions appear in Screen time and Settings.
         projectsTask = Task { [weak projects] in
             while !Task.isCancelled, let projects {
                 await projects.refresh()
                 await projects.loadTotals()
                 await projects.loadSuggestions()
                 do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            }
+        }
+        // The server says when something changed (Plane's webhook, another device); until
+        // then a refresh every five minutes matches the server's own. A dropped stream
+        // reconnects after a pause that grows to a minute.
+        eventsTask?.cancel()
+        eventsTask = Task { [weak plane, weak projects] in
+            var wait = 2.0
+            while !Task.isCancelled {
+                await plane?.refresh()
+                let refresher = Task { [weak plane] in
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                        await plane?.refresh()
+                    }
+                }
+                do {
+                    for try await _ in api.dirtyEvents() {
+                        wait = 2
+                        await plane?.refresh()
+                        await projects?.refresh()
+                    }
+                } catch {}
+                refresher.cancel()
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                wait = min(wait * 2, 60)
             }
         }
         installRecorder(api: api)
@@ -299,143 +301,69 @@ enum Page: String, CaseIterable, Identifiable {
         let folder = directory.appendingPathComponent(recorderKey ?? "local")
         let screen = ScreenTimeModel(directory: folder, api: api, demo: demo)
         screenTime = screen; screen.start()
-        words = WordsModel(directory: folder, api: api)
     }
-    func syncNow() {
-        guard syncTask == nil, let engine = sync else { return }
-        syncTask = Task { [weak self] in
-            await engine.sync()
-            self?.syncTask = nil
+    /// Refreshes work items now, for the header button and ⌥⌘R.
+    func syncNow() { Task { await plane?.refresh() } }
+
+    // MARK: work items
+
+    /// Adds a work item. A failure is shown and the caller keeps its draft.
+    @discardableResult func add(_ title: String, projectId: String?, due: String? = nil) async -> Bool {
+        guard let plane else { error = "Sign in before adding work items."; return false }
+        guard let project = projectId ?? projectFilter ?? defaultProject else {
+            error = "There is no project yet. Add one on the web in Settings › Projects."
+            return false
+        }
+        guard let item = await plane.create(projectId: project, title: title, due: due) else { error = plane.error; return false }
+        preferences.set(project, forKey: "addProject")
+        notice = "Added \(item.identifier) to \(plane.project(project)?.name ?? "the project")"
+        return true
+    }
+    /// Where a new item goes when nothing was chosen: the last project used, else the first.
+    var defaultProject: String? {
+        let projects = plane?.projects ?? []
+        return projects.first { $0.id == preferences.string(forKey: "addProject") }?.id ?? projects.first?.id
+    }
+    /// The ring: an open item is marked done in Plane, a finished one reopened.
+    func toggle(_ item: PlaneItem) {
+        Task {
+            guard let plane else { return }
+            if await plane.toggle(item) == nil { error = plane.error }
         }
     }
-    /// Open tasks grouped by the project their time goes to, for "Add to a task".
-    var projectTaskGroups: [ProjectTaskGroup] {
-        guard let projects else { return [] }
-        let open = tasks.filter { $0.deletedAt == nil && $0.stage != .done }.sorted { $0.updatedAt > $1.updatedAt }
-        let grouped = Dictionary(grouping: open) { projects.taskProject($0) }
-        return projects.active.compactMap { project in grouped[project.tag].map { ProjectTaskGroup(project: project.tag, tasks: Array($0.prefix(12))) } }
-            + (grouped[nil].map { [ProjectTaskGroup(project: nil, tasks: Array($0.prefix(12)))] } ?? [])
-    }
-    /// Records the ranges as work on a task, around any time another session already holds.
-    func addToTask(_ ranges: [ProjectRange], task: BtdTask) async -> Bool {
-        guard let timer = projectTimer else { error = "Connect to the server before adding time to a task."; return false }
-        let segments = ProjectFreeTime.segments(in: ranges, taken: timer.allSessions, now: Date.now.addingTimeInterval(timer.serverOffset))
-        guard !segments.isEmpty else { error = "That time is already on a task."; return false }
-        return await timer.log(taskId: task.id, segments: segments)
-    }
-    func flushTimerTaskChanges() async -> Bool {
-        guard let store, let sync else { projectTimer?.error = "Connect to the server before starting a task timer."; return false }
-        do {
-            try await TaskWriteBarrier.flush(store: store, sync: sync)
-            await refreshAfterSync()
-            return true
-        } catch { projectTimer?.error = error.localizedDescription; return false }
-    }
-    @concurrent nonisolated private static func snapshot(_ store: TaskStore) async throws -> (tasks: [BtdTask], pending: Int, events: [TaskEvent]) {
-        var query = TaskQuery(); query.archive = .all
-        return (try store.tasks(query), try store.pendingCount, try store.events())
-    }
-    private func refreshAfterSync() async {
-        guard let store else { return }
-        refreshGeneration += 1; let generation = refreshGeneration
-        do {
-            let value = try await Self.snapshot(store)
-            guard generation == refreshGeneration, self.store === store else { return }
-            if tasks != value.tasks { tasks = value.tasks }
-            if pendingCount != value.pending { pendingCount = value.pending }
-            if taskEvents != value.events { taskEvents = value.events }
-        } catch { self.error = error.localizedDescription }
-    }
-    func refresh() {
-        refreshGeneration += 1
-        do {
-            var query = TaskQuery(); query.archive = .all
-            let snapshot = try store?.tasks(query) ?? []
-            if tasks != snapshot { tasks = snapshot }
-            let count = try store?.pendingCount ?? 0
-            if pendingCount != count { pendingCount = count }
-            let events = try store?.events() ?? []
-            if taskEvents != events { taskEvents = events }
-        } catch { self.error = error.localizedDescription }
-    }
-    func noteTaskOpened(_ task: BtdTask, at date: Date = .now) {
-        guard let store else { return }
-        do {
-            try store.recordTaskOpened(task.id, at: date)
-            taskOpenedAt[task.id] = date
-            refresh(); syncNow()
-        } catch { self.error = error.localizedDescription }
-    }
-    @concurrent nonisolated private static func persistPriority(_ store: TaskStore) async throws -> Int {
-        try store.refreshPriorityScores()
-    }
-    private func refreshPriority(force: Bool = false) {
-        guard priorityTask == nil, let store, force || Date.now.timeIntervalSince(lastPriorityRefresh) >= 60 else { return }
-        lastPriorityRefresh = .now
-        priorityTask = Task { [weak self] in
-            defer { self?.priorityTask = nil }
-            do {
-                let changed = try await Self.persistPriority(store)
-                guard let self, self.store === store else { return }
-                if changed > 0 { await self.refreshAfterSync(); self.syncNow() }
-            } catch { self?.error = error.localizedDescription }
+    func setDue(_ item: PlaneItem, to due: String?) {
+        Task {
+            guard let plane else { return }
+            if await plane.update(item, PlaneItemPatch(due: .some(due))) == nil { error = plane.error }
         }
     }
-    func perform(_ action: () throws -> Void) {
-        do { try action(); refresh(); refreshPriority(force: true); syncNow() } catch { self.error = error.localizedDescription }
-    }
-    @discardableResult func capture(_ text: String, relatedTo target: BtdTask? = nil) -> Bool {
-        guard let store else { error = "Sign in before capturing tasks."; return false }
-        do {
-            // Arrow text remains literal unless an existing task was explicitly selected.
-            let capture = try TaskGrammar.capture(text, resolveArrow: target != nil)
-            var task = capture.task
-            if let tag, !task.tags.contains(tag) { task.tags.append(tag) }
-            let parent = capture.arrow?.direction == .subtaskOf ? target?.id : nil
-            let child = capture.arrow?.direction == .parentOf ? target?.id : nil
-            try store.create(task, parent: parent, child: child)
-            refresh(); refreshPriority(force: true); syncNow(); notice = "Added to \(task.stage.title)"; return true
-        } catch { self.error = error.localizedDescription; return false }
-    }
-    func move(_ task: BtdTask, to stage: BtdStage) {
-        if stage == .done, (try? store?.descendants(task.id).contains { $0.stage != .done && $0.isActive }) == true {
-            completionCandidate = task; return
-        }
-        perform { try store?.move(task.id, to: stage) }
-    }
-    func finishParent(children: Bool) {
-        if let task = completionCandidate { perform { try store?.move(task.id, to: .done, completeChildren: children) } }
-        completionCandidate = nil
-    }
-    func delete(_ task: BtdTask) { perform { try store?.delete(task.id) } }
-    func restore(_ task: BtdTask) { perform { try store?.restore(task.id) } }
-    func save(_ task: BtdTask) { perform { try store?.edit(task) } }
-    func openStagedAttachment(_ file: PendingAttachment) {
-        do { try revealAttachment(file.attachment, data: file.data) } catch { self.error = error.localizedDescription }
-    }
-    private func revealAttachment(_ attachment: BtdAttachment, data: Data) throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("btd-files").appendingPathComponent(String(attachment.id))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let name = URL(fileURLWithPath: attachment.name).lastPathComponent
-        let url = folder.appendingPathComponent(name.isEmpty ? "attachment" : name)
-        try data.write(to: url, options: .atomic)
+    func open(_ item: PlaneItem) {
+        guard let url = item.url else { error = "This work item has no link to Plane."; return }
         NSWorkspace.shared.open(url)
     }
-    func openAttachment(_ attachment: BtdAttachment) async {
-        do {
-            guard let store else { throw BtdError.missingTask }
-            let data: Data
-            if let cached = try store.localFile(attachment) { data = cached }
-            else {
-                guard let session, let token = TokenKeychain.token(for: session) else { throw BtdError.unauthorized }
-                data = try await BtdAPIClient(configuration: session, token: token).download(attachment)
-                try store.cacheFile(data, for: attachment)
-            }
-            try revealAttachment(attachment, data: data)
-        } catch { self.error = error.localizedDescription }
+    /// The btd project a work item's time goes to: the one tied to its Plane project.
+    func project(for item: PlaneItem) -> BtdProject? { projects?.project(planeId: item.projectId) }
+
+    // MARK: project time
+
+    /// Open work items by the btd project their time goes to, for "Add to a work item".
+    var projectTaskGroups: [ProjectTaskGroup] {
+        guard let projects, let plane else { return [] }
+        return projects.active.compactMap { project in
+            guard let planeId = project.planeId else { return nil }
+            let items = plane.items.filter { $0.projectId == planeId }.sorted { PlaneAgenda.order($0, $1) }
+            return items.isEmpty ? nil : ProjectTaskGroup(project: project.tag, title: project.title, tasks: Array(items.prefix(12)))
+        }
+    }
+
+    /// Records the ranges as work on a project, around any time another session already holds.
+    func addTime(_ ranges: [ProjectRange], project: String, item: PlaneItem? = nil) async -> Bool {
+        guard let timer = projectTimer else { error = "Connect to the server before adding time to a project."; return false }
+        let segments = ProjectFreeTime.segments(in: ranges, taken: timer.allSessions, now: Date.now.addingTimeInterval(timer.serverOffset))
+        guard !segments.isEmpty else { error = "That time is already on a timer session."; return false }
+        return await timer.log(project: project, item: item, segments: segments)
     }
     func tick() {
-        refreshPriority()
         screenTime?.updateTotal()
         let active = projectTimer?.active
         if !demo, let timer = projectTimer {
@@ -447,29 +375,28 @@ enum Page: String, CaseIterable, Identifiable {
     }
     func setShortcut(_ choice: Int) { preferences.set(choice, forKey: "captureShortcut"); native.registerShortcut(choice: choice) }
     var shortcut: Int { preferences.integer(forKey: "captureShortcut") }
-    static func demoTasks() -> [BtdTask] {
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now
-        let weekAgo = Calendar.current.date(byAdding: .day, value: -7, to: .now) ?? .now
-        let lines = [
-            "- [/] Outline the essay !! due:today #study",
-            "- [ ] Review chapter 7 !!! due:today #study",
-            "- [?] Book a dentist appointment ! #life",
-            "- [ ] Water the plants due:tmr every:3d #home",
-            "- [ ] Submit the lab report due:fri #study",
-            "- [x] Renew the library books #life",
-            "- [ ] Send the workshop outline !! due:\(DayKey.string(for: yesterday)) #work",
-            "- [?] Plan the accessibility audit !!! #work",
-            "- [ ] Compare course options !! #study",
-            "- [?] Organize the reference folder #life",
-            "- [ ] Review the project checklist #work",
-            "- [?] Sketch next month's reading plan #study",
-            "- [ ] Review the archived research outline ! due:\(DayKey.string(for: weekAgo)) #study",
+
+    /// Synthetic work items for demo mode and screenshots.
+    static func demoPlane(now: Date = .now) -> PlaneModel {
+        let calendar = Calendar.current
+        func day(_ offset: Int) -> String { DayKey.string(for: calendar.date(byAdding: .day, value: offset, to: now) ?? now) }
+        let states = [PlaneState(id: "s0", name: "Backlog", group: .backlog), PlaneState(id: "s1", name: "Todo", group: .unstarted),
+                      PlaneState(id: "s2", name: "In Progress", group: .started, color: "#f59e0b"), PlaneState(id: "s3", name: "Done", group: .completed, color: "#16a34a")]
+        let projects = [PlaneProject(id: "p-study", identifier: "STU", name: "Study", states: states), PlaneProject(id: "p-work", identifier: "WRK", name: "Work", states: states),
+                        PlaneProject(id: "p-home", identifier: "HOME", name: "Home", states: states)]
+        let rows: [(String, String, Int, PlanePriority, Int?, Double?)] = [
+            ("p-study", "Outline the essay", 2, .high, 0, nil), ("p-study", "Review chapter 7", 1, .urgent, 0, nil), ("p-home", "Book a dentist appointment", 0, .medium, nil, nil),
+            ("p-home", "Water the plants", 1, .none, 1, nil), ("p-study", "Submit the lab report", 1, .none, 4, nil), ("p-home", "Renew the library books", 3, .none, -1, -20),
+            ("p-work", "Send the workshop outline", 1, .high, -1, nil), ("p-work", "Plan the accessibility audit", 0, .urgent, nil, nil), ("p-study", "Compare course options", 1, .high, 9, nil),
+            ("p-work", "Review the project checklist", 2, .none, 2, nil), ("p-study", "Sketch next month's reading plan", 0, .none, nil, nil), ("p-work", "Publish the meeting notes", 3, .low, 0, 0),
         ]
-        return lines.enumerated().compactMap { index, line in
-            guard var task = try? TaskGrammar.capture(line).task else { return nil }
-            task.serverID = index + 1; task.revision = 1
-            task.recordedAt = index >= 9 ? (Calendar.current.date(byAdding: .day, value: -35, to: .now) ?? .now) : Date.now.addingTimeInterval(Double(-index * 3600))
-            return task
+        var counts: [String: Int] = [:]
+        let items = rows.map { row -> PlaneItem in
+            counts[row.0, default: 0] += 1
+            let key = (projects.first { $0.id == row.0 }?.identifier ?? "SYN") + "-\(counts[row.0]!)"
+            return PlaneItem(id: key.lowercased(), projectId: row.0, identifier: key, title: row.1, state: states[row.2], priority: row.3, due: row.4.map(day),
+                             completedAt: row.5.map { now.addingTimeInterval($0 * 3600) }, link: "https://plane.example.test/synthetic/browse/\(key)/")
         }
+        return PlaneModel(preview: items, projects: projects)
     }
 }

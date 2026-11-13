@@ -4,14 +4,14 @@ import Carbon
 import ServiceManagement
 
 @Observable @MainActor final class NativeServices {
-    var captureContent: (() -> AnyView)?
+    /// Turns the main window to the calendar, where work items are added.
+    var showCalendar: (() -> Void)?
     var menuBarContent: ((MenuBarPanelController) -> AnyView)?
     private var menuBar: MenuBarPanelController?
     var openMain: (() -> Void)?
     var openSettings: (() -> Void)?
     var toggleTimer: (() -> Void)?
     weak var mainWindow: NSWindow?
-    private var panel: NSPanel?
     private var hotKey: EventHotKeyRef?
     private var windowHotKey: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
@@ -70,41 +70,18 @@ import ServiceManagement
         let status = RegisterEventHotKey(key, modifiers, EventHotKeyID(signature: 0x42544443, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         shortcutError = status == noErr ? nil : "This capture shortcut is already in use. Choose another in Settings."
     }
+    /// "Add a task", from the menu, ⌘N or the global shortcut: brings the main window
+    /// forward on the calendar and puts the cursor in the sidebar's add row. There is no
+    /// separate capture window.
     func showCapture() {
-        guard let captureContent else { return }
-        if panel == nil {
-            let window = CaptureWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 240), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-            window.title = "Add a task"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
-            window.level = .floating; window.isReleasedWhenClosed = false
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            window.contentView = NSHostingView(rootView: captureContent())
-            window.center(); panel = window
-        }
-        NSApp.unhide(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        panel?.makeKeyAndOrderFront(nil)
-        (panel as? CaptureWindow)?.focusInput()
-        NotificationCenter.default.post(name: .btdFocusCapture, object: nil)
+        showCalendar?()
+        openMain?()
+        // The window may still be appearing; the add row listens once it exists.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { NotificationCenter.default.post(name: Notification.Name("btd.focusCapture"), object: nil) }
     }
-    func hideCapture() { panel?.orderOut(nil) }
     var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
     func setLaunchAtLogin(_ enabled: Bool) throws {
         if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
     }
 }
 
-private final class CaptureWindow: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { orderOut(nil) }
-    override func becomeKey() { super.becomeKey(); focusInput() }
-    func focusInput() {
-        contentView?.layoutSubtreeIfNeeded()
-        func editable(in view: NSView) -> NSView? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            if let field = view as? NSTextView, field.isEditable { return field }
-            for child in view.subviews { if let result = editable(in: child) { return result } }
-            return nil
-        }
-        if let contentView, let field = editable(in: contentView) { makeFirstResponder(field) }
-    }
-}

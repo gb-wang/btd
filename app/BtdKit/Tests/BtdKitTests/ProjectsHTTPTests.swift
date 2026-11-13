@@ -49,15 +49,14 @@ import Testing
         #expect(day.spans.contains { $0.repo == "github.com/jhu-ip/hw3" })
         #expect(day.idle?.contains { $0.title == "Problem Set 7.pdf" } == true)
 
-        // A task tagged with the ip project, and an hour assigned to it after the fact. The task is
-        // created directly: the account's one running timer belongs to the timer HTTP suite.
-        var homework = BtdTask(title: "Synthetic homework"); homework.tags = [ip]
-        let created = try await api.send(PendingMutation(kind: .create, task: homework))
-        let taskId = try #require(created.task?.id)
+        // An hour recorded on the ip project after the fact, for one work item. It is logged
+        // directly: the account's one running timer belongs to the timer HTTP suite.
+        let homework = PlaneItem(id: UUID().uuidString.lowercased(), projectId: UUID().uuidString.lowercased(), identifier: "SYN-1", title: "Synthetic homework")
+        let taskId = homework.id
         let timer = ProjectTimerModel(directory: folder.appendingPathComponent("timer"), transport: api, deviceId: "synthetic-projects-http")
         await timer.refresh()
-        #expect(await timer.log(taskId: taskId, segments: [ProjectTimerSegment(start: at(12), end: at(13))]))
-        #expect(await !timer.log(taskId: taskId, segments: [ProjectTimerSegment(start: at(12.5), end: at(13.5))]))
+        #expect(await timer.log(project: ip, item: homework, segments: [ProjectTimerSegment(start: at(12), end: at(13))]))
+        #expect(await !timer.log(project: ip, segments: [ProjectTimerSegment(start: at(12.5), end: at(13.5))]))
         #expect(!timer.hasPendingMutation)
         await timer.refresh()
 
@@ -67,10 +66,9 @@ import Testing
         await projects.loadPeriods(from: base, to: base + 86400)
 
         // The Mac's own attribution equals the server's, piece for piece.
-        let tasks = try await api.bootstrap().tasks
         func compare() async throws -> DayAttribution {
             let server: DayAttribution = try await api.get("btd/projects/day?date=\(key)")
-            let local = projects.attribute(day: try await api.screenTimeDay(key), sessions: timer.allSessions, tasks: tasks)
+            let local = projects.attribute(day: try await api.screenTimeDay(key), sessions: timer.allSessions)
             #expect(local.pieces == server.pieces)
             #expect(local == server)
             return server
@@ -87,11 +85,14 @@ import Testing
         let range = try #require(await projects.totals(from: key, to: key, timeZone: TimeZone.current.identifier))
         #expect(range.days.count == 1 && range.projects == server.projects && range.total == server.total)
 
-        // The task's chosen project moves its timer time; both sides still agree.
-        #expect(await projects.choose(taskId: taskId, project: calc))
+        // Moving the session to another project moves its time; both sides still agree.
+        let logged = try #require(timer.allSessions.first { $0.itemId == taskId })
+        #expect(logged.project == ip && logged.title == "Synthetic homework")
+        #expect(await timer.edit(session: logged, project: calc, segments: logged.segments))
         server = try await compare()
         #expect(seconds(ip) == 3600 && seconds(calc) == 12600, "\(server.projects)")
-        #expect(await projects.choose(taskId: taskId, project: nil))
+        let moved = try #require(timer.allSessions.first { $0.itemId == taskId })
+        #expect(await timer.edit(session: moved, project: ip, segments: moved.segments))
 
         // Archiving ends the rules; demoting removes them and the periods stop counting.
         #expect(await projects.archive(ip, on: key))

@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test';
+import { capturedItem, parseCapture, resolveDate, type CaptureContext } from './capture';
+
+// Synthetic projects only.
+const ctx: CaptureContext = {
+  today: '2026-11-11', // a Wednesday
+  defaultProject: 'p1',
+  projects: [
+    { id: 'p1', identifier: 'BTD', name: 'btd app', color: '#0072f5', archived_on: null },
+    { id: 'p2', identifier: 'HOME', name: 'Household', color: '#45a557', archived_on: null },
+    { id: 'p3', identifier: 'OLD', name: 'Old', color: '#8f8f8f', archived_on: '2026-01-01' },
+  ],
+  states: [
+    { id: 's1', project_id: 'p1', name: 'Backlog', color: '', group: 'backlog', sequence: 1, default: true },
+    { id: 's2', project_id: 'p1', name: 'Todo', color: '', group: 'unstarted', sequence: 2, default: false },
+    { id: 's3', project_id: 'p1', name: 'In Progress', color: '', group: 'started', sequence: 3, default: false },
+    { id: 's4', project_id: 'p1', name: 'Done', color: '', group: 'completed', sequence: 4, default: false },
+    { id: 's5', project_id: 'p2', name: 'Doing', color: '', group: 'started', sequence: 1, default: false },
+  ],
+  labels: [
+    { id: 'l1', project_id: 'p1', name: 'design', color: '', sort_order: 1, parent: null },
+    { id: 'l2', project_id: 'p1', name: 'Bug fix', color: '', sort_order: 2, parent: null },
+    { id: 'l3', project_id: 'p2', name: 'errands', color: '', sort_order: 1, parent: null },
+  ],
+};
+
+describe('resolveDate', () => {
+  test('relative words', () => {
+    expect(resolveDate('today', ctx.today)).toBe('2026-11-11');
+    expect(resolveDate('tmr', ctx.today)).toBe('2026-11-12');
+    expect(resolveDate('fri', ctx.today)).toBe('2026-11-13');
+    expect(resolveDate('Wednesday', ctx.today)).toBe('2026-11-11');
+    expect(resolveDate('mon', ctx.today)).toBe('2026-11-16');
+    expect(resolveDate('next-week', ctx.today)).toBe('2026-11-16');
+    expect(resolveDate('+3d', ctx.today)).toBe('2026-11-14');
+    expect(resolveDate('2w', ctx.today)).toBe('2026-11-25');
+  });
+  test('calendar dates roll into next year once passed', () => {
+    expect(resolveDate('nov20', ctx.today)).toBe('2026-11-20');
+    expect(resolveDate('20-nov', ctx.today)).toBe('2026-11-20');
+    expect(resolveDate('jan5', ctx.today)).toBe('2027-01-05');
+    expect(resolveDate('2026-12-31', ctx.today)).toBe('2026-12-31');
+    expect(resolveDate('2026-02-30', ctx.today)).toBeNull();
+    expect(resolveDate('soon', ctx.today)).toBeNull();
+  });
+});
+
+describe('parseCapture', () => {
+  test('extracts every kind and leaves the title', () => {
+    const c = parseCapture('Ship the inspector #design !high ~doing @fri ^tmr', ctx);
+    expect(c.name).toBe('Ship the inspector');
+    expect(c.projectId).toBeNull();
+    expect(c.labelIds).toEqual(['l1']);
+    expect(c.priority).toBe('high');
+    expect(c.stateId).toBe('s3');
+    expect(c.targetDate).toBe('2026-11-13');
+    expect(c.startDate).toBe('2026-11-12');
+    expect(c.tokens.map((t) => t.kind)).toEqual(['label', 'priority', 'state', 'due', 'start']);
+  });
+  test('the project scopes states and labels', () => {
+    const c = parseCapture('Buy bulbs +home #errands ~doing', ctx);
+    expect(c.projectId).toBe('p2');
+    expect(c.labelIds).toEqual(['l3']);
+    expect(c.stateId).toBe('s5');
+    expect(c.name).toBe('Buy bulbs');
+  });
+  test('archived projects and unknown tokens stay in the title', () => {
+    const c = parseCapture('Fix #nope +old @someday', ctx);
+    expect(c.projectId).toBeNull();
+    expect(c.name).toBe('Fix #nope +old @someday');
+    expect(c.tokens.every((t) => !t.ok)).toBe(true);
+  });
+  test('labels with spaces match hyphens; bangs and punctuation', () => {
+    expect(parseCapture('Crash on save #bug-fix !!!', ctx)).toMatchObject({ labelIds: ['l2'], priority: 'urgent', name: 'Crash on save' });
+    expect(parseCapture('Ship it! now !!', ctx)).toMatchObject({ priority: 'high', name: 'Ship it! now' });
+    expect(parseCapture('Call @tmr, then rest', ctx)).toMatchObject({ targetDate: '2026-11-12', name: 'Call , then rest' });
+  });
+  test('only the first of a kind applies', () => {
+    const c = parseCapture('Plan !low !high', ctx);
+    expect(c.priority).toBe('low');
+    expect(c.name).toBe('Plan !high');
+  });
+  test('a start after the due date is refused', () => {
+    const c = parseCapture('Trip @fri ^mon', ctx);
+    expect(c.targetDate).toBe('2026-11-13');
+    expect(c.startDate).toBeNull();
+    expect(c.tokens.find((t) => t.kind === 'start')?.ok).toBe(false);
+  });
+  test('email addresses and hashtags inside words are left alone', () => {
+    expect(parseCapture('Reply to ana@example.com about C#', ctx).tokens).toEqual([]);
+  });
+});
+
+describe('capturedItem', () => {
+  const parse = (line: string, defaultProject: string | null = 'p1') => parseCapture(line, { ...ctx, defaultProject });
+  test('a plain line takes the group\'s state and priority', () => {
+    expect(capturedItem(parse('Write the brief'), { projectId: 'p1', stateId: 's2', priority: 'low' }, ctx.states))
+      .toEqual({ project_id: 'p1', name: 'Write the brief', state_id: 's2', priority: 'low' });
+  });
+  test('tokens win over the group', () => {
+    expect(capturedItem(parse('Fix sync ~done !!! #design @tmr ^today'), { projectId: 'p1', stateId: 's2', priority: 'low' }, ctx.states))
+      .toEqual({ project_id: 'p1', name: 'Fix sync', state_id: 's4', priority: 'urgent', label_ids: ['l1'], target_date: '2026-11-12', start_date: '2026-11-11' });
+  });
+  test('another project keeps the group\'s state group, in that project', () => {
+    expect(capturedItem(parse('Buy milk +HOME'), { projectId: 'p1', stateId: 's3', stateGroup: 'started' }, ctx.states))
+      .toEqual({ project_id: 'p2', name: 'Buy milk', state_id: 's5' });
+    expect(capturedItem(parse('Buy milk +HOME'), { projectId: 'p1', stateGroup: 'completed' }, ctx.states))
+      .toEqual({ project_id: 'p2', name: 'Buy milk' });
+  });
+  test('no title or no project makes nothing', () => {
+    expect(capturedItem(parse('+HOME @fri'), { projectId: 'p1' }, ctx.states)).toBeNull();
+    expect(capturedItem(parse('Loose', null), { projectId: null }, ctx.states)).toBeNull();
+  });
+});

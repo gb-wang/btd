@@ -19,15 +19,54 @@ struct RecorderSignalsTests {
 
     // MARK: settings
 
-    @Test func savedSettingsWithoutTheSwitchesDecodeOff() throws {
+    @Test func savedSettingsWithoutTheSwitchesKeepRulesOffAndDetailOn() throws {
+        // Whoever already records titles and websites gets the whole address and the focused control with them.
         let old = try JSONDecoder().decode(TrackerSettings.self, from: Data(#"{"idleMinutes":5,"recordTitles":true,"recordWebsites":true}"#.utf8))
-        #expect(old.recordPagePaths == nil && RecorderSignalOptions(old) == RecorderSignalOptions())
+        #expect(old.recordPagePaths == nil && RecorderSignalOptions(old) == RecorderSignalOptions(fullURLs: true, focusedElement: true))
         var settings = TrackerSettings()
+        // Nothing is recorded in detail until its parent switch is on.
         #expect(settings.idleMinutes == 15 && RecorderSignalOptions(settings) == RecorderSignalOptions())
         settings.recordPagePaths = true
         #expect(!RecorderSignalOptions(settings).pagePaths) // page paths also need website hosts
         settings.recordWebsites = true; settings.matchGitRepos = true
+        #expect(RecorderSignalOptions(settings) == RecorderSignalOptions(pagePaths: true, gitRepos: true, fullURLs: true))
+        settings.recordTitles = true
+        #expect(RecorderSignalOptions(settings) == RecorderSignalOptions(pagePaths: true, gitRepos: true, fullURLs: true, focusedElement: true))
+        settings.recordFullURLs = false; settings.recordFocusedElement = false
         #expect(RecorderSignalOptions(settings) == RecorderSignalOptions(pagePaths: true, gitRepos: true))
+    }
+
+    // MARK: whole addresses and focused controls
+
+    @Test func wholeAddressesKeepTheQueryButNeverCredentials() {
+        #expect(ScreenLocation.address("https://user:hunter2@github.com/jhu-ip/hw3/issues?q=is%3Aopen&page=2#top") == "https://github.com/jhu-ip/hw3/issues?q=is%3Aopen&page=2#top")
+        #expect(ScreenLocation.address("  http://localhost:3000/app?tab=1 ") == "http://localhost:3000/app?tab=1")
+        #expect(ScreenLocation.address("file:///Users/synthetic/notes.html") == "file:///Users/synthetic/notes.html")
+        for refused in ["javascript:alert(1)", "chrome://settings", "about:blank", "data:text/html,x", "https://", ""] {
+            #expect(ScreenLocation.address(refused) == nil)
+        }
+        #expect(ScreenLocation.address("https://example.com/" + String(repeating: "a", count: 5000))?.count == 4000)
+    }
+
+    @Test func focusedControlsAreOneLineOfRoleAndName() {
+        #expect(ScreenLocation.element(role: "text field", name: "Search") == "text field: Search")
+        #expect(ScreenLocation.element(role: "button", name: nil) == "button")
+        #expect(ScreenLocation.element(role: "text  area", name: "Message\n\tbody ") == "text area: Message body")
+        #expect(ScreenLocation.element(role: nil, name: "Orphan") == nil)
+        #expect(ScreenLocation.element(role: " ", name: "Orphan") == nil)
+        #expect(ScreenLocation.element(role: "group", name: String(repeating: "x", count: 500))?.count == 300)
+    }
+
+    @Test func aChangedAddressOrControlStartsANewSpan() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func span(_ url: String?, _ element: String?) -> ActivitySpan {
+            ActivitySpan(start: start, end: start.addingTimeInterval(2), bundleID: "com.apple.Safari", appName: "Safari", domain: "example.com", url: url, element: element)
+        }
+        #expect(span("https://example.com/?q=1", "text field: Search").continues(span("https://example.com/?q=1", "text field: Search")))
+        #expect(!span("https://example.com/?q=1", nil).continues(span("https://example.com/?q=2", nil)))
+        #expect(!span(nil, "text field: Search").continues(span(nil, "button: Go")))
+        let upload = ScreenSpan(span("https://example.com/?q=1", "button: Go"))
+        #expect(upload.url == "https://example.com/?q=1" && upload.element == "button: Go")
     }
 
     // MARK: pages

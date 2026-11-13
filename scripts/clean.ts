@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 const root = resolve(import.meta.dir, '..');
 const outputs = [
   'app/Mac/build',
+  'app/Recorder/build',
+  'shell/src-tauri/target',
   'app/iOS/build',
   'app/BtdKit/.build',
   'web/dist',

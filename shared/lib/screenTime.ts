@@ -22,6 +22,13 @@ export type ScreenTimeSpan = {
   domain?: string | null;
   /** Page host and path without query or fragment, e.g. `github.com/jhu-ip/hw3`. Optional recorder signal. */
   page?: string | null;
+  /**
+   * The whole address of the page, with its query and fragment but never credentials
+   * (`https://github.com/jhu-ip/hw3/issues?q=is:open`). Optional recorder signal.
+   */
+  url?: string | null;
+  /** The focused control as Accessibility names it, e.g. `text field: Search`; never what it contains. Optional recorder signal. */
+  element?: string | null;
   /** The git remote of the open file or folder, e.g. `github.com/jhu-ip/hw3`. Optional recorder signal. */
   repo?: string | null;
   /**

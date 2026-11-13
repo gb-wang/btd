@@ -5,7 +5,7 @@ import BtdUI
 /// The day report on iPhone: the server's report, or the same report computed
 /// from the synced day when the server cannot be reached.
 struct MobileDayReport: View {
-    @Bindable var client: TaskClient
+    @Bindable var client: MobileClient
     let date: Date
     let day: ScreenDay?
     @Environment(\.dismiss) private var dismiss
@@ -42,7 +42,7 @@ struct MobileDayReport: View {
 
     private func load() async {
         if let api = client.api, !client.demo, let value = try? await api.screenTimeReport(DayKey.string(for: date)) { response = value; return }
-        let done = client.tasks.filter { $0.deletedAt == nil && $0.stage == .done && $0.finishedAt.map { Calendar.current.isDate($0, inSameDayAs: date) } == true }.count
+        let done = client.plane?.finished(onDay: DayKey.string(for: date)).count ?? 0
         let local = day.map { ScreenDayReport(day: $0, tasksDone: done) }
         if let local { response = ScreenReportResponse(report: local, status: "off", error: client.api == nil ? nil : "Offline: computed on this iPhone") }
         else { message = "No recorded activity on this day." }

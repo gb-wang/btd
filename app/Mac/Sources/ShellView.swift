@@ -16,7 +16,7 @@ struct ShellView: View {
     var body: some View {
         HStack(spacing: 0) {
             GlassEffectContainer(spacing: 8) { sidebar }
-                .frame(width: 194).padding(.horizontal, 12).padding(.top, 40).padding(.bottom, 12)
+                .frame(width: 296).padding(.horizontal, 12).padding(.top, 40).padding(.bottom, 12)
             VStack(spacing: 0) {
                 GlassEffectContainer(spacing: 8) { header }
                 // Each destination owns its sampling container. A shared ancestor
@@ -45,9 +45,6 @@ struct ShellView: View {
         .background { Ground() }.ignoresSafeArea(edges: .top)
         .background { MainWindowReader { model.native.mainWindow = $0 } }
         .toolbar(removing: .title).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .sheet(item: $model.selected) { task in
-            TaskEditor(model: model, task: task).onAppear { model.noteTaskOpened(task) }
-        }
         .sheet(isPresented: $commands) { commandPalette }
         .sheet(isPresented: $model.timerPresented, onDismiss: { model.projectTimer?.clearCompletion() }) { ProjectTimerSheet(model: model) }
         .alert("btd", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
@@ -59,9 +56,14 @@ struct ShellView: View {
                     .padding(12).modifier(FloatingGlass(radius: 24)).padding(20)
             }
         }
-        .overlay { GlassConfirmationHost(model: model) }
         .modifier(TimerLifecycle(model: model))
-        .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .tasks; searchFocused = true }
+        .onReceive(NotificationCenter.default.publisher(for: .btdSearch)) { _ in model.settingsPresented = false; model.page = .calendar; searchFocused = true }
+        // A notice is a receipt, not a state: it leaves on its own.
+        .task(id: model.notice) {
+            guard model.notice != nil, !model.demo else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { model.notice = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .btdCommands)) { _ in commands = true }
         .onChange(of: model.projectTimer?.taskChangedSession?.id) { _, value in
             if value != nil { model.timerPresented = true }
@@ -87,64 +89,41 @@ struct ShellView: View {
             model.start()
         }
     }
+    /// The calendar column (mini month, add row and the running day list) fills the
+    /// sidebar; the destinations, the timer and the state of Plane sit under it.
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("btd").font(Typo.sn(18, .semibold)).padding(12)
-                ForEach(Page.allCases) { page in
-                    Button { go(page) } label: {
-                        Label(page.rawValue, systemImage: page.symbol)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
-                    }.buttonStyle(PressStyle()).background { // One highlight that travels
-                        if !model.settingsPresented && model.page == page {
-                            RoundedRectangle(cornerRadius: 8).fill(Linear.indigo.opacity(0.22))
-                                .matchedGeometryEffect(id: "navHighlight", in: navSpace)
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            Group {
+                if model.connected { CalendarSidebar(model: model) }
+                else { Text("btd").font(Typo.sn(18, .semibold)).padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+            }.modifier(FloatingGlass())
+            VStack(spacing: 0) {
+                ProjectTimerView(model: model)
+                GlassHairline()
+                HStack(spacing: 4) {
+                    ForEach(Page.allCases) { page in
+                        navigation(page.rawValue, page.symbol, selected: !model.settingsPresented && model.page == page, id: page.id.rawValue,
+                                   help: "\(page.rawValue) (⌃\(page.shortcut.character))") { model.settingsPresented = false; model.page = page }
                     }
-                        .accessibilityIdentifier("nav.\(page.id)")
-                        .help("\(page.rawValue) (⌃\(page.shortcut.character))")
-                }
-                Divider().padding(.vertical, 8)
-                Button { model.settingsPresented = true } label: {
-                    Label("Settings", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .background(model.settingsPresented ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityIdentifier("nav.settings")
-                .help("Settings (⌃6 or ⌘,)")
-            }.padding(8).modifier(FloatingGlass())
-            if !model.allTags.isEmpty {
-                Text("Tags").font(Typo.sn(12, .medium)).foregroundStyle(Linear.silver).padding(.leading, 8)
-                FlowLayout {
-                    ForEach(model.allTags, id: \.self) { tag in
-                        Button { model.settingsPresented = false; model.tag = model.tag == tag ? nil : tag; model.page = .tasks } label: {
-                            HStack(spacing: 4) {
-                                Text("#\(tag)  \(model.active.filter { $0.stage != .done && $0.tags.contains(tag) }.count)").foregroundStyle(Linear.ink)
-                                // A project's time this week.
-                                if let seconds = model.projects?.weekSeconds(tag), seconds >= 60 {
-                                    Text("· " + ScreenPalette.duration(seconds)).foregroundStyle(Linear.silver).monospacedDigit()
-                                }
-                            }.help(model.projects?.project(tag) != nil ? "Project · time this week" : "Tag")
-                        }.buttonStyle(.glass).tint(model.tag == tag ? Linear.indigo : .white.opacity(0.1))
-                    }
-                }
-            }
-            Spacer(minLength: 12)
-            ProjectTimerView(model: model)
-            HStack { Circle().fill(model.sync?.state == .synced ? .green : Linear.quiet).frame(width: 5, height: 5); Text(model.syncLabel).lineLimit(2) }
-                .font(Typo.sn(11)).foregroundStyle(Linear.silver).padding(.horizontal, 6)
-            if model.pendingCount > 0 { Text("\(model.pendingCount) queued").font(Typo.sn(11)).foregroundStyle(Linear.silver) }
+                    navigation("Settings", "gearshape", selected: model.settingsPresented, id: "settings", help: "Settings (⌘,)") { model.settingsPresented = true }
+                }.padding(6)
+            }.modifier(FloatingGlass())
+            HStack(spacing: 6) {
+                Circle().fill(model.planeHealthy ? .green : model.connected ? .orange : Linear.quiet).frame(width: 5, height: 5)
+                Text(model.syncLabel).lineLimit(2)
+            }.font(Typo.sn(11)).foregroundStyle(Linear.silver).padding(.horizontal, 6)
+                .accessibilityElement(children: .combine)
         }
+    }
+    private func navigation(_ title: String, _ symbol: String, selected: Bool, id: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).labelStyle(.iconOnly).frame(maxWidth: .infinity).frame(height: 30).contentShape(Rectangle())
+        }.buttonStyle(.plain).background(selected ? Linear.indigo.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier("nav.\(id)").help(help)
     }
     private var header: some View {
         HStack(spacing: 12) {
             Label(model.settingsPresented ? "Settings" : model.page.rawValue, systemImage: model.settingsPresented ? "gearshape" : model.page.symbol).font(Typo.sn(13, .semibold))
-            if !model.settingsPresented, let tag = model.tag {
-                Button("#\(tag) ×") { model.tag = nil }.buttonStyle(.glass)
-            }
             Spacer()
             if model.settingsPresented {
                 Button("Done") { model.settingsPresented = false }
@@ -153,31 +132,28 @@ struct ShellView: View {
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Linear.silver)
-                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain)
+                    TextField("Search", text: $model.search).textFieldStyle(.plain)
                         .focused($searchFocused).accessibilityIdentifier("taskSearch")
                 }
                 .padding(.horizontal, 10).frame(width: 200, height: 28)
                 .background(.black.opacity(0.12), in: Capsule())
                 .overlay { Capsule().strokeBorder(.white.opacity(0.1)) }
                 Button { model.syncNow() } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                    .buttonStyle(.glass).tint(.clear).disabled(model.sync == nil).help("Sync now")
+                    .buttonStyle(.glass).tint(.clear).disabled(model.plane == nil || model.demo).help("Refresh from Plane")
             }
         }.frame(height: 52).padding(.horizontal, 24).padding(.top, 40)
     }
     private var welcome: some View {
-        FloatingPanel(title: "Your tasks, on this Mac") {
+        FloatingPanel(title: "Your calendar, tasks and screen time") {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Sign in to your btd server. Tasks and edits will stay available offline after the first sync.")
+                Text("Sign in to your btd server with an access token. It brings your Google Calendar and your Plane work items; this Mac records its own screen time.")
                 Button("Sign in") { model.settingsPresented = true }.buttonStyle(.glassProminent)
             }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }.frame(maxWidth: 660)
     }
     @ViewBuilder private var content: some View {
         switch model.page {
-        case .dashboard: DashboardView(model: model)
-        case .tasks: TasksView(model: model)
         case .calendar: CalendarPage(model: model)
-        case .analytics: AnalyticsView(model: model)
         case .screenTime: ScreenTimePage(model: model)
         }
     }
@@ -187,7 +163,7 @@ struct ShellView: View {
             ForEach(Page.allCases) { page in Button("Open \(page.rawValue)") { model.settingsPresented = false; model.page = page; commands = false } }
             Button("Open Settings") { model.settingsPresented = true; commands = false }
             Button("Add a task") { commands = false; model.native.showCapture() }.disabled(!model.connected)
-            Button("Sync now") { model.syncNow(); commands = false }.disabled(model.sync == nil)
+            Button("Refresh from Plane") { model.syncNow(); commands = false }.disabled(model.plane == nil)
             Button("Close") { commands = false }.keyboardShortcut(.cancelAction)
         }.padding(24).frame(width: 360)
     }

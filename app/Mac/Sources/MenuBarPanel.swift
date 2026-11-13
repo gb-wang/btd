@@ -102,7 +102,7 @@ struct MenuBarPanelView: View {
 
     var body: some View {
         let dates = CalendarGrid.month(of: month)
-        let index = CalendarIndex(dates: dates, tasks: model.tasks, feed: feed)
+        let index = CalendarIndex(dates: dates, plane: model.plane, feed: feed)
         let range = (dates.first.map { DayKey.string(for: $0) } ?? "") + "|" + (dates.last.map { DayKey.string(for: $0) } ?? "")
         VStack(spacing: 8) {
             summary
@@ -158,7 +158,6 @@ struct MenuBarPanelView: View {
             HStack(spacing: 4) {
                 chip(model.screenTime?.enabled == true ? "Recording" : "Recording off")
                 chip(model.syncLabel)
-                if model.pendingCount > 0 { chip("\(model.pendingCount) queued") }
             }
         }.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 2).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -201,7 +200,7 @@ struct MenuBarPanelView: View {
         card {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Project timer", systemImage: "timer").font(Typo.sn(12, .medium)).foregroundStyle(Linear.silver)
-                Text(model.projectTimer?.active?.taskTitle ?? "No timer running").font(Typo.sn(11)).foregroundStyle(model.projectTimer?.active == nil ? Linear.quiet : Linear.ink).lineLimit(2)
+                Text(model.projectTimer?.active.map { $0.label(model.projects?.project($0.project)) } ?? "No timer running").font(Typo.sn(11)).foregroundStyle(model.projectTimer?.active == nil ? Linear.quiet : Linear.ink).lineLimit(2)
                 Spacer(minLength: 0)
                 if model.projectTimer?.active != nil {
                     TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -330,13 +329,15 @@ struct MenuBarPanelView: View {
         }
     }
 
-    private func taskRow(_ task: BtdTask) -> some View {
+    private func taskRow(_ task: PlaneItem) -> some View {
         HStack(spacing: 8) {
-            Button { toggleDone(task) } label: { StageRing(stage: task.stage, urgency: task.urgency(), size: 12) }
-                .buttonStyle(.plain).help(task.stage == .done ? "Mark as to do" : "Mark as done")
-                .accessibilityLabel(task.stage == .done ? "Mark \(task.title) as to do" : "Mark \(task.title) as done")
-            Text(task.title).font(Typo.sn(12.5)).lineLimit(1).strikethrough(task.stage == .done).foregroundStyle(task.stage == .done ? Linear.quiet : Linear.ink)
-            Spacer(minLength: 0)
+            Button { model.toggle(task) } label: { StageRing(stage: task.stage, urgency: task.urgency(), size: 12) }
+                .buttonStyle(.plain).help(task.isOpen ? "Mark done in Plane" : "Reopen in Plane")
+                .accessibilityLabel(task.isOpen ? "Mark \(task.title) done" : "Reopen \(task.title)")
+            Button { openURL(task.url?.absoluteString) } label: {
+                Text(task.title).font(Typo.sn(12.5)).lineLimit(1).strikethrough(!task.isOpen).foregroundStyle(task.isOpen ? Linear.ink : Linear.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Open in Plane")
         }.padding(.horizontal, 6).padding(.vertical, 3)
     }
 
@@ -393,12 +394,6 @@ struct MenuBarPanelView: View {
         }
         openURL(meeting?.meeting)
     }
-    private func toggleDone(_ task: BtdTask) {
-        model.move(task, to: task.stage == .done ? .todo : .done)
-        // A parent with open children asks first, and that dialog is in the main window.
-        if model.completionCandidate != nil { panel.close(); model.native.openMain?() }
-    }
-
     private func key(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
         let shifted = press.modifiers.contains(.shift)

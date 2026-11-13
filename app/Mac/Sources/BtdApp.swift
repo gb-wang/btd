@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     init() {
         Typo.register()
         #if !DEBUG
-        if CommandLine.arguments.contains(where: { ["--demo", "--self-test", "--launch-check", "--page", "--view"].contains($0.split(separator: "=", maxSplits: 1).first.map(String.init) ?? "") }) {
+        if CommandLine.arguments.contains(where: { ["--demo", "--self-test", "--launch-check", "--page"].contains($0.split(separator: "=", maxSplits: 1).first.map(String.init) ?? "") }) {
             FileHandle.standardError.write(Data("This is the production app. Debug and demo launch options are unavailable.\n".utf8))
             exit(2)
         }
@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Button("Settings") {
                     model.settingsPresented = true
                     model.native.openMain?()
-                }.keyboardShortcut("6", modifiers: .control)
+                }.keyboardShortcut("3", modifiers: .control)
             }
             CommandGroup(after: .windowArrangement) {
                 Button("Show or hide btd") { model.native.toggleMainWindow() }
@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             CommandGroup(replacing: .newItem) {
                 Button("Add a task") { model.native.showCapture() }.keyboardShortcut("n")
-                Button("Search tasks") { model.page = .tasks; NotificationCenter.default.post(name: .btdSearch, object: nil) }.keyboardShortcut("f")
+                Button("Search") { NotificationCenter.default.post(name: .btdSearch, object: nil) }.keyboardShortcut("f")
                 Button("Commands") { NotificationCenter.default.post(name: .btdCommands, object: nil) }.keyboardShortcut("k")
             }
         }

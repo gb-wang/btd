@@ -1,18 +1,12 @@
 import Foundation
 import Observation
 
-public struct TaskProjectChoice: Codable, Sendable, Hashable {
-    public var taskId: String
-    public var project: String
-}
-
-/// Every project, rule and per-task choice, as `GET /api/v1/btd/projects` returns it.
+/// Every project and rule, as `GET /api/v1/btd/projects` returns it.
 public struct ProjectsState: Codable, Sendable, Hashable {
     public var projects: [BtdProject]
     public var rules: [ProjectRule]
-    public var taskProjects: [TaskProjectChoice]
-    public init(projects: [BtdProject] = [], rules: [ProjectRule] = [], taskProjects: [TaskProjectChoice] = []) {
-        self.projects = projects; self.rules = rules; self.taskProjects = taskProjects
+    public init(projects: [BtdProject] = [], rules: [ProjectRule] = []) {
+        self.projects = projects; self.rules = rules
     }
 }
 
@@ -102,7 +96,7 @@ extension BtdAPIClient: ProjectsTransport {
 /// changes nothing while offline. A synthetic model (the preview build) has no
 /// server and applies changes in memory only. Attribution is computed here with
 /// the same engine as the server, from the day's spans, the timer's sessions and
-/// the task list the app already has.
+/// the timer sessions the app already has.
 @Observable @MainActor public final class ProjectsModel {
     public private(set) var state: ProjectsState
     /// Every hand-assigned period loaded so far, by id.
@@ -147,9 +141,10 @@ extension BtdAPIClient: ProjectsTransport {
         let key = ProjectAttribution.key(tag)
         return state.rules.filter { ProjectAttribution.key($0.project) == key }
     }
-    public func choice(for taskId: String) -> String? { state.taskProjects.first { $0.taskId == taskId }?.project }
-    public func taskProject(_ task: BtdTask) -> String? {
-        ProjectAttribution.taskProject(tags: task.tags, projects: state.projects, override: choice(for: task.id))
+    /// The btd project that stands for a Plane project, which is where its work items' time goes.
+    public func project(planeId: String?) -> BtdProject? {
+        guard let planeId else { return nil }
+        return state.projects.first { $0.planeId == planeId }
     }
 
     // MARK: loading
@@ -178,19 +173,16 @@ extension BtdAPIClient: ProjectsTransport {
     // MARK: attribution
 
     /// Where each moment of a day went: the same answer the server gives for the same inputs.
-    public func attribute(day: ScreenDay, sessions: [ProjectTimerSession], tasks: [BtdTask], now: Date = .now, calendar: Calendar = .current) -> DayAttribution {
+    public func attribute(day: ScreenDay, sessions: [ProjectTimerSession], now: Date = .now, calendar: Calendar = .current) -> DayAttribution {
         var calendar = calendar
         if let name = day.timeZone, let zone = TimeZone(identifier: name) { calendar.timeZone = zone }
         let start = day.dayStart ?? DayKey.date(from: day.date, calendar: calendar).map { calendar.startOfDay(for: $0).timeIntervalSince1970 } ?? 0
         let end = day.dayEnd ?? start + 86400
-        let byId = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let timers = sessions.compactMap { session -> TimerWork? in
             let segments = session.segments.map { TimerWork.Segment(start: $0.start.timeIntervalSince1970, end: ($0.end ?? now).timeIntervalSince1970) }
                 .filter { $0.end > $0.start && $0.start < end && $0.end > start }
             guard !segments.isEmpty else { return nil }
-            let tags = byId[session.taskId]?.tags ?? []
-            return TimerWork(sessionId: session.id, taskId: session.taskId,
-                             project: ProjectAttribution.taskProject(tags: tags, projects: state.projects, override: choice(for: session.taskId)), segments: segments)
+            return TimerWork(sessionId: session.id, taskId: session.itemId, project: project(session.project)?.tag ?? session.project, segments: segments)
         }
         let periods = periods.values.filter { $0.start < end && $0.end > start }.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
         return ProjectAttribution.attribute(AttributionInput(date: day.date, dayStart: start, dayEnd: end, spans: day.attributableSpans, projects: state.projects,
@@ -279,6 +271,16 @@ extension BtdAPIClient: ProjectsTransport {
             state.projects.sort { ProjectAttribution.key($0.tag) < ProjectAttribution.key($1.tag) }
         }
     }
+    /// Ties a project (with its rules and history) to a Plane project, or unties it with nil.
+    @discardableResult public func link(_ tag: String, planeId: String?) async -> Bool {
+        await write("link", ["tag": .string(tag), "planeId": planeId.map(JSONValue.string) ?? .null]) { state in
+            let key = ProjectAttribution.key(tag)
+            for index in state.projects.indices {
+                if ProjectAttribution.key(state.projects[index].tag) == key { state.projects[index].planeId = planeId }
+                else if planeId != nil, state.projects[index].planeId == planeId { state.projects[index].planeId = nil }
+            }
+        }
+    }
     @discardableResult public func setColor(_ tag: String, color: String) async -> Bool {
         await write("update", ["tag": .string(tag), "color": .string(color)]) { state in
             if let index = state.projects.firstIndex(where: { ProjectAttribution.key($0.tag) == ProjectAttribution.key(tag) }) { state.projects[index].color = color }
@@ -304,7 +306,7 @@ extension BtdAPIClient: ProjectsTransport {
             if let index = state.projects.firstIndex(where: { ProjectAttribution.key($0.tag) == ProjectAttribution.key(tag) }) { state.projects[index].archivedOn = nil }
         }
     }
-    /// Renames the project and its tag on every task; tasks sync the change like any edit.
+    /// Renames the project's tag on its rules, periods and timer sessions.
     @discardableResult public func rename(_ tag: String, to newTag: String) async -> Bool {
         var name = newTag.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.hasPrefix("#") { name.removeFirst() }
@@ -313,28 +315,16 @@ extension BtdAPIClient: ProjectsTransport {
             let from = ProjectAttribution.key(tag)
             for index in state.projects.indices where ProjectAttribution.key(state.projects[index].tag) == from { state.projects[index].tag = name }
             for index in state.rules.indices where ProjectAttribution.key(state.rules[index].project) == from { state.rules[index].project = name }
-            for index in state.taskProjects.indices where ProjectAttribution.key(state.taskProjects[index].project) == from { state.taskProjects[index].project = name }
         }
     }
-    /// The tag stays on its tasks; its rules go.
+    /// Removes the project and its rules; recorded time stays, unassigned.
     @discardableResult public func demote(_ tag: String) async -> Bool {
         await write("demote", ["tag": .string(tag)]) { state in
             let key = ProjectAttribution.key(tag)
             state.projects.removeAll { ProjectAttribution.key($0.tag) == key }
             state.rules.removeAll { ProjectAttribution.key($0.project) == key }
-            state.taskProjects.removeAll { ProjectAttribution.key($0.project) == key }
         }
     }
-    /// Nil returns the task to its first project tag.
-    @discardableResult public func choose(taskId: String, project: String?) async -> Bool {
-        await write("task", ["taskId": .string(taskId), "project": project.map(JSONValue.string) ?? .null]) { state in
-            state.taskProjects.removeAll { $0.taskId == taskId }
-            if let project { state.taskProjects.append(TaskProjectChoice(taskId: taskId, project: project)) }
-        }
-    }
-
-    // MARK: rules
-
     @discardableResult public func addRule(kind: ProjectRule.Kind, pattern: String, project: String, from: String, to: String? = nil, countsWhileIdle: Bool = false) async -> Bool {
         let id = UUID().uuidString.lowercased()
         let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)

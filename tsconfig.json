@@ -15,14 +15,16 @@
     "resolveJsonModule": true,
     "types": [
       "bun-types"
-    ]
+    ],
+    "jsx": "react-jsx"
   },
   "include": [
     "shared/**/*.ts",
     "shared/**/*.json",
     "scripts/**/*.ts",
     "web/**/*.ts",
-    "server/**/*.ts"
+    "server/**/*.ts",
+    "web/**/*.tsx"
   ],
   "exclude": [
     "node_modules",

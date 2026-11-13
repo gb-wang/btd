@@ -64,7 +64,7 @@ import Testing
         var dropped = ScreenSpan(ActivitySpan(start: at(600), end: at(900), bundleID: "com.apple.mail", appName: "Mail"))
         kept.idle = true; dropped.idle = true
         let day = ScreenDay(date: "2026-11-02", dayStart: 0, dayEnd: 86400, timeZone: "UTC", summary: nil, spans: [], idle: [kept, dropped], blocks: [], insights: [])
-        let result = model.attribute(day: day, sessions: [], tasks: [])
+        let result = model.attribute(day: day, sessions: [])
         #expect(result.projects.first?.seconds == 600)
         #expect(result.leftOut.idle == 300)
         #expect(result.pieces.map(\.span) == [0, 1])
@@ -83,12 +83,11 @@ import Testing
                      span(900, 1500, "com.apple.Safari", "Safari", domain: "youtube.com", title: "video"),
                      span(1500, 1800, "com.apple.mail", "Mail", title: "Inbox")]
         let day = ScreenDay(date: "2026-11-02", dayStart: 0, dayEnd: 86400, timeZone: "UTC", summary: nil, spans: spans, blocks: [], insights: [])
-        var task = BtdTask(title: "Homework 3"); task.tags = ["ip"]
-        let session = ProjectTimerSession(id: "s", taskId: task.id, taskTitle: "Old title", deviceId: "synthetic", startedAt: at(900), endedAt: at(2400), status: .stopped,
+        let session = ProjectTimerSession(id: "s", project: "ip", itemId: "item-3", title: "Homework 3", deviceId: "synthetic", startedAt: at(900), endedAt: at(2400), status: .stopped,
                                           lastHeartbeatAt: at(2400), segments: [ProjectTimerSegment(start: at(900), end: at(2400))], revision: 1)
         let model = ProjectsModel(synthetic: state)
-        let attribution = model.attribute(day: day, sessions: [session], tasks: [task])
-        return ProjectDayLens(day: day, attribution: attribution, state: state, tasks: [task], sessions: [session])
+        let attribution = model.attribute(day: day, sessions: [session])
+        return ProjectDayLens(day: day, attribution: attribution, state: state, sessions: [session])
     }
 
     @Test func lensKeysTotalsAndReasons() {
@@ -124,9 +123,9 @@ import Testing
     // MARK: free time
 
     @Test func freeTimeSkipsTimedWorkAndTheFuture() {
-        let running = ProjectTimerSession(id: "r", taskId: "t", taskTitle: "Running", deviceId: "synthetic", startedAt: at(5000), status: .running,
+        let running = ProjectTimerSession(id: "r", project: "ip", title: "Running", deviceId: "synthetic", startedAt: at(5000), status: .running,
                                           lastHeartbeatAt: at(5000), segments: [ProjectTimerSegment(start: at(5000), end: nil)], revision: 1)
-        let stopped = ProjectTimerSession(id: "s", taskId: "t", taskTitle: "Stopped", deviceId: "synthetic", startedAt: at(1000), endedAt: at(2000), status: .stopped,
+        let stopped = ProjectTimerSession(id: "s", project: "ip", title: "Stopped", deviceId: "synthetic", startedAt: at(1000), endedAt: at(2000), status: .stopped,
                                           lastHeartbeatAt: at(2000), segments: [ProjectTimerSegment(start: at(1000), end: at(1500)), ProjectTimerSegment(start: at(1800), end: at(2000))], revision: 1)
         let free = ProjectFreeTime.segments(in: [ProjectRange(start: 0, end: 3000), ProjectRange(start: 2900, end: 7000)], taken: [running, stopped], now: at(6000))
         #expect(free.map { [$0.start.timeIntervalSince1970, $0.end!.timeIntervalSince1970] } == [[0, 1000], [1500, 1800], [2000, 3000], [3000, 5000]])

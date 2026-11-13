@@ -63,38 +63,3 @@ struct MobileProjectsPage: View {
         .task { await projects.refresh(); await projects.loadTotals() }
     }
 }
-
-/// Project time this week and over 30 days, each second once.
-struct MobileProjectAnalytics: View {
-    @Bindable var projects: ProjectsModel
-    let tasks: [BtdTask]
-    @State private var span = "week"
-    var body: some View {
-        Section {
-            Picker("Period", selection: $span) { Text("This week").tag("week"); Text("30 days").tag("month") }.pickerStyle(.segmented)
-            if let totals = span == "week" ? projects.week : projects.month {
-                if totals.projects.isEmpty { Text("No project time in this period").foregroundStyle(.secondary) }
-                ForEach(totals.projects, id: \.project) { row in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Circle().fill(Color(projectHex: projects.project(row.project)?.color ?? "")).frame(width: 8, height: 8)
-                            Text("#" + row.project)
-                            Spacer()
-                            Text(projectDuration(row.seconds)).monospacedDigit()
-                        }
-                        ForEach(totals.tasks.filter { $0.project == row.project }.prefix(3), id: \.taskId) { task in
-                            HStack {
-                                Text(tasks.first { $0.id == task.taskId }?.title ?? "A task").lineLimit(1)
-                                Spacer()
-                                Text(projectDuration(task.seconds)).monospacedDigit()
-                            }.font(.caption).foregroundStyle(.secondary).padding(.leading, 16)
-                        }
-                    }
-                }
-            } else {
-                Text(projects.online ? "Loading…" : "Project time comes from your server.").foregroundStyle(.secondary)
-            }
-        } header: { Text("Projects") } footer: { Text("Timer, rules and time assigned by hand, each minute once.") }
-        .task { if projects.week == nil { await projects.loadTotals() } }
-    }
-}

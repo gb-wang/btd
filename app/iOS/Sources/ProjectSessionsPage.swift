@@ -2,13 +2,13 @@ import SwiftUI
 import BtdKit
 
 struct MobileProjectSessions: View {
-    @Bindable var client: TaskClient
     @Bindable var timer: ProjectTimerModel
+    var projects: ProjectsModel?
 
     var body: some View {
         List {
             Section {
-                Text("Work sessions track time spent on tasks. Mac screen activity is a separate recording, not work time.")
+                Text("Work sessions track time spent on projects. Mac screen activity is a separate recording, not work time.")
                     .font(.caption).foregroundStyle(.secondary)
                 if !timer.online { Label("Offline · cached sessions are view only", systemImage: "wifi.slash").font(.caption).foregroundStyle(.secondary) }
             }
@@ -16,7 +16,7 @@ struct MobileProjectSessions: View {
                 ForEach(timer.allSessions.sorted { $0.startedAt > $1.startedAt }) { session in
                     NavigationLink(value: session.id) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(client.tasks.first { $0.id == session.taskId }?.title ?? session.taskTitle).font(.headline)
+                            Text(session.label(projects?.project(session.project))).font(.headline)
                             HStack {
                                 Text(session.startedAt, format: .dateTime.month().day().hour().minute())
                                 Spacer()
@@ -27,7 +27,7 @@ struct MobileProjectSessions: View {
                         }.padding(.vertical, 3)
                     }
                 }
-                if timer.allSessions.isEmpty { ContentUnavailableView("No work sessions yet", systemImage: "timer", description: Text("Start a project timer from Dashboard.")) }
+                if timer.allSessions.isEmpty { ContentUnavailableView("No work sessions yet", systemImage: "timer", description: Text("Start a project timer from Calendar.")) }
             }
             if !timer.historyLoaded || timer.hasMoreHistory {
                 Section {
@@ -41,7 +41,7 @@ struct MobileProjectSessions: View {
         .navigationTitle("Work sessions")
         .navigationDestination(for: String.self) { id in
             if let session = timer.allSessions.first(where: { $0.id == id }) {
-                MobileProjectSessionPage(client: client, timer: timer, session: session)
+                MobileProjectSessionPage(timer: timer, session: session, projects: projects?.active ?? [])
             } else { ContentUnavailableView("Session unavailable", systemImage: "clock") }
         }
         .refreshable { await timer.refresh(); await timer.loadHistory(reset: true) }
@@ -49,13 +49,13 @@ struct MobileProjectSessions: View {
 }
 
 private struct MobileProjectSessionPage: View {
-    @Bindable var client: TaskClient
     @Bindable var timer: ProjectTimerModel
     let session: ProjectTimerSession
+    let projects: [BtdProject]
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         Form {
-            MobileProjectSessionEditor(client: client, timer: timer, session: session) { dismiss() }
+            MobileProjectSessionEditor(timer: timer, session: session, projects: projects) { dismiss() }
             if let error = timer.error { Section { Text(error).font(.caption).foregroundStyle(.red) } }
         }.navigationTitle("Edit work session")
     }

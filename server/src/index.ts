@@ -55,8 +55,7 @@ const minutely = setInterval(() => {
   void briefs.tick().catch(() => console.error('btd morning brief run failed'));
   void google.tick();
 }, 60 * 1000);
-store.lifecycle();
-const timer = setInterval(() => { store.lifecycle(); void writeReports(); }, 60 * 60 * 1000);
+const timer = setInterval(() => void writeReports(), 60 * 60 * 1000);
 const firstReports = setTimeout(() => void writeReports(), 60 * 1000);
 const timerExpiry = setInterval(() => {
   try { store.timer.sweep(); }

@@ -12,8 +12,12 @@ public struct ProjectTimerSession: Codable, Equatable, Sendable, Identifiable {
     /// `away` covers sleep, lock and a lapsed lease; the owner may resume it on return.
     public enum PauseReason: String, Codable, Sendable { case manual, away }
     public var id: String
-    public var taskId: String
-    public var taskTitle: String
+    /// The project's tag. Nil only for sessions recorded against a btd task that had no project.
+    public var project: String?
+    /// The Plane work item this time is for, when one was chosen.
+    public var itemId: String?
+    /// The work item's title, or the owner's note; may be empty.
+    public var title: String
     public var deviceId: String
     public var startedAt: Date
     public var endedAt: Date?
@@ -24,13 +28,35 @@ public struct ProjectTimerSession: Codable, Equatable, Sendable, Identifiable {
     public var segments: [ProjectTimerSegment]
     public var revision: Int
 
-    public init(id: String, taskId: String, taskTitle: String, deviceId: String, startedAt: Date,
+    public init(id: String, project: String?, itemId: String? = nil, title: String = "", deviceId: String, startedAt: Date,
                 endedAt: Date? = nil, status: Status = .running, lastHeartbeatAt: Date,
                 stopReason: StopReason? = nil, pauseReason: PauseReason? = nil, segments: [ProjectTimerSegment], revision: Int) {
-        self.id = id; self.taskId = taskId; self.taskTitle = taskTitle; self.deviceId = deviceId
+        self.id = id; self.project = project; self.itemId = itemId; self.title = title; self.deviceId = deviceId
         self.startedAt = startedAt; self.endedAt = endedAt; self.status = status
         self.lastHeartbeatAt = lastHeartbeatAt; self.stopReason = stopReason; self.pauseReason = pauseReason
         self.segments = segments; self.revision = revision
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, project, itemId, title, deviceId, startedAt, endedAt, status, lastHeartbeatAt, stopReason, pauseReason, segments, revision
+    }
+    private enum LegacyKeys: String, CodingKey { case taskTitle }
+    /// Reads a session cached before tasks moved to Plane too: its task title becomes the title.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        project = try c.decodeIfPresent(String.self, forKey: .project); itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+            ?? (try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(String.self, forKey: .taskTitle)) ?? ""
+        deviceId = try c.decode(String.self, forKey: .deviceId); startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt); status = try c.decode(Status.self, forKey: .status)
+        lastHeartbeatAt = try c.decode(Date.self, forKey: .lastHeartbeatAt)
+        stopReason = try c.decodeIfPresent(StopReason.self, forKey: .stopReason); pauseReason = try c.decodeIfPresent(PauseReason.self, forKey: .pauseReason)
+        segments = try c.decode([ProjectTimerSegment].self, forKey: .segments); revision = try c.decode(Int.self, forKey: .revision)
+    }
+    /// What to call the session: its work item or note, else its project.
+    public func label(_ project: BtdProject? = nil) -> String {
+        if !title.isEmpty { return title }
+        return project?.title ?? self.project.map { "#" + $0 } ?? "No project"
     }
     /// When the current pause began, for a paused session.
     public var pausedAt: Date? { status == .paused ? segments.last?.end ?? lastHeartbeatAt : nil }
@@ -71,27 +97,6 @@ public struct ProjectTimerHistoryPage: Codable, Equatable, Sendable {
     }
 }
 
-/// Capture grammar is resolved natively; the server atomically creates this task in Doing.
-public struct ProjectTimerCreateTask: Codable, Equatable, Sendable {
-    public var title: String
-    public var notes: String?
-    public var tags: [String]?
-    public var due: String?
-    public var `repeat`: String?
-    public var importance: Int?
-    public var parentIds: [String]?
-    public var childIds: [String]?
-    public init(title: String, notes: String? = nil, tags: [String]? = nil, due: String? = nil,
-                repeat: String? = nil, importance: Int? = nil, parentIds: [String]? = nil, childIds: [String]? = nil) {
-        self.title = title; self.notes = notes; self.tags = tags; self.due = due; self.repeat = `repeat`
-        self.importance = importance; self.parentIds = parentIds; self.childIds = childIds
-    }
-    public init(task: BtdTask) {
-        self.init(title: task.title, notes: task.notes, tags: task.tags, due: task.due, repeat: task.repeat,
-                  importance: task.importance, parentIds: task.parentIds)
-    }
-}
-
 /// An immutable, persistable online request. Retrying MUST reuse this entire value, not just its action.
 /// `action` selects the route and is not included in the wire body.
 public struct ProjectTimerMutation: Codable, Equatable, Sendable {
@@ -101,22 +106,23 @@ public struct ProjectTimerMutation: Codable, Equatable, Sendable {
     public let deviceId: String?
     public let sessionId: String?
     public let expectedRevision: Int?
-    public let taskId: String?
-    public let createTask: ProjectTimerCreateTask?
-    public let reopenDone: Bool?
+    /// Start, log and edit: the project's tag, and optionally the Plane work item and a title or note.
+    public let project: String?
+    public let itemId: String?
+    public let title: String?
     public let segments: [ProjectTimerSegment]?
     public let at: Date?
     /// Pause only: "away" for sleep or lock.
     public let reason: String?
-    /// Start only: lets the server continue the task's session from the same local day.
+    /// Start only: lets the server continue the project's session from the same local day.
     public let timeZone: String?
     public init(action: Action, operationId: String = UUID().uuidString.lowercased(), deviceId: String? = nil,
-                sessionId: String? = nil, expectedRevision: Int? = nil, taskId: String? = nil,
-                createTask: ProjectTimerCreateTask? = nil, reopenDone: Bool? = nil,
+                sessionId: String? = nil, expectedRevision: Int? = nil, project: String? = nil,
+                itemId: String? = nil, title: String? = nil,
                 segments: [ProjectTimerSegment]? = nil, at: Date? = nil, reason: String? = nil, timeZone: String? = nil) {
         self.action = action; self.operationId = operationId; self.deviceId = deviceId
-        self.sessionId = sessionId; self.expectedRevision = expectedRevision; self.taskId = taskId
-        self.createTask = createTask; self.reopenDone = reopenDone; self.segments = segments; self.at = at
+        self.sessionId = sessionId; self.expectedRevision = expectedRevision; self.project = project
+        self.itemId = itemId; self.title = title; self.segments = segments; self.at = at
         self.reason = reason; self.timeZone = timeZone
     }
     public func body() throws -> [String: JSONValue] {

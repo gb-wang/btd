@@ -15,15 +15,33 @@ export function location(value: string): string {
   return s.replace(/\.git\/?$/, '').replace(/\/+$/, '');
 }
 const place = z.string().max(2000).transform(location).nullish();
+/**
+ * A whole page address, query and fragment included, as the owner chose to record it.
+ * Only http, https and file addresses are kept, and credentials in the address never are.
+ */
+export function address(value: string): string | null {
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { return null; }
+  if (!['http:', 'https:', 'file:'].includes(url.protocol)) return null;
+  url.username = ''; url.password = '';
+  return url.toString().slice(0, 4000);
+}
+const whole = z.string().max(8000).transform(address).nullish();
+/** One line, no control characters. */
+const control = z.string().max(2000).transform((s) => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300) || null).nullish();
 const span = z.object({ start: z.number().finite(), end: z.number().finite(), bundleId: z.string().min(1).max(500), appName: z.string().max(500), title: z.string().max(4000).nullish(), path: z.string().max(4000).nullish(), domain: z.string().max(500).nullish(),
-  page: place, repo: place });
+  page: place, repo: place, url: whole, element: control });
 const key = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const screenDayInput = z.object({ deviceId: z.string().min(1).max(200), deviceName: z.string().min(1).max(200), trackerVersion: z.string().max(100), date: key,
   timeZone: z.string().max(100), dayStart: z.number().int(), dayEnd: z.number().int(), spans: z.array(span).max(50000),
   /** Stretches with no input, kept apart so summaries never count them (docs/PROJECTS.md). */
   idle: z.array(span).max(50000).optional() });
 const settingsSchema = z.object({ idleMinutes: z.number().int().min(1).max(60).optional(), recordTitles: z.boolean().optional(), recordWebsites: z.boolean().optional(), excludedApps: z.array(z.string().max(500)).max(100).optional(), dailyGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), focusGoalMinutes: z.number().int().min(1).max(1440).nullable().optional(), syncIntervalMinutes: z.number().int().min(1).max(60).optional(),
-  aiReports: z.boolean().optional(), aiMonthlyCapCents: z.number().int().min(0).max(10000).optional() }).strict();
+  aiReports: z.boolean().optional(), aiMonthlyCapCents: z.number().int().min(0).max(10000).optional(),
+  // Read by the Mac recorder. `recording` stays null until set, so a recorder keeps its own earlier choice.
+  recording: z.boolean().nullable().optional(), recordPagePaths: z.boolean().optional(), recordObsidianNotes: z.boolean().optional(),
+  findOpenDocuments: z.boolean().optional(), matchGitRepos: z.boolean().optional(), recordFullURLs: z.boolean().optional(),
+  recordFocusedElement: z.boolean().optional() }).strict();
 /** Unix seconds of a local day's first and next day's first second in an IANA zone. */
 export function dayBounds(date: string, timeZone: string): { dayStart: number; dayEnd: number } {
   key.parse(date);
@@ -136,7 +154,10 @@ export class ScreenTimeDatabase {
     const row = this.store.db.query('SELECT value FROM settings WHERE account=? AND key=?').get(account, 'screen-time') as { value: string } | null;
     return { syncIntervalMinutes: 5, idleMinutes: 15, recordTitles: false, recordWebsites: false, excludedApps: [] as string[], dailyGoalMinutes: null, focusGoalMinutes: null,
       // Daily AI reports default on at a $2 monthly cap; they run only where the server has an API key.
-      aiReports: true, aiMonthlyCapCents: 200, ...stored(row?.value) } as { syncIntervalMinutes: number; idleMinutes: number; recordTitles: boolean; recordWebsites: boolean; excludedApps: string[]; dailyGoalMinutes: number | null; focusGoalMinutes: number | null; aiReports: boolean; aiMonthlyCapCents: number };
+      aiReports: true, aiMonthlyCapCents: 200,
+      recording: null, recordPagePaths: false, recordObsidianNotes: false, findOpenDocuments: false, matchGitRepos: false, recordFullURLs: true, recordFocusedElement: true,
+      ...stored(row?.value) } as { syncIntervalMinutes: number; idleMinutes: number; recordTitles: boolean; recordWebsites: boolean; excludedApps: string[]; dailyGoalMinutes: number | null; focusGoalMinutes: number | null; aiReports: boolean; aiMonthlyCapCents: number;
+        recording: boolean | null; recordPagePaths: boolean; recordObsidianNotes: boolean; findOpenDocuments: boolean; matchGitRepos: boolean; recordFullURLs: boolean; recordFocusedElement: boolean };
   }
   updateSettings(account: number, value: unknown) {
     const { reportsAvailable: _r, aiModel: _m, aiSpentCents: _s, ...current } = this.settings(account) as Record<string, unknown>;

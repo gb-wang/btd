@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { attributeDay, mergeAttributionTotals, projectKey, suggestRules, suggestionKey, taskProject, type ManualPeriod, type Project, type ProjectRule, type RuleSuggestion, type TimerWork } from '@btd/shared/projects';
-import type { BtdTask } from '@btd/shared/task';
+import { attributeDay, mergeAttributionTotals, projectKey, suggestRules, suggestionKey, type ManualPeriod, type Project, type ProjectRule, type RuleSuggestion, type TimerWork } from '@btd/shared/projects';
 import type { ScreenTimeSpan } from '@btd/shared/screen-time';
 import { HttpError } from './contract';
 import type { TaskDatabase } from './store';
@@ -17,13 +16,13 @@ const id = z.string().uuid();
 const seconds = z.number().finite();
 const kind = z.enum(['app', 'title', 'site', 'repo', 'path']);
 const pattern = z.string().trim().min(1).max(500);
-const promoteInput = z.object({ tag, color: color.optional() }).strict();
-const updateInput = z.object({ tag, color: color.optional(), archived: z.boolean().optional(), date: date.optional() }).strict()
+const displayName = z.string().trim().min(1).max(200);
+const promoteInput = z.object({ tag, color: color.optional(), name: displayName.optional() }).strict();
+const updateInput = z.object({ tag, color: color.optional(), name: displayName.nullable().optional(), archived: z.boolean().optional(), date: date.optional() }).strict()
   .refine((v) => v.archived !== true || !!v.date, 'Archiving needs the local date');
 const ruleInput = z.object({ id: id.optional(), kind, pattern, project: tag, from: date, to: date.nullable().optional(), countsWhileIdle: z.boolean().optional() }).strict();
 const ruleUpdate = z.object({ id, kind: kind.optional(), pattern: pattern.optional(), project: tag.optional(), from: date.optional(), to: date.nullable().optional(), countsWhileIdle: z.boolean().optional() }).strict();
 const copyInput = z.object({ from: tag, to: tag, start: date }).strict();
-const choiceInput = z.object({ taskId: id, project: tag.nullable() }).strict();
 const periodInput = z.object({ id: id.optional(), start: seconds, end: seconds, project: tag.nullable() }).strict();
 const removeInput = z.object({ id }).strict();
 const renameInput = z.object({ tag, to: tag }).strict();
@@ -41,28 +40,27 @@ type Row = { snapshot: string };
 const dayBefore = (day: string) => new Date(Date.parse(day + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
 
 /**
- * Projects (promoted tags), their date-ranged rules, periods assigned by hand,
- * and the attribution of screen time and timer work that follows from them
- * (docs/PROJECTS.md). Matching lives in @btd/shared/projects.
+ * Projects, their date-ranged rules, periods assigned by hand, and the attribution
+ * of screen time and timer work that follows from them (docs/PROJECTS.md). A project
+ * is a short tag with a colour, and the tag prefixes its work items' keys (workItems.ts).
+ * Matching lives in @btd/shared/projects.
  */
 export class ProjectsDatabase {
   constructor(private readonly store: TaskDatabase, private readonly screen: ScreenTimeDatabase) {
-    store.db.exec(`CREATE TABLE IF NOT EXISTS projects(account INTEGER NOT NULL,key TEXT NOT NULL,tag TEXT NOT NULL,color TEXT NOT NULL,archivedOn TEXT,PRIMARY KEY(account,key));
-      CREATE TABLE IF NOT EXISTS projectRules(account INTEGER NOT NULL,id TEXT NOT NULL,project TEXT NOT NULL,snapshot TEXT NOT NULL,PRIMARY KEY(account,id));
+    store.db.exec(`CREATE TABLE IF NOT EXISTS projectRules(account INTEGER NOT NULL,id TEXT NOT NULL,project TEXT NOT NULL,snapshot TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE TABLE IF NOT EXISTS projectPeriods(account INTEGER NOT NULL,id TEXT NOT NULL,start REAL NOT NULL,end REAL NOT NULL,snapshot TEXT NOT NULL,PRIMARY KEY(account,id));
-      CREATE INDEX IF NOT EXISTS projectPeriodsByStart ON projectPeriods(account,start);
-      CREATE TABLE IF NOT EXISTS projectTaskChoices(account INTEGER NOT NULL,task TEXT NOT NULL,project TEXT NOT NULL,PRIMARY KEY(account,task));`);
+      CREATE INDEX IF NOT EXISTS projectPeriodsByStart ON projectPeriods(account,start);`);
   }
 
   private projects(account: number): Project[] {
-    return (this.store.db.query('SELECT tag,color,archivedOn FROM projects WHERE account=? ORDER BY key').all(account) as Project[]);
+    return (this.store.db.query('SELECT tag,color,archivedOn,name,planeId FROM projects WHERE account=? ORDER BY key').all(account) as Project[]);
   }
   private project(account: number, name: string) {
-    return this.store.db.query('SELECT tag,color,archivedOn FROM projects WHERE account=? AND key=?').get(account, projectKey(name)) as Project | null;
+    return this.store.db.query('SELECT tag,color,archivedOn,name,planeId FROM projects WHERE account=? AND key=?').get(account, projectKey(name)) as Project | null;
   }
   private known(account: number, name: string, open = false): Project {
     const project = this.project(account, name);
-    if (!project) throw new HttpError(404, 'Promote this tag to a project first');
+    if (!project) throw new HttpError(404, 'Unknown project');
     if (open && project.archivedOn) throw new HttpError(409, 'This project is archived');
     return project;
   }
@@ -79,22 +77,19 @@ export class ProjectsDatabase {
     this.store.db.query('INSERT INTO projectRules VALUES (?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET project=excluded.project,snapshot=excluded.snapshot')
       .run(account, rule.id, projectKey(rule.project), JSON.stringify(rule));
   }
-  private choices(account: number) {
-    return (this.store.db.query('SELECT task,project FROM projectTaskChoices WHERE account=? ORDER BY task').all(account) as { task: string; project: string }[])
-      .map((r) => ({ taskId: r.task, project: this.project(account, r.project)?.tag ?? r.project }));
-  }
-
-  /** Every project, rule and per-task choice; write routes return this too. */
+  /** Every project and rule; write routes return this too. */
   list(account: number) {
-    return { projects: this.projects(account), rules: this.rules(account), taskProjects: this.choices(account) };
+    return { projects: this.projects(account), rules: this.rules(account) };
+  }
+  private insert(account: number, name: string, fields: { color?: string; name?: string | null; planeId?: string | null }) {
+    const count = (this.store.db.query('SELECT COUNT(*) AS n FROM projects WHERE account=?').get(account) as { n: number }).n;
+    this.store.db.query('INSERT INTO projects(account,key,tag,color,archivedOn,name,planeId) VALUES (?,?,?,?,NULL,?,?)')
+      .run(account, projectKey(name), name, fields.color ?? COLORS[count % COLORS.length]!, fields.name ?? null, fields.planeId ?? null);
   }
 
   promote(account: number, value: unknown) {
     const input = promoteInput.parse(value);
-    if (!this.project(account, input.tag)) {
-      const count = (this.store.db.query('SELECT COUNT(*) AS n FROM projects WHERE account=?').get(account) as { n: number }).n;
-      this.store.db.query('INSERT INTO projects VALUES (?,?,?,?,NULL)').run(account, projectKey(input.tag), input.tag, input.color ?? COLORS[count % COLORS.length]!);
-    }
+    if (!this.project(account, input.tag)) this.insert(account, input.tag, { color: input.color, name: input.name });
     return this.list(account);
   }
 
@@ -104,6 +99,7 @@ export class ProjectsDatabase {
     const project = this.known(account, input.tag);
     this.store.db.transaction(() => {
       if (input.color) this.store.db.query('UPDATE projects SET color=? WHERE account=? AND key=?').run(input.color, account, projectKey(project.tag));
+      if (input.name !== undefined) this.store.db.query('UPDATE projects SET name=? WHERE account=? AND key=?').run(input.name, account, projectKey(project.tag));
       if (input.archived === true && !project.archivedOn) {
         this.store.db.query('UPDATE projects SET archivedOn=? WHERE account=? AND key=?').run(input.date!, account, projectKey(project.tag));
         for (const rule of this.rules(account).filter((r) => projectKey(r.project) === projectKey(project.tag))) {
@@ -116,11 +112,7 @@ export class ProjectsDatabase {
     return this.list(account);
   }
 
-  /**
-   * Renames the project and its tag everywhere: every task carrying the tag (each a
-   * normal task update, so devices sync it), its rules, task choices and periods.
-   * Renaming onto an existing plain tag merges the two.
-   */
+  /** Renames the project's tag everywhere it is stored: its rules, hand-assigned periods and timer sessions. */
   rename(account: number, value: unknown) {
     const input = renameInput.parse(value), project = this.known(account, input.tag);
     const from = projectKey(project.tag), to = projectKey(input.to);
@@ -128,19 +120,17 @@ export class ProjectsDatabase {
     this.store.db.transaction(() => {
       this.store.db.query('UPDATE projects SET key=?,tag=? WHERE account=? AND key=?').run(to, input.to, account, from);
       for (const rule of this.rules(account).filter((r) => projectKey(r.project) === from)) this.saveRule(account, { ...rule, project: input.to });
-      this.store.db.query('UPDATE projectTaskChoices SET project=? WHERE account=? AND project=?').run(to, account, from);
       for (const row of this.store.db.query('SELECT id,snapshot FROM projectPeriods WHERE account=?').all(account) as { id: string; snapshot: string }[]) {
         const period = JSON.parse(row.snapshot) as ManualPeriod;
         if (period.project && projectKey(period.project) === from) {
           this.store.db.query('UPDATE projectPeriods SET snapshot=? WHERE account=? AND id=?').run(JSON.stringify({ ...period, project: input.to }), account, row.id);
         }
       }
-      for (const row of this.store.db.query('SELECT snapshot FROM tasks WHERE account=?').all(account) as Row[]) {
-        const task = JSON.parse(row.snapshot) as BtdTask;
-        if (!task.tags.some((t) => projectKey(t) === from)) continue;
-        const tags = [...new Set(task.tags.map((t) => projectKey(t) === from ? input.to : t))];
-        const result = this.store.update(account, { operationId: crypto.randomUUID(), portableId: task.portableId, expectedRevision: task.revision, patch: { tags } });
-        if (!result.ok) throw new HttpError(409, 'A task changed during the rename; try again');
+      for (const row of this.store.db.query('SELECT id,snapshot FROM task_timer_sessions WHERE account=?').all(account) as { id: string; snapshot: string }[]) {
+        const session = JSON.parse(row.snapshot) as { project: string | null };
+        if (session.project && projectKey(session.project) === from) {
+          this.store.db.query('UPDATE task_timer_sessions SET snapshot=? WHERE account=? AND id=?').run(JSON.stringify({ ...session, project: input.to }), account, row.id);
+        }
       }
     })();
     return this.list(account);
@@ -179,34 +169,19 @@ export class ProjectsDatabase {
   reportTotals(account: number, day: string): { project: string; minutes: number; tasks: { title: string; minutes: number }[] }[] {
     if (!this.screen.spans(account, day)) return [];
     const result = this.attribute(account, day, null);
-    const title = (id: string) => {
-      const row = this.store.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(account, id) as Row | null;
-      return row ? (JSON.parse(row.snapshot) as BtdTask).title : 'A task';
-    };
+    const title = (id: string) => result.titles.get(id) || 'A work item';
     return result.projects.filter((p) => p.seconds >= 60).map((p) => ({ project: p.project, minutes: Math.round(p.seconds / 60),
       tasks: result.tasks.filter((t) => t.project === p.project && t.seconds >= 60).slice(0, 3).map((t) => ({ title: title(t.taskId).slice(0, 120), minutes: Math.round(t.seconds / 60) })) }));
   }
 
-  /** The tag stays on its tasks as a plain label; its rules and task choices go. */
+  /** Removes the project and its rules; recorded time stays, unattributed. */
   demote(account: number, value: unknown) {
     const input = z.object({ tag }).strict().parse(value), key = projectKey(this.known(account, input.tag).tag);
+    if (this.store.workItems.projectHasItems(account, key)) throw new HttpError(409, 'This project still has work items');
     this.store.db.transaction(() => {
       this.store.db.query('DELETE FROM projects WHERE account=? AND key=?').run(account, key);
       this.store.db.query('DELETE FROM projectRules WHERE account=? AND project=?').run(account, key);
-      this.store.db.query('DELETE FROM projectTaskChoices WHERE account=? AND project=?').run(account, key);
     })();
-    return this.list(account);
-  }
-
-  chooseTaskProject(account: number, value: unknown) {
-    const input = choiceInput.parse(value);
-    this.store.task(account, input.taskId);
-    if (input.project === null) this.store.db.query('DELETE FROM projectTaskChoices WHERE account=? AND task=?').run(account, input.taskId);
-    else {
-      const project = this.known(account, input.project);
-      this.store.db.query('INSERT INTO projectTaskChoices VALUES (?,?,?) ON CONFLICT(account,task) DO UPDATE SET project=excluded.project')
-        .run(account, input.taskId, projectKey(project.tag));
-    }
     return this.list(account);
   }
 
@@ -295,15 +270,16 @@ export class ProjectsDatabase {
       .all(account, to, from - 2 * 86400, from) as Row[]).map((r) => JSON.parse(r.snapshot));
   }
 
-  private timers(account: number, from: number, to: number, projects: Project[]): TimerWork[] {
-    const choices = new Map(this.choices(account).map((c) => [c.taskId, c.project]));
-    const now = this.store.now().valueOf() / 1000;
-    return this.store.timer.work(account, from * 1000, to * 1000).map((session) => {
-      const row = this.store.db.query('SELECT snapshot FROM tasks WHERE account=? AND portable=?').get(account, session.taskId) as Row | null;
-      const tags = row ? (JSON.parse(row.snapshot) as BtdTask).tags : [];
-      return { sessionId: session.id, taskId: session.taskId, project: taskProject(tags, projects, choices.get(session.taskId)),
+  /** Timer work in a range, and the title of each work item it names. */
+  private timers(account: number, from: number, to: number): { work: TimerWork[]; titles: Map<string, string> } {
+    const now = this.store.now().valueOf() / 1000, titles = new Map<string, string>();
+    const work = this.store.timer.work(account, from * 1000, to * 1000).map((session) => {
+      const titled = this.store.timer.session(account, session.id);
+      if (titled.itemId) titles.set(titled.itemId, titled.title);
+      return { sessionId: session.id, taskId: session.itemId ?? null, project: session.project,
         segments: session.segments.map((s) => ({ start: Date.parse(s.start) / 1000, end: s.end ? Date.parse(s.end) / 1000 : now })).filter((s) => s.end > s.start) };
     });
+    return { work, titles };
   }
 
   private attribute(account: number, day: string, timeZone: string | null) {
@@ -312,15 +288,16 @@ export class ProjectsDatabase {
     const bounds = recorded ?? { ...dayBounds(day, timeZone!), timeZone: timeZone!, spans: [] };
     const projects = this.projects(account), rules = this.rules(account);
     const periods = this.periods(account, bounds.dayStart, bounds.dayEnd);
-    const attribution = attributeDay({ date: day, dayStart: bounds.dayStart, dayEnd: bounds.dayEnd, spans: bounds.spans, projects, rules, periods,
-      timers: this.timers(account, bounds.dayStart, bounds.dayEnd, projects) });
-    return { date: day, dayStart: bounds.dayStart, dayEnd: bounds.dayEnd, timeZone: bounds.timeZone, spans: bounds.spans, periods, ...attribution };
+    const timers = this.timers(account, bounds.dayStart, bounds.dayEnd);
+    const attribution = attributeDay({ date: day, dayStart: bounds.dayStart, dayEnd: bounds.dayEnd, spans: bounds.spans, projects, rules, periods, timers: timers.work });
+    return { titles: timers.titles, date: day, dayStart: bounds.dayStart, dayEnd: bounds.dayEnd, timeZone: bounds.timeZone, spans: bounds.spans, periods, ...attribution };
   }
 
   /** One day's spans with each moment's project, task, source and reason, plus totals. */
   day(account: number, query: URLSearchParams) {
     const day = date.parse(query.get('date') ?? ''), timeZone = query.get('timeZone');
-    return this.attribute(account, day, timeZone === null ? null : zone.parse(timeZone));
+    const { titles, ...result } = this.attribute(account, day, timeZone === null ? null : zone.parse(timeZone));
+    return { ...result, itemTitles: Object.fromEntries(titles) };
   }
 
   /** Union totals per project and task for each day of a range, and for the whole range. */
@@ -333,7 +310,7 @@ export class ProjectsDatabase {
       days.push(cursor);
     }
     const rows = days.map((day) => {
-      const { pieces: _p, spans: _s, periods: _r, dayStart: _a, dayEnd: _b, timeZone: _z, date: _d, ...totals } = this.attribute(account, day, timeZone);
+      const { pieces: _p, spans: _s, periods: _r, dayStart: _a, dayEnd: _b, timeZone: _z, date: _d, titles: _t, ...totals } = this.attribute(account, day, timeZone);
       return { date: day, ...totals };
     });
     return { from, to, days: rows, ...mergeAttributionTotals(rows) };

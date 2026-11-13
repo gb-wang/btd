@@ -1,8 +1,9 @@
 # btd
 
-A native personal control panel for tasks and Mac screen time, with a Bun/SQLite
-server and a thin browser client. Native clients keep a local task store and
-sync through the server. Native Apple code lives in `app/`, with one unified
+A personal calendar in the style of Fantastical: Google Calendar events, work items
+from a self-hosted [Plane](https://plane.so) and detailed Mac screen time, on one
+grid. A Bun/SQLite server holds the Plane and Google connections, and native and browser
+clients talk only to it. Native Apple code lives in `app/`, with one unified
 `app/btd.xcodeproj`. Open it, select the `btd` scheme, and choose **My Mac**
 or an iOS device/simulator in the run-destination menu.
 
@@ -26,14 +27,14 @@ to remove generated build output. JavaScript dependencies and local runtime data
 | Path | Purpose |
 | --- | --- |
 | `app/` | Native Apple app: unified `btd.xcodeproj` and XcodeGen `project.yml` |
-| `app/BtdKit/` | Swift 6 task model, grammar, local store, outbox, sync and shared `BtdUI` controls |
-| `app/Mac/` | SwiftUI Mac app, recorder, menu bar and capture panel |
-| `app/iOS/` | SwiftUI iPhone and iPad app, native tabs and simulator UI tests |
+| `app/BtdKit/` | Swift 6 Plane and calendar models, timer, projects, recorder core and shared `BtdUI` controls |
+| `app/Mac/` | SwiftUI Mac app: calendar with work items in place, recorder and menu bar |
+| `app/iOS/` | SwiftUI iPhone and iPad app: calendar with work items, timer and screen time |
 | `app/Brand/` | Shared layered app icon |
-| `shared/` | TypeScript contracts, task rules, screen time rules and synthetic fixtures |
+| `shared/` | TypeScript Plane helpers, screen time and attribution rules |
 | `server/` | Active loopback Bun/SQLite server with authenticated REST/SSE and data-storage logic |
 | `web/` | Thin online management client and synthetic preview server |
-| `scripts/` | Build, validation, classification, transfer and deployment tools; service configuration in `scripts/deploy/` |
+| `scripts/` | Build, validation and deployment tools; service configuration in `scripts/deploy/` |
 | `docs/` | Product, design, roadmap, development, validation and operations |
 
 Runtime databases, recordings, credentials and private evidence are not source
@@ -49,12 +50,18 @@ rather than copying data into `app/` or `server/`.
 | [Design](docs/DESIGN.md) | Visual system, materials and interaction rules |
 | [Local development](docs/LOCAL-DEVELOPMENT.md) | Setup, builds, tests and cleanup |
 | [Implementation](docs/IMPLEMENTATION.md) | Architecture, source evidence and limitations |
-| [Mac validation](docs/MACOS-VALIDATION.md) | Consolidated functionality evidence and observed UI test round |
-| [Production](docs/PRODUCTION.md) | Deployment, build identity, backups and transfer receipt |
+| [Production](docs/PRODUCTION.md) | Deployment, build identity, backups and the Plane cutover |
 | [Reference](docs/REFERENCE.md) | bkemo source map and deliberate ports |
+| [Work items](docs/WORK-ITEMS.md) | Tasks shaped like Plane's work items: model, rules and API |
+| [Calendar](docs/CALENDAR.md) | The calendar, Google Calendar and the morning brief |
 | [Projects](docs/PROJECTS.md) | Projects, screen-time attribution rules, recorder signals and the timer revision |
 | [Storage decision](docs/adr/0001-local-task-server.md) | Why the active server uses Bun and SQLite |
+| [Plane decision](docs/adr/0002-tasks-in-plane.md) | Why tasks moved to Plane (superseded) |
+| [Plane-shaped tasks](docs/adr/0003-plane-shaped-tasks.md) | Why tasks copy Plane's model on btd's own server |
 
 The sibling bkemo checkout is a source reference, never a build dependency.
 Derived code retains bkemo and [Blinko](https://github.com/blinkospace/blinko)
 upstream credit under [GPLv3](LICENSE).
+The web client is built on Plane's design system, `@makeplane/propel`, which is
+AGPL-3.0-only, so the built web app carries AGPL terms too: anyone it is served or
+given to may ask for its source. Plane's name and logo are not used.

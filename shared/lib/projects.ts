@@ -2,7 +2,7 @@ import { categorizeSpan, type ScreenTimeCategoryId, type ScreenTimeSpan } from '
 
 /**
  * Projects and screen-time attribution (docs/PROJECTS.md). A project is a
- * promoted tag. Each second of a day goes to at most one project, decided by
+ * short tag with a colour, usually standing for a Plane project. Each second of a day goes to at most one project, decided by
  * precedence: a manual period, then a running timer, then the most specific
  * enabled rule, then nothing. Times are Unix seconds; dates are local
  * YYYY-MM-DD keys. The Swift port in BtdKit reads the same fixture.
@@ -11,6 +11,10 @@ import { categorizeSpan, type ScreenTimeCategoryId, type ScreenTimeSpan } from '
 export type Project = {
   tag: string;
   color: string;
+  /** What to show instead of the tag, for example the Plane project's name. */
+  name?: string | null;
+  /** The Plane project this one stands for. */
+  planeId?: string | null;
   /** The local day the project was archived; its rules end on that day. */
   archivedOn: string | null;
 };
@@ -35,7 +39,8 @@ export type ProjectRule = {
 export type ManualPeriod = { id: string; start: number; end: number; project: string | null; createdAt: string };
 
 /** Work intervals of one timer session; a running segment is closed at `now` by the caller. */
-export type TimerWork = { sessionId: string; taskId: string; project: string | null; segments: { start: number; end: number }[] };
+/** `taskId` is the Plane work item the session names, if any. */
+export type TimerWork = { sessionId: string; taskId: string | null; project: string | null; segments: { start: number; end: number }[] };
 
 /** A span with the optional recorder signals rules read: `page`, `repo`, `path` and `idle`. */
 export type AttributableSpan = ScreenTimeSpan;
@@ -87,14 +92,6 @@ export type AttributionInput = {
 };
 
 export const projectKey = (tag: string) => tag.trim().replace(/^#/, '').toLowerCase();
-
-/** The project a task's time goes to: an explicit choice, else its first project tag. */
-export function taskProject(tags: string[], projects: Project[], override?: string | null): string | null {
-  const known = new Map(projects.map((p) => [projectKey(p.tag), p.tag]));
-  if (override && known.has(projectKey(override))) return known.get(projectKey(override))!;
-  for (const tag of tags) { const project = known.get(projectKey(tag)); if (project) return project; }
-  return null;
-}
 
 /** Lowercases and strips a scheme and `www.` so `https://www.GitHub.com/org` matches `github.com/org`. */
 export function normalizeLocation(value: string): string {

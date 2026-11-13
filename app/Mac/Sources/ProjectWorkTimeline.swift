@@ -4,7 +4,7 @@ import BtdKit
 /// Shows intentional work beside the captured activity for the same interval, never as an additive total.
 struct ProjectWorkTimeline: View {
     @Bindable var timer: ProjectTimerModel
-    let tasks: [BtdTask]
+    let projects: [BtdProject]
     let date: Date
     let day: ScreenDay
     @State private var editing: ProjectTimerSession?
@@ -20,11 +20,11 @@ struct ProjectWorkTimeline: View {
         } }.sorted { $0.startedAt < $1.startedAt }
     }
     var body: some View {
-        FloatingPanel(title: "Task time", count: visible.count, trailing: {
+        FloatingPanel(title: "Project time", count: visible.count, trailing: {
             Text("Separate from screen time").font(Typo.sn(11)).foregroundStyle(Linear.silver)
         }) {
             if visible.isEmpty {
-                Text("No recent task sessions cached for this day.").font(Typo.sn(12)).foregroundStyle(Linear.silver).padding(16)
+                Text("No timer sessions cached for this day.").font(Typo.sn(12)).foregroundStyle(Linear.silver).padding(16)
             } else {
                 VStack(spacing: 0) {
                     ForEach(visible) { session in
@@ -35,7 +35,7 @@ struct ProjectWorkTimeline: View {
                         let elapsed = work.reduce(0.0) { $0 + ($1.end ?? $1.start).timeIntervalSince($1.start) }
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(tasks.first(where: { $0.id == session.taskId })?.title ?? session.taskTitle).lineLimit(1)
+                                Text(session.label(projects.first { ProjectAttribution.key($0.tag) == ProjectAttribution.key(session.project ?? "") })).lineLimit(1)
                                 Text("\(ScreenPalette.clock(max(session.startedAt, bounds.start).timeIntervalSince1970, zone: day.timeZone))–\(ScreenPalette.clock(min(session.endedAt ?? timer.serverDate(), bounds.end).timeIntervalSince1970, zone: day.timeZone))")
                                     .font(Typo.sn(11)).foregroundStyle(Linear.silver)
                             }
@@ -45,7 +45,7 @@ struct ProjectWorkTimeline: View {
                                 Text("\(ScreenPalette.duration(screen)) screen activity in these intervals").font(Typo.sn(11)).foregroundStyle(Linear.silver)
                             }
                             if session.status == .stopped {
-                                Button { editing = session } label: { Image(systemName: "pencil") }.buttonStyle(.plain).accessibilityLabel("Edit session for \(session.taskTitle)")
+                                Button { editing = session } label: { Image(systemName: "pencil") }.buttonStyle(.plain).accessibilityLabel("Edit session for \(session.label())")
                             }
                         }.padding(16)
                         GlassHairline()
@@ -53,7 +53,7 @@ struct ProjectWorkTimeline: View {
                 }
             }
         }
-        .sheet(item: $editing) { session in ProjectSessionEditor(timer: timer, session: session, tasks: tasks, day: day) }
+        .sheet(item: $editing) { session in ProjectSessionEditor(timer: timer, session: session, projects: projects.filter { $0.archivedOn == nil }, day: day) }
     }
     private func clipped(_ session: ProjectTimerSession) -> [ProjectTimerSegment] {
         let closed = session.segments.reduce(0.0) { $0 + max(0, ($1.end ?? $1.start).timeIntervalSince($1.start)) }

@@ -2,11 +2,17 @@ import SwiftUI
 import BtdKit
 import BtdUI
 
-/// A compact month with dots and weather, then the selected day: events, tasks,
-/// screen time and the morning brief. Week view is Mac only.
+/// A compact month with dots and weather, then the selected day: its events and Plane
+/// work items together, screen time and the morning brief. Overdue items wait under
+/// today. Week view is Mac only.
 struct MobileCalendar: View {
-    @Bindable var client: TaskClient
-    let open: (BtdTask) -> Void
+    @Bindable var client: MobileClient
+    let timer: ProjectTimerModel?
+    let projects: ProjectsModel?
+    let open: (PlaneItem) -> Void
+    let chooseProject: () -> Void
+    @State private var adding = false
+    @State private var addProject: String?
     @State private var month = Date.now
     @State private var selected = Date.now
     @State private var feed: CalendarModel?
@@ -19,20 +25,21 @@ struct MobileCalendar: View {
     /// Includes the model, so the first load cannot run before the model exists.
     private var rangeKey: String { feedKey + "|" + DayKey.string(for: dates.first ?? month) + "|\(feed != nil)" }
 
-    /// Open tasks by due day, built once per render rather than filtered for each cell.
-    private var openByDay: [String: [BtdTask]] {
-        Dictionary(grouping: client.tasks.filter { $0.isActive && $0.stage != .done && $0.due != nil }) { $0.due ?? "" }
-            .mapValues { $0.sorted { ($0.urgency(), $0.importance) > ($1.urgency(), $1.importance) } }
+    /// Open work items by due day, built once per render rather than filtered for each cell.
+    private var openByDay: [String: [PlaneItem]] {
+        Dictionary(grouping: (client.plane?.items ?? []).filter { $0.due != nil }) { $0.due ?? "" }.mapValues { $0.sorted { PlaneAgenda.order($0, $1) } }
     }
-    private func done(on day: Date) -> [BtdTask] {
-        client.tasks.filter { $0.deletedAt == nil && $0.stage == .done && $0.finishedAt.map { calendar.isDate($0, inSameDayAs: day) } == true }
+    private var overdue: [PlaneItem] {
+        calendar.isDateInToday(selected) ? (client.plane?.items ?? []).filter { $0.urgency() == 3 }.sorted { PlaneAgenda.order($0, $1) } : []
     }
 
     var body: some View {
         let events = feed?.events(on: selected) ?? []
         let due = openByDay
-        let openTasks = due[key] ?? [], doneTasks = done(on: selected)
+        let openTasks = overdue + (due[key] ?? []), doneTasks = client.plane?.finished(onDay: key) ?? []
         List {
+            // A running timer leads; an idle one waits below the day, which is what this page is for.
+            if let timer, timer.active != nil { timerCard(timer) }
             Section { grid(due) }
             if let weather = feed?.briefDays[key] {
                 Section {
@@ -41,19 +48,17 @@ struct MobileCalendar: View {
                     if let mood = weather.mood { Text(mood).foregroundStyle(.secondary) }
                 }
             }
-            Section("Schedule") {
-                if events.isEmpty { Text(feed?.connected == true ? "No events" : "Connect Google Calendar in Settings on the Mac").foregroundStyle(.secondary) }
-                ForEach(events) { event in eventRow(event) }
-            }
-            Section("Tasks") {
-                if openTasks.isEmpty && doneTasks.isEmpty { Text("No tasks due").foregroundStyle(.secondary) }
-                ForEach(openTasks + doneTasks) { MobileTaskRow(client: client, task: $0, open: self.open) }
-                HStack {
-                    TextField("Add a task for this day", text: $draft).onSubmit(addTask).submitLabel(.done)
-                    Button(action: addTask) { Image(systemName: "plus.circle.fill") }
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add task for selected day")
+            Section(selected.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
+                if events.isEmpty && openTasks.isEmpty && doneTasks.isEmpty {
+                    Text(feed?.connected == false ? "Nothing due. Google Calendar is not connected; connect it in Settings on the Mac." : "Nothing scheduled").foregroundStyle(.secondary)
                 }
+                ForEach(events.filter(\.allDay)) { event in eventRow(event) }
+                ForEach(openTasks) { MobileTaskRow(client: client, item: $0, open: self.open) }
+                ForEach(events.filter { !$0.allDay }) { event in eventRow(event) }
+                ForEach(doneTasks) { MobileTaskRow(client: client, item: $0, open: self.open) }
+                addRow
             }
+            if let timer, timer.active == nil { timerCard(timer) }
             screenSection
             Section {
                 NavigationLink { brief } label: {
@@ -61,14 +66,22 @@ struct MobileCalendar: View {
                 }.disabled(feed?.briefs[key]?.brief == nil)
             }
         }
-        .refreshable { if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last, force: true) } }
+        .refreshable {
+            await client.syncNow()
+            if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last, force: true) }
+        }
         .task(id: feedKey) {
             // Returning to this tab reruns the task; keep the model and what it has loaded.
             guard feedOwner != feedKey else { return }
             feedOwner = feedKey
             feed = client.connected ? CalendarModel(api: client.demo ? nil : client.api, directory: client.accountDirectory.appendingPathComponent("calendar")) : nil
         }
-        .task(id: rangeKey) { if let first = dates.first, let last = dates.last { await feed?.load(from: first, to: last) } }
+        .task(id: rangeKey) {
+            guard let first = dates.first, let last = dates.last else { return }
+            async let events: Void? = feed?.load(from: first, to: last)
+            async let items: Void? = client.plane?.load(from: first, to: last)
+            _ = await (events, items)
+        }
         .task(id: key + feedKey) {
             guard let feed else { return }
             async let brief: Void = feed.brief(for: selected)
@@ -77,7 +90,30 @@ struct MobileCalendar: View {
         }
     }
 
-    private func grid(_ due: [String: [BtdTask]]) -> some View {
+    private func timerCard(_ timer: ProjectTimerModel) -> some View {
+        Section { MobileProjectTimerCard(timer: timer, projects: projects, choose: chooseProject) }
+    }
+
+    /// Adds a work item due on the selected day; with several projects, a menu chooses where.
+    private var addRow: some View {
+        let projects = client.plane?.projects ?? []
+        let chosen = projects.first { $0.id == (addProject ?? client.defaultProject) }
+        return HStack {
+            TextField("Add for this day", text: $draft).onSubmit(addTask).submitLabel(.done).disabled(adding)
+            if projects.count > 1 {
+                Menu { ForEach(projects) { project in Button(project.name) { addProject = project.id } } } label: {
+                    Text(chosen?.identifier ?? "Project").font(.footnote.weight(.medium)).frame(minWidth: 44, minHeight: 44)
+                }.accessibilityLabel("Project: \(chosen?.name ?? "none")")
+            }
+            if adding { ProgressView() }
+            else {
+                Button(action: addTask) { Image(systemName: "plus.circle.fill").frame(width: 44, height: 44) }.buttonStyle(.borderless)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityLabel("Add work item for the selected day")
+            }
+        }
+    }
+
+    private func grid(_ due: [String: [PlaneItem]]) -> some View {
         VStack(spacing: 8) {
             HStack {
                 Text(month.formatted(.dateTime.month(.wide).year())).font(.headline)
@@ -92,7 +128,7 @@ struct MobileCalendar: View {
             }
         }
     }
-    private func cell(_ date: Date, tasks: [BtdTask]) -> some View {
+    private func cell(_ date: Date, tasks: [PlaneItem]) -> some View {
         let key = DayKey.string(for: date), chosen = calendar.isDate(date, inSameDayAs: selected), today = calendar.isDateInToday(date)
         let inMonth = calendar.isDate(date, equalTo: month, toGranularity: .month)
         let events = feed?.events(onDay: key) ?? []
@@ -110,7 +146,7 @@ struct MobileCalendar: View {
                 } else { Color.clear.frame(height: 12) }
             }.frame(maxWidth: .infinity, minHeight: 58).opacity(inMonth ? 1 : 0.5).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(events.count) events, \(tasks.count) tasks due")
+            .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(events.count) events, \(tasks.count) work items due")
             .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
@@ -169,7 +205,12 @@ struct MobileCalendar: View {
     }
     private func addTask() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        if client.capture("\(text) due:\(key)") { draft = "" }
+        guard !text.isEmpty, !adding else { return }
+        adding = true
+        Task {
+            // A refused add keeps the draft; the reason is shown by the app.
+            if await client.add(text, projectId: addProject, due: key) { draft = "" }
+            adding = false
+        }
     }
 }

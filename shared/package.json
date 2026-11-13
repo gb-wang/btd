@@ -5,18 +5,11 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./protocol": "./lib/btdProtocol.ts",
-    "./types": "./lib/btdTypes.ts",
-    "./arrows": "./lib/btdArrows.ts",
-    "./task": "./lib/btdTask.ts",
-    "./capture": "./lib/btdCapture.ts",
-    "./classifier": "./lib/btdClassifier.ts",
-    "./grammar": "./lib/lineTasks.ts",
-    "./schedule": "./lib/taskSchedule.ts",
+    "./plane": "./lib/plane.ts",
     "./screen-time": "./lib/screenTime.ts",
     "./screen-report": "./lib/screenReport.ts",
     "./projects": "./lib/projects.ts",
-    "./terms": "./lib/termMap.ts"
+    "./work-items": "./lib/workItems.ts"
   },
   "scripts": {
     "test": "bun test ./lib"

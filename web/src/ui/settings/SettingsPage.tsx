@@ -1,0 +1,137 @@
+/** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { Store } from '../../store';
+import { daysLeft, SESSION_DAYS } from '../../session';
+import { WEB_BUILD, type BuildInfo } from '../../updates';
+import { updates } from '../updateState';
+import type { ItemsStore } from '../items/store';
+import { Button, Group, Row } from './parts';
+import { RecorderSettingsPage } from './Recorder';
+import { Tokens } from './Tokens';
+import { ShortcutSettings } from './Shortcuts';
+import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../geist';
+import { SearchField, Select } from '../primitives';
+import { ApiDocs } from './ApiDocs';
+import { ProjectsSettings } from './Projects';
+import { AiReports, BriefSettings, CalendarSettings } from './Server';
+
+type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'access' | 'about';
+const CATEGORIES: { id: Category; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
+  { id: 'general', label: 'General', detail: 'Your account, browser session and keyboard preferences.', keywords: 'account sign out session shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
+  { id: 'projects', label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
+  { id: 'calendar', label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
+  { id: 'reports', label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
+  { id: 'access', label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
+  { id: 'about', label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
+];
+const STORAGE = 'btd.settings.category';
+const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], reports: ['reports', 'reports'], calendar: ['calendar', ''], brief: ['reports', 'brief'], about: ['about', ''] };
+
+export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
+  const [params, setParams] = useSearchParams();
+  const [initial] = useState(() => {
+    try { const saved = localStorage.getItem(STORAGE) ?? 'account'; return LEGACY[saved] ?? [saved as Category, '']; } catch { return ['general', 'account'] as const; }
+  });
+  const candidate = params.get('settings') ?? initial[0];
+  const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
+  const section = params.get('section') ?? initial[1];
+  const tab = item.tabs.find((t) => t.value === section)?.value ?? item.tabs[0]?.value ?? '';
+  const [search, setSearch] = useState('');
+  // The page and tab live in the address while Settings is open; leaving takes them out, so
+  // they do not ride along on the other pages' links.
+  useEffect(() => () => {
+    const next = new URLSearchParams(location.search);
+    if (!next.has('settings') && !next.has('section')) return;
+    next.delete('settings'); next.delete('section');
+    const query = next.toString();
+    history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+    window.dispatchEvent(new Event(PARAMS_EVENT));
+  }, []);
+  const select = (category: Category, section?: string) => {
+    const next = new URLSearchParams(params);
+    next.set('settings', category);
+    const destination = section ?? CATEGORIES.find((c) => c.id === category)!.tabs[0]?.value;
+    if (destination) next.set('section', destination); else next.delete('section');
+    setParams(next); localStorage.setItem(STORAGE, category);
+  };
+  const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : <Account store={store} items={items} />)
+    : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
+    : item.id === 'calendar' ? <CalendarSettings store={store} />
+    : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <AiReports store={store} />)
+    : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)
+    : <About store={store} />;
+  return <div className="btd-settings-page">
+    <div className="btd-settings-workspace">
+      <header className="btd-settings-toolbar"><h1>Settings</h1><SearchField label="Find a setting" value={search} onChange={setSearch} /></header>
+      <div className="btd-settings-layout">
+        <nav aria-label="Settings" className="btd-settings-nav">
+          <label className="btd-settings-mobile-select">Category
+            <Select aria-label="Settings category" value={item.id} onChange={(e) => select(e.target.value as Category)}>
+              {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </Select>
+          </label>
+          <div className="btd-settings-destinations">
+            {matches.map((c) => <button key={c.id} type="button" aria-label={c.label} aria-current={item.id === c.id ? 'page' : undefined} onClick={() => { select(c.id); setSearch(''); }}>
+              <span>{c.label}</span>
+            </button>)}
+            {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
+          </div>
+        </nav>
+        <div className="btd-settings-content" key={item.id}>
+          <div className="btd-settings-content-inner">
+            <header className="btd-settings-page-heading"><h2>{item.label}</h2></header>
+            {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
+              <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
+              {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
+            </div>}
+            {item.tabs.length ? <Tabs label={`${item.label} sections`} value={tab} options={item.tabs} onChange={(value) => select(item.id, value)}>
+              <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="space-y-6">{content}</div>
+            </Tabs> : <div className="space-y-6">{content}</div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>;
+}
+
+function Account({ store, items }: { store: Store; items: ItemsStore }) {
+  const session = useSyncExternalStore(store.subscribe.bind(store), () => store.current).session;
+  return (<>
+    <Group title="Account">
+      <Row label="Signed in as"><span className="text-body-sm-regular text-secondary">{session?.name ?? 'The owner'}</span></Row>
+      <Row label="Server"><span className="font-mono text-caption-sm-regular text-secondary">{session?.endpoint ?? 'Not set'}</span></Row>
+      <Row label="Session" help={`Browser sessions last ${SESSION_DAYS} days. Apps use access tokens instead.`}>
+        <span className="text-body-sm-regular text-secondary">{session ? `${daysLeft(session)} days left` : `Ends after ${SESSION_DAYS} days`}</span></Row>
+    </Group>
+    <Group title="Session">
+      <Row label="Refresh work items" help="Reload the work items from the server now."><Button onClick={() => void items.refresh()}>Refresh</Button></Row>
+      <Row label="Sign out" help="Ends this browser session. Apps stay signed in with their own tokens."><Button onClick={() => void store.signOut()}>Sign out</Button></Row>
+    </Group>
+  </>);
+}
+
+export const formatBuild = (info: BuildInfo) => `v${info.version} · build ${info.buildNumber} · ${info.revision?.slice(0, 8) ?? info.buildId}${info.dirty ? ' (modified)' : ''}`;
+export const updateLabel = (status: ReturnType<typeof updates.snapshot>['status']) => ({ checking: 'Checking for updates', current: 'Up to date. Checks every minute and when this tab opens.',
+  available: 'Update ready. Refreshing when idle with no draft.', offline: 'Update check unavailable. Retrying automatically.',
+  retry: 'Update ready. Reload this tab when you are ready.' })[status];
+
+function About({ store }: { store: Store }) {
+  const update = useSyncExternalStore(updates.subscribe, updates.snapshot);
+  const health = useSyncExternalStore(store.subscribe.bind(store), () => store.current).health;
+  const tone = { ok: 'text-success-primary', warn: 'text-icon-warning-primary', bad: 'text-danger-primary', unknown: 'text-tertiary' } as const;
+  return (<>
+    <Group title="Version">
+      <Row label="Web build"><span className="font-mono text-caption-sm-regular text-secondary">{formatBuild(WEB_BUILD)}</span></Row>
+      <Row label="Server build"><span className="font-mono text-caption-sm-regular text-secondary">{update.server ? formatBuild(update.server) : 'Checking'}</span></Row>
+      <Row label="Updates"><span className="text-body-sm-regular text-secondary">{updateLabel(update.status)}</span></Row>
+    </Group>
+    <Group title="Health" action={<Button tone="quiet" onClick={() => void store.refreshHealth()}>Check now</Button>}>
+      {health?.parts.length ? health.parts.map((part) => (
+        <Row key={part.id} label={part.name} help={part.detail || undefined}>
+          <span className={`inline-flex items-center gap-1.5 text-caption-sm-medium ${tone[part.status]}`}><PieGauge value={part.status === 'ok' ? 100 : part.status === 'warn' ? 50 : 0} label={`${part.name}: ${part.status}`} />{part.status}{part.value ? ` · ${part.value}` : ''}</span>
+        </Row>
+      )) : <Row label="No health reading yet" />}
+    </Group>
+  </>);
+}

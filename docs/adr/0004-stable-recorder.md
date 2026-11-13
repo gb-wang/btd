@@ -1,0 +1,52 @@
+# A stable Mac recorder, and a Tauri shell for the UI
+
+Date: November 12, 2026. Status: accepted; built and tested locally, not yet installed.
+Steps 3 and 4 of [CONVERSION-PLAN.md](../../CONVERSION-PLAN.md).
+
+macOS keeps Accessibility and Automation grants per app, identified by bundle id and
+signing certificate. The full Mac app held those grants and shipped with every UI
+change, and local builds signed without a certificate lost them on every rebuild.
+
+**Decision.** The Mac is two apps, and the UI ships with the server.
+
+| App | Bundle id | Holds grants | Changes when |
+| --- | --- | --- | --- |
+| **btd Recorder** (`app/Recorder`, Swift) | `btd.gbwang.me` | Accessibility, Automation | Rarely |
+| **btd** (`shell/`, Tauri) | `me.gbwang.btd` | None | Rarely |
+| **btd UI** (`web/`, served by the server) | | | Every UI change |
+
+- **The recorder** keeps the full app's bundle id, preferences (`session`,
+  `me.gbwang.btd.recorder`), Keychain token and recording folder, so its grants and
+  everything recorded so far should carry over. It is an agent app: no Dock icon and no
+  menu bar item. It opens at login (`SMAppService.mainApp`) and shows one window when
+  opened by hand or before it is connected. It uses `FocusTracker`, `ScreenTimeModel`
+  and `RecorderPermissions` from `app/Mac/Sources` unchanged. It is signed with the
+  `com.apple.security.automation.apple-events` entitlement, which the hardened runtime
+  needs for website recording.
+- **What it records is chosen on the web** (Settings › Projects & time › Mac recorder)
+  and read from `GET /api/v1/screen-time/settings` every minute. Unknown fields are
+  ignored and missing ones keep the recorder's own value, so a newer server never breaks
+  an older recorder. `recording` stays `null` until set, so the recorder keeps its
+  earlier on or off choice.
+- **A `recorder` token scope** reaches only `RECORDER_ROUTES` in `server/src/app.ts`:
+  upload days and icons, list known icons and read the settings. That list is the
+  recorder's contract; keep those routes and shapes stable. The web makes a never
+  expiring recorder token in one click.
+- **The shell** loads `https://btd.gbwang.me` in a window, adds a menu bar item (Show
+  btd, Open btd Recorder, Quit), ⌃Q to show or hide, launch at login, and starts the
+  recorder. It gives the page no bridge into Rust. It polls the login session every two
+  seconds and dispatches `btd:away` on lock and `btd:back` (with `since`) on unlock or
+  wake; the page pauses or resumes the timer it owns. The timer moved into the page, so
+  the recorder no longer touches it.
+
+**Consequences.**
+
+- A UI change is a server deploy. Neither Mac app is rebuilt for it.
+- The recorder must be signed with the same certificate every time. The only one on this
+  Mac is an Apple Development certificate, which expires yearly; renewing it will likely
+  ask for the grants once. A Developer ID certificate lasts five years.
+- The recorder and the full native app share a bundle id and must not both be installed.
+  Installing the recorder retires the full native app on the Mac.
+- The native capture window and Liquid Glass are given up on the Mac, as planned.
+- Still untested: grant carry-over on the installed production app, and the shell signed
+  for distribution. The shell is signed without a certificate (it needs no grants).

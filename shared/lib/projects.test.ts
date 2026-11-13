@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { randomCases } from './projectsFixture';
 import { proposedRule, suggestRules, titleStem, type RuleKind } from './projects';
-import { attributeDay, bestRule, mergeAttributionTotals, normalizeLocation, ruleMatches, taskProject, type AttributionInput, type DayAttribution, type ProjectRule } from './projects';
+import { attributeDay, bestRule, mergeAttributionTotals, normalizeLocation, ruleMatches, type AttributionInput, type DayAttribution, type ProjectRule } from './projects';
 
 const fixture = await Bun.file(resolve(import.meta.dir, '../../app/BtdKit/Tests/BtdKitTests/Fixtures/projects.json')).json() as { input: AttributionInput; expected: DayAttribution };
 const rule = (fields: Partial<ProjectRule>): ProjectRule => ({ id: 'r', kind: 'app', pattern: 'x', project: 'p', from: '2026-01-01', to: null, countsWhileIdle: false, createdAt: '2026-01-01T00:00:00.000Z', ...fields });
@@ -184,14 +184,7 @@ describe('proposals and suggestions', () => {
   });
 });
 
-describe('task projects and ranges', () => {
-  const projects = [{ tag: 'calc', color: '#000', archivedOn: null }, { tag: 'ip', color: '#000', archivedOn: '2026-10-01' }];
-  test('the first project tag, unless the task chose another', () => {
-    expect(taskProject(['Daily', 'IP', 'calc'], projects)).toBe('ip');
-    expect(taskProject(['Daily', 'IP', 'calc'], projects, 'Calc')).toBe('calc');
-    expect(taskProject(['Daily'], projects, 'gone')).toBeNull();
-  });
-
+describe('ranges and work items', () => {
   test('range totals add day totals', () => {
     const { pieces: _p, ...day } = fixture.expected;
     const week = mergeAttributionTotals([day, day]);
@@ -199,5 +192,17 @@ describe('task projects and ranges', () => {
     expect(week.projects[0]).toEqual({ project: 'calc', seconds: 12600, manual: 3600, timer: 0, rule: 9000 });
     expect(week.unassigned.find((u) => u.category === 'leisure')?.seconds).toBe(3600);
     expect(week.leftOut).toEqual({ leisure: 3600, idle: 3600 });
+  });
+
+  test('a timer with no work item counts for its project and for no item', () => {
+    const base = { date: '2026-10-27', dayStart: 0, dayEnd: 86400, spans: [], projects: [{ tag: 'calc', color: '#000', archivedOn: null }], rules: [], periods: [] };
+    const plain = attributeDay({ ...base, timers: [{ sessionId: 's1', taskId: null, project: 'Calc', segments: [{ start: 3600, end: 7200 }] }] });
+    expect(plain.projects).toEqual([{ project: 'calc', seconds: 3600, manual: 0, timer: 3600, rule: 0 }]);
+    expect(plain.tasks).toEqual([]);
+    const named = attributeDay({ ...base, timers: [{ sessionId: 's1', taskId: 'item-1', project: 'calc', segments: [{ start: 3600, end: 7200 }] }] });
+    expect(named.tasks).toEqual([{ taskId: 'item-1', project: 'calc', seconds: 3600 }]);
+    // A session from before Plane whose task had no project still counts as time, unassigned to any project.
+    const loose = attributeDay({ ...base, timers: [{ sessionId: 's2', taskId: null, project: null, segments: [{ start: 0, end: 600 }] }] });
+    expect(loose.projects).toEqual([]); expect(loose.total).toBe(600);
   });
 });

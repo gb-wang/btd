@@ -21,9 +21,20 @@ describe('per-day calendar', () => {
 
   test('each section follows the token scopes; events land on their local day', async () => {
     store.mint(1, 'sk-demo-all'); store.mint(1, 'sk-demo-calendar', undefined, ['calendar:read']);
-    const due = store.create(1, { operationId: crypto.randomUUID(), title: 'Synthetic due task', due: '2026-11-04' });
-    const done = store.create(1, { operationId: crypto.randomUUID(), title: 'Synthetic finished task', stage: 'done', finishedAt: '2026-11-04T03:30:00.000Z' });
-    expect(due.ok && done.ok).toBe(true);
+    store.db.query("INSERT INTO projects(account,key,tag,color) VALUES (1,'syn','SYN','#4F6BED')").run();
+    const project = store.workItems.feed(1, new URLSearchParams()).projects[0]!.id;
+    const states = store.workItems.feed(1, new URLSearchParams()).states;
+    const group = (name: string) => states.find((s) => s.group === name)!.id;
+    const work = (name: string, fields: { target_date?: string; start_date?: string }) => store.workItems.create(1, { project_id: project, name, ...fields }).item;
+    work('Synthetic due item', { target_date: '2026-11-04' });
+    const finished = work('Synthetic finished item', { target_date: '2026-11-04' });
+    work('Synthetic starting item', { start_date: '2026-11-03', target_date: '2026-11-20' });
+    const cancelled = work('Synthetic cancelled item', { target_date: '2026-11-04' });
+    // Finished at 22:30 on the 3rd in New York, which is the 4th in UTC.
+    now = new Date('2026-11-04T03:30:00.000Z');
+    store.workItems.update(1, { id: finished.id, state_id: group('completed') });
+    store.workItems.update(1, { id: cancelled.id, state_id: group('cancelled') });
+    now = new Date('2026-11-03T15:00:00Z');
     const briefs = new Briefs(store, briefConfig({}), null), google = new GoogleCalendar(store, null);
     // A late event on the 3rd, local time, is the 4th in UTC.
     store.db.query('INSERT INTO googleEvents VALUES (?,?,?,?,?,?)').run(1, 'c', 'e1', '2026-11-04', '2026-11-04', JSON.stringify({ id: 'e1', calendarId: 'c', title: 'Synthetic late call',
@@ -36,8 +47,11 @@ describe('per-day calendar', () => {
     expect(all.included).toEqual(['tasks', 'events', 'weather', 'screenTime']);
     expect(all.days[0].events.map((e: { id: string }) => e.id)).toEqual(['e1']);
     expect(all.days[1].events).toEqual([]);
-    expect(all.days[0].tasks.done.map((t: { title: string }) => t.title)).toEqual(['Synthetic finished task']);
-    expect(all.days[1].tasks.due.map((t: { title: string }) => t.title)).toEqual(['Synthetic due task']);
+    expect(all.days[0].tasks.done.map((t: { title: string }) => t.title)).toEqual(['Synthetic finished item']);
+    expect(all.days[0].tasks.starting.map((t: { title: string }) => t.title)).toEqual(['Synthetic starting item']);
+    expect(all.days[0].tasks.due).toEqual([]);
+    expect(all.days[1].tasks.due.map((t: { identifier: string }) => t.identifier)).toEqual(['SYN-1']);
+    expect(all.days[1].tasks.done).toEqual([]);
     expect(all.days[0]).toMatchObject({ weather: null, mood: null, screenTime: null, score: null });
 
     const limited = await (await call('sk-demo-calendar', 'from=2026-11-03&to=2026-11-03&timeZone=America/New_York')).json();

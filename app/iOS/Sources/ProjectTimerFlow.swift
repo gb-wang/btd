@@ -1,31 +1,33 @@
 import SwiftUI
 import BtdKit
 
-/// One shell-owned sheet serializes switching, completion, parent confirmation and recovery.
+/// One shell-owned sheet serializes switching, the done question and recovery.
 struct MobileProjectTimerFlow: View {
-    @Bindable var client: TaskClient
+    @Bindable var client: MobileClient
     @Bindable var timer: ProjectTimerModel
+    var projects: ProjectsModel?
     let route: MobileTimerRoute
     @Environment(\.dismiss) private var dismiss
     @State private var step = Step.choose
     @State private var text = ""
-    @State private var target: BtdTask?
-    @State private var createText: String?
-    @State private var reopenDone = false
+    /// What to start: a project, optionally for one work item or with a note.
+    @State private var next: Choice?
     @State private var stopped: ProjectTimerSession?
     @State private var working = false
+    private struct Choice { var project: String; var item: PlaneItem?; var note: String? }
 
-    private enum Step { case choose, reopen, switchTask, completion, parent, recovery, taskChanged }
+    private enum Step { case choose, switchProject, completion, recovery, taskChanged }
     private var available: Bool { timer.online && !timer.busy && !working && !timer.hasPendingMutation }
-    private var suggestions: [BtdTask] {
-        client.tasks.filter {
-            $0.deletedAt == nil && (text.isEmpty ? $0.archivedAt == nil : $0.title.localizedCaseInsensitiveContains(text))
-                && $0.id != timer.active?.taskId
-        }.sorted { lhs, rhs in
-            if (lhs.stage == .done) != (rhs.stage == .done) { return lhs.stage != .done }
-            if (lhs.stage == .doing) != (rhs.stage == .doing) { return lhs.stage == .doing }
-            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-        }
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func label(_ session: ProjectTimerSession) -> String { session.label(projects?.project(session.project)) }
+    /// A project's open work items: the most pressing few, or those matching the search.
+    private func items(_ project: BtdProject) -> [PlaneItem] {
+        guard let planeId = project.planeId else { return [] }
+        let all = (client.plane?.items ?? []).filter { $0.projectId == planeId && (trimmed.isEmpty || ($0.identifier + " " + $0.title).localizedCaseInsensitiveContains(trimmed)) }
+        return Array(all.sorted { PlaneAgenda.order($0, $1) }.prefix(trimmed.isEmpty ? 4 : 12))
+    }
+    private func named(_ project: BtdProject) -> Bool {
+        trimmed.isEmpty || project.title.localizedCaseInsensitiveContains(trimmed) || project.tag.localizedCaseInsensitiveContains(trimmed)
     }
 
     var body: some View {
@@ -34,15 +36,9 @@ struct MobileProjectTimerFlow: View {
                 if !timer.online { Section { Text("Reconnect to change the server timer. Nothing is queued offline.").foregroundStyle(.secondary) } }
                 switch step {
                 case .choose: chooser
-                case .reopen:
+                case .switchProject:
                     Section {
-                        Text("“\(target?.title ?? "Task")” is Done. Reopen it in Doing and start a timer?")
-                        Button("Reopen and continue") { reopenDone = true; continueSelection() }.disabled(!available)
-                        Button("Choose another task") { target = nil; step = .choose }
-                    }
-                case .switchTask:
-                    Section {
-                        Text("Stop the current timer first? Its work will be saved, then you can decide whether the task is Done before starting the next one.")
+                        Text("Stop the current timer first? Its work will be saved before the next one starts.")
                         Button("Stop and switch") {
                             Task {
                                 working = true
@@ -51,15 +47,9 @@ struct MobileProjectTimerFlow: View {
                                 if let saved = timer.completionSession { stopped = saved; step = .completion }
                             }
                         }.disabled(!available)
-                        Button("Choose another task") { target = nil; createText = nil; step = .choose }
+                        Button("Choose another project") { next = nil; step = .choose }
                     }
                 case .completion: completion
-                case .parent:
-                    Section("Finish this task and its open subtasks?") {
-                        Button("Finish all") { finishParent(children: true) }.disabled(!available)
-                        Button("Finish parent only") { finishParent(children: false) }.disabled(!available)
-                        Button("Not yet") { client.completionCandidate = nil; finishFlow() }.disabled(working)
-                    }
                 case .recovery:
                     if let session = timer.recoverySession ?? stopped {
                         Section(session.status == .paused ? "Paused while you were away" : "Connection interrupted") {
@@ -92,27 +82,26 @@ struct MobileProjectTimerFlow: View {
                             }
                         }
                         if session.status == .stopped {
-                            MobileProjectSessionEditor(client: client, timer: timer, session: session, embedded: true) { dismiss() }
+                            MobileProjectSessionEditor(timer: timer, session: session, projects: projects?.active ?? [], embedded: true) { dismiss() }
                                 .id("\(session.id)|\(session.revision)")
                         }
                     }
                 case .taskChanged:
                     if let session = timer.taskChangedSession ?? stopped {
-                        let task = client.tasks.first { $0.id == session.taskId && $0.deletedAt == nil }
-                        Section(task == nil ? "Task deleted" : "Task marked Done") {
-                            Text(task?.title ?? session.taskTitle).font(.headline)
-                            Text(task == nil ? "The timer stopped when btd saw the deletion. \(session.display()) of recorded time is kept. Choose another task below to move it there, or keep it under the old title."
-                                 : "The timer stopped when the task was marked Done. \(session.display()) is saved.")
+                        // Only sessions from before tasks moved to Plane can have ended this way.
+                        Section("This timer was stopped") {
+                            Text(label(session)).font(.headline)
+                            Text("\(session.display()) of recorded time is kept. Move it to another project below if it belongs elsewhere.")
                                 .foregroundStyle(.secondary)
-                            Button(task == nil ? "Keep as is" : "OK") { dismiss() }
+                            Button("Keep as is") { dismiss() }
                         }
-                        if task == nil, session.status == .stopped {
-                            MobileProjectSessionEditor(client: client, timer: timer, session: session, embedded: true) { dismiss() }
+                        if session.status == .stopped {
+                            MobileProjectSessionEditor(timer: timer, session: session, projects: projects?.active ?? [], embedded: true) { dismiss() }
                                 .id("\(session.id)|\(session.revision)")
                         }
                     }
                 }
-                if step == .choose, target != nil || createText != nil {
+                if step == .choose, next != nil {
                     Section {
                         Button("Retry selected project") { startSelection() }.disabled(!available)
                     }
@@ -132,9 +121,9 @@ struct MobileProjectTimerFlow: View {
                 if let error = timer.error { Section { Text(error).foregroundStyle(.red) } }
             }
             .navigationTitle(title)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working || step == .parent) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(working) } }
             // A switch cannot skip the saved-session question by swiping away.
-            .interactiveDismissDisabled(working || target != nil || createText != nil || step == .parent)
+            .interactiveDismissDisabled(working || next != nil)
         }
         .onAppear {
             switch route {
@@ -149,91 +138,73 @@ struct MobileProjectTimerFlow: View {
     private var title: String {
         switch step {
         case .choose: "Choose a project"
-        case .reopen: "Reopen task?"
-        case .switchTask: "Switch project?"
-        case .completion, .parent: "Work saved"
+        case .switchProject: "Switch project?"
+        case .completion: "Work saved"
         case .recovery, .taskChanged: "Review work session"
         }
     }
 
     private var chooser: some View {
-        Group {
+        let open = projects?.active ?? []
+        let nothing = !trimmed.isEmpty && !open.contains { named($0) || !items($0).isEmpty }
+        return Group {
             Section {
-                TextField("Task name or capture grammar", text: $text).accessibilityIdentifier("projectTimer.task")
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button("Create task and start") {
-                        createText = text; target = nil; reopenDone = false; continueSelection()
-                    }.disabled(!available)
-                }
-            } footer: { Text("Create explicitly, or choose an existing task below. New tasks use the same tags, due dates and importance grammar as capture. Starting moves the task to Doing.") }
-            Section("Existing tasks") {
-                ForEach(suggestions.prefix(30)) { task in
-                    Button {
-                        target = task; createText = nil; reopenDone = false
-                        if task.stage == .done { step = .reopen } else { continueSelection() }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(task.title).foregroundStyle(.primary)
-                            Text(([task.stage.title] + task.tags.map { "#\($0)" }).joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
+                TextField("Search, or type a note", text: $text).accessibilityIdentifier("projectTimer.task")
+            } footer: { Text("Starting a timer changes nothing in Plane. Text that matches nothing becomes a note on the project you pick.") }
+            if open.isEmpty { Section { Text("No projects yet. Plane projects appear once Plane is connected on the web.").foregroundStyle(.secondary) } }
+            ForEach(open, id: \.tag) { project in
+                let matches = items(project)
+                if named(project) || !matches.isEmpty || nothing {
+                    Section(project.title) {
+                        Button { begin(Choice(project: project.tag, note: nothing ? trimmed : nil)) } label: {
+                            Label(nothing ? "Start with this note" : "Start on \(project.title)", systemImage: "play.fill")
+                        }.disabled(!available)
+                        ForEach(matches) { item in
+                            Button { begin(Choice(project: project.tag, item: item)) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).foregroundStyle(.primary)
+                                    Text([item.identifier, item.state?.name].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.disabled(!available)
                         }
-                    }.disabled(!available)
+                    }
                 }
-                if suggestions.isEmpty { Text("No matching tasks. Create a task using the name above.").foregroundStyle(.secondary) }
             }
         }
     }
 
     private var completion: some View {
-        Section {
+        // Only a session that named a work item still open in Plane asks whether it is done.
+        let item = stopped?.itemId.flatMap { client.plane?.item($0) }.flatMap { $0.isOpen ? $0 : nil }
+        return Section {
             Text("The timer is stopped and this work session is saved.").foregroundStyle(.secondary)
             if let session = stopped {
-                Text(client.tasks.first { $0.id == session.taskId }?.title ?? session.taskTitle).font(.headline)
+                Text(label(session)).font(.headline)
                 Text(session.display()).monospacedDigit()
-                if let task = client.tasks.first(where: { $0.id == session.taskId }), task.deletedAt == nil, task.stage != .done {
-                    Button("Done") {
-                        guard available else { return }
-                        client.move(task, to: .done)
-                        if client.completionCandidate != nil { step = .parent } else { finishFlow() }
-                    }.disabled(!available)
+                if let item {
+                    Button("Done") { client.toggle(item); finishFlow() }.disabled(!available)
                 }
             }
-            Button(target != nil || createText != nil ? "Not yet · start next project" : "Not yet") { finishFlow() }.disabled(working)
-            Text("Not yet or closing this sheet leaves the task in Doing. Completing a repeating task uses the usual repeat and subtask flow.")
-                .font(.caption).foregroundStyle(.secondary)
+            Button(next != nil ? "\(item == nil ? "Continue" : "Not yet") · start next project" : item == nil ? "OK" : "Not yet") { finishFlow() }.disabled(working)
+            if item != nil { Text("Not yet or closing this sheet leaves it as it is in Plane.").font(.caption).foregroundStyle(.secondary) }
         }
     }
 
-    private func continueSelection() {
-        if timer.active != nil { step = .switchTask } else { startSelection() }
+    private func begin(_ choice: Choice) {
+        next = choice
+        if timer.active != nil { step = .switchProject } else { startSelection() }
     }
     private func startSelection() {
+        guard let next else { return }
         Task {
             working = true
             defer { working = false }
-            do { try await client.flushForProjectTimer() }
-            catch { timer.error = error.localizedDescription; step = .choose; return }
-            let started: Bool
-            if let target {
-                guard let current = client.tasks.first(where: { $0.id == target.id && $0.deletedAt == nil }) else {
-                    timer.error = "This task is no longer available. Choose another project."; step = .choose; return
-                }
-                self.target = current
-                if current.stage == .done && !reopenDone { step = .reopen; return }
-                started = await timer.start(task: current, reopenDone: reopenDone)
-            }
-            else if let createText { started = await timer.start(text: createText) }
-            else { started = false }
-            if started { dismiss() } else { step = .choose }
+            if await timer.start(project: next.project, item: next.item, note: next.note) { self.next = nil; dismiss() } else { step = .choose }
         }
-    }
-    private func finishParent(children: Bool) {
-        client.finishParent(children: children)
-        finishFlow()
     }
     private func finishFlow() {
         timer.clearCompletion()
-        guard target != nil || createText != nil else { dismiss(); return }
+        guard next != nil else { dismiss(); return }
         startSelection()
     }
 }

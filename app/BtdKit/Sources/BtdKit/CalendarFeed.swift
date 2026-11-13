@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-// What the calendar shows beside tasks: Google Calendar events, the morning
+// What the calendar shows beside Plane work items: Google Calendar events, the morning
 // brief and each day's screen time and report score. The server is the source;
 // the last answer for each range is cached so the calendar opens offline.
 
@@ -192,21 +192,21 @@ public struct DayScore: Codable, Sendable {
 
 public extension BtdAPIClient {
     func calendarEvents(from: String, to: String) async throws -> CalendarEventsResponse {
-        guard TaskGrammar.validDay(from), TaskGrammar.validDay(to) else { throw BtdError.invalidTask }
+        guard DayKey.valid(from), DayKey.valid(to) else { throw BtdError.invalidTask }
         return try await get("calendar/events?from=\(from)&to=\(to)")
     }
     func briefDays(from: String, to: String) async throws -> [BriefDay] {
-        guard TaskGrammar.validDay(from), TaskGrammar.validDay(to) else { throw BtdError.invalidTask }
+        guard DayKey.valid(from), DayKey.valid(to) else { throw BtdError.invalidTask }
         struct Reply: Decodable, Sendable { var days: [BriefDay] }
         let reply: Reply = try await get("brief/days?from=\(from)&to=\(to)")
         return reply.days
     }
     func morningBrief(_ date: String) async throws -> MorningBriefResponse {
-        guard TaskGrammar.validDay(date) else { throw BtdError.invalidTask }
+        guard DayKey.valid(date) else { throw BtdError.invalidTask }
         return try await get("brief?date=\(date)")
     }
     func dayScores(from: String, to: String) async throws -> [DayScore] {
-        guard TaskGrammar.validDay(from), TaskGrammar.validDay(to) else { throw BtdError.invalidTask }
+        guard DayKey.valid(from), DayKey.valid(to) else { throw BtdError.invalidTask }
         return try await get("screen-time/reports?from=\(from)&to=\(to)")
     }
     /// Starts building today's brief on the server; the reply has its build status.

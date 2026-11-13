@@ -41,7 +41,7 @@ private final class TimerWireProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
-    static let sessionJSON = #"{"id":"11111111-1111-4111-8111-111111111111","taskId":"22222222-2222-4222-8222-222222222222","taskTitle":"Old project","deviceId":"device","startedAt":"2026-10-26T00:00:00.000Z","endedAt":"2026-10-26T00:01:00.000Z","lastHeartbeatAt":"2026-10-26T00:01:00.000Z","status":"stopped","stopReason":"manual","segments":[{"start":"2026-10-26T00:00:00.000Z","end":"2026-10-26T00:01:00.000Z"}],"revision":3}"#
+    static let sessionJSON = #"{"id":"11111111-1111-4111-8111-111111111111","project":"work","itemId":"22222222-2222-4222-8222-222222222222","title":"Old project","deviceId":"device","startedAt":"2026-10-26T00:00:00.000Z","endedAt":"2026-10-26T00:01:00.000Z","lastHeartbeatAt":"2026-10-26T00:01:00.000Z","status":"stopped","stopReason":"manual","segments":[{"start":"2026-10-26T00:00:00.000Z","end":"2026-10-26T00:01:00.000Z"}],"revision":3}"#
 }
 
 @Suite(.serialized) @MainActor struct ProjectTimerWireTests {
@@ -54,7 +54,7 @@ private final class TimerWireProtocol: URLProtocol, @unchecked Sendable {
                                token: "synthetic-wire-token", session: session)
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let requests: [ProjectTimerMutation] = [
-            .init(action: .start, deviceId: "device", createTask: .init(title: "Capture")),
+            .init(action: .start, deviceId: "device", project: "work", title: "Capture"),
             .init(action: .pause, deviceId: "device", sessionId: "session"),
             .init(action: .resume, deviceId: "device", sessionId: "session"),
             .init(action: .stop, deviceId: "device", sessionId: "session"),
@@ -74,11 +74,11 @@ private final class TimerWireProtocol: URLProtocol, @unchecked Sendable {
             #expect(body["operationId"] == .string(mutation.operationId))
             #expect(body.values.allSatisfy { $0 != .null })
             if mutation.action == .start {
-                #expect(Set(body.keys) == ["operationId", "deviceId", "createTask"])
-                #expect(body["createTask"] == .object(["title": .string("Capture")]))
+                #expect(Set(body.keys) == ["operationId", "deviceId", "project", "title"])
+                #expect(body["project"] == .string("work") && body["title"] == .string("Capture"))
             }
             if mutation.action == .edit {
-                #expect(body["taskId"] == nil)
+                #expect(body["project"] == nil && body["itemId"] == nil)
                 #expect(body["segments"] == .array([.object(["start": .string(BtdJSON.instant(at)), "end": .string(BtdJSON.instant(at.addingTimeInterval(10)))])]))
             }
         }
@@ -113,7 +113,7 @@ private final class TimerWireProtocol: URLProtocol, @unchecked Sendable {
         let first = try #require(TimerWireProtocol.recorded.take().only)
         #expect(first.url?.query == nil)
         let record = try await api.timerSession(id: opaque)
-        #expect(record.taskTitle == "Old project" && record.revision == 3)
+        #expect(record.title == "Old project" && record.project == "work" && record.revision == 3)
         let lookup = try #require(TimerWireProtocol.recorded.take().only)
         #expect(lookup.url?.path == "/prefix/api/v1/btd/timer/session")
         #expect(lookup.httpMethod == "GET" && lookup.httpBody == nil)

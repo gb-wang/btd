@@ -1,0 +1,65 @@
+import { describe, expect, test } from 'bun:test';
+import type { State, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
+import { itemsByDay, layoutTimed, step, visibleDays, type CalendarEvent } from './model';
+import { toggledState } from '../items/model';
+
+const state = (id: string, group: State['group'], sequence: number, isDefault = false): State => ({ id, project_id: 'p', name: id, color: '#888888', group, sequence, default: isDefault });
+const item = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
+  id, project_id: 'p', sequence_id: 1, key: 'SYN-' + id, name: 'Synthetic ' + id, description: '', state_id: 'todo', priority: 'none', label_ids: [], parent_id: null,
+  sub_issues_count: 0, start_date: null, target_date: null, sort_order: 65535, completed_at: null, archived_at: null, created_at: '', updated_at: '', ...fields,
+});
+const states = [state('back', 'backlog', 1, true), state('todo', 'unstarted', 2), state('done', 'completed', 3), state('gone', 'cancelled', 4)];
+const event = (id: string, start: string, end: string, allDay = false): CalendarEvent => ({ id, calendarId: 'c', title: id, start, end, allDay, location: null, link: null });
+
+describe('calendar days', () => {
+  test('a month shows six weeks from the week holding the first; a week starts on the chosen day', () => {
+    const month = visibleDays('month', '2026-11-18', 0);
+    expect([month.length, month[0], month[41]]).toEqual([42, '2026-11-01', '2026-12-12']);
+    expect(visibleDays('month', '2026-11-18', 1)[0]).toBe('2026-10-26');
+    expect(visibleDays('week', '2026-11-18', 1)).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21', '2026-11-22']);
+    expect(visibleDays('day', '2026-11-18', 0)).toEqual(['2026-11-18']);
+  });
+
+  test('stepping moves by a month, a week or a day', () => {
+    expect(step('month', '2026-01-31', 1)).toBe('2026-02-01');
+    expect(step('month', '2026-01-15', -1)).toBe('2025-12-01');
+    expect(step('week', '2026-11-18', -1)).toBe('2026-11-11');
+    expect(step('day', '2026-12-31', 1)).toBe('2027-01-01');
+  });
+
+  test('open items land on their due day, completed ones on their local completion day, overdue ones also under today', () => {
+    const feed: WorkItemFeed = { projects: [], labels: [], states, items: [
+      item('due', { target_date: '2026-11-11', priority: 'low' }),
+      item('urgent', { target_date: '2026-11-11', priority: 'urgent' }),
+      item('late', { target_date: '2026-11-02' }),
+      // 22:30 on the 10th in New York is the 11th in UTC.
+      item('done', { state_id: 'done', completed_at: '2026-11-11T03:30:00.000Z', target_date: '2026-11-01' }),
+      item('cancelled', { state_id: 'gone', completed_at: '2026-11-10T12:00:00.000Z' }),
+    ] };
+    const { byDay, overdue } = itemsByDay(feed, ['2026-11-10', '2026-11-11'], '2026-11-10', 'America/New_York');
+    expect(byDay.get('2026-11-11')!.due.map((i) => i.id)).toEqual(['urgent', 'due']);
+    expect(byDay.get('2026-11-10')!.done.map((i) => i.id)).toEqual(['done']);
+    expect(overdue.map((i) => i.id)).toEqual(['late']);
+    expect(itemsByDay(feed, ['2026-11-11'], '2026-11-10', 'UTC', 'SYN-urg').byDay.get('2026-11-11')!.due.map((i) => i.id)).toEqual(['urgent']);
+  });
+
+  test('overlapping events share the width; the rest take it all', () => {
+    const blocks = layoutTimed([
+      event('a', '2026-11-10T09:00:00Z', '2026-11-10T10:00:00Z'),
+      event('b', '2026-11-10T09:30:00Z', '2026-11-10T11:00:00Z'),
+      event('c', '2026-11-10T10:15:00Z', '2026-11-10T10:45:00Z'),
+      event('d', '2026-11-10T13:00:00Z', '2026-11-10T13:05:00Z'),
+      event('all', '2026-11-10', '2026-11-11', true),
+    ], '2026-11-10', 'UTC');
+    expect(blocks.map((b) => [b.event.id, b.top, b.height, b.column, b.columns])).toEqual([
+      ['a', 540, 60, 0, 2], ['b', 570, 90, 1, 2], ['c', 615, 30, 0, 2], ['d', 780, 15, 0, 1]]);
+    // An event that began the day before starts at midnight.
+    expect(layoutTimed([event('night', '2026-11-09T22:00:00Z', '2026-11-10T02:00:00Z')], '2026-11-10', 'UTC')[0]).toMatchObject({ top: 0, height: 120 });
+  });
+
+  test('the ring completes an open item and reopens a closed one in the default open state', () => {
+    expect(toggledState(item('x'), states)).toBe('done');
+    expect(toggledState(item('x', { state_id: 'done' }), states)).toBe('back');
+    expect(toggledState(item('x', { state_id: 'gone' }), states)).toBe('back');
+  });
+});

@@ -1,382 +1,660 @@
-<!-- Copied from the bkemo reference project. Paths describing shipping clients belong to bkemo until ported here. -->
-
 ---
 name: btd
-description: A calm native control panel for one person's tasks and screen time, on a flat Linear Dark canvas, with Liquid Glass kept for navigation and emphasis.
+description: A quiet, dense calendar for one person's events, Plane work items, project time and screen time. Every surface follows Vercel's Geist design system in its dark theme.
+source: https://vercel.com/geist/introduction
+captured: 2026-11-11
+theme: dark
+fonts:
+  sans: "Geist, ui-sans-serif, system-ui, sans-serif"
+  mono: "Geist Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
 colors:
-  ground-ink: "#111319"
-  ground-floor: "#0c0d11"
-  glass-shade: "rgba(255, 255, 255, 0.04)"
-  glass-shade-airy: "rgba(255, 255, 255, 0.02)"
-  glass-button-tint: "rgba(255, 255, 255, 0.10)"
-  fallback-panel: "#191a1b"
-  fallback-edge: "rgba(255, 255, 255, 0.12)"
-  hairline-header: "rgba(255, 255, 255, 0.09)"
-  hairline-row: "rgba(255, 255, 255, 0.06)"
-  column-wash: "rgba(255, 255, 255, 0.02)"
-  column-wash-target: "rgba(255, 255, 255, 0.06)"
-  nav-active: "rgba(94, 106, 210, 0.22)"
-  ink: "#f7f8f8"
-  ink-silver: "#d0d6e0"
-  ink-quiet: "#8a8f98"
-  indigo: "#5e6ad2"
-  violet-text: "#7170ff"
-  status-doing: "#27a644"
-  urgency-soon: "#f2c94c"
-  urgency-today: "#f2994a"
-  urgency-overdue: "#eb5757"
-  importance-1: "#9aa1f5"
-  importance-2: "#7170ff"
-  importance-3: "#c084fc"
-  tag-1: "#6474d4"
-  tag-2: "#4f9d8f"
-  tag-3: "#8d7ccc"
-  tag-4: "#b8659a"
-  tag-5: "#3f9fc4"
-  tag-6: "#5aa36a"
-  tag-7: "#a35fb8"
-  category-code: "#3987e5"
-  category-research: "#c98500"
-  category-communication: "#d55181"
-  category-browsing: "#1f9a3f"
-  category-leisure: "#9085e9"
-  category-utilities: "#829aab"
+  background-100: "#0a0a0a"
+  background-200: "#000000"
+  gray-100: "#1a1a1a"
+  gray-200: "#1f1f1f"
+  gray-300: "#292929"
+  gray-400: "#2e2e2e"
+  gray-500: "#454545"
+  gray-600: "#878787"
+  gray-700: "#8f8f8f"
+  gray-800: "#7d7d7d"
+  gray-900: "#a1a1a1"
+  gray-1000: "#ededed"
+  gray-alpha-100: "#ffffff0f"
+  gray-alpha-200: "#ffffff17"
+  gray-alpha-400: "#ffffff24"
+  blue-100: "#0f1c2e"
+  blue-400: "#0d3868"
+  blue-700: "#0072f5"
+  blue-900: "#52a8ff"
+  red-100: "#2a1314"
+  red-400: "#671e21"
+  red-700: "#e5484d"
+  red-800: "#d93036"
+  red-900: "#ff6166"
+  amber-100: "#291800"
+  amber-400: "#573300"
+  amber-700: "#ffb224"
+  amber-800: "#ff990a"
+  amber-900: "#f2a20d"
+  green-100: "#0b2212"
+  green-400: "#0c451b"
+  green-700: "#45a557"
+  green-900: "#62c073"
+  teal-700: "#12a594"
+  teal-900: "#0ac7b4"
+  purple-700: "#8e4ec6"
+  purple-900: "#bf7af0"
+  pink-700: "#ea3e83"
+  pink-900: "#f75f8f"
 typography:
-  dial:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "32px"
-    fontWeight: 510
-    lineHeight: 1
-    fontFeature: "\"tnum\""
-  figure:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "24px"
-    fontWeight: 590
-    lineHeight: 1
-    fontFeature: "\"tnum\""
-  wordmark:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "18px"
-    fontWeight: 590
-    lineHeight: 1.2
-  title:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 590
-    lineHeight: 1.3
-  card-title:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "13.5px"
-    fontWeight: 510
-    lineHeight: 1.3
-  body:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.4
-  label:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "12px"
-    fontWeight: 510
-    lineHeight: 1.3
-  chip:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "12.5px"
-    fontWeight: 510
-    lineHeight: 1.2
-  meta:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "11.5px"
-    fontWeight: 400
-    lineHeight: 1.3
-  caption:
-    fontFamily: "SN Pro, system-ui, sans-serif"
-    fontSize: "11px"
-    fontWeight: 400
-    lineHeight: 1.3
-rounded:
-  bar: "2px"
-  nav-item: "8px"
-  control: "8px"
-  day-cell: "8px"
-  card: "12px"
-  header: "16px"
-  note-card: "16px"
-  panel: "16px"
-  pill: "9999px"
-spacing:
-  chip-gap: "4px"
-  sm: "8px"
-  md: "12px"
-  board-gap: "12px"
-  panel-inset: "16px"
-  section: "16px"
-  page: "24px"
-components:
-  button-primary:
-    backgroundColor: "{colors.indigo}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-  button-glass:
-    backgroundColor: "{colors.glass-button-tint}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-  chip-tag:
-    textColor: "{colors.ink}"
-    typography: "{typography.chip}"
-    rounded: "{rounded.pill}"
-    padding: "0 10px"
-    height: "28px"
-  chip-tag-selected:
-    backgroundColor: "{colors.indigo}"
-    textColor: "{colors.ink}"
-  panel:
-    backgroundColor: "{colors.glass-shade}"
-    rounded: "{rounded.panel}"
-  panel-header:
-    textColor: "{colors.ink}"
-    typography: "{typography.title}"
-    padding: "0 16px"
-    height: "42px"
-  window-header:
-    backgroundColor: "{colors.glass-shade}"
-    textColor: "{colors.ink}"
-    typography: "{typography.title}"
-    rounded: "{rounded.header}"
-    padding: "0 18px"
-    height: "48px"
-  capture:
-    backgroundColor: "{colors.glass-shade}"
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    rounded: "{rounded.header}"
-    padding: "12px"
-  task-row:
-    textColor: "{colors.ink}"
-    typography: "{typography.body}"
-    padding: "0 14px 0 0"
-    height: "40px"
-  board-card:
-    backgroundColor: "{colors.glass-shade}"
-    textColor: "{colors.ink}"
-    typography: "{typography.card-title}"
-    rounded: "{rounded.card}"
-    padding: "12px"
-  board-column:
-    backgroundColor: "{colors.column-wash}"
-    rounded: "{rounded.panel}"
-    padding: "10px"
-  figure:
-    backgroundColor: "{colors.glass-shade}"
-    textColor: "{colors.ink}"
-    typography: "{typography.figure}"
-    rounded: "{rounded.panel}"
-    padding: "16px"
-  nav-item:
-    textColor: "{colors.ink-silver}"
-    typography: "{typography.body}"
-    rounded: "{rounded.nav-item}"
-    padding: "0 10px"
-    height: "34px"
-  nav-item-active:
-    backgroundColor: "{colors.nav-active}"
-    textColor: "{colors.ink}"
-  day-cell:
-    backgroundColor: "{colors.column-wash}"
-    rounded: "{rounded.day-cell}"
-    padding: "6px"
+  heading-24: { size: 24px, line: 32px, weight: 600, tracking: -0.96px }
+  heading-20: { size: 20px, line: 26px, weight: 600, tracking: -0.4px }
+  heading-16: { size: 16px, line: 24px, weight: 600, tracking: -0.32px }
+  heading-14: { size: 14px, line: 20px, weight: 600, tracking: -0.28px }
+  label-14: { size: 14px, line: 20px, weight: 400 }
+  label-13: { size: 13px, line: 16px, weight: 400 }
+  label-12: { size: 12px, line: 16px, weight: 400 }
+  copy-14: { size: 14px, line: 20px, weight: 400 }
+  copy-13: { size: 13px, line: 18px, weight: 400 }
+  button-14: { size: 14px, line: 20px, weight: 500 }
+  button-12: { size: 12px, line: 16px, weight: 500 }
+  label-13-mono: { size: 13px, line: 20px, weight: 400, family: mono }
+materials:
+  base: { radius: 6px, use: "on the page, everyday" }
+  small: { radius: 6px, use: "slightly raised" }
+  medium: { radius: 12px, use: "further raised" }
+  tooltip: { radius: 6px, shadow: tooltip }
+  menu: { radius: 12px, shadow: menu }
+  modal: { radius: 12px, shadow: modal }
+  fullscreen: { radius: 16px, shadow: fullscreen }
+spacing: [4, 8, 12, 16, 24, 32, 48]
 ---
 
-# Design System: btd
+# Design system: btd
 
-## Overview
+btd follows [Geist](https://vercel.com/geist/introduction), Vercel's design system,
+on every surface: the browser, the Mac app and the iPhone app. Geist supplies the
+colours, typography, materials and grid; this document records those values and
+the few product decisions Geist leaves open (what colour means in a calendar, how
+dense a month cell is, how the timer reads). When this document and Geist disagree,
+fix this document.
 
-**Creative North Star: "The Glass Control Panel"**
+btd is not a Vercel product. It uses Geist's system, not Vercel's brand: no Vercel
+logo, wordmark or triangle appears anywhere, and btd keeps its own app icon from
+`app/Brand/`.
 
-btd is a control panel that floats. The window runs edge to edge with a see-through title bar; behind everything lies the flat Linear Dark canvas (#08090A), so nothing behind the work moves or competes with it. Navigation and emphasis (sidebar card, project timer, capture box, notices) float as Liquid Glass; content (figures, panels, board cards) sits on flat panels with hairlines. It is still read in five seconds: the Mac Dashboard leads with a dense task table beside one glass inspector for the task in focus, and Screen time opens on its figures.
+[WEB-DESIGN.md](WEB-DESIGN.md) records how the browser implements this with Propel
+and Tailwind. Native implementation lives in BtdUI and `app/Mac/Sources/Theme.swift`.
 
-The world replaces the earlier Linear Dark system (bkemo, through 2026-10-26), which banned Liquid Glass outright. Approved by the owner on 2026-10-27. What carries over unchanged: SN Pro at 510 and 590, the stage ring, importance bars, the warm urgency and cool importance families, one indigo action colour, the seven tag roster colours and the five screen-time category colours. What it refuses on both sides: the flat near-black Linear slab, and decorative glassmorphism (frosted cards for their own sake, coloured glows, glass stacked on glass).
+## Principles
 
-macOS and iOS share task controls, colors and screen styles through BtdUI. iOS uses native navigation stacks, grouped lists and the system glass tab bar.
+- **Monochrome first.** Hierarchy comes from the gray scale, type and spacing.
+  Colour appears only when it carries meaning, and never alone: a label, icon or
+  shape always says the same thing.
+- **One flat page.** The page is Background 1. A surface or border is earned by
+  grouping, selection or interaction, not added for decoration.
+- **Draw each border once.** Adjacent boxes share an edge; a panel owns its outer
+  border and its children own internal dividers.
+- **Dense, but readable.** btd is a working calendar. Rows stay compact, and 12px
+  is the smallest text anywhere.
+- **Still by default.** Motion explains a change of state or nothing at all.
 
-**Key Characteristics:**
-- One flat ground is the only ground: black on the Mac, the Linear Dark canvas on iOS. It never moves or carries colour.
-- Glass is reserved for navigation and emphasis: the sidebar card, the project timer card, the capture box, notices, switches and buttons. The page header sits directly on the ground.
-- Content (panels, figures, task cards, charts) sits on flat surfaces: an 18% black wash with a 7% hairline and no shadow.
-- Inside a surface, structure is hairlines and washes, never glass.
-- Colour carries meaning only: indigo for action and done, warm for urgency, cool for importance, green for doing, roster colours for tags.
-- Reduce Transparency turns every glass and flat surface into a solid elevated panel with a 12% hairline.
+Rejected outright: glass and blur materials, gradients (except a labelled data
+scale), glows, coloured shadows, textures, decorative icons in tinted tiles,
+all-caps or tracked labels, and nested cards.
 
-## Colors
+## Colour
 
-A dim blue-plum ground under neutral glass, with the same small, strictly separated meaning colours as before.
+btd ships the dark theme only. Values are Geist's dark theme, copied from Vercel's
+published stylesheet on 2026-11-11.
 
-### Primary
-- **Linear Indigo** (indigo): carried over. The one glass-prominent action per surface (the capture send arrow, project timer Start or Stop), the done ring, the timer running indicator, the selected tag chip tint (55%), and the active nav item at 22% (nav-active).
-- **Interactive Violet** (violet-text): indigo as a stroke or text where it must read on glass; the selected calendar day's outline at 60%.
+### Gray scale by step
 
-### Secondary
-- **Doing Green** (status-doing): the half-filled doing ring. In progress, nothing else.
+Geist gives every step a job. btd uses them exactly so:
 
-### Tertiary: priority, tags, categories
-- **Urgency, warm, automatic** (urgency-soon, urgency-today, urgency-overdue): open rings, due dates, the Overdue figure, the 6px dot on a tag chip showing its most pressing task, and the List group headings. Never on done tasks.
-- **Importance, cool, chosen** (importance-1, -2, -3): only as three rising bars.
-- **Tag roster** (tag-1 to tag-7): a 3px capsule ribbon beside a tag name, and the tint of that tag's clear-glass chip (26%, 35% in the header filter chip).
-- **Calendar colours** (from Google): a 6–8px dot before an event title, and the 24% fill with a 55% edge of a Week event block. Titles stay in ink; calendar colour never tints text or a whole cell.
-- **Screen-time categories** (category-code, -research, -communication, -browsing, -leisure, -utilities): stacked hour bars, the category bar, category dots and timeline ribbons. Nowhere else. Utilities uses a muted blue-gray, distinct from Other's warm neutral; it is a neutral activity category, not focus or distraction. Existing category colors keep their meaning.
+| Step | Value | Job in btd |
+| --- | --- | --- |
+| Background 1 | `#0a0a0a` | The page, calendar grid, dialogs |
+| Background 2 | `#000000` | Used sparingly: the sidebar, a recessed field |
+| Gray 100 | `#1a1a1a` | Default component fill (secondary button, segmented track) |
+| Gray 200 | `#1f1f1f` | Hover fill; selected calendar day |
+| Gray 300 | `#292929` | Active or pressed fill; selected segment |
+| Gray 400 | `#2e2e2e` | Default border and divider |
+| Gray 500 | `#454545` | Hover border; unlit importance bars |
+| Gray 600 | `#878787` | Active border; focused field edge |
+| Gray 700 | `#8f8f8f` | Placeholder text; disabled text |
+| Gray 900 | `#a1a1a1` | Secondary text and icons: labels, dates, keys, axes |
+| Gray 1000 | `#ededed` | Primary text and icons; the primary button fill |
 
-### Neutral
-- **Ground** (ground-ink, ground-floor): Mac and iOS use the flat Linear Dark canvas. The browser uses one near-neutral ink tone shifting to ground-floor from top to bottom. No hue washes, no mesh, no motion.
-- **Glass shade** (glass-shade on panels, glass-shade-airy on clear pieces): the only tint a surface glass gets. Glass buttons tint white instead (glass-button-tint).
-- **Hairlines**: hairline-header under a panel header, hairline-row between task rows.
-- **Washes**: column-wash for board columns and calendar day cells (8% when a day is selected), column-wash-target while a card is dragged over a column.
-- **Ink**: ink for text and figures, ink-silver for labels, counts, details and dates without urgency, ink-quiet for done tasks and inactive marks.
-- **Fallback** (fallback-panel, fallback-edge): the solid panel and edge that replace glass under Reduce Transparency.
+Geist has two text colours, and so does btd: Gray 1000 and Gray 900. There is no
+third "tertiary" gray; quieter content uses Gray 900 with a smaller type role.
 
-### Named Rules
-**The Two Families Rule.** Warm means urgent and is never chosen by hand; cool means important and is always chosen. Neither stands in for the other, and neither decorates.
+Use solid gray for fills, borders and text. Use gray-alpha only when the surface
+behind must show through: overlays, the dialog scrim and shadows.
 
-**The One Prominent Rule.** Each surface has at most one glass-prominent indigo button; every other button is neutral glass tinted white 10%.
+### Colour scales
 
-**The Quiet Ground Rule.** The ground is the flat Linear Dark canvas. No gradient, no motion, no hue. Content surfaces step up to the panel tone with an 8% hairline.
+Geist's colour scales follow the same steps as gray. btd uses:
+
+- **700** for solid marks: rings, bars, dots, chart series, a filled badge.
+- **900** for coloured text and icons on the dark page.
+- **100** for a tinted background and **400** for its border, when a state needs a
+  surface (an error banner, a selected tag filter).
+
+| Scale | 700 | 900 | Meaning in btd |
+| --- | --- | --- | --- |
+| Blue | `#0072f5` | `#52a8ff` | Information, links, keyboard focus, the now line, today in Week |
+| Green | `#45a557` | `#62c073` | Success; a running timer; done work items |
+| Amber | `#ffb224` | `#f2a20d` | Warning; due soon; in progress |
+| Red | `#e5484d` | `#ff6166` | Errors, destructive actions, overdue |
+| Purple | `#8e4ec6` | `#bf7af0` | Importance (Plane priority) |
+| Teal | `#12a594` | `#0ac7b4` | Data series only |
+| Pink | `#ea3e83` | `#f75f8f` | Data series only |
+
+Due-today uses Amber 800 (`#ff990a`), one step hotter than due-soon.
+
+### What colour means
+
+- **Actions are not coloured.** The one primary action per surface is a Gray 1000
+  button with Background 1 text. Every other button is gray. Links use Blue 900.
+- **Urgency is warm and automatic:** amber when due soon, Amber 800 when due
+  today, red when overdue. It colours the ring, the due date and the Overdue
+  figure. Never on a finished item.
+- **Importance is purple and chosen:** only as the three rising importance bars.
+- **Work item state** reads from the Plane state group: backlog and unstarted
+  Gray 900, started Amber 700, completed Green 700, cancelled Gray 700. A project
+  that sets its own state colours in Plane keeps them; they are data.
+- **Data colours stay with their data:** Google calendar colours on event marks,
+  a project's chosen colour on its marks. They never tint text or a whole cell.
+- **Screen-time categories** use the 700 step of one scale each: code blue,
+  writing red, design teal, research amber, communication pink, browsing green,
+  leisure purple, utilities Gray 900, other Gray 500. They appear in charts,
+  category dots and timeline ribbons only.
+- **Project colour choices** offered in Settings are the 700 steps of blue, amber,
+  green, pink, teal, purple and red, plus Gray 700.
+- **Tags** cycle blue, teal, purple, pink, green, then Blue 900 and Purple 900.
+
+### Focus
+
+Keyboard focus is Geist's ring: a 2px Background 1 gap, then 2px of Blue 900
+(`#52a8ff`). It shows on every focusable element and is never removed.
+Forced-colours mode uses the system highlight.
 
 ## Typography
 
-**Display Font:** SN Pro (bundled Regular / Medium / Semibold; system-ui fallback)
-**Body Font:** SN Pro
+**Geist Sans** for everything a person reads: prose, headings, labels, controls,
+tables, figures, dates and durations. **Geist Mono** only for code, API tokens,
+work item keys (`BTD-42`) and raw identifiers, and only for the identifier
+itself. Both are bundled (SIL Open Font License); nothing loads from a font CDN.
 
-**Character:** Carried over unchanged: one family at a working size, 510 for labels and 590 for titles and figures, nothing bolder. Numbers are tabular wherever they change.
+Use the Geist roles as a whole (size, line height, weight and tracking together).
+Never set a size or weight by hand.
 
-### Hierarchy
-- **Dial** (510, 32px, tabular): the project timer's elapsed time, without a countdown ring. The only type above 24px.
-- **Figure** (590, 24px, tabular): figure values and the screen-time total; the compact sidebar timer uses 24 at 510.
-- **Wordmark** (590, 18px): the name at the top of the sidebar card.
-- **Title** (590, 13px): window header, panel headers, board column names.
-- **Card title** (510, 13.5px): board card titles, up to two lines.
-- **Body** (400, 13px): task rows, nav items, the capture field, panel text.
-- **Label** (510, 12px): figure labels, the Tags heading, header filter chip.
-- **Chip** (510, 12.5px): tag chip names; the count beside them is 12/510 silver.
-- **Meta** (400, 11.5px): figure details, tags and due dates on rows and cards.
-- **Caption** (400, 11px): timer status, chart axes, side counts. 11px is the floor.
+| Role | Size / line | Weight | Use in btd |
+| --- | --- | --- | --- |
+| heading-24 | 24 / 32, −0.96 | 600 | Figure values; the timer elapsed time |
+| heading-20 | 20 / 26, −0.4 | 600 | Page title in the toolbar; dialog title |
+| heading-16 | 16 / 24, −0.32 | 600 | Section heading; panel title |
+| heading-14 | 14 / 20, −0.28 | 600 | Group heading inside a panel |
+| label-14 | 14 / 20 | 400, 500 strong | Item titles, menu items, settings row labels |
+| copy-14 | 14 / 20 | 400 | Paragraphs, help text that wraps |
+| label-13 | 13 / 16 | 400 | Secondary line beside a label; row metadata |
+| copy-13 | 13 / 18 | 400 | Dense wrapped text: descriptions in popovers |
+| label-12 | 12 / 16 | 400, 500 strong | Calendar weekday heads, chart axes, captions, counts |
+| button-14 | 14 / 20 | 500 | Buttons |
+| button-12 | 12 / 16 | 500 | Segmented control; buttons inside fields |
+| label-13-mono | 13 / 20 | 400 | Work item keys, token suffixes |
 
-### Named Rules
-**The Sentence Case Rule.** Labels, table headers and section names are sentence case with no added tracking. Decorative emoji never lead a label; emoji appear only as day-report content (badges, period marks).
+Rules:
 
-**The Small Type Rule.** Working type tops out at 24px; the timer dial (32px) is the single exception. Hierarchy comes from weight, ink and hairlines, not size.
+- Numbers that change or align use tabular figures.
+- Labels, headings and table heads are sentence case, with no added tracking.
+- 12px is the floor. Rewrite or reflow rather than shrink.
+- Weights are 400, 500 and 600 only.
+- The timer's elapsed time is the one place heading-32 (32 / 40) is allowed.
+
+## Reading density
+
+Calendar task and event entries are 32px tall with 22px title leading. Agenda
+work items have a 40px minimum row and 14px / 22px wrapping titles; event titles
+use the same leading, with 12px / 18px metadata. Work item list rows have a 52px
+minimum. These reading-density choices override the earlier compact row values.
+Month overflow capacity follows the taller entries rather than squeezing them.
+
+## Surface consistency
+
+The calendar reference supplies the interaction model: a small month and continuous
+agenda beside a large grid, with event details opened in place. Keep that hierarchy
+in Geist, using opaque neutral surfaces and the bundled Geist fonts.
+
+- Controls, property buttons, event blocks and interactive rows use **6px** corners.
+  Workspace panels, menus and inspectors use **12px** corners. Circles are reserved
+  for dates and status marks. Internal grid cells have no individual rounding.
+- A workspace owns one outer edge in **Gray 300**. Internal calendar rules, task
+  row dividers and toolbar separators use **Gray 100**; they guide scanning without
+  boxing each row. Fields keep their Gray 400 boundary. Increased contrast raises
+  structural rules to Gray 600.
+- Calendar selection is a Gray 100 fill with a pressed date button, without an
+  extra cell outline. Work item properties are quiet controls; their boundary
+  appears on hover or keyboard focus.
+- The agenda shows an event's time range, wrapping title and location as a single
+  entry. Week and Day blocks show time, then title, then location where it fits.
+  Details open beside the entry with a title, location, time, duration and description.
+
+These structural rules take precedence over earlier Gray 400 divider references
+below. Do not introduce one-off border colours or radii for individual pages.
+
+## Materials
+
+Geist's materials, used exactly:
+
+| Material | Radius | Shadow | btd use |
+| --- | --- | --- | --- |
+| base | 6px | none | Buttons, fields, segmented control, calendar day cells, rows |
+| small | 6px | none | Badges, chips, event blocks in Week |
+| medium | 12px | none | Panels, figures, chart panels, the work item table, the sidebar timer card |
+| tooltip | 6px | tooltip | Tooltips |
+| menu | 12px | menu | Menus, popovers, the work item popover, date pickers |
+| modal | 12px | modal | Dialogs, the create item dialog, confirmations |
+| fullscreen | 16px | fullscreen | The inspector drawer on phones |
+
+Surfaces on the page have no shadow: a Gray 400 border on Background 1 or Gray 100
+is enough. Floating material (tooltip, menu, modal, fullscreen) uses Geist's dark
+shadows, which are a 1px light hairline plus translucent black falloff:
+
+- **menu:** `0 0 0 1px #ffffff25, 0 1px 1px #00000005, 0 4px 8px -4px #0000000a, 0 16px 24px -8px #0000000f`
+- **modal:** `0 0 0 1px #ffffff25, 0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000000f`
+
+The dialog scrim is black at 60%.
 
 ## Layout
 
-An edge-to-edge window. A 218px sidebar column (12px side insets, 40px top to clear the traffic lights) holds three floating pieces stacked with 16px gaps: the nav card, the free-floating tag chips (6px gaps, wrapping), and the compact timer pinned to the bottom. Beside it, a floating 48px header (24px side inset, 40px from the top) sits over a scrolling page with a 24px gutter and a soft top scroll edge.
+A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 
-Rhythm sits on a 4px grid: 16px between sections and side-by-side panels, 12px between figures, in figure grids and between board columns, 16px inside panels. Rows are 40px, panel headers 44px, nav items 32px, chips and search 28px. The Dashboard is a figure row, the capture box, then a grouped ranked task feed beside a side column (project timer, screen time). The feed has Overdue, Doing, Due today, Next 7 days, Important, Older overdue and Worth a look headers ordered by their highest task score, compact 40px rows, hidden priority ranking and a feed explanation control. Urgent groups are never truncated; recommendations expand inline. The figure row is not a row of equal cards: Overdue and Due today share one wide lead card (two columns, 24px figures, split by a hairline), followed by three compact cards (20px figures). Below 900px the lead spans the full width above the three compact cards.
+- 4–8px between related controls; 12–16px within a group; 24px between groups and
+  as the desktop page gutter; 16px gutter on phones.
+- Controls are 32px tall (40px on sign-in and on touch). Rows are 32px in dense
+  tables and 40px in lists. Icon buttons are 32px square with a 16px glyph.
+- The toolbar is 64px: a heading-20 title, then 32px controls. It wraps on narrow
+  screens with primary actions kept reachable.
+- Prose and help text hold about 60–70 characters per line.
 
-## Elevation & Depth
+### The calendar shell
 
-Depth is material, not tone. Glass pieces sit on the canvas, separated by refraction and one ambient shadow; content panels are flat; everything inside a piece is flat. Nearby pieces share a glass container (8px spacing) so they blend when they move close. The sidebar, header and each navigation destination own separate sampling containers, so offscreen pages cannot contribute glass to Settings. Under Reduce Transparency, depth falls back to the old tonal step: a solid elevated panel with a 12% hairline and no shadow.
-
-### Shadow Vocabulary
-- **Float** (`box-shadow: 0 12px 24px rgba(0,0,0,0.22)`): every floating glass surface, panels to timer. The only shadow in the system.
-
-### Named Rules
-**The One Layer Rule.** Glass surfaces never nest. A panel's contents (rows, columns, day cells) use hairlines and white washes; only controls (glass buttons, the search field, a filter chip) may be glass inside glass. Board cards are glass because their column is a wash, not glass.
-
-**The Fallback Rule.** Every glass surface must read correctly as fallback-panel with fallback-edge. If it depends on the ground showing through, it is decoration.
-
-## Shapes
-
-Continuous corners that step down with size, with nested corners equal to the outer corner minus the padding between them: panels, figures and the capture box 16px, board cards and the toast 12px, calendar day cells, nav items, fields and browser buttons 8px. Native glass buttons and the native switch bar keep the system capsule; in the browser, buttons, fields, tag chips and the segmented control are 8px, not capsules. Status stays round: rings are circles, importance bars are 1px-rounded in a square box, chart bars are 2px.
+- **Sidebar**, 272px on desktop (Mac 296px including the traffic-light inset):
+  the small month, the add row, the selected day's running list of events and
+  work items, the project timer card and the destinations. Background 2, with a
+  Gray 400 edge toward the grid.
+- **Grid** on Background 1. Month cells are separated by single Gray 400 lines.
+  Week and Day share a 44px-per-hour grid with Gray 400 hour lines.
+- Phones replace the sidebar with a full-width agenda and the system tab bar.
 
 ## Components
 
 ### Buttons
-Native glass, quiet by default.
-- **Primary:** system glass-prominent tinted indigo; one per surface (send arrow in capture, Start or Stop in the project timer).
-- **Neutral:** system glass tinted white 10% (search, reset, play in the compact timer, Today in Calendar).
-- **Motion:** state changes ease on (0.23, 1, 0.32, 1) over 0.18–0.22s, 0.15s under Reduce Motion. Pointer navigation and view switches fade the new content in with an 8pt rise while the old content only fades. A switcher animates its own indicator, never the content below it. Selecting a row crossfades the inspector over 0.12s. Flat controls scale to 0.97 when pressed. Keyboard shortcuts, data ranges and calendar paging stay instant.
 
-### Mac task content
-- **Task table:** one flat `#111111` surface, 12px radius, 0.5px 7% hairlines, 32px rows, 28px group headers and fixed Tag and Due columns. It uses the system font and the tokens in `docs/interfere/DESIGN.md`; btd's meaning colours stay. Row menus mount on hover, selection, keyboard focus or VoiceOver.
-- **Glass inspector:** the Dashboard's one regular glass panel, holding the task in focus and the one prominent action, Start timer. Selecting a row fills it; Open goes to the editor. Calendar and screen time sit beneath it as flat widgets that link to their pages.
-- **Sidebar timer:** idle, a quiet "No timer running" row. Running, the full elapsed timer.
-- **Confirmation:** important decisions use a centered glass popup with a 32% black scrim. Delete and finishing a parent task use it; Cancel is neutral glass and the action is prominent.
+- **Primary:** Gray 1000 fill, Background 1 text, button-14. At most one per
+  surface (Start timer, Connect, Create).
+- **Secondary:** Background 1 fill, Gray 400 border; hover Gray 100 with Gray 500
+  border; active Gray 200.
+- **Tertiary:** no fill or border, Gray 900 text; hover Gray 100 fill and Gray 1000
+  text.
+- **Error:** Red 800 (`#d93036`) fill, white text, for a confirmed destructive
+  action. Red 700 is too light for white text.
+- **Disabled:** Gray 100 fill, Gray 700 text, Gray 400 border, `not-allowed`
+  cursor, and `disabled`/`aria-disabled` set. Not opacity alone.
+- Busy buttons keep their width and label, add Loading Dots and announce their state.
 
-### Chips
-- **Tag chip:** a 28px capsule of clear, interactive glass tinted with the tag's roster colour at 26%; name in ink, open count in silver, an optional 6px urgency dot leading. Chips sit straight on the canvas with no card behind them.
-- **Selected:** the tint becomes indigo at 55%.
-- **Header filter chip:** 24px clear-glass capsule at 35% roster tint with `#tag` and a clear button.
+### Fields
 
-### Cards / Containers
-- **Panel:** regular glass, 20px, Float shadow; a 42px header (title, silver count, trailing control) over a 9% hairline.
-- **Figure:** a glass panel holding label, 24px value and one detail line, 16px inset; clickable figures filter the panel below.
-- **Board column:** 2% wash at 20px, 6% while targeted; holds 14px glass cards with 12px inset. An empty column shows a dashed 10% outline.
+32px, 6px radius, Background 1 fill, Gray 400 border; hover Gray 500; focus Gray
+600 border plus the focus ring. Placeholder Gray 700. Invalid: Red 900 border and a
+message beside the field. Labels are persistent and sit above or beside the field.
 
-### Inputs / Fields
-- **Capture box:** 16px glass bar with a compact editable line ("Add a task to Backlog"), prominent send action and a quiet stage indicator. Completed date and importance expressions become highlighted inline blocks, each deleted as one unit with Backspace/Delete. Dates use warm urgency ink; importance uses its cool family. Only newly recognized blocks receive brief 180–220ms feedback; reduced motion removes travel. Syntax examples live in on-demand help rather than the empty composer. See [task-capture](CAPTURE.md).
-- **Search:** a 220px, 28px clear-glass capsule that slides into the header.
+### Clearable input
 
-### Navigation
-- **Sidebar card:** a 20px glass card with the wordmark and date, then 34px items (18px SF Symbol, title); active gets the 22% indigo wash and full ink, inactive is silver.
-- **Switchers:** one shared `GlassSwitchBar` for task views, filters, date ranges,
-  Words and Settings. The project timer has no focus/break mode switcher. A native regular Liquid Glass selection
-  lens moves between the segments using one stable effect identity. The track
-  is a recessed wash with a quiet edge, never a second layer of glass. Labels
-  belong to the glass view itself so the system keeps them above the material.
-  Reduce Motion changes selection without travel; Reduce Transparency and
-  Increased Contrast use a solid selection with a defined edge. Buttons expose
-  selected state, keyboard focus and an adjustable accessibility group.
-- **Settings:** a destination inside the main window, sharing its sidebar,
-  floating header and scrolling ground. Sidebar Settings, Command comma, the
-  app menu and menu bar action all use the same destination. Done or Escape
-  returns to the previous page, retaining its view and filters. A category
-  sidebar groups Account, General, Project timer, Screen time, Sync, Security & API
-  and About beside a full width detail pane. Account uses the verified username
-  and an explicit session status; numeric database account ids are not labels.
-- **Toast:** a 40px capsule of regular glass at 20% black with Undo, bottom centre, gone after 5s.
-- **iOS:** the system glass tab bar.
+Geist's [Clearable Input](https://vercel.com/geist/clearable-input). A free-text
+field shows a 22px clear button once it holds text; Escape clears it first, before
+the key reaches anything else, and focus stays in the field. While empty it may show
+the Kbd for the shortcut that focuses it. Disabled fields drop the clear button.
 
-### Stage Ring
-Carried over: a 14px ring with a 1.5px edge. Backlog dashed (2/2), To do open (urgency colour when urgent), Doing green with the right half filled, Done a filled indigo disc with a white check. One click advances it; the context menu "Move to…" sets any stage.
+### Search input
 
-### Importance Bars
-Carried over: three rising bars (31%, 53%, 75% of the box), `level` lit in its violet, the rest at 22%.
+Geist's [Search Input](https://vercel.com/geist/search-input): a Clearable Input with
+a 14px magnifier prefix that becomes Loading Dots while results load. Every page's
+search answers the Search shortcut (⌘K by default) and shows it as a hint while empty.
+Search filters what is on the page; with no results, the empty state says so and
+offers Clear search and filters.
 
-### Task Row
-The shared line: a 40×40 hit area around the ring, title (strikethrough and quiet when done), importance bars, tag ribbon and name, due date in its urgency colour right-aligned. 40px, separated by 6% hairlines.
+### Task input
 
-### Project timer
-An elapsed `HH:MM:SS` dial with the current task title and explicit server state.
-The task is the project; tags retain their existing grouping meaning. There is no
-countdown ring, focus/break switcher, session target or reset action. The dashboard
-and compact glass sidebar card open one shared timer flow for selecting/creating
-a task, Pause/Resume, Stop, completion and work-session history. The menu bar opens
-the same flow and displays the same elapsed time. Offline/recovery views freeze at
-confirmed time and explain end correction rather than silently continuing.
-Session editing preserves pauses as separate work intervals and distinguishes
-intentional task time from screen activity. See [project-timer](PROJECT-TIMER.md)
-for the authoritative behavior.
+The one-line way to add a work item, in the calendar's left column and on the
+Dashboard. It is a Clearable Input that reads a small syntax as you type. The same
+syntax works in the work item list's and board's inline add row and in the Create
+dialog's title, where tokens win over the group's or the dialog's own state, priority,
+labels and dates:
 
-### Browser settings
-A 200px category rail (sentence-case group labels at 11/590 quiet, 32px items, the active one on the 22% indigo wash) beside one page: an 18/590 title with a one-line description, then grouped flat surfaces of rows. A row is the label (13/510) and help (12 quiet, 60ch) on the left and its control on the right, 56px minimum, split by 6% hairlines. Below 560px of row width the control drops to its own full-width line. Toggles are 36×20 switches (indigo when on) on native checkboxes; values from the server environment carry a small "from server.env" badge; secrets show only "Set · ends abcd".
+| Token | Sets | Examples |
+| --- | --- | --- |
+| `+word` | Project, by identifier or name | `+BTD`, `+home` |
+| `~word` | State, by name (spaces as hyphens) or group | `~doing`, `~todo`, `~done`, `~in-review` |
+| `!word`, `!!`, `!!!` | Priority | `!urgent`, `!high`, `!1`–`!4`, `!!` high, `!!!` urgent |
+| `#word` | Label of that project, by name | `#design`, `#bug-fix` |
+| `@word` | Due date | `@today`, `@tmr`, `@fri`, `@next-week`, `@+3d`, `@2w`, `@nov20`, `@2026-11-20` |
+| `^word` | Start date, same forms as `@` | `^mon` |
+
+- A token starts at a word boundary, so `ana@example.com`, `C#` and a trailing `!`
+  stay plain text.
+- Recognised tokens get a Blue 100 highlight with a Blue 400 edge in the field and
+  leave the title. A token that does not resolve (an unknown label, an archived
+  project, `@someday`) gets an Amber 100 highlight and stays in the title.
+- Beneath the field, a preview shows the title that will be saved and one chip per
+  token: kind in Gray 900, value in Gray 1000, and a remove button that deletes the
+  token from the line. Unresolved chips are amber and say why.
+- The project picker beside the field sets the default project; the calendar's
+  selected day is the default due date.
+- Enter adds and clears the line; a refused add keeps it. While saving, the prefix
+  becomes Loading Dots. The Capture shortcut (C) focuses it. Focused and empty, a
+  one-line hint lists the syntax.
+
+### Filter params
+
+Geist's [Filter Params](https://vercel.com/geist/filter-params): a row of pills under
+the Work items toolbar, backed by the URL (`?state=started&priority=urgent,high&label=design&due=overdue`)
+so a filtered view survives a refresh and can be linked.
+
+- A pill reads `Name  Value` (Gray 900 name, Gray 1000 value at 500 weight) on Gray 100
+  with a Gray 400 border; its menu changes the value and × removes it. Two values
+  read "A, B"; more read "A and 2 more".
+- **Filter** opens a menu-material popover: search the filters, choose one, then
+  search and pick its values. Multi-select values toggle with a check; arrows move
+  and Enter picks.
+- A suggestion is a dashed pill (Due: Overdue) that applies in one click and is not
+  active until chosen. **Clear filters** removes every removable pill.
+- Work item filters: State (by state group), Priority, Label (by name across
+  projects) and Due (Overdue, Due today, Next 7 days, Later, No due date). They
+  combine with the project picker, search and the Display options.
+
+### Segmented control and switches
+
+The track is Gray 100 with a Gray 400 border; segments are button-12 in Gray 900.
+The selected segment is Gray 300 with Gray 1000 text and no shadow. Arrow keys,
+Home and End move selection. Switches are 32×18: Gray 500 off, Gray 1000 on with a
+Background 1 knob.
+
+### Keyboard input
+
+Geist's [Kbd](https://vercel.com/geist/keyboard-input): a 20px key cap (16px small) on
+Gray 100 with a Gray 400 border, label-12 at 500 weight in Gray 900. One element per
+shortcut; modifiers come from flags and show as ⌘ ⇧ ⌥ ⌃ on Apple devices and Ctrl,
+Shift, Alt elsewhere. Punctuation and "or" stay outside the element.
+
+**Shortcuts** live in one registry with defaults, and Settings › Keyboard shortcuts
+lists them by group with their Kbd, a Change button that records the next key
+(Escape cancels, a key already in use is refused and named), Reset per shortcut and
+Reset all. Choices are kept in the browser. Keys without ⌘ or Ctrl never fire while
+typing in a field.
+
+| Action | Default |
+| --- | --- |
+| Search this page | ⌘K |
+| Focus the task input | C |
+| Open Create work item | N |
+| Go to today | T |
+| Previous / next day, week or month | ← / → |
+| Month, week, day view | M, W, D |
+
+### Loading dots
+
+Geist's [Loading Dots](https://vercel.com/geist/loading-dots): three 4px dots that
+pulse after a specific label ("Loading events and activity", "Adding", "Checking"),
+in a polite live region. Use them for short indeterminate waits: page and panel
+loads, a busy button, a search in flight. Never after a finished verb, never beside
+a second animation. Under reduced motion the dots hold still at 60%.
+
+### Pie gauge
+
+Geist's [Pie Gauge](https://vercel.com/geist/pie-gauge): a percentage as a pie in a
+ring, 16px (13px in dense rows), inheriting the text colour unless a scale's 900
+step is set. It is btd's status mark:
+
+- **Health parts:** full Green 900 when working, half Amber 900 when it needs
+  attention, an empty Red 900 ring when down, an empty Gray 700 ring when unknown.
+  The health header shows the share of working parts.
+- **Projects in the sidebar:** the share of top-level work items closed.
+- **Focus figure:** the share of screen time in focus categories.
+
+A gauge always has its value in text or an accessible name.
+
+### Banner
+
+Geist's [Project Banner](https://vercel.com/geist/project-banner), full width at the
+top of the page: a 16px icon, one sentence in sentence case naming the impact, and a
+Title Case Verb + Noun action that resolves it. It is not dismissible, and only one
+shows at a time.
+
+- **Error** (Red 100, Red 400 rule, Red 800 action): an operation failed and needs
+  doing again. "A change was not saved: …" with Reload Work Items; "Events and
+  activity did not load" with Retry Calendar; "Screen time did not load" with Retry
+  Screen Time.
+- **Confirmation** of a destructive action replaces the browser's confirm dialog: a
+  warning (Amber) or error (Red) banner with the question, Cancel and the action
+  (Delete Work Item, Revoke Token, Remove Key, Disconnect Calendar, Remove Project,
+  Delete Rule). A confirmation shows ahead of an error.
+- **Gray:** a state that needs a step, such as a new version that needs Reload Tab.
+
+### Badges
+
+Small material, label-12 strong. Neutral badges are Gray 200 with Gray 1000 text;
+state badges use a scale's 100 fill and 900 text. Use a badge for a state
+("from server.env", "Offline"), never for ordinary metadata.
+
+### Stage ring
+
+The work item's state mark, read from its Plane state group: a 14px ring with a
+1.5px stroke (9px in a month cell).
+
+- Backlog and triage: dashed (2/2), Gray 900.
+- Unstarted: open, Gray 900, or the urgency colour when urgent.
+- Started: Amber 700, right half filled.
+- Completed: a Green 700 disc with a Background 1 check.
+- Cancelled: a Gray 700 disc with a Background 1 cross.
+
+One click marks the item done or reopens it. The ring always has an accessible
+name stating the state.
+
+### Importance bars
+
+Three rising bars (31%, 53% and 75% of a 12px box, 1px radius). Lit bars are
+Purple 900; unlit are Gray 500. Plane's urgent lights three, high two, medium one;
+low and none draw nothing. The level is in the accessible name.
+
+### Work items
+
+- **In a month cell:** a 9px ring and one line of label-12 title in Gray 1000,
+  struck through and Gray 900 when finished.
+- **In the day list:** a 13px ring; the title in label-14, up to three lines; the
+  key in label-13-mono and the project in label-13, both Gray 900; the due date in
+  its urgency colour when it differs from the listed day; importance bars.
+- Events and work items share the list and differ by their mark: a calendar-colour
+  dot or bar for an event, a ring for a work item.
+- **Table:** one medium-material panel, 32px rows, sticky 28px group headers in
+  label-12 strong on Gray 100, fixed Tag and Due columns. Numbers and durations
+  right-align with their headers.
+- **Board:** cards on Gray 100 with a Gray 400 border, base radius, 12px inset.
+- **Popover and inspector:** menu material, 340px on the Mac. The ring and an
+  editable title lead, then key and project, then a two-column grid of Due, State
+  and Priority, each saved as it changes. A refused change shows in Red 900 above
+  the footer and the field returns to its value.
 
 ### Calendar
-Month cells are 122px washes (8px corners): the date (today on an indigo disc), the brief's weather glyph and high in silver (forecasts at 70%), up to four 15px rows (event dot, title, start time when the cell is at least 132px wide; stage ring and title for tasks; finished tasks quiet and struck through), "+N more", and for past days a footer over a 5% hairline with screen time and the score dot. Week is a 44px-per-hour grid with a 3px category strip on each day's left edge and an indigo now line. The 340px inspector switches Day and Brief with the shared switch bar; sections are 16px inset with 12/590 titles and hairlines between them. The brief keeps btd's own tokens: the daily accent palette was dropped.
 
-## Do's and Don'ts
+- **Month:** cells on Background 1 split by single Gray 400 lines, 8px inset.
+  Days outside the month have Gray 900 dates. Today is a 24px Gray 1000 disc with
+  Background 1 text. The selected day is Gray 100 without an extra outline.
+  Cell rows (event dot, title, time when the cell is wide enough; ring and title
+  for work items) fill to the cell's capacity, then "+N more". Past days end with a
+  footer over a Gray 400 line: screen time and the day score.
+- **Week and Day:** event blocks are small material, filled with the calendar
+  colour at 24% over Background 1, with a 2px left bar of the full colour and
+  Gray 1000 titles. The now line is Blue 700. A 3px category strip runs down each
+  day's left edge.
+- **Small month:** label-12 dates in 32px cells; a 3px Gray 900 dot under days that
+  hold events or due items; today and selection as in Month.
 
-### Do:
-- **Do** float only navigation and emphasis pieces as glass, with the Float shadow and its size's corner (16 / 12 / 8); content goes on flat panels.
-- **Do** keep the ground a flat Linear Dark canvas.
-- **Do** give every glass surface a solid fallback (fallback-panel, 12% edge) under Reduce Transparency.
-- **Do** use neutral glass buttons tinted white 10% everywhere except the one primary action.
-- **Do** colour urgency only from the due date and importance only from `!` marks, as before.
-- **Do** open overview screens with a row of glass figures.
+### Project timer
 
-### Don't:
-- **Don't** nest glass surfaces; inside a panel use hairlines and washes.
-- **Don't** tint panel glass with colour; only chips take roster or indigo tints.
-- **Don't** add glows, coloured shadows, or a second shadow; Float is the only one.
-- **Don't** put more than one glass-prominent indigo button on a surface.
-- **Don't** set working type above 24px except the timer dial, or heavier than 590.
-- **Don't** return to the flat Linear slab: no opaque near-black canvas with hairline panels as the primary look.
+The elapsed time is `HH:MM:SS` in tabular heading-24 (heading-32 in the full timer
+view), with the session's title beneath in label-13. Running shows a Green 700 dot
+labelled "Running"; paused shows Amber 700 labelled "Paused". Pause, Resume and Stop
+are 32px icon buttons; Start is the surface's primary button. Offline and recovery
+views freeze at confirmed time and say so. See [PROJECT-TIMER.md](PROJECT-TIMER.md)
+for behaviour.
+
+### Screen time
+
+The day view answers "where did the time go" in one panel: a tree of activities
+beside a vertical timeline of the day.
+
+- **Header:** "All activities: 2h 24m" in heading-16, a Range chip when part of the
+  day is selected, and a segmented control: **Unified** (app › site, page or
+  document › window title), **By category** (category above that) and
+  **Chronological** (the day's blocks in order, each with its apps beneath).
+- **Tree:** 32px rows; the duration right-aligned in a 56px tabular column, then a
+  chevron, a 16px icon (app icon, category swatch, link or document glyph) and the
+  label. Details (sites, documents, titles) are copy-13 Gray 900. Each level indents
+  16px and shows eight children before "Show N more". The first three top-level rows
+  start open.
+- **Timeline:** on Background 2, 56px per hour from the hour before the first
+  activity, with Gray 400 hour rules and label-12 hours. Lanes, left to right: an
+  8px category strip, app icons for runs of two minutes or more, activity blocks
+  (the block's category at 18% with a 2px bar of the full colour and its summary in
+  label-12), and projects when attribution exists (the project's colour at 22%). The
+  now line is Blue 700.
+- **Selecting:** choosing a block or an hour label narrows the tree to that range
+  and outlines the block in Gray 1000; choosing it again, or the chip's ×, shows
+  the whole day. The panel is 680px tall with both columns scrolling; below 1024px
+  the timeline drops under the tree.
+- Week and Month keep the day-by-day chart and the busiest apps, windows and sites.
+
+### Figures and charts
+
+- **Figures** sit in one row as peers with no box of their own: label-12 Gray 900
+  label, heading-24 tabular value, label-12 detail. One medium panel may hold the
+  row when it needs a boundary; individual figures are never separate cards.
+  A clickable figure has a hover fill and a selected state.
+- **Charts** use Geist's colour scales at step 700, direct labels instead of
+  legends where they fit, label-12 axes in Gray 900, Gray 400 gridlines, and a
+  heading-16 title that says what to notice. Bars start at zero and share one
+  scale. Each chart has a table or text alternative.
+- **Tables** use a semantic `<table>`: label-12 strong Gray 900 heads with a Gray
+  400 rule beneath, label-14 cells, 40px rows. Text columns left-align; numeric
+  columns right-align, headers included. The first column is a row header.
+
+### Settings
+
+Six destinations, grouped by what the person wants to do:
+
+| Destination | Sections |
+| --- | --- |
+| General | Account; Keyboard shortcuts |
+| Projects & time | Projects; Time attribution |
+| Calendar | Google connection, OAuth client and visible calendars |
+| Reports & brief | Day reports (provider, budget and history); Morning brief |
+| Access & API | Access tokens; API reference |
+| About | Version, updates and health |
+
+Settings shares the calendar's 12px workspace with a quiet category rail.
+Category navigation shows names only, without descriptions. Sibling
+sections use Geist Tabs, with arrow, Home and End keys and a labelled panel.
+Category and section are URL parameters; earlier saved categories map to their
+new destinations. Find a setting searches category names, descriptions and keywords.
+Phones use a labelled Select for categories instead of a horizontal strip.
+
+Related controls use Geist Fieldset panels: a 16px heading, generous 20px row insets,
+14px labels and 13px / 20px help. Controls move below the label when the fieldset is
+narrow; this follows its own width, not the viewport. Boolean settings use Toggle;
+state metadata uses Badge; results use Note; copying uses Copy Button with explicit
+success or refusal feedback. Project summaries keep identity and color together, with secondary actions in a
+menu. Names and identifiers edit in a full-width section below the summary with
+Save and Cancel. Secrets remain write-only and are shown once after creation.
+
+Task list group headers are inset 8px and rounded 6px, rather than square bands
+meeting the outer panel edge. Row hover surfaces have the same inset and radius.
+Main navigation uses spacing between sections instead of divider lines.
+
+### Feedback
+
+- **Banner** for anything that needs resolving: failed operations, confirmations,
+  a required reload (see Banner).
+- **Toast:** menu material, label-14, bottom corner, for transient notices that need
+  nothing (an update that will apply itself when idle).
+- **Notes in place:** a settings row's result in label-12: Green 900 when saved,
+  Red 900 when refused.
+- **Empty, loading and offline states** say what is happening and offer the next
+  action. Loading uses Loading Dots with a specific label, never a blank panel.
+
+## Motion
+
+Default to stillness. Motion only explains a change of state, and only `opacity`
+and transforms move, so it stays on the compositor:
+
+- Curves are tokens in `foundations.css`: `--btd-ease-out`
+  `cubic-bezier(0.23, 1, 0.32, 1)` for entering and leaving, `--btd-ease-in-out`
+  `cubic-bezier(0.77, 0, 0.175, 1)` for movement on screen, `--btd-ease-drawer`
+  `cubic-bezier(0.32, 0.72, 0, 1)` for panels. No overshoot.
+- 150ms for hover and colour changes. Buttons and filter pills press to 0.97 over
+  160ms.
+- Menus and popovers fade and scale from 0.96 out of their trigger over 150–200ms;
+  dialogs fade and rise 4px over 200ms. The work item inspector slides in 24px over
+  300ms; the update toast rises from below over 300ms; banners fade in over 200ms.
+  Closing is instant.
+- Selection indicators (segmented control, switch) slide 200ms. A work item's state
+  icon settles from 0.6 over 200ms when its state changes, never on load.
+- A work item whose change moves it to another group glides there over 300ms
+  (`--btd-ease-in-out`), as a View Transition scoped to the list or board; the rest
+  of the list snaps. A work item created in this tab rises 8px into place over 200ms
+  and fades a Gray 200 highlight over 600ms. The inline draft row fades in from 4px
+  above over 150ms. A timer started in this tab scales in from 0.96 over 200ms.
+- Calendar paging, view switches, filtering, group collapse, rows already on the
+  page and keyboard actions are instant.
+- No entrance animations on page load, no scroll reveals, no pulsing indicators.
+- Reduced motion turns every transition into a 100ms opacity change.
+
+## Accessibility
+
+- Text meets WCAG AA: Gray 900 on Background 1 is 7.7:1 (6.7:1 on Gray 100); the
+  Gray 700 placeholder is 6.1:1.
+- Colour is never the only signal; every ring, bar, dot and badge has a text
+  equivalent.
+- Landmarks, one `h1` per page, ordered headings, native controls, semantic
+  tables and labelled icon buttons.
+- `prefers-contrast: more` raises borders to Gray 600 and secondary text to Gray
+  1000. Forced colours use system colours throughout.
+- Touch targets are 40px on phones.
+
+## Platforms
+
+### Web
+
+Propel supplies components and Tailwind utilities; btd maps Propel's semantic
+variables and type roles onto the Geist values above. See
+[WEB-DESIGN.md](WEB-DESIGN.md).
+
+### Mac and iPhone
+
+SwiftUI draws the same system: flat Background 1 and Background 2 surfaces, Gray
+400 borders, Geist Sans and Geist Mono bundled in BtdUI, the same type roles in
+points and the same meaning colours. btd draws no glass, blur or vibrancy of its
+own. Chrome the operating system draws (the iOS tab bar, Mac menus, sheets, the
+menu bar extra's window frame) stays native. Reduce Motion and Increase Contrast
+map to the rules above.
+
+## Implementation status
+
+- **Web:** follows this document (tokens, type roles, Geist fonts, materials).
+- **Mac and iPhone:** not yet converted. `Theme.swift` still holds the earlier
+  Linear Dark and interfere tokens with SN Pro, and `Glass.swift` the Liquid
+  Glass surfaces. Converting them to the tokens above is outstanding work; until
+  then this document is the target, not a description of the native apps.
