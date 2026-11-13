@@ -22,6 +22,8 @@ export type AgentsState = {
   run: LiveRun | null;
 };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+/** Turns streaming in this tab, across stores; the updater must not reload the page while one runs. */
+export const turnsInFlight = { count: 0 };
 const FILTER_KEY = 'btd.agents.filter';
 const PAGE = 120;
 
@@ -144,6 +146,7 @@ export class AgentsStore {
     this.ownSent.add(text);
     const seenCursor = this.state.cursor;
     this.set({ run: newRun(text) });
+    turnsInFlight.count++;
     try {
       await this.api().agentChat({ profile: current.profile, id: current.id, message: text, ...(images.length ? { images } : {}), idempotencyKey: crypto.randomUUID() }, (event) => {
         if (generation !== this.generation || !this.state.run) return;
@@ -157,6 +160,7 @@ export class AgentsStore {
       const run = this.state.run;
       if (!controller.signal.aborted) this.set({ run: run ? { ...run, status: 'failed', error: message(error) } : null });
     } finally {
+      turnsInFlight.count--;
       if (this.turn === controller) this.turn = null;
       if (generation === this.generation) await this.reconcile(seenCursor);
     }
