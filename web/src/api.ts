@@ -11,6 +11,8 @@ import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@bt
 import type { ScreenDayReport } from '@btd/shared/screen-report';
 
 export const BTD_PLATFORM = 'web';
+/** An access token as the server makes them, so a pasted one can be told from a password. */
+export const isAccessToken = (value: string) => /^btd_[0-9a-f-]{32,}$/i.test(value.trim());
 
 export type PlaneItemPatch = Partial<{ title: string; due: string | null; start: string | null; priority: PlanePriority; stateId: string; done: boolean }>;
 
@@ -143,6 +145,24 @@ export class BtdClient {
       name: data.user?.name ?? data.user?.nickname ?? null,
       expiresAt: data.expires ? Date.parse(data.expires) : null,
     };
+  }
+
+  /**
+   * Signs in with an access token made in Settings › Access & API, for when a password is
+   * not to hand. The token must at least read work items, or every page would be refused.
+   */
+  async useToken(token: string): Promise<Session> {
+    this.setToken(token);
+    try {
+      const { name } = await this.profile();
+      await this.timerState();
+      return { token, name, expiresAt: null };
+    } catch (error) {
+      this.setToken(null);
+      if (error instanceof BtdApiError && error.status === 401) throw new BtdApiError(401, 'That access token is not valid, or it has expired.');
+      if (error instanceof BtdApiError && error.status === 403) throw new BtdApiError(403, 'That access token cannot read work items. Make one with the “Mac or iPhone app” preset.');
+      throw error;
+    }
   }
 
   /** Whether this server still needs its owner registered. */

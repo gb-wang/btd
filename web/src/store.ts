@@ -3,7 +3,7 @@
  * the projects. Work items, the calendar, screen time and the timer keep their own stores
  * in ui/. Every read ignores answers that arrive after the owner signed out.
  */
-import { BtdClient, type HealthReport, type ProjectRangeTotals, type ProjectsState } from './api';
+import { BtdClient, isAccessToken, type HealthReport, type ProjectRangeTotals, type ProjectsState } from './api';
 import { clientFromSession, clearSession, newStoredSession, readSession, writeSession, type StoredSession } from './session';
 
 export type AppState = {
@@ -65,8 +65,9 @@ export class Store {
     }
   }
   /** Signs in and keeps the session in the browser for thirty days. */
+  /** A password, or a pasted access token in its place. */
   signIn(username: string, password: string, endpoint: string): Promise<void> {
-    return this.begin(endpoint.trim() || this.client.baseUrl, (client) => client.login(username, password));
+    return this.begin(endpoint.trim() || this.client.baseUrl, (client) => isAccessToken(password) ? client.useToken(password.trim()) : client.login(username, password));
   }
   /** Registers the owner on a fresh server, then signs in. */
   register(username: string, password: string, endpoint: string): Promise<void> {

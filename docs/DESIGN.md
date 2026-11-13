@@ -335,14 +335,17 @@ syntax works in the work item list's and board's inline add row and in the Creat
 dialog's title, where tokens win over the group's or the dialog's own state, priority,
 labels and dates:
 
-| Token | Sets | Examples |
-| --- | --- | --- |
-| `+word` | Project, by identifier or name | `+BTD`, `+home` |
-| `~word` | State, by name (spaces as hyphens) or group | `~doing`, `~todo`, `~done`, `~in-review` |
-| `!word`, `!!`, `!!!` | Priority | `!urgent`, `!high`, `!1`–`!4`, `!!` high, `!!!` urgent |
-| `#word` | Label of that project, by name | `#design`, `#bug-fix` |
-| `@word` | Due date | `@today`, `@tmr`, `@fri`, `@next-week`, `@+3d`, `@2w`, `@nov20`, `@2026-11-20` |
-| `^word` | Start date, same forms as `@` | `^mon` |
+| Token | Word form | Sets | Examples |
+| --- | --- | --- | --- |
+| `#word`, `+word` | `project:` `proj:` | Project, by identifier or name | `#calc`, `#BTD`, `+home`, `project:writing` |
+| `~word` | `state:` `status:` | State, by name (spaces as hyphens) or group | `~doing`, `status:todo`, `~in-review` |
+| `!word`, `!!`, `!!!` | `priority:` `p:` | Priority | `!urgent`, `p:high`, `!1`–`!4`, `!!` high, `!!!` urgent |
+| `#word` | `label:` `tag:` | Label of that project, by name, when no project has that name | `#design`, `tag:bug-fix` |
+| `@word` | `due:` | Due date | `@today`, `due:tmr`, `@fri`, `@next-week`, `due:+3d`, `@nov20`, `due:2026-11-20` |
+| `^word` | `start:` | Start date, same forms as `@` | `^mon`, `start:mon` |
+
+A `#` names a project when a project's identifier or name matches it exactly, and a
+label otherwise; `label:` always means a label. Word forms ignore case.
 
 - A token starts at a word boundary, so `ana@example.com`, `C#` and a trailing `!`
   stay plain text.

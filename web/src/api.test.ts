@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BtdApiError, BtdClient } from './api';
+import { BtdApiError, BtdClient, isAccessToken } from './api';
 import { TaskDatabase } from '../../server/src/store';
 import { application } from '../../server/src/app';
 
@@ -102,6 +102,25 @@ describe('HTTP adapter', () => {
       expect((await api.planeItems()).items).toEqual([]);
       expect((await api.updatePlaneItem(created.id, { done: false })).state?.name).toBe('Backlog');
       await expect(api.createPlaneItem({ projectId: crypto.randomUUID(), title: 'Synthetic refused' })).rejects.toBeInstanceOf(BtdApiError);
+    } finally { db.close(); }
+  });
+});
+
+describe('signing in with an access token', () => {
+  test('a pasted token signs in; a wrong or too narrow one says why', async () => {
+    const db = new TaskDatabase();
+    try {
+      const app = application(db);
+      const web = (token?: string) => new BtdClient('http://localhost:3000', token ?? null, (async (url, init) => app(new Request(url, init))) as typeof fetch);
+      const owner = await web().register('synthetic-owner', 'synthetic-password');
+      const make = (scopes: string[]) => web(owner.token).createToken({ name: 'Synthetic token', scopes, expiresInDays: 30 });
+      const full = await make(['tasks:read', 'tasks:write', 'settings:read']);
+      expect(isAccessToken(full.token)).toBe(true);
+      expect(isAccessToken('synthetic-password')).toBe(false);
+      expect(await web().useToken(full.token)).toMatchObject({ token: full.token, name: 'synthetic-owner' });
+      await expect(web().useToken('btd_' + '0'.repeat(64))).rejects.toThrow('not valid');
+      const narrow = await make(['recorder']);
+      await expect(web().useToken(narrow.token)).rejects.toThrow('cannot read work items');
     } finally { db.close(); }
   });
 });

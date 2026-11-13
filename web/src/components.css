@@ -552,8 +552,17 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-toggle[data-disabled] { cursor: not-allowed; background: var(--geist-gray-300); }
 .btd-toggle[data-disabled] [data-slot="switch-thumb"] { background: var(--geist-gray-700); }
 .btd-choicebox { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-control); cursor: pointer; }
-.btd-choicebox:has(input:checked) { border-color: var(--geist-gray-600); background: var(--geist-gray-100); }
-.btd-choicebox input { margin-top: 3px; accent-color: var(--geist-gray-1000); }
+.btd-choicebox:has([data-slot="checkbox"][data-checked]) { border-color: var(--geist-gray-600); background: var(--geist-gray-100); }
+.btd-choicebox .btd-checkbox { margin-top: 2px; }
+/* Checkbox: the same 16px square as the filter list's check. */
+.btd-checkbox { display: inline-grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; padding: 0; border: 1px solid var(--geist-gray-600);
+  border-radius: 4px; background: var(--geist-background-100); color: var(--geist-background-100); cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease; }
+.btd-checkbox:hover { border-color: var(--geist-gray-700); }
+.btd-checkbox[data-checked] { background: var(--geist-gray-1000); border-color: var(--geist-gray-1000); }
+.btd-checkbox[data-disabled] { cursor: not-allowed; background: var(--geist-gray-100); border-color: var(--geist-gray-400); }
+.btd-checkbox-indicator { display: grid; place-items: center; }
+.btd-checkbox-indicator svg { width: 12px; height: 12px; }
 .btd-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--btd-divider); margin-bottom: 24px; }
 .btd-tabs [data-slot="tabs-tab"] { position: relative; padding: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--txt-secondary); white-space: nowrap; cursor: pointer; border-radius: var(--btd-radius-control) var(--btd-radius-control) 0 0; }
 .btd-tabs [data-slot="tabs-tab"][data-selected] { color: var(--txt-primary); font-weight: 500; }
@@ -629,3 +638,11 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   --bg-accent-primary-hover: var(--btd-primary-hover);
   --txt-icon-on-color: var(--geist-background-100);
 }
+
+/* Mac menu bar panel (ui/MenuBarPanel.tsx): the shell shows it in a 360px window. */
+.btd-menubar { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; background: var(--geist-background-100); }
+.btd-menubar-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 48px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--btd-divider); }
+.btd-menubar-header .btd-button { height: 28px; padding: 0 10px; font-size: 13px; }
+.btd-menubar-timer { flex-shrink: 0; padding: 10px 12px; border-bottom: 1px solid var(--btd-divider); }
+.btd-menubar-calendar { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+.btd-menubar-calendar .btd-mini-month { display: flex; justify-content: center; }

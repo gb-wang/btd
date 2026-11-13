@@ -12,6 +12,7 @@ import { CalendarPage } from './calendar/CalendarPage';
 import { ScreenPage } from './screen/ScreenPage';
 import { Dashboard } from './Dashboard';
 import { Login } from './Login';
+import { MenuBarPanel } from './MenuBarPanel';
 import { SettingsPage } from './settings/SettingsPage';
 import { ReportDialog } from './report/ReportDialog';
 import { Timer } from './timer/Timer';
@@ -22,7 +23,7 @@ import { EmptyState } from './primitives';
 import { Banner, PieGauge } from './geist';
 import { showError, useBanner } from './banners';
 
-export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings'; item: string | null;
+export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings' | 'menubar'; item: string | null;
   /** A project picked in the sidebar: `#project/<id>`. */
   project?: string };
 
@@ -32,7 +33,7 @@ export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 
  */
 export function parseHash(hash: string): Route {
   const [name, rest] = hash.replace(/^#\/?/, '').split('/');
-  if (name === 'dashboard' || name === 'screentime' || name === 'settings') return { page: name, item: null };
+  if (name === 'dashboard' || name === 'screentime' || name === 'settings' || name === 'menubar') return { page: name, item: null };
   if (name === 'project' && rest && /^[0-9a-f-]{36}$/i.test(rest)) return { page: 'items', item: null, project: rest };
   const item = rest && /^[0-9a-f-]{36}$/i.test(rest) ? rest : null;
   return { page: name === 'items' || name === 'tasks' ? 'items' : 'calendar', item };
@@ -89,6 +90,7 @@ export function App({ store }: { store: Store }) {
 
   if (!session) return <Login store={store} />;
   const feed = state.feed;
+  if (route.page === 'menubar') return <TimerContext.Provider value={timer}><MenuBarPanel feed={feed} items={items} api={api} timer={timer} /></TimerContext.Provider>;
   const loading = <EmptyState title={state.error ?? 'Loading your workspace…'} loading={!state.error} />;
 
   return (

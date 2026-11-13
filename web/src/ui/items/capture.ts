@@ -3,12 +3,15 @@
  * and are removed from the title when they resolve; one that does not resolve stays in
  * the title and is shown as unrecognised. Pure; capture.test.ts checks it.
  *
- *   +BTD          project, by identifier or name
+ *   #calc +calc   project, by identifier or name; a # that names no project is a label
  *   ~doing        state, by name or group (backlog, todo, doing, done, cancelled)
  *   !high !!      priority: !urgent !high !medium !low, !1–!4, !!! urgent, !! high
  *   #design       label of the project, by name
  *   @fri          due date: @today @tomorrow @tmr @mon…@sun @next-week @+3d @+2w @nov20 @2026-11-20
  *   ^mon          start date, same forms as @
+ *
+ * Each also has a word form: project: (proj:), state: (status:), priority: (p:),
+ * label: (tag:), due: and start:, as in due:fri or p:high.
  */
 import type { Label, Priority, State, StateGroup, WorkItemProject } from '@btd/shared/work-items';
 
@@ -24,7 +27,9 @@ export type Capture = {
 };
 export type CaptureContext = { projects: WorkItemProject[]; states: State[]; labels: Label[]; defaultProject: string | null; today: string };
 
-const TOKEN = /(^|\s)([+~!#@^][^\s]*)/g;
+const KEYWORDS: Record<string, TokenKind> = { project: 'project', proj: 'project', state: 'state', status: 'state', priority: 'priority', p: 'priority',
+  label: 'label', tag: 'label', due: 'due', start: 'start' };
+const TOKEN = /(^|\s)((?:project|proj|state|status|priority|p|label|tag|due|start):[^\s]+|[+~!#@^][^\s]*)/gi;
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 const PRIORITY_WORDS: Record<string, Priority> = { urgent: 'urgent', u: 'urgent', '1': 'urgent', high: 'high', h: 'high', '2': 'high',
   medium: 'medium', med: 'medium', m: 'medium', '3': 'medium', low: 'low', l: 'low', '4': 'low', none: 'none' };
@@ -77,26 +82,31 @@ const dateDisplay = (value: string, today: string) => {
 };
 
 export function parseCapture(input: string, ctx: CaptureContext): Capture {
-  const found: { kind: TokenKind; start: number; end: number; text: string; body: string }[] = [];
+  const found: { kind: TokenKind; start: number; end: number; text: string; body: string; hash?: boolean }[] = [];
   for (const match of input.matchAll(TOKEN)) {
     const text = match[2]!;
     const start = match.index! + match[1]!.length;
-    const sigil = text[0]!;
-    const body = text.slice(1).replace(/[.,;:]+$/, '');
+    const word = /^([a-z]+):/i.exec(text);
+    const sigil = word ? word[0] : text[0]!;
+    const body = text.slice(sigil.length).replace(/[.,;:]+$/, '');
     if (!body && sigil !== '!') continue;
-    const kind: TokenKind | null = sigil === '+' ? 'project' : sigil === '~' ? 'state' : sigil === '#' ? 'label' : sigil === '@' ? 'due' : sigil === '^' ? 'start' : 'priority';
+    const kind: TokenKind = word ? KEYWORDS[word[1]!.toLowerCase()]!
+      : sigil === '+' ? 'project' : sigil === '~' ? 'state' : sigil === '#' ? 'label' : sigil === '@' ? 'due' : sigil === '^' ? 'start' : 'priority';
     // "!" alone is punctuation; "!!" and "!!!" and "!word" are priority.
-    if (kind === 'priority' && !/^!(!{1,2}|[a-z0-9]+)$/i.test(text)) continue;
-    found.push({ kind, start, end: start + sigil.length + body.length, text: sigil + body, body });
+    if (!word && kind === 'priority' && !/^!(!{1,2}|[a-z0-9]+)$/i.test(text)) continue;
+    found.push({ kind, start, end: start + sigil.length + body.length, text: sigil + body, body, hash: sigil === '#' });
   }
 
   const tokens: CaptureToken[] = [];
   const out: Capture = { name: '', projectId: null, stateId: null, priority: null, labelIds: [], targetDate: null, startDate: null, tokens };
   const open = ctx.projects.filter((p) => !p.archived_on);
 
-  // The project first: states and labels belong to it.
+  // The project first: states and labels belong to it. A # names a project only exactly,
+  // so a label is never caught by a project whose name merely starts the same.
+  const exact = (body: string) => open.find((p) => norm(p.identifier) === norm(body)) ?? open.find((p) => norm(p.name) === norm(body));
+  for (const t of found) if (t.hash && exact(t.body)) t.kind = 'project';
   for (const t of found.filter((f) => f.kind === 'project')) {
-    const p = open.find((p) => norm(p.identifier) === norm(t.body)) ?? open.find((p) => norm(p.name) === norm(t.body)) ?? open.find((p) => norm(p.name).startsWith(norm(t.body)));
+    const p = exact(t.body) ?? (t.hash ? undefined : open.find((p) => norm(p.name).startsWith(norm(t.body))));
     if (p && !out.projectId) out.projectId = p.id;
     tokens.push({ ...t, display: p ? p.name : `No project “${t.body}”`, ok: !!p && out.projectId === p.id });
   }
@@ -112,7 +122,7 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
       if (ok) out.stateId = s!.id;
       tokens.push({ ...t, display: s ? s.name : `No state “${t.body}”`, ok });
     } else if (t.kind === 'priority') {
-      const p = t.text === '!!!' ? 'urgent' : t.text === '!!' ? 'high' : PRIORITY_WORDS[t.body.toLowerCase()];
+      const p = t.text === '!!!' || t.body === '!!!' ? 'urgent' : t.text === '!!' || t.body === '!!' ? 'high' : PRIORITY_WORDS[t.body.replace(/^!/, '').toLowerCase()];
       const ok = !!p && !out.priority;
       if (ok) out.priority = p!;
       tokens.push({ ...t, display: p ? PRIORITY_LABEL[p] : `No priority “${t.body}”`, ok });

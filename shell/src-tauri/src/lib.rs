@@ -2,17 +2,20 @@
 //!
 //! It loads the web UI from the server, so a UI change ships with the server and never
 //! needs a new shell. It holds no macOS privacy grants: recording belongs to btd Recorder,
-//! which this shell only starts. The page gets no bridge into Rust; the shell only tells
-//! it, through two DOM events, when the Mac locks, unlocks or wakes.
+//! which this shell only starts. The page gets no bridge into Rust. The shell tells it,
+//! through two DOM events, when the Mac locks, unlocks or wakes; the page asks the shell
+//! for things through btd-shell:// links, which are intercepted and never loaded.
 
 mod session;
 
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{ActivationPolicy, AppHandle, Manager, PhysicalPosition, Rect, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-/// The UI the window shows. Builds for development name a local server.
+/// The UI the windows show. Builds for development name a local server.
 const UI_URL: &str = match option_env!("BTD_SHELL_URL") {
     Some(url) => url,
     None => "https://btd.gbwang.me",
@@ -24,27 +27,51 @@ const RECORDER_ID: &str = match option_env!("BTD_RECORDER_ID") {
     Some(id) => id,
     None => "btd.gbwang.me",
 };
+const PANEL_WIDTH: f64 = 360.0;
+const PANEL_HEIGHT: f64 = 640.0;
 
-fn window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window("main")
+fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R>> {
+    app.get_webview_window(label)
 }
 
-fn show(app: &AppHandle) {
-    if let Some(window) = window(app) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+/// The main window. The Dock icon comes back with it and leaves when it is hidden,
+/// so btd lives in the menu bar while its window is away.
+fn show<R: Runtime>(app: &AppHandle<R>) {
+    let _ = app.set_activation_policy(ActivationPolicy::Regular);
+    if let Some(main) = window(app, "main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
     }
 }
 
-fn toggle(app: &AppHandle) {
-    if let Some(window) = window(app) {
-        if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
-            let _ = window.hide();
-        } else {
-            show(app);
-        }
+fn hide<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(main) = window(app, "main") {
+        let _ = main.hide();
     }
+    let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+}
+
+fn toggle<R: Runtime>(app: &AppHandle<R>) {
+    let visible = window(app, "main").map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)).unwrap_or(false);
+    if visible { hide(app) } else { show(app) }
+}
+
+/// The menu bar panel, under the menu bar icon.
+fn toggle_panel<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
+    let Some(panel) = window(app, "panel") else { return };
+    if panel.is_visible().unwrap_or(false) {
+        let _ = panel.hide();
+        return;
+    }
+    let scale = panel.scale_factor().unwrap_or(2.0);
+    let position = icon.position.to_physical::<f64>(scale);
+    let size = icon.size.to_physical::<f64>(scale);
+    let x = position.x + size.width / 2.0 - PANEL_WIDTH * scale / 2.0;
+    let y = position.y + size.height + 6.0 * scale;
+    let _ = panel.set_position(PhysicalPosition::new(x.max(8.0 * scale), y));
+    let _ = panel.show();
+    let _ = panel.set_focus();
 }
 
 /// Starts btd Recorder in the background if it is installed and not running.
@@ -61,9 +88,63 @@ fn open_recorder(foreground: bool) {
     let _ = command.spawn();
 }
 
-fn dispatch(app: &AppHandle, name: &str, detail: String) {
-    if let Some(window) = window(app) {
-        let _ = window.eval(&format!("window.dispatchEvent(new CustomEvent('{name}', {{ detail: {detail} }}))"));
+fn open_externally(url: &Url) {
+    let _ = std::process::Command::new("/usr/bin/open").arg(url.as_str()).spawn();
+}
+
+fn same_site(url: &Url) -> bool {
+    Url::parse(UI_URL).map(|ui| ui.origin() == url.origin()).unwrap_or(false)
+}
+
+/// What a page asked for with a btd-shell:// link.
+fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    match url.host_str() {
+        Some("open") => {
+            if let Some(panel) = window(app, "panel") {
+                let _ = panel.hide();
+            }
+            show(app);
+            let hash = url.query_pairs().find(|(k, _)| k == "hash").map(|(_, v)| v.into_owned()).unwrap_or_default();
+            // Only a plain route, so nothing from the link can run as script.
+            if hash.starts_with('#') && hash.chars().all(|c| c.is_ascii_alphanumeric() || "#/-_".contains(c)) {
+                if let Some(main) = window(app, "main") {
+                    let _ = main.eval(&format!("location.hash = '{hash}'"));
+                }
+            }
+        }
+        Some("hide") => {
+            if let Some(panel) = window(app, "panel") {
+                let _ = panel.hide();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// btd's own pages load in place; btd-shell:// links are requests; anything else opens in the browser.
+fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
+    let requests = app.clone();
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .on_navigation(move |url| {
+            if url.scheme() == "btd-shell" {
+                handle(&requests, url);
+                false
+            } else if same_site(url) || url.scheme() == "about" {
+                true
+            } else {
+                open_externally(url);
+                false
+            }
+        })
+        .on_new_window(|url, _| {
+            open_externally(&url);
+            NewWindowResponse::Deny
+        })
+}
+
+fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
+    if let Some(main) = window(app, "main") {
+        let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('{name}', {{ detail: {detail} }}))"));
     }
 }
 
@@ -83,20 +164,31 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
-            let url = UI_URL.parse().expect("BTD_SHELL_URL is a URL");
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+            let handle = app.handle().clone();
+            let base = Url::parse(UI_URL).expect("BTD_SHELL_URL is a URL");
+            build(&handle, "main", base.clone()).title("btd").inner_size(1380.0, 880.0).min_inner_size(1050.0, 700.0).build()?;
+            let mut panel_url = base;
+            panel_url.set_query(Some("panel"));
+            panel_url.set_fragment(Some("menubar"));
+            build(&handle, "panel", panel_url)
                 .title("btd")
-                .inner_size(1380.0, 880.0)
-                .min_inner_size(1050.0, 700.0)
+                .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .shadow(true)
                 .build()?;
 
-            let handle = app.handle().clone();
             let show_item = MenuItem::with_id(&handle, "show", "Show btd", true, Some("Ctrl+Q"))?;
             let recorder_item = MenuItem::with_id(&handle, "recorder", "Open btd Recorder", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(&handle, "quit", "Quit btd", true, None::<&str>)?;
             let menu = Menu::with_items(&handle, &[&show_item, &recorder_item, &PredefinedMenuItem::separator(&handle)?, &quit_item])?;
+            // A template image: macOS tints it to match the menu bar, like other apps' icons.
             TrayIconBuilder::with_id("btd")
-                .icon(app.default_window_icon().cloned().expect("bundled icon"))
+                .icon(Image::from_bytes(include_bytes!("../icons/menubar.png"))?)
+                .icon_as_template(true)
                 .tooltip("btd")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -107,8 +199,8 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                        toggle(tray.app_handle());
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+                        toggle_panel(tray.app_handle(), rect);
                     }
                 })
                 .build(app)?;
@@ -132,12 +224,17 @@ pub fn run() {
             });
             Ok(())
         })
-        // Closing the window keeps btd running in the menu bar, as the native app did.
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            // Closing the main window keeps btd in the menu bar, as the native app did.
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
+                hide(window.app_handle());
+            }
+            // The panel goes away when you click elsewhere, like a menu.
+            WindowEvent::Focused(false) if window.label() == "panel" => {
                 let _ = window.hide();
             }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("btd shell failed to start");

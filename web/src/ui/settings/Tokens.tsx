@@ -9,6 +9,7 @@ import { Badge, CopyButton } from '../geist';
 import type { AccessToken } from '../../api';
 import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, message } from './parts';
+import { CheckBox } from '../primitives';
 
 const EXPIRY = [{ label: '30 days', value: 30 }, { label: '90 days', value: 90 }, { label: '1 year', value: 365 }, { label: 'Never', value: null }] as const;
 const date = (value: string | null) => value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
@@ -89,7 +90,7 @@ export function Tokens({ store }: { store: Store }) {
             <div className="grid w-full gap-2 md:grid-cols-2">
               {scopes.map((scope) => (
                 <label key={scope.name} className="btd-choicebox">
-                  <input type="checkbox" checked={chosen.has(scope.name)} onChange={(e) => setChosen((c) => { const n = new Set(c); if (e.target.checked) n.add(scope.name); else n.delete(scope.name); return n; })} />
+                  <CheckBox checked={chosen.has(scope.name)} onChange={(on) => setChosen((c) => { const n = new Set(c); if (on) n.add(scope.name); else n.delete(scope.name); return n; })} />
                   <span><code className="font-mono text-caption-sm-medium text-primary">{scope.name}</code><span className="block text-caption-sm-regular text-secondary">{scope.description}</span></span>
                 </label>
               ))}

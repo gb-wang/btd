@@ -32,9 +32,13 @@ change, and local builds signed without a certificate lost them on every rebuild
   upload days and icons, list known icons and read the settings. That list is the
   recorder's contract; keep those routes and shapes stable. The web makes a never
   expiring recorder token in one click.
-- **The shell** loads `https://btd.gbwang.me` in a window, adds a menu bar item (Show
-  btd, Open btd Recorder, Quit), ⌃Q to show or hide, launch at login, and starts the
-  recorder. It gives the page no bridge into Rust. It polls the login session every two
+- **The shell** loads `https://btd.gbwang.me` in a window, launches at login, starts the
+  recorder and toggles the window with ⌃Q. Its menu bar icon is a template image; a
+  click opens the menu bar panel (`?panel#menubar`: the timer and the calendar's side
+  column) in a small window under it, and a right click shows Show btd, Open btd
+  Recorder and Quit. While the main window is hidden btd leaves the Dock. Pages ask the
+  shell for things with `btd-shell://open?hash=…` and `btd-shell://hide` links, which it
+  intercepts; links to other sites open in the default browser. It gives the page no bridge into Rust. It polls the login session every two
   seconds and dispatches `btd:away` on lock and `btd:back` (with `since`) on unlock or
   wake; the page pauses or resumes the timer it owns. The timer moved into the page, so
   the recorder no longer touches it.

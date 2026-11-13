@@ -10,7 +10,7 @@ import { ClearableInput, LoadingDots } from '../geist';
 import { parseCapture, type Capture, type CaptureToken } from './capture';
 
 const KIND_NAMES: Record<CaptureToken['kind'], string> = { project: 'Project', state: 'State', priority: 'Priority', label: 'Label', due: 'Due', start: 'Starts' };
-export const SYNTAX_HINT = '+project ~state !priority #label @due ^start';
+export const SYNTAX_HINT = '#project ~state !priority @due ^start, or due:fri p:high';
 
 type Props = {
   feed: WorkItemFeed; defaultProject: string | null; today: string;

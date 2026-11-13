@@ -350,6 +350,26 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
   );
 }
 
+/**
+ * The calendar's side column on its own: small month, add row, the selected day's screen
+ * time and the coming days. The Mac menu bar panel shows this (ui/MenuBarPanel.tsx).
+ */
+export function CalendarColumn({ feed, items, api, onOpen }: { feed: WorkItemFeed; items: ItemsStore; api: () => BtdClient; onOpen: (id: string) => void }) {
+  const today = localDay();
+  const daysStore = useMemo(() => new DaysStore(api, ZONE), [api]);
+  const { days } = useSyncExternalStore(daysStore.subscribe, daysStore.snapshot);
+  const [selected, setSelected] = useState(today);
+  const grid = visibleDays('month', selected, FIRST_DAY);
+  const listDays = dayRange(selected, LIST_DAYS);
+  useEffect(() => { void daysStore.load(grid[0]!, grid.at(-1)!); }, [daysStore, grid[0], grid.at(-1)]);
+  useEffect(() => { void daysStore.load(listDays[0]!, listDays.at(-1)!); }, [daysStore, listDays[0]]);
+  const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE, ''), [feed, grid[0], grid.at(-1), listDays[0], today]);
+  const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
+  const ctx: Ctx = { feed, days, eventsOn: (day) => days.get(day)?.events ?? [], placed: placed.byDay, overdue: placed.overdue,
+    today, selected, select: setSelected, toggle, onOpen, open: null };
+  return <SideColumn ctx={ctx} items={items} listDays={listDays} />;
+}
+
 function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; listDays: string[] }) {
   const projects = ctx.feed.projects.filter((p) => !p.archived_on);
   const [projectId, setProjectId] = useState<string | null>(() => localStorage.getItem('btd.calendar.project'));

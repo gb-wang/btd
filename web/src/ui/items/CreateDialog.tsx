@@ -9,7 +9,7 @@ import { CAPTURE_KINDS, CaptureMarks, SYNTAX_HINT } from './TaskInput';
 import { Dialog, DialogContent } from '@makeplane/propel/components/dialog';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { ChevronDownOutline, CloseOutline } from '@makeplane/propel/icons';
-import { Button, IconButton, Input, Textarea } from '../primitives';
+import { Button, CheckBox, IconButton, Input, Textarea } from '../primitives';
 import type { WorkItem, WorkItemFeed } from '@btd/shared/work-items';
 import type { ItemsStore, ItemPatch } from './store';
 import { DateMenu, LabelsMenu, ParentMenu, PriorityMenu, StateMenu } from './properties';
@@ -89,7 +89,7 @@ export function CreateDialog({ feed, store, projectId, onClose, onCreated, due }
           <ParentMenu item={item} items={feed.items} onChange={(parent_id) => set({ parent_id })} />
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t border-subtle pt-4">
-          <label className="flex items-center gap-2 whitespace-nowrap text-body-xs-regular text-secondary"><input type="checkbox" checked={more} onChange={(e) => setMore(e.target.checked)} />Create more</label>
+          <label className="flex items-center gap-2 whitespace-nowrap text-body-xs-regular text-secondary"><CheckBox checked={more} onChange={setMore} />Create more</label>
           <span className="hidden flex-1 sm:block" />
           <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           <Button onClick={onClose}>Cancel</Button>

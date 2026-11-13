@@ -1,5 +1,7 @@
 /** btd's shared control families. Propel owns popovers and menus; ui-sdk owns composite widgets. */
 import { useId, type ComponentPropsWithRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
+import { TickOutline } from '@makeplane/propel/icons';
 import { SegmentedControl as UiSegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
 import { LoadingDots, SearchInput } from './geist';
 
@@ -40,6 +42,13 @@ export function SegmentedControl<T extends string>({ label, value, options, onCh
       </SegmentedControlItem>)}
     </UiSegmentedControl>
   );
+}
+
+/** A 16px check square. Put it in a label with its text, which names it. */
+export function CheckBox({ checked, onChange, disabled, className = '' }: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; className?: string }) {
+  return <Checkbox className={`btd-checkbox ${className}`} checked={checked} disabled={disabled} onCheckedChange={(next) => onChange(next === true)}>
+    <CheckboxIndicator className="btd-checkbox-indicator"><TickOutline aria-hidden /></CheckboxIndicator>
+  </Checkbox>;
 }
 
 export function EmptyState({ title, children, action, loading = false }: { title: string; children?: ReactNode; action?: ReactNode; loading?: boolean }) {

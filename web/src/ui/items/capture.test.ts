@@ -86,6 +86,21 @@ describe('parseCapture', () => {
     expect(c.startDate).toBeNull();
     expect(c.tokens.find((t) => t.kind === 'start')?.ok).toBe(false);
   });
+  test('# names a project when one matches exactly, otherwise a label', () => {
+    expect(parseCapture('Buy bulbs #home #errands', ctx)).toMatchObject({ projectId: 'p2', labelIds: ['l3'], name: 'Buy bulbs' });
+    expect(parseCapture('Ship #BTD #design', ctx)).toMatchObject({ projectId: 'p1', labelIds: ['l1'], name: 'Ship' });
+    expect(parseCapture('Tidy #house', ctx)).toMatchObject({ projectId: null, name: 'Tidy #house' });
+    expect(parseCapture('Tidy +house', ctx).projectId).toBe('p2');
+    expect(parseCapture('Old work #old', ctx).projectId).toBeNull();
+  });
+  test('word forms: due:, start:, state:, p:, label:, project:', () => {
+    const c = parseCapture('Draft due:fri start:tmr status:doing p:high label:design', ctx);
+    expect(c).toMatchObject({ name: 'Draft', targetDate: '2026-11-13', startDate: '2026-11-12', stateId: 's3', priority: 'high', labelIds: ['l1'] });
+    expect(parseCapture('Errand project:home tag:errands priority:!!!', ctx)).toMatchObject({ projectId: 'p2', labelIds: ['l3'], priority: 'urgent', name: 'Errand' });
+    expect(parseCapture('Pay rent DUE:2026-11-20', ctx)).toMatchObject({ targetDate: '2026-11-20', name: 'Pay rent' });
+    expect(parseCapture('Read due:someday', ctx)).toMatchObject({ targetDate: null, name: 'Read due:someday' });
+    expect(parseCapture('See https://example.com and note: ok', ctx).tokens).toEqual([]);
+  });
   test('email addresses and hashtags inside words are left alone', () => {
     expect(parseCapture('Reply to ana@example.com about C#', ctx).tokens).toEqual([]);
   });

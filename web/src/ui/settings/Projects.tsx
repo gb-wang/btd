@@ -12,6 +12,7 @@ import type { Store } from '../../store';
 import type { ItemsStore } from '../items/store';
 import { localDay } from '../items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
+import { CheckBox } from '../primitives';
 
 const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
   { kind: 'site', label: 'Site', hint: 'webwork.jhu.edu or github.com/jhu-ip/' },
@@ -144,7 +145,7 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
         </Row>
         <Row label="Applies from">
           <Input type="date" aria-label="Applies from" value={rule.from} onChange={(e) => setRule({ ...rule, from: e.target.value })} />
-          <label className="flex items-center gap-1.5 text-body-sm-regular text-secondary"><input type="checkbox" checked={rule.idle} onChange={(e) => setRule({ ...rule, idle: e.target.checked })} />Counts while idle</label>
+          <label className="flex items-center gap-1.5 text-body-sm-regular text-secondary"><CheckBox checked={rule.idle} onChange={(idle) => setRule({ ...rule, idle })} />Counts while idle</label>
           <Button tone="primary" onClick={async () => {
             if (!rule.pattern.trim()) return;
             if (await write('rules/create', { id: crypto.randomUUID(), kind: rule.kind, pattern: rule.pattern.trim(), project: ruleProject, from: rule.from || today, countsWhileIdle: rule.idle })) setRule({ ...rule, pattern: '' });

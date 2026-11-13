@@ -2,7 +2,7 @@ import { useDom } from '../test/dom';
 import { describe, expect, mock, test } from 'bun:test';
 import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SegmentedControl } from './primitives';
+import { CheckBox, SegmentedControl } from './primitives';
 import { GeistToggle, Tabs } from './geist';
 
 
@@ -68,5 +68,20 @@ describe('Tabs', () => {
     await user.keyboard('{ArrowRight}');
     expect(onChange).toHaveBeenLastCalledWith('backups');
     await act(async () => {});
+  });
+});
+
+describe('CheckBox', () => {
+  test('is a checkbox named by its label; click and Space toggle it', async () => {
+    const onChange = mock();
+    const screen = render(<label><CheckBox checked={false} onChange={onChange} />Create more</label>);
+    const box = screen.getByRole('checkbox', { name: 'Create more' });
+    expect(box.getAttribute('aria-checked')).toBe('false');
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Create more'));
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    box.focus();
+    await user.keyboard(' ');
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
