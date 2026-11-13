@@ -565,9 +565,11 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-settings-layout { display: flex; flex: 1; min-height: 0; }
 .btd-settings-nav { width: 200px; padding: 16px 12px; flex-shrink: 0; overflow-y: auto; }
 .btd-settings-destinations { display: grid; gap: 4px; }
- .btd-settings-destinations button { display: grid; gap: 4px; width: 100%; padding: 12px; border-radius: var(--btd-radius-control); color: var(--txt-secondary); text-align: left; font-size: 14px; line-height: 20px; cursor: pointer; }
+ .btd-settings-destinations button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: var(--btd-radius-control); color: var(--txt-secondary); text-align: left; font-size: 14px; line-height: 20px; cursor: pointer; }
 .btd-settings-destinations button:hover { background: var(--geist-gray-100); }
 .btd-settings-destinations button[aria-current=page] { background: var(--geist-gray-200); color: var(--txt-primary); }
+.btd-settings-destination-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--txt-secondary); }
+.btd-settings-destinations button:hover .btd-settings-destination-icon, .btd-settings-destinations button[aria-current=page] .btd-settings-destination-icon { color: var(--txt-primary); }
 
 .btd-settings-no-results { padding: 12px; font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
 .btd-settings-mobile-select { display: none; }

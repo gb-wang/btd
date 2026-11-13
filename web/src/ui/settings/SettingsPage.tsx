@@ -1,5 +1,6 @@
 /** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { BriefsOutline, CalendarOutline, InfoOutline, KeyOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { daysLeft, SESSION_DAYS } from '../../session';
 import { WEB_BUILD, type BuildInfo } from '../../updates';
@@ -16,13 +17,13 @@ import { ProjectsSettings } from './Projects';
 import { AiReports, BriefSettings, CalendarSettings } from './Server';
 
 type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'access' | 'about';
-const CATEGORIES: { id: Category; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
-  { id: 'general', label: 'General', detail: 'Your account, browser session and keyboard preferences.', keywords: 'account sign out session shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
-  { id: 'projects', label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
-  { id: 'calendar', label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
-  { id: 'reports', label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
-  { id: 'access', label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
-  { id: 'about', label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
+const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
+  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session and keyboard preferences.', keywords: 'account sign out session shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
+  { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
+  { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
+  { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
+  { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
+  { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
 const STORAGE = 'btd.settings.category';
 const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], reports: ['reports', 'reports'], calendar: ['calendar', ''], brief: ['reports', 'brief'], about: ['about', ''] };
@@ -73,7 +74,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
           </label>
           <div className="btd-settings-destinations">
             {matches.map((c) => <button key={c.id} type="button" aria-label={c.label} aria-current={item.id === c.id ? 'page' : undefined} onClick={() => { select(c.id); setSearch(''); }}>
-              <span>{c.label}</span>
+              <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
             </button>)}
             {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
           </div>

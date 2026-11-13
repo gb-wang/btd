@@ -2,7 +2,7 @@
 # Owner-invoked production pipeline: validate, commit, push, deploy and install.
 set -eu
 cd "$(dirname "$0")/.."
-message='Deploy btd production server and macOS app'
+message='Deploy btd production server, Mac recorder and shell'
 launch=1
 case "${1:-}" in
   --help|-h) echo 'Usage: ./scripts/deploy.sh [--message "commit message"] [--no-launch]'; exit 0 ;;
@@ -45,22 +45,24 @@ bun run test:macos-window
 bun run test:macos-responsiveness
 bun run test:macos-recorder-safety
 bun run test:macos-production
-echo '==> Compiling Release before committing'
-BTD_VALIDATE_ONLY=1 sh scripts/build-macos.sh --production
+echo '==> Compiling the recorder and the shell before committing'
+BTD_VALIDATE_ONLY=1 sh scripts/build-recorder.sh --production
+(unset BTD_SHELL_URL BTD_RECORDER_ID; PATH="$HOME/.cargo/bin:$PATH" bun run shell:build)
 echo '==> Committing the validated source'
 git config user.name "$(gh api user --jq '.name // .login')"
 git config user.email "$(gh api user --jq '.id | tostring')+gb-wang@users.noreply.github.com"
 git add -A
 git diff --cached --check -- . ':!app/Mac/Resources/Fonts/OFL-SNPro.txt'
 if ! git diff --cached --quiet; then git commit -m "$message"; fi
-echo '==> Building the final committed production app'
-sh scripts/build-macos.sh --production
+echo '==> Building the final committed recorder and shell'
+sh scripts/build-recorder.sh --production
+(unset BTD_SHELL_URL BTD_RECORDER_ID; PATH="$HOME/.cargo/bin:$PATH" bun run shell:build)
 revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
 echo '==> Pushing through the active GitHub CLI account'
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
 echo '==> Deploying the same Git revision on gbwang'
 sh scripts/deploy-server.sh
-echo '==> Installing the matching production Mac app'
-if [ "$launch" -eq 1 ]; then sh scripts/install-macos.sh --no-build; else sh scripts/install-macos.sh --no-build --no-launch; fi
-echo "Production server and Mac app deployed from $revision"
+echo '==> Installing the matching btd Recorder and btd shell'
+if [ "$launch" -eq 1 ]; then sh scripts/install-mac-apps.sh --no-build; else sh scripts/install-mac-apps.sh --no-build --no-launch; fi
+echo "Production server, btd Recorder and the btd shell deployed from $revision"

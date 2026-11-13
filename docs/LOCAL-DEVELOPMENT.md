@@ -122,7 +122,9 @@ BTD_SHELL_URL=http://localhost:5173 BTD_RECORDER_ID=me.gbwang.btd.recorder.local
 bun run shell:build               # shell/src-tauri/target/release/bundle/macos/btd.app, loads btd.gbwang.me
 ```
 
-The shell needs Rust (`~/.cargo/bin`, installed with rustup). Launching the local recorder
+`bun run install:mac-apps` (and `./scripts/deploy.sh`) installs both at
+`/Applications/btd Recorder.app` and `/Applications/btd.app`, moving the earlier
+all-in-one app to the Trash. The shell needs Rust (`~/.cargo/bin`, installed with rustup). Launching the local recorder
 (`me.gbwang.btd.recorder.local`) records this Mac, so open it only when you mean to;
 only the production recorder registers itself to open at login. Connect it with a recorder token from Settings › Projects & time › Mac
 recorder. `bun run test:local` checks the recorder token's whole contract over HTTP.

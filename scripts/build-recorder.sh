@@ -25,7 +25,7 @@ xcodegen generate --spec app/project.yml >/dev/null
 revision=$(git rev-parse HEAD)
 dirty=NO
 if [ -n "$(git status --porcelain)" ]; then dirty=YES; fi
-if [ "$environment" = production ] && [ "$dirty" = YES ] && [ "${BTD_CANDIDATE:-0}" != 1 ]; then
+if [ "$environment" = production ] && [ "$dirty" = YES ] && [ "${BTD_CANDIDATE:-0}" != 1 ] && [ "${BTD_VALIDATE_ONLY:-0}" != 1 ]; then
   echo 'Commit source before producing the production recorder (or set BTD_CANDIDATE=1 to try one).' >&2; exit 2
 fi
 xcodebuild -project app/btd.xcodeproj -scheme btdRecorder -configuration "$configuration" \

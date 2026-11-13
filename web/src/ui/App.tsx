@@ -4,7 +4,7 @@
  * projects; work items, the calendar and screen time load their own data.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { WorkItemsOutline, DashboardsOutline, MonitorOutline, SettingsOutline, CalendarLayoutOutline } from '@makeplane/propel/icons';
+import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled } from '@makeplane/propel/icons';
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { ItemsPage, type Layout } from './items/ItemsPage';
@@ -52,11 +52,11 @@ function useHashRoute(): [Route, (route: Route) => void] {
 }
 
 const NAV = [
-  { page: 'calendar', label: 'Calendar', Glyph: CalendarLayoutOutline },
-  { page: 'items', label: 'Work items', Glyph: WorkItemsOutline },
-  { page: 'dashboard', label: 'Dashboard', Glyph: DashboardsOutline },
-  { page: 'screentime', label: 'Screen time', Glyph: MonitorOutline },
-  { page: 'settings', label: 'Settings', Glyph: SettingsOutline },
+  { page: 'calendar', label: 'Calendar', Glyph: CalendarLayoutOutline, Active: CalendarLayoutFilled },
+  { page: 'items', label: 'Work items', Glyph: WorkItemsOutline, Active: WorkItemsFilled },
+  { page: 'dashboard', label: 'Dashboard', Glyph: DashboardsOutline, Active: DashboardsFilled },
+  { page: 'screentime', label: 'Screen time', Glyph: MonitorOutline, Active: MonitorFilled },
+  { page: 'settings', label: 'Settings', Glyph: SettingsOutline, Active: SettingsFilled },
 ] as const;
 
 export function App({ store }: { store: Store }) {
@@ -96,12 +96,15 @@ export function App({ store }: { store: Store }) {
       <div className="flex h-dvh bg-canvas text-primary">
         <nav aria-label="Main" className="btd-main-nav flex w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 md:w-[220px] md:items-stretch md:px-3">
           <div className="mb-5 flex h-8 items-center gap-2.5 px-2"><img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className="hidden text-h5-semibold text-primary md:inline">btd</span></div>
-          {NAV.map(({ page, label, Glyph }) => (
-            <a key={page} href={`#${page}`} aria-current={route.page === page && !route.project ? 'page' : undefined} title={label}
-              className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${route.page === page && !route.project ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
-              <Glyph className="size-4 shrink-0" /><span className="hidden md:inline">{label}</span>
-            </a>
-          ))}
+          {NAV.map(({ page, label, Glyph, Active }) => {
+            // The current page's icon is filled, as in Plane's and the Mac's own sidebars.
+            const current = route.page === page && !route.project;
+            const Icon = current ? Active : Glyph;
+            return <a key={page} href={`#${page}`} aria-current={current ? 'page' : undefined} title={label}
+              className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${current ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
+              <Icon className="size-4 shrink-0" aria-hidden /><span className="hidden md:inline">{label}</span>
+            </a>;
+          })}
           {/* Plane's Projects section: each opens its work items. */}
           {feed && feed.projects.some((p) => !p.archived_on) && (
             <div className="mt-5 hidden flex-col gap-1 pt-4 md:flex" aria-label="Projects">

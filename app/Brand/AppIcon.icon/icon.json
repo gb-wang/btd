@@ -1,9 +1,6 @@
 {
   "fill": {
-    "linear-gradient": [
-      "display-p3:0.17,0.20,0.42,1.00",
-      "display-p3:0.16,0.11,0.22,1.00"
-    ]
+    "solid": "srgb:0.00000,0.00000,0.00000,1.00000"
   },
   "groups": [
     {
@@ -22,9 +19,10 @@
         "opacity": 0.5
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.2
-      }
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
     },
     {
       "layers": [
@@ -38,8 +36,7 @@
         },
         {
           "image-name": "backlog-arc.svg",
-          "name": "backlog-arc",
-          "opacity": 0.75
+          "name": "backlog-arc"
         }
       ],
       "shadow": {
@@ -47,9 +44,10 @@
         "opacity": 0.4
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.4
-      }
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
     }
   ],
   "supported-platforms": {

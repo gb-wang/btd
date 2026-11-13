@@ -38,6 +38,7 @@
     "build:macos:preview": "sh scripts/build-macos.sh --preview",
     "build:macos:release": "sh scripts/build-macos.sh --release",
     "install:macos": "sh scripts/install-macos.sh",
+    "install:mac-apps": "sh scripts/install-mac-apps.sh",
     "deploy": "sh scripts/deploy.sh",
     "test:macos-production": "sh scripts/test-macos-production.sh"
   },
