@@ -36,6 +36,12 @@ With `RAKAZO_URL` in `config/server.env`, btd also runs the rakazo front on
 btd's domain, with the server block in `scripts/deploy/rakazo-front.conf`. It is not set
 up on the server yet. Setup and limits: [RAKAZO.md](RAKAZO.md#production).
 
+The Hermes connection was removed on November 14. Its saved settings and bot keys (`meta`
+row `config:agents`), the `agent_files` table and `data/agent-files` remain in production
+untouched; nothing reads them. Remove them by hand after a backup when you no longer want
+them. btd's installed nginx site may still hold the `/api/v1/agents/upload` location, and the
+Hermes host's nginx the `/hermes-api/` location if it was ever added; both can go.
+
 ## Deployment
 
 Run `./scripts/deploy.sh` on the Mac for a complete production update. It uses the

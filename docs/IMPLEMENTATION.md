@@ -17,10 +17,23 @@ live WebSocket, the status route, route checks, and the tab), the production web
 `scripts/rakazo-skin-check.ts` at v0.10.0 and upstream main. Against `https://a.hax429.me`,
 read-only, from a local btd: the shell skinned, `frame-ancestors` naming btd, assets and
 build id through, and headless Chrome framing the skinned sign-in page from a btd origin.
-Sign-in, chats and computer screens were not tried against the instance; uncommitted and
-undeployed.
+Sign-in, chats and computer screens were not tried against the instance. Deployed on
+November 14 (not yet set up on the server).
+
+Later the same day the Hermes connection was removed: `server/src/agents/` (proxy,
+settings, attachments), `shared/lib/agents.ts`, the Hermes page and its Markdown renderer in
+`web/src/ui/agents/`, `scripts/synthetic-hermes.ts`, `scripts/hermes-connect.sh`,
+`scripts/deploy/hermes-api-location.conf`, nginx's upload location, the `agents:write` scope
+and markdown-it, DOMPurify, KaTeX, highlight.js and Mermaid. Settings › Agents now shows the
+rakazo instance. The server's body limit is back to 26 MB. Saved Hermes data in the
+database and `data/agent-files` is left for the owner. Validation: typecheck, 167 server and
+shared tests and 83 web tests. The agents stylesheet had also redefined `.btd-chip`; with it
+gone, screen time's and work items' chips use their own style from `components.css` again.
 
 ## Agents: Hermes bots, November 13
+
+Removed on November 14 (above). Kept as a record.
+
 
 `server/src/agents/` proxies the two Hermes surfaces (the API server per profile, the
 dashboard per host) with keys kept in btd's `meta` table or the environment, and cleans
@@ -28,13 +41,12 @@ every answer before it leaves: injected context stripped, credentials redacted, 
 cut, stored rows normalized into `shared/lib/agents.ts` shapes. `web/src/ui/agents/` renders
 the bots, their chats and a live turn from Hermes's stream events; `markdown.ts` ports the
 Hermes host's chats viewer (markdown-it, KaTeX, highlight.js, Mermaid, DOMPurify). Design,
-verified shapes and open questions: [HERMES.md](HERMES.md). Validation: 176 server and
+verified shapes and open questions were in `docs/HERMES.md`, removed with the code. Validation: 176 server and
 shared tests and 97 web tests (22 and 19 new), typecheck, the production web build, and
 headless Chrome against `scripts/synthetic-hermes.ts` at 1440×900 and 390×844 (chat list,
 thread with tool group and failed turn, a streamed turn with math and a spoiler, the panel's
 four tabs, Settings › Agents, no console errors, no horizontal overflow on the phone). Not
-checked against the owner's Hermes at the time; committed and pushed the same day. The
-Hermes page is now the Agents tab's fallback when rakazo is not set up.
+checked against the owner's Hermes at the time; committed and pushed the same day.
 
 ## Geist components and the screen time day view, November 11
 

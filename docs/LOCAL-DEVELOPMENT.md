@@ -60,26 +60,6 @@ The web project timer runs in the tab: the tab is a device with its own id
 seconds while it owns it. Closing the tab lets the lease lapse, and the server pauses
 the session as away at the last heartbeat.
 
-## Agents and a synthetic Hermes
-
-Without `RAKAZO_URL` (next section), the Agents tab is the Hermes page, which needs a
-Hermes to talk to. For development, serve the synthetic one and point the local server at
-it (the keys below exist only there):
-
-```sh
-bun scripts/synthetic-hermes.ts
-HERMES_API_URL=http://127.0.0.1:18642 HERMES_DASHBOARD_URL=http://127.0.0.1:19119 \
-HERMES_API_KEY=synthetic-default-key-0001 HERMES_API_KEY_REDAR=synthetic-redar-key-0002 \
-HERMES_DASHBOARD_SESSION_TOKEN=synthetic-dashboard-token-0003 HERMES_MEDIA_ROOTS=/home/synthetic/.hermes \
-BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run server/src/index.ts
-```
-
-Against a real Hermes, tunnel its loopback ports (`ssh -N -L 8642:127.0.0.1:8642
--L 9119:127.0.0.1:9119 <host>`) and enter the addresses and keys in Settings › Agents
-instead of the environment; never put real keys in a checked-in file. Mermaid and KaTeX's
-stylesheet load lazily from `/vendor`, served from `node_modules` by the dev server and
-copied into `web/dist/vendor` by the build. See [HERMES.md](HERMES.md).
-
 ## Agents and rakazo
 
 With `RAKAZO_URL` set, the Agents tab frames a rakazo instance through btd's rakazo front

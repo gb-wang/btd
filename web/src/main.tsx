@@ -7,7 +7,6 @@ import { Store } from './store';
 import { startUpdates } from './updates';
 import { App } from './ui/App';
 import { updates } from './ui/updateState';
-import { turnsInFlight } from './ui/agents/store';
 
 const store = new Store();
 const root = document.getElementById('app');
@@ -24,5 +23,4 @@ if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
   });
 }
 
-// A turn streaming from a Hermes bot is work in progress too: the reload waits for it.
-startUpdates({ busy: () => store.busy || turnsInFlight.count > 0, changed: (state) => updates.set(state) });
+startUpdates({ busy: () => store.busy, changed: (state) => updates.set(state) });

@@ -14,8 +14,8 @@ checks, localhost HTTP tests, UI acceptance and production verification are sepa
 The Agents tab is the owner's self-hosted rakazo (`https://a.hax429.me`), framed through
 btd's rakazo front in btd's Geist skin. It reuses rakazo's own UI, looks like btd, and must
 stay compatible as the owner updates the instance about every two weeks. Requirements,
-design, the update check and verification: [RAKAZO.md](RAKAZO.md). **Not committed or
-deployed.**
+design, the update check and verification: [RAKAZO.md](RAKAZO.md). **The code is deployed
+(November 14); rakazo is not yet set up on the server.**
 
 - [x] Front (`server/src/rakazo/front.ts`): serves the instance's own app, links the skin
   into the app shell only, opens `frame-ancestors` to btd, and rewrites Origin, Referer,
@@ -25,8 +25,8 @@ deployed.**
   themes, with Geist fonts and an 8px radius. `scripts/rakazo-skin-check.ts` passes at the
   pinned v0.10.0 and at upstream main of November 14.
 - [x] Tab (`web/src/ui/agents/RakazoTab.tsx`): frames the front, reopens at the last
-  route, and notes a newer instance build. It falls back to the Hermes page without
-  `RAKAZO_URL`. Tested.
+  route, and notes a newer instance build. Without `RAKAZO_URL` it says how to set rakazo
+  up. Settings › Agents shows the instance, its build and the skin's last check. Tested.
 - [x] Against a.hax429.me, read-only, from a local btd: skinned shell, frame headers,
   assets, build id and status. A btd-origin page framed the sign-in page.
 - [ ] Signing in, a chat and a computer screen through the front, against the real
@@ -47,30 +47,17 @@ deployed.**
 - [ ] Decide how to add the missing parts without breaking updates: contribute them to
   rakazo, or build a btd view over rakazo's API ([RAKAZO.md](RAKAZO.md#requests-from-before-the-switch-to-rakazo)).
 - [ ] Decide what deeper integration with btd should mean, beyond the tab and the skin.
-- [ ] Decide whether to remove the Hermes page, now only the fallback.
+- [x] The Hermes connection removed (November 14): its proxy, settings, attachments, pages,
+  scripts, nginx location and Markdown libraries. Only rakazo remains.
+- [ ] Production data Hermes left: the saved connection and bot keys (`meta` row
+  `config:agents`), the `agent_files` table and `data/agent-files`. Nothing reads them now;
+  remove them by hand once you no longer want them, after a backup.
 
-## Agents: Hermes bots (November 13, now the fallback)
+## Agents: Hermes bots (November 13, removed November 14)
 
-The owner moved Agents to rakazo on November 14. The Hermes page stays only as the
-fallback without `RAKAZO_URL`, until the owner decides whether to remove it. Without
-rakazo, the Agents tab shows and continues the owner's Hermes chats, one bot per
-profile, with a bot panel for what it is doing now, its kanban, its memory and its role.
-Design and verification: [HERMES.md](HERMES.md). **Committed and pushed November 13;
-production not checked since.**
-
-- [x] Server proxy (`server/src/agents/`): per-profile keys, dashboard token, redaction,
-  message cleaning, streaming turns, runs, kanban, memory, SOUL, skills, media. 22 tests
-  against a synthetic Hermes; every route in the OpenAPI document; `agents:read` and
-  `agents:write` scopes.
-- [x] Browser (`web/src/ui/agents/`): bots and chats by day, thread with tool groups and
-  failed-turn cards, streaming composer with stop, steer, approval and clarify cards, bot
-  panel (Now, Tasks, Memory, About), Settings › Agents. Model and Markdown tested; checked
-  in headless Chrome against the synthetic Hermes at desktop and phone widths.
-- [x] Against the owner's Hermes (November 13): the dashboard token set on the host and
-  checked, the live shapes of every dashboard route, a throwaway turn on the API server,
-  the steer and clarify answers from the source. Proxy adjusted to the live shapes.
-- [ ] Production: the nginx location (`scripts/deploy/hermes-api-location.conf`), deploy,
-  `scripts/hermes-connect.sh` on the Hermes host, then a browser check.
+The first Agents page talked to the owner's Hermes bots. The owner moved Agents to rakazo
+and the Hermes connection was removed on November 14; its record is in
+[implementation](IMPLEMENTATION.md#agents-hermes-bots-november-13).
 
 ## Plane-shaped work items (November 10)
 

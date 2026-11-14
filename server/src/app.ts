@@ -19,24 +19,15 @@ import { briefConfig } from './brief/sources';
 import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
-import { AgentsConfig } from './agents/config';
-import { HermesUpstream, type Transport } from './agents/upstream';
-import { AgentsRoutes } from './agents/routes';
-import { AgentFiles } from './agents/files';
 import { RakazoStatusSource } from './rakazo/status';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig
-  /** Hermes settings and how to reach it; tests pass a synthetic transport. `filesDir` keeps attachments; without it uploads are refused. */
-  agentsConfig?: AgentsConfig; hermesTransport?: Transport; filesDir?: string
   /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
   rakazo?: RakazoStatusSource } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
-  const agentsConfig = options.agentsConfig ?? new AgentsConfig(store, {});
-  const agentFiles = options.filesDir ? new AgentFiles(store, options.filesDir) : null;
-  const agents = new AgentsRoutes(agentsConfig, new HermesUpstream(agentsConfig, options.hermesTransport ?? fetch), (request) => body(request), () => store.now(), agentFiles);
   const rakazo = options.rakazo ?? new RakazoStatusSource(null);
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
@@ -89,8 +80,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
           'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
       }
       if (path === '/api/google/callback' && request.method === 'GET') return await google.callback(url);
-      // An attachment a bot was linked to: the 64-hex id is the whole secret, so Hermes can fetch it without a btd token.
-      if (path === '/api/v1/agents/file') { const file = await agents.publicFile(request, url); if (file) return file; }
       if (path === '/api/auth/status' && request.method === 'GET') return json({ registrationOpen: store.accountCount() === 0, passwordSignIn: 'web' });
       // Passwords are for the browser only: apps and scripts sign in with an access token created on the web.
       const fromWeb = (request.headers.get('x-btd-platform') ?? '').toLowerCase() === 'web';
@@ -126,7 +115,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
-      else if (path.startsWith('/api/v1/agents/')) scope = request.method === 'GET' ? 'agents:read' : 'agents:write';
+      else if (path.startsWith('/api/v1/agents/')) scope = 'agents:read';
       else if (path.startsWith('/api/v1/calendar/')) scope = 'calendar:read';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
@@ -158,12 +147,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
       if (path === '/api/v1/settings/ai-key/clear' && request.method === 'POST') return json(aiKeys.clear(owner));
-      if (path === '/api/v1/settings/agents' && request.method === 'GET') return json(agentsConfig.settings());
-      if (path === '/api/v1/settings/agents' && request.method === 'POST') return json(agentsConfig.setConnection(await body(request)));
-      if (path === '/api/v1/settings/agents/profile' && request.method === 'POST') return json(agentsConfig.setProfile(await body(request)));
-      if (path === '/api/v1/settings/agents/profile/remove' && request.method === 'POST') return json(agentsConfig.removeProfile(await body(request)));
       if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());
-      if (path.startsWith('/api/v1/agents/')) { const answer = await agents.handle(request, url, owner); if (answer) return answer; }
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
       }

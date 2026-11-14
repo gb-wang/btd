@@ -118,7 +118,7 @@ describe('access tokens', () => {
 
 describe('OpenAPI', () => {
   test('documents every route the server serves, with its scope', async () => {
-    const source = readFileSync(resolve(import.meta.dir, 'app.ts'), 'utf8') + readFileSync(resolve(import.meta.dir, 'agents/routes.ts'), 'utf8');
+    const source = readFileSync(resolve(import.meta.dir, 'app.ts'), 'utf8');
     const served = new Set([...source.matchAll(/path === '(\/[^']+)'/g)].map((m) => m[1]).filter((p) => !p.endsWith('/')));
     for (const action of ['pause', 'resume', 'stop']) served.add('/api/v1/btd/timer/' + action);
     const documented = new Set(ROUTES.map((r) => r.path));

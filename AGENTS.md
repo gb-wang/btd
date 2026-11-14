@@ -16,8 +16,8 @@ The active Bun/SQLite server lives in server/src and binds to loopback.
 The Agents tab is the owner's rakazo (a.hax429.me) framed through server/src/rakazo in btd's skin;
 read docs/RAKAZO.md before changing it, keep the skin to rakazo's theme tokens, and run
 scripts/rakazo-skin-check.ts after the instance updates (about every two weeks; btd must stay
-compatible without rework). Without rakazo the tab talks to Hermes through server/src/agents; read docs/HERMES.md
-before changing it, and never put a Hermes key anywhere but Settings or the server environment.
+compatible without rework). The Hermes connection was removed on November 14, 2026; do not
+bring it back without the owner asking.
 BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.
 The earlier apple/ paths were unused duplicates and have been removed.

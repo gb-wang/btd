@@ -26,7 +26,9 @@ Sibling source paths are for study only and require adaptation before porting.
 These ports retain GPLv3 licensing and Blinko upstream credit. No runtime activity,
 credentials, databases, backups or personal data were copied from bkemo.
 
-## Hermes chats viewer port on November 13, 2026
+## Hermes chats viewer port on November 13, 2026 (removed November 14)
+
+The code and dependencies below were removed with the Hermes connection on November 14.
 
 The owner's read-only chats viewer on the Hermes host (`~/public-tools/chats`: a Python
 server reading each profile's `state.db`, and `assets/app.js` rendering with markdown-it,

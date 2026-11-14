@@ -10,7 +10,6 @@
     "./screen-report": "./lib/screenReport.ts",
     "./projects": "./lib/projects.ts",
     "./work-items": "./lib/workItems.ts",
-    "./agents": "./lib/agents.ts",
     "./rakazo": "./lib/rakazo.ts"
   },
   "scripts": {

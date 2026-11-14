@@ -152,3 +152,19 @@ describe('websockets', () => {
     } finally { front.stop(true); instance.stop(true); }
   });
 });
+
+describe('the status route', () => {
+  test('the Agents tab learns where the rakazo front is, with the agents:read scope', async () => {
+    const { TaskDatabase } = await import('../store');
+    const { application } = await import('../app');
+    const store = new TaskDatabase(':memory:', () => new Date('2026-11-14T12:00:00Z'));
+    store.db.query('INSERT INTO accounts(id,name,password) VALUES (?,?,?)').run(1, 'synthetic-owner', await Bun.password.hash('synthetic-password'));
+    store.mint(1, 'sk-demo-reader', undefined, ['agents:read']); store.mint(1, 'sk-demo-tasks', undefined, ['tasks:read']);
+    const call = (app: ReturnType<typeof application>, token: string) => app(new Request('http://127.0.0.1/api/v1/agents/rakazo', { headers: { Authorization: `Bearer ${token}`, 'X-Btd-Platform': 'web' } }));
+    expect(await (await call(application(store), 'sk-demo-reader')).json()).toMatchObject({ configured: false, url: null });
+    const app = application(store, { rakazo: new RakazoStatusSource({ upstream: INSTANCE, publicUrl: FRONT }, async () => new Response(pin.build)) });
+    expect(await (await call(app, 'sk-demo-reader')).json()).toMatchObject({ configured: true, url: FRONT, reachable: true, build: pin.build, newer: false });
+    expect((await call(app, 'sk-demo-tasks')).status).toBe(403);
+    store.close();
+  });
+});

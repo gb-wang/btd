@@ -49,7 +49,7 @@ worked through. It is not a project manager, a notes app or a journal.
 | **Menu bar (Mac)** | Control Q shows or hides the main window. The icon opens today's screen time, the timer, the month and the coming days' events and work items. btd keeps running there when the window closes, so recording continues. |
 | **iPhone** | A compact month with the selected day's events and work items, and screen time from the Mac. |
 | **Web** | Opens on the Dashboard: the add row, the day's figures (each filters the feed in place) and a feed of work items ranked by what needs attention, ported from btd's earlier feed (`web/src/ui/dashboard/feed.ts`). A row says why it is there; its title opens the item beside the feed. Health is a status in its header and takes page space only when a part is unhappy. Also the calendar, Work items for managing properties, screen time, Agents and settings. |
-| **Agents** | The owner's self-hosted rakazo at a.hax429.me (bots, chats, routines, memory, computers, pages) as a tab, in btd's Geist look. Rakazo stays the product and the source of truth; btd adds the skin and the frame. It must keep working as the owner updates rakazo about every two weeks. See [RAKAZO.md](RAKAZO.md). The Hermes bots ([HERMES.md](HERMES.md)) remain only as the fallback. |
+| **Agents** | The owner's self-hosted rakazo at a.hax429.me (bots, chats, routines, memory, computers, pages) as a tab, in btd's Geist look. Rakazo stays the product and the source of truth; btd adds the skin and the frame. It must keep working as the owner updates rakazo about every two weeks. See [RAKAZO.md](RAKAZO.md). |
 
 There is no task page or task window on the Mac. Removed from btd: its own task database
 and offline edit queue, the capture grammar, List/Matrix/Board/Archive,

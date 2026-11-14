@@ -6,7 +6,9 @@ Rakazo stays the whole product: bots, chats, groups, routines, memory, computers
 sign-in. btd adds only the skin and the frame. Written November 14, 2026, against rakazo
 v0.10.0.
 
-Without rakazo set up, the tab falls back to the Hermes page ([HERMES.md](HERMES.md)).
+Without rakazo set up, the tab says how to set it up. Settings › Agents shows the instance,
+its build and the release the skin was last checked against. The earlier Hermes connection
+was removed on November 14, 2026.
 
 ## What the owner wants
 

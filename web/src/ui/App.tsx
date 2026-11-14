@@ -7,7 +7,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, AgentOutline, AgentFilled } from '@makeplane/propel/icons';
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
-import { AgentsStore } from './agents/store';
 import { AgentsPage } from './agents/AgentsPage';
 import { ItemsPage, type Layout } from './items/ItemsPage';
 import { CalendarPage } from './calendar/CalendarPage';
@@ -28,32 +27,23 @@ import { showError, useBanner } from './banners';
 
 export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings' | 'menubar' | 'agents'; item: string | null;
   /** A project picked in the sidebar: `#project/<id>`. */
-  project?: string
-  /** Agents: `#agents/<profile>/<session>`; either part may be missing. */
-  agent?: { profile: string | null; session: string | null } };
+  project?: string };
 
-const PROFILE = /^[a-z0-9][a-z0-9_-]{0,63}$/, SESSION = /^[A-Za-z0-9_.:-]{4,150}$/;
 /**
  * `#dashboard`, `#calendar` and `#items`, each with `/<id>` for an open work item,
- * `#screentime`, `#agents/<bot>/<chat>` and `#settings`. `#tasks` is the old name for
+ * `#screentime`, `#agents` and `#settings`. `#tasks` is the old name for
  * items. The dashboard is the default: it is where the day starts.
  */
 export function parseHash(hash: string): Route {
-  const [name, rest, third] = hash.replace(/^#\/?/, '').split('/');
-  if (name === 'agents') {
-    const profile = rest && PROFILE.test(rest) ? rest : null;
-    const session = profile && third && SESSION.test(decodeURIComponent(third)) ? decodeURIComponent(third) : null;
-    return { page: 'agents', item: null, agent: { profile, session } };
-  }
-  if (name === 'screentime' || name === 'settings' || name === 'menubar') return { page: name, item: null };
+  const [name, rest] = hash.replace(/^#\/?/, '').split('/');
+  // Agents is rakazo, which keeps its own routes; older `#agents/<bot>/<chat>` links open the tab.
+  if (name === 'screentime' || name === 'agents' || name === 'settings' || name === 'menubar') return { page: name, item: null };
   if (name === 'project' && rest && /^[0-9a-f-]{36}$/i.test(rest)) return { page: 'items', item: null, project: rest };
   const item = rest && /^[0-9a-f-]{36}$/i.test(rest) ? rest : null;
   return { page: name === 'items' || name === 'tasks' ? 'items' : name === 'calendar' ? 'calendar' : 'dashboard', item };
 }
 const withItem = (page: Route['page']) => page === 'items' || page === 'calendar' || page === 'dashboard';
-export const routeHash = (route: Route) => route.page === 'agents'
-  ? `#agents${route.agent?.profile ? `/${route.agent.profile}${route.agent.session ? `/${encodeURIComponent(route.agent.session)}` : ''}` : ''}`
-  : `#${route.page}${withItem(route.page) && route.item ? `/${route.item}` : ''}`;
+export const routeHash = (route: Route) => `#${route.page}${withItem(route.page) && route.item ? `/${route.item}` : ''}`;
 
 function useHashRoute(): [Route, (route: Route) => void] {
   const [route, setRoute] = useState(() => parseHash(location.hash));
@@ -80,7 +70,6 @@ export function App({ store }: { store: Store }) {
   const api = useCallback(() => store.api, [store]);
   const items = useMemo(() => new ItemsStore(api), [api]);
   const timer = useMemo(() => new TimerStore(api), [api]);
-  const agents = useMemo(() => new AgentsStore(api), [api]);
   const state = useSyncExternalStore(items.subscribe, items.snapshot);
   const update = useSyncExternalStore(updates.subscribe, updates.snapshot);
   const [route, go] = useHashRoute();
@@ -95,18 +84,7 @@ export function App({ store }: { store: Store }) {
 
   useEffect(() => {
     items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
-    agents.onError = (message) => showError(<>Hermes refused: {message}</>, { label: 'Reload chats', run: () => agents.refreshSessions() });
-  }, [items, agents]);
-  // The bots and their chats load when the Agents page opens, and follow Hermes while it is open.
-  useEffect(() => {
-    if (!session || route.page !== 'agents') return;
-    void agents.refreshStatus(); void agents.refreshProfiles(); void agents.refreshSessions();
-    const stop = new AbortController();
-    void agents.follow(stop.signal);
-    const focus = () => { void agents.poll(); void agents.refreshSessions(); };
-    window.addEventListener('focus', focus);
-    return () => { stop.abort(); window.removeEventListener('focus', focus); };
-  }, [session?.token, route.page, agents]);
+  }, [items]);
   // Load and follow the server while signed in; the timer refreshes with every change.
   useEffect(() => {
     if (!session) return;
@@ -176,7 +154,7 @@ export function App({ store }: { store: Store }) {
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
             : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'dashboard', item })} go={(hash) => { location.hash = hash; }} /> : loading)
             : route.page === 'screentime' ? <ScreenPage api={api} onReport={setReport} />
-            : route.page === 'agents' ? <AgentsPage store={agents} api={api} route={route.agent ?? { profile: null, session: null }} onOpen={(profile, session) => go({ page: 'agents', item: null, agent: { profile, session } })} />
+            : route.page === 'agents' ? <AgentsPage api={api} />
             : <SettingsPage store={store} items={items} />}
           </div>
           </div>
