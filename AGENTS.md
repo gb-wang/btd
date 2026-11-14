@@ -14,7 +14,8 @@ Tauri shell in shell/; the UI ships with the server. Read docs/adr/0004-stable-r
 before changing either, and keep RECORDER_ROUTES in server/src/app.ts stable.
 The active Bun/SQLite server lives in server/src and binds to loopback.
 The Agents tab is the owner's rakazo (a.hax429.me) framed through server/src/rakazo in btd's skin;
-read docs/RAKAZO.md before changing it, keep the skin to rakazo's theme tokens, and run
+read docs/RAKAZO.md before changing it, keep theme.css to rakazo's theme tokens (only embed.css, for
+rakazo's settings in btd › Settings, uses the hooks RAKAZO.md lists), and run
 scripts/rakazo-skin-check.ts after the instance updates (about every two weeks; btd must stay
 compatible without rework). The Hermes connection was removed on November 14, 2026; do not
 bring it back without the owner asking.

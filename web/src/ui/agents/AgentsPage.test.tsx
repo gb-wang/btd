@@ -36,6 +36,23 @@ describe('AgentsPage', () => {
     const again = render(<AgentsPage api={() => api} />);
     expect((await again.findByTitle('Agents (rakazo)')).getAttribute('src')).toBe('https://agents.synthetic.test/bots/7');
   });
+  test('rakazo\'s settings open in btd › Settings › Agents, and the tab reopens without them', async () => {
+    try { localStorage.removeItem('btd.rakazo.route'); } catch { /* fine */ }
+    history.replaceState(null, '', '/#agents');
+    const api = client(RAKAZO);
+    const screen = render(<AgentsPage api={() => api} />);
+    const frame = await screen.findByTitle('Agents (rakazo)') as HTMLIFrameElement;
+    const own = { name: 'rakazo frame' } as unknown as Window;
+    Object.defineProperty(frame, 'contentWindow', { value: own, configurable: true });
+    await waitFor(() => {
+      dispatchEvent(new MessageEvent('message', { origin: 'https://agents.synthetic.test', source: own as unknown as MessageEventSource, data: { source: 'btd-rakazo', path: '/app/bot-7?settings=models', title: 'Chief' } }));
+      expect(location.hash).toBe('#settings');
+    });
+    expect(new URLSearchParams(location.search).get('settings')).toBe('agents');
+    expect(new URLSearchParams(location.search).get('section')).toBe('models');
+    expect(localStorage.getItem('btd.rakazo.route')).toBe('/app/bot-7');
+    history.replaceState(null, '', '/');
+  });
   test('an instance that does not answer says so and offers a retry', async () => {
     const api = client({ ...RAKAZO, reachable: false, error: 'The instance answered 521' });
     const screen = render(<AgentsPage api={() => api} />);

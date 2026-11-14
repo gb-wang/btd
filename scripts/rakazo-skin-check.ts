@@ -55,7 +55,18 @@ if (!bootstrap.includes('rakazo.uiAppearance')) problems.push('theme.js no longe
 const styles = await upstreamFile('packages/ui-web/src/styles.css');
 if (!/--radius-sm:\s*calc\(var\(--radius\)/.test(styles)) notes.push('The radius scale is no longer derived from --radius; check the skin\'s --radius.');
 if (!/--font-sans/.test(styles)) notes.push('--font-sans is no longer in ui-web\'s styles; check that Geist still applies.');
-// 3. The instance, when named: it serves the app shell the front skins, and which build.
+// 3. The hooks embed.css and skin.js use to show rakazo's settings inside btd › Settings › Agents.
+const settings = await upstreamFile('apps/web/src/pages/SettingsOverlay.tsx');
+const overlay = await upstreamFile('apps/web/src/pages/shell-overlay.ts');
+const dialog = await upstreamFile('packages/ui-web/src/components/ui/dialog.tsx');
+for (const id of ['user-settings', 'settings-nav', 'settings-header']) {
+  if (!settings.includes(`data-testid="${id}"`)) problems.push(`SettingsOverlay.tsx no longer marks data-testid="${id}"; embed.css would show rakazo's own settings dialog in btd › Settings.`);
+}
+if (!settings.includes('data-testid={`settings-nav-${item.id}`}')) problems.push('The settings nav buttons lost their settings-nav-<id> test ids; btd could not list or open sections.');
+if (!settings.includes('<DialogClose')) notes.push('The settings dialog no longer uses DialogClose; check that embed.css still hides its close button.');
+if (!dialog.includes('data-slot="dialog-close"')) problems.push('The dialog close button lost data-slot="dialog-close"; embed.css could not hide it.');
+if (!/params\.get\("settings"\)/.test(overlay)) problems.push('Settings no longer open from ?settings=<section>; btd\'s settings frame and the Agents tab redirect rely on it.');
+// 4. The instance, when named: it serves the app shell the front skins, and which build.
 let build: string | null = null;
 if (values.instance) {
   const page = await fetch(new URL('/', values.instance), { headers: { accept: 'text/html' } });

@@ -91,6 +91,8 @@
 main { background: var(--geist-background-200); }
 .btd-workspace { margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
 @media (max-width: 767px) { .btd-workspace { margin: 0; border-width: 0; border-radius: 0; } }
+/* Agents: rakazo's chat list continues btd's rail as one sidebar, so the page meets the rail with no frame between. */
+.btd-workspace[data-bleed] { margin: 0; border-width: 0; border-radius: 0; }
 
 /* Panels: Geist medium material. */
 .btd-panel { border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }

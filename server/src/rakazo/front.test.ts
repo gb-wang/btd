@@ -89,6 +89,9 @@ describe('the rakazo front', () => {
       expect(css.headers.get('content-type')).toContain('text/css');
       expect(await css.text()).toContain('html[data-theme="dark"]');
       expect((await f.fetch(new Request(`${FRONT}/btd-skin/skin.js`)))!.headers.get('content-type')).toContain('javascript');
+      const embed = (await f.fetch(new Request(`${FRONT}/btd-skin/embed.css`)))!;
+      expect(embed.headers.get('content-type')).toContain('text/css');
+      expect(await embed.text()).toContain('html[data-btd-embed="settings"]');
       const font = (await f.fetch(new Request(`${FRONT}/btd-skin/fonts/Geist-Variable.woff2`)))!;
       expect(await font.text()).toBe('synthetic font');
       expect((await f.fetch(new Request(`${FRONT}/btd-skin/fonts/GeistMono-Variable.woff2`)))!.status).toBe(404);

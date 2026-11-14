@@ -1,15 +1,17 @@
 /**
  * The Agents tab: the owner's rakazo instance, framed through btd's rakazo front in btd's skin
  * (server/src/rakazo, docs/RAKAZO.md). rakazo keeps its own routes, sign-in and state; btd keeps
- * only the route the frame last reported, so the tab reopens where it was.
+ * only the route the frame last reported, so the tab reopens where it was. Rakazo's settings open
+ * in btd › Settings › Agents instead of over the chat (web/src/ui/settings/RakazoSettings.tsx).
  */
 import { useEffect, useRef, useState } from 'react';
-import { rakazoFrameUrl, rakazoRoute, type RakazoStatus } from '@btd/shared/rakazo';
+import { rakazoFrameUrl, rakazoRoute, rakazoSettingsRoute, withoutRakazoSettings, type RakazoStatus } from '@btd/shared/rakazo';
 import type { BtdClient } from '../../api';
 import { Button, EmptyState } from '../primitives';
 import { Banner } from '../geist';
 
-const ROUTE_KEY = 'btd.rakazo.route';
+export const RAKAZO_ROUTE_KEY = 'btd.rakazo.route';
+const ROUTE_KEY = RAKAZO_ROUTE_KEY;
 const DISMISS_KEY = 'btd.rakazo.newer-dismissed';
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* a private window */ } };
@@ -26,11 +28,19 @@ export function useRakazoStatus(api: () => BtdClient): [RakazoStatus | null | un
   return [status, () => { setStatus(undefined); setAttempt((n) => n + 1); }];
 }
 
+/** btd › Settings › Agents at one of rakazo's settings sections. */
+export function openRakazoSettings(section: string, space: string | null = null) {
+  const next = new URLSearchParams({ settings: 'agents', section });
+  if (space) next.set('space', space);
+  history.replaceState(history.state, '', `${location.pathname}?${next}${location.hash}`);
+  location.hash = '#settings';
+}
+
 export function RakazoTab({ status, onRetry }: { status: RakazoStatus; onRetry: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const front = status.url!;
   // The first address is decided once: later routes come from the frame itself and must not reload it.
-  const [src] = useState(() => rakazoFrameUrl(front, read(ROUTE_KEY)));
+  const [src] = useState(() => { const stored = read(ROUTE_KEY); return rakazoFrameUrl(front, stored && withoutRakazoSettings(stored)); });
   const [dismissed, setDismissed] = useState(() => read(DISMISS_KEY) === status.build);
   useEffect(() => {
     const origin = new URL(front).origin;
@@ -38,7 +48,12 @@ export function RakazoTab({ status, onRetry }: { status: RakazoStatus; onRetry: 
       const own = frame.current?.contentWindow;
       if (event.origin !== origin || !own || event.source !== own) return;
       const route = rakazoRoute(event.data);
-      if (route) write(ROUTE_KEY, route.path);
+      if (!route) return;
+      const settings = rakazoSettingsRoute(route.path);
+      if (settings.kind !== 'section') { write(ROUTE_KEY, route.path); return; }
+      // Rakazo's gear, menus and links to its settings open btd's Settings › Agents at that section.
+      write(ROUTE_KEY, withoutRakazoSettings(route.path));
+      openRakazoSettings(settings.section, settings.space);
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);

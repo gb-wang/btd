@@ -299,6 +299,23 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
   Week and Day share a 44px-per-hour grid with Gray 400 hour lines.
 - Phones replace the sidebar with a full-width agenda and the system tab bar.
 
+### Three panels at most
+
+A screen holds at most three panels side by side ([PRODUCT.md](PRODUCT.md), principle 7):
+navigation, a list, and the thing being worked on. Calendar is the sidebar, the agenda column
+and the grid; Work items is the sidebar, the list and the inspector; Settings is the sidebar,
+the category rail and the section. Popovers, menus and dialogs float and do not count. A
+page that brings its own list folds btd's sidebar instead of adding a column:
+
+- **The rail.** btd's sidebar folds to its 56px icon rail, the one phones use: the icon, one
+  32px icon link per page with its name as a tooltip and accessible name, and the compact
+  timer. Projects are left out.
+- **One sidebar.** The page runs edge to edge, with no workspace inset, edge or corners. Its
+  own list sits flush against the rail on Background 2, so the rail and the list read as one
+  sidebar. A single sidebar edge then separates them from the content.
+- Agents uses it today: btd's rail, rakazo's chat list, the chat, and rakazo's details when
+  they are open.
+
 ## Components
 
 ### Buttons
@@ -575,7 +592,7 @@ beside a vertical timeline of the day.
 
 ### Settings
 
-Six destinations, grouped by what the person wants to do:
+Seven destinations, grouped by what the person wants to do:
 
 | Destination | Sections |
 | --- | --- |
@@ -583,6 +600,7 @@ Six destinations, grouped by what the person wants to do:
 | Projects & time | Projects; Time attribution |
 | Calendar | Google connection, OAuth client and visible calendars |
 | Reports & brief | Day reports (provider, budget and history); Morning brief |
+| Agents | Rakazo's own settings sections, as rakazo lists them; Instance |
 | Access & API | Access tokens; API reference |
 | About | Version, updates and health |
 
@@ -611,8 +629,11 @@ The Agents tab is rakazo's own UI in btd's skin, not a btd component. The skin c
 rakazo's theme tokens, fonts and radius ([RAKAZO.md](RAKAZO.md)): Geist type, Geist dark
 surfaces and text, Blue for links and focus, Green for the working dot, Red for
 destructive actions. Your messages keep each bot's own colour, which rakazo darkens until
-white text reads clearly; bot replies stay on the neutral surface. Do not restyle rakazo's components from btd. Their layout follows
-rakazo, which keeps the skin intact across rakazo's updates. When a Geist value changes in
+white text reads clearly; bot replies stay on the neutral surface. Rakazo's sidebar takes Background 2 (`--sidebar`), so it continues btd's rail
+as one sidebar (see Three panels at most). Do not restyle rakazo's components from btd. Their
+layout follows rakazo, which keeps the skin intact across rakazo's updates. The one exception
+is rakazo's settings inside Settings › Agents, where `embed.css` hides rakazo's own nav and
+close button through the hooks listed in RAKAZO.md. When a Geist value changes in
 `web/src/foundations.css`, change it in the skin too.
 
 ### Feedback

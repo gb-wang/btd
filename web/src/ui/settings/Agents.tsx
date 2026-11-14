@@ -1,5 +1,5 @@
 /**
- * Settings › Agents: the rakazo instance the Agents tab shows. The owner enters only its
+ * Settings › Agents › Instance: the rakazo instance the Agents tab shows. The owner enters only its
  * address; where btd shows it defaults to `agents.` under btd's domain, which keeps rakazo
  * signed in inside btd. Saved values win over RAKAZO_URL and RAKAZO_PUBLIC_URL in
  * config/server.env and apply at once (docs/RAKAZO.md).

@@ -35,6 +35,7 @@ const SKIN_DIR = resolve(import.meta.dir, 'skin');
 const SKIN_FILES: Record<string, { file: string; type: string }> = {
   'theme.css': { file: 'theme.css', type: 'text/css; charset=utf-8' },
   'skin.js': { file: 'skin.js', type: 'text/javascript; charset=utf-8' },
+  'embed.css': { file: 'embed.css', type: 'text/css; charset=utf-8' },
 };
 const FONTS: Record<string, string> = { 'Geist-Variable.woff2': 'geist-sans/Geist-Variable.woff2', 'GeistMono-Variable.woff2': 'geist-mono/GeistMono-Variable.woff2' };
 /** Never forwarded either way: per-hop headers, and the client's own idea of where it is. */

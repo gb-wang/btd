@@ -78,7 +78,11 @@ export function App({ store }: { store: Store }) {
   const pageKey = route.project ? `project/${route.project}` : route.page;
   const switched = useSwitched(pageKey);
   const nav = useRef<HTMLElement>(null);
-  const indicator = useNavIndicator(nav, `${pageKey}|${state.feed?.projects.length ?? 0}`);
+  // Three panels at most (PRODUCT.md): Agents brings its own chat list, so btd's sidebar folds
+  // to its icon rail and joins that list as one sidebar, with the page running edge to edge.
+  const rail = route.page === 'agents';
+  const wide = (classes: string) => rail ? 'sr-only' : `hidden md:inline ${classes}`.trim();
+  const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${state.feed?.projects.length ?? 0}`);
   // Opening an item is attention; the dashboard's ranking restores faded overdue work.
   useEffect(() => { if (route.item) markOpened(route.item); }, [route.item]);
 
@@ -107,20 +111,20 @@ export function App({ store }: { store: Store }) {
   return (
     <TimerContext.Provider value={timer}>
       <div className="flex h-dvh bg-canvas text-primary">
-        <nav ref={nav} aria-label="Main" className="btd-main-nav relative flex w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 md:w-[220px] md:items-stretch md:px-3">
+        <nav ref={nav} aria-label="Main" data-rail={rail || undefined} className={`btd-main-nav relative flex w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 ${rail ? '' : 'md:w-[220px] md:items-stretch md:px-3'}`}>
           <span className="btd-nav-indicator" aria-hidden {...indicator} />
-          <div className="mb-5 flex h-8 items-center gap-2.5 px-2"><img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className="hidden text-h5-semibold text-primary md:inline">btd</span></div>
+          <div className="mb-5 flex h-8 items-center gap-2.5 px-2"><img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className={wide('text-h5-semibold text-primary')}>btd</span></div>
           {NAV.map(({ page, label, Glyph, Active }) => {
             // The current page's icon is filled, as in Plane's and the Mac's own sidebars.
             const current = route.page === page && !route.project;
             const Icon = current ? Active : Glyph;
             return <a key={page} href={`#${page}`} aria-current={current ? 'page' : undefined} title={label}
               className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${current ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
-              <Icon className="size-4 shrink-0" aria-hidden /><span className="hidden md:inline">{label}</span>
+              <Icon className="size-4 shrink-0" aria-hidden /><span className={wide('')}>{label}</span>
             </a>;
           })}
           {/* Plane's Projects section: each opens its work items. */}
-          {feed && feed.projects.some((p) => !p.archived_on) && (
+          {!rail && feed && feed.projects.some((p) => !p.archived_on) && (
             <div className="mt-5 hidden flex-col gap-1 pt-4 md:flex" aria-label="Projects">
               <span className="px-2 pb-1 text-caption-sm-medium text-tertiary">Projects</span>
               {feed.projects.filter((p) => !p.archived_on).map((p) => {
@@ -140,13 +144,14 @@ export function App({ store }: { store: Store }) {
             </div>
           )}
           <span className="flex-1" />
-          <div className="btd-timer hidden md:block"><Timer timer={timer} feed={feed} items={items} /></div>
-          <div className="md:hidden"><Timer timer={timer} feed={feed} items={items} compact /></div>
+          {rail ? <Timer timer={timer} feed={feed} items={items} compact />
+            : <><div className="btd-timer hidden md:block"><Timer timer={timer} feed={feed} items={items} /></div>
+              <div className="md:hidden"><Timer timer={timer} feed={feed} items={items} compact /></div></>}
         </nav>
         <main className="flex min-w-0 flex-1 flex-col">
           <PageBanner update={update.status} />
           {/* One workspace panel for every page, beside the sidebar, as in Linear. */}
-          <div className="btd-workspace min-h-0 flex-1">
+          <div className="btd-workspace min-h-0 flex-1" data-bleed={rail || undefined}>
           {/* Keyed by page, so a switch fades the new page in; the page on load just appears. */}
           <div key={pageKey} className="btd-page h-full" data-enter={switched || undefined}>
           {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)

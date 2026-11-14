@@ -6,8 +6,9 @@ Rakazo stays the whole product: bots, chats, groups, routines, memory, computers
 sign-in. btd adds only the skin and the frame. Written November 14, 2026, against rakazo
 v0.10.0.
 
-Without rakazo set up, the tab says how to set it up. Settings › Agents shows the instance,
-its build and the release the skin was last checked against. The earlier Hermes connection
+Without rakazo set up, the tab says how to set it up. Settings › Agents holds rakazo's own
+settings as tabs, plus an Instance tab with the address, the build and the release the skin was
+last checked against (see "Settings in btd"). The earlier Hermes connection
 was removed on November 14, 2026.
 
 ## What the owner wants
@@ -80,9 +81,38 @@ components keep the skin.
 - **Type.** Geist and Geist Mono, served by the front from btd's build
   (`web/dist/vendor/geist`) or from `node_modules` in development.
 - **Radius.** 8px, which gives rakazo's scale 4px to 16px.
+- **One sidebar.** `--sidebar` is Background 2, as btd's own sidebar. On Agents, btd folds its
+  sidebar to the icon rail and runs the frame edge to edge, so rakazo's chat list continues
+  the rail as one sidebar. That keeps the tab to three panels: sidebar, chat and details
+  (PRODUCT.md, principle 7). It is a token, so it needs no hook.
 - **Start in dark.** `skin.js` sets rakazo's appearance to dark the first time, as btd runs.
   It also posts the route and title to btd. The tab stores only the route, and only from its
   own frame and origin, so the tab reopens where it was.
+
+## Settings in btd
+
+On November 14, 2026 the owner found rakazo's settings modal, drawn over the chat with its own
+nav, too fragmented. They asked for rakazo's settings to live in btd › Settings instead, and
+accepted that this needs a few of rakazo's hooks beyond its theme tokens.
+
+- **Tabs.** Settings › Agents shows rakazo's settings sections as btd tabs (General, Models,
+  Approvals, Vault, Memory, Voice, Usage, Organization in v0.10.0), followed by **Instance**.
+  The frame reports rakazo's live nav, in rakazo's language. A section that a release adds, or
+  one this deployment turns on, such as Wallet or Labs, appears without a btd change. Until the
+  first report, btd shows v0.10.0's list. Without a reachable instance, only Instance shows.
+- **One frame.** btd frames `/app?settings=<section>` from the front, in a frame named
+  `btd-rakazo-settings` (`web/src/ui/settings/RakazoSettings.tsx`). For that frame only,
+  `skin.js` links `/btd-skin/embed.css`. The stylesheet makes rakazo's settings dialog fill the
+  frame and hides its nav, its scroll arrows and its close button. A btd tab opens its section
+  by clicking rakazo's hidden nav button, so the page does not reload.
+- **Rakazo's own ways in.** The gear, the menus and links to `?settings=` inside the Agents tab
+  open btd › Settings › Agents at that section. The tab reopens at the same route without
+  settings. A link from settings into rakazo itself, such as a bot's chat or Integrations,
+  opens the Agents tab there. Escape closes rakazo's dialog, and btd opens it again.
+- **Hooks.** `embed.css` and `skin.js` rely on `data-testid="user-settings"`,
+  `settings-nav`, `settings-nav-<id>` and `settings-header`, on the `dialog-close` slot and on
+  `?settings=<section>`. The skin check reports when a release drops one. Until the hook is
+  fixed, the frame shows rakazo's own dialog, which still works.
 
 ## The update every two weeks
 
@@ -97,7 +127,8 @@ bun scripts/rakazo-skin-check.ts --ref v0.11.0 --instance https://a.hax429.me --
 
 The first command reports any token the skin sets that rakazo dropped, and any new token the
 skin leaves at rakazo's value. It also reports whether the app shell or `theme.js` changed in
-a way the front or `skin.js` relies on. It exits non-zero on a problem.
+a way the front or `skin.js` relies on, and whether the settings hooks in "Settings in btd"
+are still there. It exits non-zero on a problem.
 
 The second command records the release in `server/src/rakazo/upstream.json`. Until you pin,
 the tab shows a dismissible note that the instance runs a newer build than the skin was

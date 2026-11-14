@@ -16,6 +16,7 @@ import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
 import { AiReports, BriefSettings, CalendarSettings } from './Server';
+import { RakazoSettingsFrame, rakazoTab, useRakazoReady, useRakazoSections } from './RakazoSettings';
 
 type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'agents' | 'access' | 'about';
 const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
@@ -23,7 +24,7 @@ const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'ar
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
   { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
   { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
-  { id: 'agents', Glyph: AgentOutline, label: 'Agents', detail: 'Your rakazo address, where btd shows it, and whether it answers.', keywords: 'rakazo agents bots chat instance build skin', tabs: [] },
+  { id: 'agents', Glyph: AgentOutline, label: 'Agents', detail: 'Rakazo\'s own settings, and the instance btd shows.', keywords: 'rakazo agents bots chat instance build skin models approvals vault memory voice usage organization', tabs: [] },
   { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
@@ -38,7 +39,15 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const candidate = params.get('settings') ?? initial[0];
   const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
   const section = params.get('section') ?? initial[1];
-  const tab = item.tabs.find((t) => t.value === section)?.value ?? item.tabs[0]?.value ?? '';
+  // Agents' tabs are rakazo's settings sections, as its live nav reports them, then the instance.
+  const rakazo = useRakazoReady(store);
+  const rakazoSections = useRakazoSections();
+  const tabs = item.id === 'agents'
+    ? [...(rakazo ? rakazoSections.map((s) => ({ value: s.id, label: s.label })) : []), { value: 'instance', label: 'Instance' }]
+    : item.tabs;
+  const tab = tabs.find((t) => t.value === rakazoTab(section))?.value ?? tabs[0]?.value ?? '';
+  const framed = item.id === 'agents' && tab !== 'instance' && rakazo;
+  const asking = item.id === 'agents' && rakazo === undefined;
   const [search, setSearch] = useState('');
   const switchedCategory = useSwitched(item.id);
   // A section fades in when its tab changes; a new category fades in as a whole instead.
@@ -55,11 +64,12 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
     window.dispatchEvent(new Event(PARAMS_EVENT));
   }, []);
-  const select = (category: Category, section?: string) => {
+  const select = (category: Category, section?: string, space?: string | null) => {
     const next = new URLSearchParams(params);
     next.set('settings', category);
     const destination = section ?? CATEGORIES.find((c) => c.id === category)!.tabs[0]?.value;
     if (destination) next.set('section', destination); else next.delete('section');
+    if (!space) next.delete('space'); else next.set('space', space);
     setParams(next); localStorage.setItem(STORAGE, category);
   };
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -67,7 +77,8 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
     : item.id === 'calendar' ? <CalendarSettings store={store} />
     : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <AiReports store={store} />)
-    : item.id === 'agents' ? <AgentsSettingsPage store={store} />
+    : item.id === 'agents' ? (framed ? <RakazoSettingsFrame front={framed.url!} section={section === 'space' ? 'space' : tab} space={params.get('space')}
+        onSection={(next, space) => { if (next !== section || (space ?? null) !== params.get('space')) select('agents', next, space); }} /> : <AgentsSettingsPage store={store} />)
     : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)
     : <About store={store} />;
   return <div className="btd-settings-page">
@@ -92,13 +103,17 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
           </div>
         </nav>
         <div className="btd-settings-content btd-section" key={item.id} data-enter={switchedCategory || undefined}>
-          <div className="btd-settings-content-inner">
+          <div className="btd-settings-content-inner" data-frame={framed ? '' : undefined}>
 
             {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
               <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
               {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
             </div>}
-            {item.tabs.length ? <Tabs label={`${item.label} sections`} value={tab} options={item.tabs} onChange={(value) => select(item.id, value)}>
+            {asking ? null : framed ? <>
+              {/* One frame for every rakazo section, kept across tabs, so a section opens without a reload. */}
+              <Tabs label={`${item.label} sections`} value={tab} options={tabs} onChange={(value) => select(item.id, value)}>{null}</Tabs>
+              {content}
+            </> : tabs.length ? <Tabs label={`${item.label} sections`} value={tab} options={tabs} onChange={(value) => select(item.id, value)}>
               <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>
             </Tabs> : <div className="space-y-6">{content}</div>}
           </div>

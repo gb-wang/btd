@@ -59,7 +59,8 @@ html[data-theme="dark"] {
   --border: #2e2e2e;
   --input: #454545;
   --ring: #52a8ff;
-  --sidebar: #0a0a0a;
+  /* Background 2, as btd's own sidebar: on Agents rakazo's chat list continues btd's rail as one sidebar. */
+  --sidebar: #000000;
   --sidebar-foreground: #ededed;
   --sidebar-border: #1a1a1a;
   --sidebar-accent: #1f1f1f;

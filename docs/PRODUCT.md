@@ -133,6 +133,11 @@ task analytics and Words.
    hidden behind a success.
 6. **Detail with a switch.** The recorder can be very specific because each detail can
    be turned off and stays on the owner's own server.
+7. **Three panels at most.** Any screen shows at most three panels side by side:
+   navigation, a list, and the thing being worked on. A fourth panel is not added; one of
+   the others folds into another (owner's decision, 2026-11-14). On Agents, btd's sidebar
+   folds to its icon rail and continues into rakazo's chat list as one sidebar, which
+   leaves the chat and its details. Popovers and menus float and do not count.
 
 ## Accessibility & Inclusion
 
