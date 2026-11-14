@@ -59,12 +59,11 @@ The front exists for four reasons:
    shell. It recognises the shell by its `<script src="/theme.js">` line, so a bot's shared
    page or a computer screen is never touched.
 3. **The sign-in.** A framed app keeps its cookie only when it is same-site with btd. The
-   front runs on its own hostname under btd's domain and forwards every request to the
+   front runs at `agents.gbwang.me`, under btd's domain, and forwards every request to the
    instance as if it came from the instance's own origin. It rewrites Origin, Referer,
    redirects and cookie domains, so rakazo's CSRF and origin checks still pass.
 4. **Absolute paths.** Rakazo's paths (`/api`, `/rpc`, `/novnc`) are absolute and overlap
-   btd's own `/api`. So the front listens on its own port behind its own hostname, never
-   under a path of btd's.
+   btd's own `/api`. So the front listens on its own port, never under a path of btd's.
 
 WebSockets, used by computer screens and live updates, are bridged with the cookie and the
 instance's origin. Server-sent events stream straight through.
@@ -107,28 +106,48 @@ value.
 
 ## Configuration
 
-Set these in `config/server.env`. The front starts only when `RAKAZO_URL` is set.
+Set it in btd › **Settings › Agents**. The only thing to enter is your rakazo address,
+`https://a.hax429.me`. A change applies at once, with no restart.
+
+| Setting | Meaning |
+| --- | --- |
+| **Rakazo address** | Your instance, the address you open rakazo at. Fallback: `RAKAZO_URL` in `config/server.env`. |
+| **Shown at address** | Leave empty. This is not a rakazo address: it is where btd re-serves rakazo in its skin for the tab to frame. Empty means `agents.` under btd's domain (`https://agents.gbwang.me`) in production, and btd's host on the front's port in development. Set it only to use another name under btd's domain. Fallback: `RAKAZO_PUBLIC_URL`. |
+
+Why the second address exists: a browser keeps a framed app signed in only when the frame
+is the same site as the page around it. `a.hax429.me` inside `btd.gbwang.me` is another
+site, so rakazo would always look signed out. `agents.gbwang.me` is the same site as btd,
+because both are under `gbwang.me`. It is also a different origin, so rakazo's pages never
+share btd's storage. nginx serves it on 443 beside btd, so no extra port opens; it needs one
+DNS record and btd's certificate expanded to the name.
+
+One setting stays in `config/server.env`, and you won't normally touch it:
 
 | Variable | Meaning |
 | --- | --- |
-| `RAKAZO_URL` | The instance, `https://a.hax429.me` |
-| `RAKAZO_PORT` | The front's loopback port; production uses `3031` (default `3001`) |
-| `RAKAZO_PUBLIC_URL` | Where browsers reach the front. Required in production, and it must be a subdomain of btd's domain, for example `https://agents.gbwang.me`. In development it defaults to btd's host on `RAKAZO_PORT`. |
-| `RAKAZO_FRAME_ANCESTORS` | Comma-separated origins allowed to frame it. Defaults to `BTD_PUBLIC_URL`, plus the dev web server in development. |
+| `RAKAZO_PORT` | The loopback port the front listens on, which nginx forwards `agents.gbwang.me` to. Default `3031` in production, and the port after btd's in development. |
 
 `GET /api/v1/agents/rakazo` (`agents:read`) tells the tab where the front is, whether the
-instance answers and which build it runs.
+instance answers and which build it runs. Settings › Agents shows the same, and warns if
+the shown-at address is not the same site as btd.
 
 ## Production
 
-1. Point DNS for the front's hostname at the btd host and issue its certificate. The
-   proposed name in the config is `agents.gbwang.me`.
-2. Install `scripts/deploy/rakazo-front.conf` beside `nginx.conf`. If the host already
-   defines a `$connection_upgrade` map, drop the one at the end of the file.
-3. Add `RAKAZO_URL=https://a.hax429.me`, `RAKAZO_PORT=3031` and
-   `RAKAZO_PUBLIC_URL=https://agents.gbwang.me` to `config/server.env`, then deploy and
-   restart btd.
-4. Open Agents in btd and sign in to rakazo inside the tab once.
+1. In Cloudflare › DNS, add `agents.gbwang.me`, proxied, pointing where `btd.gbwang.me`
+   points.
+2. Expand btd's certificate to the new name. The certificate paths stay the same:
+
+   ```sh
+   sudo certbot certonly --webroot -w /var/www/html --cert-name btd.gbwang.me \
+     -d btd.gbwang.me -d agents.gbwang.me
+   ```
+
+3. Install `scripts/deploy/rakazo-front.conf` beside `nginx.conf` and reload nginx. It
+   serves `agents.gbwang.me` on 443 and forwards to the front on 3031. If the host already
+   defines a `$connection_upgrade` map, drop the one at the end of the file. No firewall
+   change is needed.
+4. Deploy btd, then in btd › Settings › Agents enter `https://a.hax429.me`.
+5. Open Agents and sign in to rakazo inside the tab once.
 
 ## Limits
 

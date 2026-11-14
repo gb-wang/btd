@@ -9,7 +9,7 @@ import { Briefs, claudeCurator } from './brief/brief';
 import { briefConfig } from './brief/sources';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
-import { RakazoFront, rakazoSettings } from './rakazo/front';
+import { RakazoHost, rakazoAddresses } from './rakazo/front';
 import { RakazoStatusSource } from './rakazo/status';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
@@ -64,15 +64,24 @@ const timerExpiry = setInterval(() => {
   catch { console.error('btd timer expiry sweep failed'); }
 }, 1000);
 // The Agents tab frames the owner's rakazo instance through its own front (rakazo/front.ts, docs/RAKAZO.md).
-const rakazoOptions = rakazoSettings(process.env, publicUrl, process.env.NODE_ENV === 'production');
+// The rakazo address comes from Settings › Agents (RAKAZO_URL is the fallback) and is read per request.
+// The front listens on RAKAZO_PORT: 3031 in production, otherwise the port after btd's (none when btd's is 0).
+const production = process.env.NODE_ENV === 'production';
+const btdPort = Number(process.env.PORT ?? 3000);
+const frontPort = Number(process.env.RAKAZO_PORT ?? (production ? 3031 : btdPort === 0 ? 0 : btdPort + 1));
+if (!Number.isInteger(frontPort) || frontPort < 0 || frontPort > 65535) throw new Error('RAKAZO_PORT must be a port number');
+const rakazoSite = { btdPublicUrl: publicUrl, production, frontPort };
+const addresses = () => rakazoAddresses({ url: serverConfig.get('rakazo', 'url'), publicUrl: serverConfig.get('rakazo', 'publicUrl') }, rakazoSite);
 const webRoot = resolve(import.meta.dir, '../../web/dist');
-const rakazo = rakazoOptions ? new RakazoFront({ ...rakazoOptions, fontDirs: [resolve(webRoot, 'vendor/geist'), resolve(import.meta.dir, '../../web/node_modules/geist/dist/fonts')] }) : null;
-const rakazoServer = rakazo && rakazoOptions ? Bun.serve({ hostname: '127.0.0.1', port: rakazoOptions.port, idleTimeout: 0, maxRequestBodySize: 512 * 1024 * 1024,
-  fetch: (request, server) => rakazo.fetch(request, server), websocket: rakazo.websocket }) : null;
-if (rakazoServer && rakazo) console.log(`rakazo front: http://127.0.0.1:${rakazoServer.port} for ${rakazo.upstream.origin}, framed at ${rakazo.publicUrl.origin}`);
-const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3000), maxRequestBodySize: 26 * 1024 * 1024,
+const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodySize: 26 * 1024 * 1024,
   idleTimeout: 30, fetch: application(store, { webRoot, build, reports, aiKeys, briefs, google, serverConfig,
-    rakazo: new RakazoStatusSource(rakazoOptions ? { upstream: rakazoOptions.upstream, publicUrl: rakazoOptions.publicUrl } : null) }) });
+    rakazo: new RakazoStatusSource(addresses, publicUrl) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
+const rakazo = new RakazoHost(addresses, [resolve(webRoot, 'vendor/geist'), resolve(import.meta.dir, '../../web/node_modules/geist/dist/fonts')]);
+const rakazoServer = Bun.serve({ hostname: '127.0.0.1', port: frontPort, idleTimeout: 0, maxRequestBodySize: 512 * 1024 * 1024,
+  fetch: (request, server) => rakazo.fetch(request, server), websocket: rakazo.websocket });
+rakazoSite.frontPort = rakazoServer.port ?? frontPort;
+const shown = addresses();
+console.log(`rakazo front: http://127.0.0.1:${rakazoServer.port}${shown ? ` for ${shown.upstream}, shown at ${shown.publicUrl}` : ', waiting for an address in Settings › Agents'}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); rakazoServer?.stop(true); store.close(); process.exit(0); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); rakazoServer.stop(true); store.close(); process.exit(0); });

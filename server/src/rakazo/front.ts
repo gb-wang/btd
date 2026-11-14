@@ -9,9 +9,11 @@
  * - requests reach the instance as if they came from its own origin (Origin, Referer,
  *   redirects and cookie domains are rewritten), so its sign-in and CSRF checks hold.
  *
- * It listens on its own loopback port (RAKAZO_PORT) behind its own hostname, because rakazo's
- * paths (/api, /rpc, /novnc) are absolute. That hostname must be same-site with btd (another
- * subdomain of the same domain) so the framed app keeps its sign-in cookie. See docs/RAKAZO.md.
+ * It listens on its own loopback port (RAKAZO_PORT), because rakazo's paths (/api, /rpc, /novnc)
+ * are absolute and overlap btd's. Browsers reach it at an address that must be the same site as
+ * btd so the framed app keeps its sign-in cookie: by default `agents.` under btd's domain on 443,
+ * which nginx serves beside btd (scripts/deploy/rakazo-front.conf).
+ * The owner sets the instance in Settings › Agents. See docs/RAKAZO.md.
  */
 import { resolve } from 'node:path';
 import type { Server, ServerWebSocket, WebSocketHandler } from 'bun';
@@ -138,28 +140,31 @@ export class RakazoFront {
   }
 
   /** Bridges a browser WebSocket (noVNC screens, live updates) to the instance. */
-  readonly websocket: WebSocketHandler<Bridge> = {
-    open(ws: ServerWebSocket<Bridge>) {
-      const bridge = ws.data;
-      const upstream = new WebSocket(bridge.target, { headers: bridge.headers, protocols: bridge.protocols } as unknown as string[]);
-      upstream.binaryType = 'arraybuffer';
-      bridge.upstream = upstream;
-      upstream.onopen = () => { for (const message of bridge.queue.splice(0)) upstream.send(message); };
-      upstream.onmessage = (event) => { ws.send(event.data as string | ArrayBuffer); };
-      upstream.onclose = (event) => { ws.close(closeCode(event.code), event.reason.slice(0, 120)); };
-      upstream.onerror = () => { ws.close(1011, 'The rakazo instance closed the connection'); };
-    },
-    message(ws: ServerWebSocket<Bridge>, message) {
-      const upstream = ws.data.upstream;
-      if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
-      else ws.data.queue.push(message);
-    },
-    close(ws: ServerWebSocket<Bridge>, code, reason) {
-      const upstream = ws.data.upstream;
-      if (upstream && upstream.readyState <= WebSocket.OPEN) upstream.close(closeCode(code), reason.slice(0, 120));
-    },
-  };
+  readonly websocket = BRIDGE;
 }
+
+/** Bridges a browser WebSocket (noVNC screens, live updates) to the instance; each socket carries its own target. */
+const BRIDGE: WebSocketHandler<Bridge> = {
+  open(ws: ServerWebSocket<Bridge>) {
+    const bridge = ws.data;
+    const upstream = new WebSocket(bridge.target, { headers: bridge.headers, protocols: bridge.protocols } as unknown as string[]);
+    upstream.binaryType = 'arraybuffer';
+    bridge.upstream = upstream;
+    upstream.onopen = () => { for (const message of bridge.queue.splice(0)) upstream.send(message); };
+    upstream.onmessage = (event) => { ws.send(event.data as string | ArrayBuffer); };
+    upstream.onclose = (event) => { ws.close(closeCode(event.code), event.reason.slice(0, 120)); };
+    upstream.onerror = () => { ws.close(1011, 'The rakazo instance closed the connection'); };
+  },
+  message(ws: ServerWebSocket<Bridge>, message) {
+    const upstream = ws.data.upstream;
+    if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
+    else ws.data.queue.push(message);
+  },
+  close(ws: ServerWebSocket<Bridge>, code, reason) {
+    const upstream = ws.data.upstream;
+    if (upstream && upstream.readyState <= WebSocket.OPEN) upstream.close(closeCode(code), reason.slice(0, 120));
+  },
+};
 
 /** Codes a peer may not send (1005, 1006, 1015) become a plain close or an error. */
 function closeCode(code: number): number {
@@ -180,15 +185,70 @@ export function skinned(html: string): string {
     .replace('</head>', `  <link rel="stylesheet" href="${SKIN_PATH}theme.css" />\n  </head>`);
 }
 
-/** The front's settings from the environment; null when rakazo is not set up. */
-export function rakazoSettings(env: Record<string, string | undefined>, btdPublicUrl: string, production: boolean): (RakazoFrontOptions & { port: number }) | null {
-  const upstream = env.RAKAZO_URL?.trim();
-  if (!upstream) return null;
-  const port = Number(env.RAKAZO_PORT ?? 3001);
-  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error('RAKAZO_PORT must be a port number');
-  const publicUrl = env.RAKAZO_PUBLIC_URL?.trim() || (production ? '' : `${new URL(btdPublicUrl).protocol}//${new URL(btdPublicUrl).hostname}:${port}`);
-  if (!publicUrl) throw new Error('RAKAZO_URL is set, so production needs RAKAZO_PUBLIC_URL: the address browsers reach the rakazo front at, on a subdomain of btd\'s domain');
-  const listed = (env.RAKAZO_FRAME_ANCESTORS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const frameAncestors = listed.length ? listed : [btdPublicUrl, ...(production ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'])];
-  return { upstream, publicUrl, frameAncestors, port, fontDirs: [] };
+/** Where btd is reached and how the front listens; set at start from the environment. */
+export type RakazoSite = { btdPublicUrl: string; production: boolean; frontPort: number };
+/** The two addresses the owner may set in Settings › Agents (or RAKAZO_URL, RAKAZO_PUBLIC_URL). */
+export type RakazoAddressSettings = { url: string | null; publicUrl: string | null };
+export type RakazoAddresses = { upstream: string; publicUrl: string; frameAncestors: string[] };
+
+/** In production the front is this name under btd's domain: same site as btd, a different origin, on 443. */
+export const FRONT_SUBDOMAIN = 'agents';
+
+/** `btd.gbwang.me` → `agents.gbwang.me`; an apex name gets the subdomain directly. */
+export function frontHost(btdHost: string): string {
+  const labels = btdHost.split('.');
+  return `${FRONT_SUBDOMAIN}.${(labels.length > 2 ? labels.slice(1) : labels).join('.')}`;
+}
+
+/**
+ * The front's addresses, or null while no rakazo address is set. Only the instance is required:
+ * where btd shows it defaults to `agents.` under btd's domain in production (served by nginx on
+ * 443, so no extra port opens), and to btd's host on the front's own port in development.
+ */
+export function rakazoAddresses(settings: RakazoAddressSettings, site: RakazoSite): RakazoAddresses | null {
+  if (!settings.url) return null;
+  const btd = new URL(site.btdPublicUrl);
+  const publicUrl = settings.publicUrl || (site.production ? `${btd.protocol}//${frontHost(btd.hostname)}` : `${btd.protocol}//${btd.hostname}:${site.frontPort}`);
+  const frameAncestors = [btd.origin, ...(site.production ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173'])];
+  return { upstream: new URL(settings.url).origin, publicUrl: new URL(publicUrl).origin, frameAncestors };
+}
+
+/**
+ * Whether two addresses are the same site, so a frame of one inside the other keeps its cookies.
+ * Ports never matter for a site. Hosts compare by their last two labels, which is right for
+ * btd's names (a `.co.uk`-style suffix would need the public suffix list); IPs and localhost compare whole.
+ */
+export function sameSite(a: string, b: string): boolean {
+  const x = new URL(a), y = new URL(b);
+  if (x.protocol !== y.protocol) return false;
+  const site = (host: string) => /^[\d.]+$|^\[|^localhost$/.test(host) ? host : host.split('.').slice(-2).join('.');
+  return site(x.hostname) === site(y.hostname);
+}
+
+const NOT_SET_UP = `<!doctype html><meta charset="utf-8"><title>Rakazo is not set up</title><body style="margin:0;display:grid;place-items:center;height:100vh;background:#0a0a0a;color:#a1a1a1;font:14px/20px system-ui,sans-serif">
+<p>Rakazo is not set up. Enter its address in btd › Settings › Agents.</p></body>`;
+
+/**
+ * The front as the server runs it: the addresses are read on every request, so a change in
+ * Settings › Agents applies at once, without a restart.
+ */
+export class RakazoHost {
+  private current: { key: string; front: RakazoFront } | null = null;
+  constructor(readonly addresses: () => RakazoAddresses | null, readonly fontDirs: string[], readonly transport?: (input: Request) => Promise<Response>) {}
+
+  front(): RakazoFront | null {
+    const addresses = this.addresses();
+    if (!addresses) { this.current = null; return null; }
+    const key = JSON.stringify(addresses);
+    if (this.current?.key !== key) this.current = { key, front: new RakazoFront({ ...addresses, fontDirs: this.fontDirs, transport: this.transport }) };
+    return this.current.front;
+  }
+
+  async fetch(request: Request, server?: Server<Bridge>): Promise<Response | undefined> {
+    const front = this.front();
+    if (front) return front.fetch(request, server);
+    return new Response(NOT_SET_UP, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" } });
+  }
+
+  readonly websocket = BRIDGE;
 }

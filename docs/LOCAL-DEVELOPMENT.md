@@ -62,14 +62,10 @@ the session as away at the last heartbeat.
 
 ## Agents and rakazo
 
-With `RAKAZO_URL` set, the Agents tab frames a rakazo instance through btd's rakazo front
-(`server/src/rakazo`). Locally the front listens beside btd on `RAKAZO_PORT`; keep both on
-`127.0.0.1` so they are same-site:
-
-```sh
-RAKAZO_URL=https://a.hax429.me RAKAZO_PORT=3001 \
-BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run server/src/index.ts
-```
+The Agents tab frames a rakazo instance through btd's rakazo front (`server/src/rakazo`),
+which listens on the port after btd's (3001 for btd on 3000). Start btd as usual, then enter
+the instance in Settings › Agents. `RAKAZO_URL=https://a.hax429.me` in the environment works
+too. Keep btd on `127.0.0.1`, so btd and the front are same-site.
 
 The tests use a synthetic instance only. After the instance updates, run
 `bun scripts/rakazo-skin-check.ts`. See [RAKAZO.md](RAKAZO.md).

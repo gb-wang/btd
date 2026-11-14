@@ -31,9 +31,9 @@ archives are retained separately under `data/recovery` without automatic expiry.
 
 ## Agents (rakazo)
 
-With `RAKAZO_URL` in `config/server.env`, btd also runs the rakazo front on
-`127.0.0.1:${RAKAZO_PORT}` (3031 in production) behind its own hostname, a subdomain of
-btd's domain, with the server block in `scripts/deploy/rakazo-front.conf`. It is not set
+btd also runs the rakazo front on `127.0.0.1:3031`. nginx serves it on
+`https://agents.gbwang.me` over 443 with the server block in
+`scripts/deploy/rakazo-front.conf`, using btd's certificate expanded to that name. The rakazo address is entered in Settings › Agents. It is not set
 up on the server yet. Setup and limits: [RAKAZO.md](RAKAZO.md#production).
 
 The Hermes connection was removed on November 14. Its saved settings and bot keys (`meta`

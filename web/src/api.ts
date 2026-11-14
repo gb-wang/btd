@@ -26,7 +26,7 @@ export type BackfillJob = { running: boolean; from: string; to: string; total: n
 export type AiProvider = 'anthropic' | 'openrouter';
 export type ServerField = { key: string; label: string; help: string; type: 'text' | 'secret' | 'number' | 'toggle' | 'textarea' | 'zone'
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
-export type ServerSettings = { group: 'google' | 'brief'; fields: ServerField[] };
+export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   calendars: { id: string; name: string; color: string; primary: boolean; enabled: boolean }[] };
 export type BriefStatus = { enabled: boolean; timeZone: string; buildHour: number
@@ -194,9 +194,9 @@ export class BtdClient {
   startBackfill(from: string, to: string): Promise<{ job: BackfillJob }> { return this.post('/api/v1/screen-time/report/backfill', { from, to }); }
   backfill(): Promise<{ job: BackfillJob | null }> { return this.request('/api/v1/screen-time/report/backfill'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
-  serverSettings(group: 'google' | 'brief'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
+  serverSettings(group: 'google' | 'brief' | 'rakazo'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
   /** null clears a saved value, so the server environment applies again. */
-  setServerSettings(group: 'google' | 'brief', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
+  setServerSettings(group: 'google' | 'brief' | 'rakazo', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
     return this.post('/api/v1/settings/server', { group, values });
   }
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }

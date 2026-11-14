@@ -46,6 +46,7 @@ describe('AgentsPage', () => {
     const api = client({ ...RAKAZO, configured: false, url: null });
     const screen = render(<AgentsPage api={() => api} />);
     expect(await screen.findByText('Rakazo is not set up')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('/?settings=agents#settings');
     expect(screen.queryByTitle('Agents (rakazo)')).toBeNull();
   });
   test('a status route that fails is an error with a retry, never a blank page', async () => {

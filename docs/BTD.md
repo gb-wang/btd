@@ -25,17 +25,19 @@ design, the update check and verification: [RAKAZO.md](RAKAZO.md). **The code is
   themes, with Geist fonts and an 8px radius. `scripts/rakazo-skin-check.ts` passes at the
   pinned v0.10.0 and at upstream main of November 14.
 - [x] Tab (`web/src/ui/agents/RakazoTab.tsx`): frames the front, reopens at the last
-  route, and notes a newer instance build. Without `RAKAZO_URL` it says how to set rakazo
-  up. Settings › Agents shows the instance, its build and the skin's last check. Tested.
+  route, and notes a newer instance build. Without an address it points to Settings ›
+  Agents. Settings › Agents shows the instance, its build and the skin's last check. Tested.
 - [x] Against a.hax429.me, read-only, from a local btd: skinned shell, frame headers,
   assets, build id and status. A btd-origin page framed the sign-in page.
 - [ ] Signing in, a chat and a computer screen through the front, against the real
   instance.
 - [ ] The tab inside the Mac shell, whose navigation guard has not been checked with a
   cross-origin frame.
-- [ ] Production: DNS and a certificate for the front's hostname,
-  `scripts/deploy/rakazo-front.conf`, the `RAKAZO_*` settings, deploy, then a browser
-  check.
+- [x] The rakazo address is set in Settings › Agents and applies without a restart. The
+  front defaults to `agents.` under btd's domain, so only the instance's address is needed.
+- [ ] Production: a proxied `agents.gbwang.me` DNS record, btd's certificate expanded to
+  it, `scripts/deploy/rakazo-front.conf` in nginx, deploy, the address in Settings ›
+  Agents, then a browser check. No firewall change.
 - [x] Per-bot accent colour on the owner's messages, with bot replies unchanged: rakazo does
   this itself. Not yet checked in the skinned UI.
 - [ ] File thumbnails: images show inline; PDF, video and text cards open a preview but have

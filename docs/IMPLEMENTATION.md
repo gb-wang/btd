@@ -30,6 +30,15 @@ database and `data/agent-files` is left for the owner. Validation: typecheck, 16
 shared tests and 83 web tests. The agents stylesheet had also redefined `.btd-chip`; with it
 gone, screen time's and work items' chips use their own style from `components.css` again.
 
+Then the rakazo address moved into Settings › Agents (the `rakazo` group of the server
+settings, with `RAKAZO_URL` as the fallback), read on every request so a change applies at
+once. The front now always listens (3031 in production, the port after btd's in
+development) and defaults to btd's own name on port 8443, which is the same site as btd, so
+the owner enters only `https://a.hax429.me`. Settings › Agents warns when a shown-at address
+is not the same site as btd. The default then moved from port 8443 to `agents.` under btd's domain on
+443, so nginx serves it beside btd and no firewall port opens. Validation: typecheck, 170 server and shared tests and 84 web
+tests.
+
 ## Agents: Hermes bots, November 13
 
 Removed on November 14 (above). Kept as a record.

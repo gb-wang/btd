@@ -20,6 +20,7 @@ import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
 import { RakazoStatusSource } from './rakazo/status';
+import { rakazoAddresses } from './rakazo/front';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
@@ -28,7 +29,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
   rakazo?: RakazoStatusSource } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
-  const rakazo = options.rakazo ?? new RakazoStatusSource(null);
+  // Without one from index.ts, read the saved address the same way (tests).
+  const rakazo = options.rakazo ?? new RakazoStatusSource(() => rakazoAddresses({ url: serverConfig.get('rakazo', 'url'), publicUrl: serverConfig.get('rakazo', 'publicUrl') }, { btdPublicUrl: 'http://127.0.0.1:3000', production: false, frontPort: 3001 }), 'http://127.0.0.1:3000', async () => new Response(null, { status: 503 }));
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;

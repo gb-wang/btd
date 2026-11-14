@@ -11,8 +11,8 @@ export function AgentsPage({ api }: { api: () => BtdClient }) {
   const [rakazo, retry] = useRakazoStatus(api);
   if (rakazo === undefined) return <EmptyState title="Opening Agents…" loading />;
   if (rakazo === null) return <EmptyState title="Agents could not be loaded" action={<Button tone="primary" onClick={retry}>Try again</Button>}>btd's server did not say where rakazo is.</EmptyState>;
-  if (!rakazo.configured || !rakazo.url) return <EmptyState title="Rakazo is not set up">
-    Agents is your self-hosted rakazo. Set RAKAZO_URL, RAKAZO_PORT and RAKAZO_PUBLIC_URL in the server's environment, then restart btd (docs/RAKAZO.md).
+  if (!rakazo.configured || !rakazo.url) return <EmptyState title="Rakazo is not set up" action={<a href="/?settings=agents#settings" className="btd-button btd-button-primary">Open Settings</a>}>
+    Agents is your self-hosted rakazo. Enter its address in Settings › Agents.
   </EmptyState>;
   return <RakazoTab status={rakazo} onRetry={retry} />;
 }

@@ -16,7 +16,7 @@ import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 // ── One server setting ───────────────────────────────────────────────────
 
 type Save = (values: Record<string, string | boolean | number | null>) => Promise<boolean>;
-function useFields(store: Store, group: 'google' | 'brief', changed: () => void = () => {}) {
+export function useFields(store: Store, group: 'google' | 'brief' | 'rakazo', changed: () => void = () => {}) {
   const [fields, setFields] = useState<Map<string, ServerField> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = (settings: ServerSettings) => setFields(new Map(settings.fields.map((f) => [f.key, f])));
@@ -28,7 +28,7 @@ function useFields(store: Store, group: 'google' | 'brief', changed: () => void 
   return { fields, save, error };
 }
 
-function Field({ field, save }: { field: ServerField | undefined; save: Save }) {
+export function Field({ field, save }: { field: ServerField | undefined; save: Save }) {
   const [note, setNote] = useState<{ text: string; tone?: 'ok' | 'error' } | null>(null);
   const [value, setValue] = useState(field?.type === 'secret' ? '' : field?.value ?? '');
   useEffect(() => { if (field && field.type !== 'secret') setValue(field.value ?? ''); }, [field?.value]);

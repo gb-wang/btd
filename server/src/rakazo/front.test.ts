@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { RakazoFront, rakazoSettings, skinned, withFrameAncestors } from './front';
+import { RakazoFront, RakazoHost, frontHost, rakazoAddresses, sameSite, skinned, withFrameAncestors } from './front';
 import { RakazoStatusSource } from './status';
 import pin from './upstream.json';
 
@@ -103,14 +103,36 @@ describe('the rakazo front', () => {
   });
 });
 
-describe('settings', () => {
-  test('off without RAKAZO_URL; the front sits beside btd in development and must be named in production', () => {
-    expect(rakazoSettings({}, 'http://127.0.0.1:3000', false)).toBeNull();
-    expect(rakazoSettings({ RAKAZO_URL: INSTANCE }, 'http://127.0.0.1:3000', false)).toMatchObject({ upstream: INSTANCE, publicUrl: 'http://127.0.0.1:3001', port: 3001,
-      frameAncestors: ['http://127.0.0.1:3000', 'http://localhost:5173', 'http://127.0.0.1:5173'] });
-    expect(() => rakazoSettings({ RAKAZO_URL: INSTANCE }, 'https://btd.synthetic.test', true)).toThrow('RAKAZO_PUBLIC_URL');
-    expect(rakazoSettings({ RAKAZO_URL: INSTANCE, RAKAZO_PUBLIC_URL: FRONT, RAKAZO_PORT: '3101' }, 'https://btd.synthetic.test', true)).toMatchObject({ publicUrl: FRONT, port: 3101, frameAncestors: ['https://btd.synthetic.test'] });
-    expect(() => rakazoSettings({ RAKAZO_URL: INSTANCE, RAKAZO_PORT: 'x' }, 'http://127.0.0.1:3000', false)).toThrow('RAKAZO_PORT');
+describe('addresses', () => {
+  const dev = { btdPublicUrl: 'http://127.0.0.1:3000', production: false, frontPort: 3001 };
+  const prod = { btdPublicUrl: 'https://btd.synthetic.test', production: true, frontPort: 3031 };
+  test('only the instance is needed: the front is agents. under btd\'s domain in production and its own port in development', () => {
+    expect(rakazoAddresses({ url: null, publicUrl: null }, prod)).toBeNull();
+    expect(rakazoAddresses({ url: `${INSTANCE}/app/bots?x=1`, publicUrl: null }, prod)).toEqual({ upstream: INSTANCE, publicUrl: 'https://agents.synthetic.test', frameAncestors: ['https://btd.synthetic.test'] });
+    expect(frontHost('btd.gbwang.me')).toBe('agents.gbwang.me');
+    expect(frontHost('gbwang.me')).toBe('agents.gbwang.me');
+    expect(rakazoAddresses({ url: INSTANCE, publicUrl: null }, dev)).toEqual({ upstream: INSTANCE, publicUrl: 'http://127.0.0.1:3001', frameAncestors: ['http://127.0.0.1:3000', 'http://localhost:5173', 'http://127.0.0.1:5173'] });
+    expect(rakazoAddresses({ url: INSTANCE, publicUrl: 'https://agents.synthetic.test/' }, prod)?.publicUrl).toBe('https://agents.synthetic.test');
+  });
+  test('same site ignores ports and subdomains, never the domain or the scheme', () => {
+    expect(sameSite('https://btd.synthetic.test:8443', 'https://btd.synthetic.test')).toBe(true);
+    expect(sameSite('https://agents.synthetic.test', 'https://btd.synthetic.test')).toBe(true);
+    expect(sameSite('https://a.hax429.me', 'https://btd.gbwang.me')).toBe(false);
+    expect(sameSite('http://btd.synthetic.test', 'https://btd.synthetic.test')).toBe(false);
+    expect(sameSite('http://127.0.0.1:3001', 'http://127.0.0.1:3000')).toBe(true);
+    expect(sameSite('http://localhost:3001', 'http://127.0.0.1:3000')).toBe(false);
+  });
+  test('the host follows a changed address at once, and says plainly when none is set', async () => {
+    let url: string | null = null;
+    const { transport } = syntheticInstance();
+    const host = new RakazoHost(() => rakazoAddresses({ url, publicUrl: FRONT }, prod), [], transport);
+    const empty = (await host.fetch(new Request(`${FRONT}/`)))!;
+    expect(empty.status).toBe(503);
+    expect(await empty.text()).toContain('Settings › Agents');
+    url = INSTANCE;
+    const shell = (await host.fetch(new Request(`${FRONT}/`, { headers: { accept: 'text/html' } })))!;
+    expect(await shell.text()).toContain('/btd-skin/theme.css');
+    expect(host.front()).toBe(host.front());
   });
 });
 
@@ -118,13 +140,15 @@ describe('status', () => {
   test('reports the instance\'s build against the release the skin was checked with, and caches it for a minute', async () => {
     const { transport, seen } = syntheticInstance();
     let now = 0;
-    const source = new RakazoStatusSource({ upstream: INSTANCE, publicUrl: FRONT }, transport, () => now);
+    const source = new RakazoStatusSource(() => ({ upstream: INSTANCE, publicUrl: FRONT, frameAncestors: [] }), 'https://btd.synthetic.test', transport, () => now);
     expect(await source.status()).toEqual({ configured: true, url: FRONT, instance: 'rakazo.synthetic.test', reachable: true, build: '20261201000000', verified: { version: pin.version, build: pin.build }, newer: true, error: null });
     now = 30_000; await source.status();
     expect(seen.length).toBe(1);
-    expect((await new RakazoStatusSource(null).status()).configured).toBe(false);
-    const down = await new RakazoStatusSource({ upstream: INSTANCE, publicUrl: FRONT }, async () => { throw new Error('offline'); }).status();
+    expect((await new RakazoStatusSource(() => null).status()).configured).toBe(false);
+    const down = await new RakazoStatusSource(() => ({ upstream: INSTANCE, publicUrl: FRONT, frameAncestors: [] }), null, async () => { throw new Error('offline'); }).status();
     expect(down).toMatchObject({ reachable: false, error: 'offline', newer: false });
+    const elsewhere = await new RakazoStatusSource(() => ({ upstream: INSTANCE, publicUrl: 'https://agents.other.test', frameAncestors: [] }), 'https://btd.synthetic.test', transport).status();
+    expect(elsewhere.error).toContain('not the same site as btd');
   });
 });
 
@@ -162,9 +186,26 @@ describe('the status route', () => {
     store.mint(1, 'sk-demo-reader', undefined, ['agents:read']); store.mint(1, 'sk-demo-tasks', undefined, ['tasks:read']);
     const call = (app: ReturnType<typeof application>, token: string) => app(new Request('http://127.0.0.1/api/v1/agents/rakazo', { headers: { Authorization: `Bearer ${token}`, 'X-Btd-Platform': 'web' } }));
     expect(await (await call(application(store), 'sk-demo-reader')).json()).toMatchObject({ configured: false, url: null });
-    const app = application(store, { rakazo: new RakazoStatusSource({ upstream: INSTANCE, publicUrl: FRONT }, async () => new Response(pin.build)) });
+    const app = application(store, { rakazo: new RakazoStatusSource(() => ({ upstream: INSTANCE, publicUrl: FRONT, frameAncestors: [] }), null, async () => new Response(pin.build)) });
     expect(await (await call(app, 'sk-demo-reader')).json()).toMatchObject({ configured: true, url: FRONT, reachable: true, build: pin.build, newer: false });
     expect((await call(app, 'sk-demo-tasks')).status).toBe(403);
+  });
+  test('the rakazo address is set in Settings › Agents, and the tab sees it without a restart', async () => {
+    const { TaskDatabase } = await import('../store');
+    const { application } = await import('../app');
+    const store = new TaskDatabase(':memory:', () => new Date('2026-11-14T12:00:00Z'));
+    store.db.query('INSERT INTO accounts(id,name,password) VALUES (?,?,?)').run(1, 'synthetic-owner', await Bun.password.hash('synthetic-password'));
+    store.mint(1, 'sk-demo-owner');
+    const app = application(store);
+    const call = (path: string, body?: unknown) => app(new Request(`http://127.0.0.1${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer sk-demo-owner', 'X-Btd-Platform': 'web', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));
+    const fields = (await (await call('/api/v1/settings/server?group=rakazo')).json()).fields as { key: string; value: string | null }[];
+    expect(fields.map((f) => f.key)).toEqual(['url', 'publicUrl']);
+    expect((await call('/api/v1/settings/server', { group: 'rakazo', values: { url: 'ftp://x' } })).status).toBe(400);
+    expect((await call('/api/v1/settings/server', { group: 'rakazo', values: { url: 'https://user:pw@rakazo.synthetic.test' } })).status).toBe(400);
+    expect((await call('/api/v1/settings/server', { group: 'rakazo', values: { url: INSTANCE } })).status).toBe(200);
+    expect(await (await call('/api/v1/agents/rakazo')).json()).toMatchObject({ configured: true, instance: 'rakazo.synthetic.test', url: 'http://127.0.0.1:3001' });
+    await call('/api/v1/settings/server', { group: 'rakazo', values: { url: null } });
+    expect((await (await call('/api/v1/agents/rakazo')).json()).configured).toBe(false);
     store.close();
   });
 });

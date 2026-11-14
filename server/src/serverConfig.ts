@@ -38,6 +38,11 @@ export const CONFIG_GROUPS = {
     { key: 'ntfyUrl', env: 'NTFY_URL', label: 'Failure alerts (ntfy topic URL)', help: 'A push when a build fails. Leave empty for no alerts.', type: 'text', placeholder: 'https://ntfy.sh/your-topic', max: 300 },
     { key: 'ntfyToken', env: 'NTFY_TOKEN', label: 'ntfy token', help: '', type: 'secret' },
   ],
+  // The Agents tab (server/src/rakazo, docs/RAKAZO.md). Only the instance is needed.
+  rakazo: [
+    { key: 'url', env: 'RAKAZO_URL', label: 'Rakazo address', help: 'Your self-hosted rakazo, the address you open it at.', type: 'text', placeholder: 'https://a.hax429.me', max: 300 },
+    { key: 'publicUrl', env: 'RAKAZO_PUBLIC_URL', label: 'Shown at address', help: 'Where btd re-serves rakazo in its skin. Leave empty: btd uses agents. under its own domain, which keeps rakazo signed in inside btd. Set it only to use another name under btd\'s domain.', type: 'text', placeholder: 'Automatic', max: 300 },
+  ],
 } satisfies Record<string, Field[]>;
 export type ConfigGroup = keyof typeof CONFIG_GROUPS;
 
@@ -92,6 +97,7 @@ export class ServerConfig {
       if (text && field.type === 'number' && !(Number.isInteger(Number(text)) && Number(text) >= 0 && Number(text) <= 23)) throw new HttpError(400, `${field.label} must be 0 to 23`);
       if (text && field.type === 'zone' && !validZone(text)) throw new HttpError(400, `${text} is not a time zone`);
       if (text && /URL|address/i.test(field.label) && !/^https?:\/\/[^\s]+$/.test(text)) throw new HttpError(400, `${field.label} must be an http(s) address`);
+      if (text && input.group === 'rakazo' && (() => { try { const u = new URL(text); return !!u.username || !!u.password; } catch { return true; } })()) throw new HttpError(400, `${field.label} must be a plain address`);
       if (text && (key === 'lat' || key === 'lon') && !/^-?\d{1,3}(\.\d+)?$/.test(text)) throw new HttpError(400, `${field.label} must be a number`);
       if (text) next[key] = text; else delete next[key];
     }
