@@ -79,11 +79,16 @@ describe('AgentsPage', () => {
     // The test DOM loads no frames, so the frame gets a stand-in window to post from.
     const own = { name: 'rakazo frame' } as unknown as Window;
     Object.defineProperty(frame, 'contentWindow', { value: own, configurable: true });
-    // A message from anywhere but the frame is ignored.
-    dispatchEvent(new MessageEvent('message', { origin: 'https://evil.test', data: { source: 'btd-rakazo', path: '/evil', title: '' } }));
-    dispatchEvent(new MessageEvent('message', { origin: 'https://agents.synthetic.test', data: { source: 'btd-rakazo', path: '/not-the-frame', title: '' } }));
-    expect(localStorage.getItem('btd.rakazo.route')).toBeNull();
-    dispatchEvent(new MessageEvent('message', { origin: 'https://agents.synthetic.test', source: own as unknown as MessageEventSource, data: { source: 'btd-rakazo', path: '/bots/7', title: 'Chief' } }));
+    const post = (init: MessageEventInit) => dispatchEvent(new MessageEvent('message', init));
+    // The listener is attached in an effect after the frame is drawn, so wait until the frame's own report lands.
+    await waitFor(() => {
+      post({ origin: 'https://agents.synthetic.test', source: own as unknown as MessageEventSource, data: { source: 'btd-rakazo', path: '/bots/7', title: 'Chief' } });
+      expect(localStorage.getItem('btd.rakazo.route')).toBe('/bots/7');
+    });
+    // With the listener in place, a message from any other origin or window is ignored.
+    post({ origin: 'https://evil.test', source: own as unknown as MessageEventSource, data: { source: 'btd-rakazo', path: '/evil', title: '' } });
+    post({ origin: 'https://agents.synthetic.test', data: { source: 'btd-rakazo', path: '/not-the-frame', title: '' } });
+    post({ origin: 'https://agents.synthetic.test', source: own as unknown as MessageEventSource, data: { source: 'btd-rakazo', path: '//evil.test/', title: '' } });
     expect(localStorage.getItem('btd.rakazo.route')).toBe('/bots/7');
     screen.unmount();
     const again = render(<AgentsPage store={store} api={() => client} route={{ profile: null, session: null }} onOpen={() => {}} />);
