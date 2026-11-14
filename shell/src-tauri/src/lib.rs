@@ -97,8 +97,23 @@ fn open_externally(url: &Url) {
     let _ = std::process::Command::new("/usr/bin/open").arg(url.as_str()).spawn();
 }
 
+/// Whether `url` loads in place: btd's own pages, and any page of the same site, which is how
+/// the Agents tab's rakazo front (agents.<btd's domain>, docs/RAKAZO.md) shows inside the window.
+/// The navigation handler sees frames too, so without this the frame would open in the browser.
 fn same_site(url: &Url) -> bool {
-    Url::parse(UI_URL).map(|ui| ui.origin() == url.origin()).unwrap_or(false)
+    Url::parse(UI_URL).map(|ui| same_site_as(&ui, url)).unwrap_or(false)
+}
+
+/// Same scheme and the same registrable name. Ports never matter for a site. Names compare by
+/// their last two labels, which fits btd's names; IP addresses and localhost compare whole.
+fn same_site_as(ui: &Url, url: &Url) -> bool {
+    fn site(url: &Url) -> Option<String> {
+        let host = url.host_str()?;
+        let whole = host == "localhost" || host.starts_with('[') || host.parse::<std::net::IpAddr>().is_ok();
+        let name = if whole { host.to_string() } else { host.rsplit('.').take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".") };
+        Some(format!("{}://{}", url.scheme(), name))
+    }
+    matches!((site(ui), site(url)), (Some(a), Some(b)) if a == b)
 }
 
 /// What a page asked for with a btd-shell:// link.
@@ -132,7 +147,7 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     }
 }
 
-/// btd's own pages load in place; btd-shell:// links are requests; anything else opens in the browser.
+/// btd's own site loads in place (with rakazo's blob: previews); btd-shell:// links are requests; anything else opens in the browser.
 fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
     let requests = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
@@ -140,7 +155,7 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
             if url.scheme() == "btd-shell" {
                 handle(&requests, url);
                 false
-            } else if same_site(url) || url.scheme() == "about" {
+            } else if same_site(url) || url.scheme() == "about" || url.scheme() == "blob" {
                 true
             } else {
                 open_externally(url);
@@ -251,4 +266,25 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("btd shell failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn site(a: &str, b: &str) -> bool {
+        same_site_as(&Url::parse(a).unwrap(), &Url::parse(b).unwrap())
+    }
+
+    #[test]
+    fn the_rakazo_front_loads_in_place_and_other_sites_do_not() {
+        assert!(site("https://btd.gbwang.me", "https://btd.gbwang.me/#agents"));
+        assert!(site("https://btd.gbwang.me", "https://agents.gbwang.me/app/x"));
+        assert!(site("https://btd.gbwang.me", "https://btd.gbwang.me:8443/"));
+        assert!(!site("https://btd.gbwang.me", "https://a.hax429.me/"));
+        assert!(!site("https://btd.gbwang.me", "http://agents.gbwang.me/"));
+        assert!(!site("https://btd.gbwang.me", "https://gbwang.me.evil.test/"));
+        assert!(site("http://127.0.0.1:5173", "http://127.0.0.1:3001/"));
+        assert!(!site("http://127.0.0.1:5173", "http://localhost:3001/"));
+    }
 }
