@@ -605,6 +605,16 @@ Task list group headers are inset 8px and rounded 6px, rather than square bands
 meeting the outer panel edge. Row hover surfaces have the same inset and radius.
 Main navigation uses spacing between sections instead of divider lines.
 
+### Agents
+
+The Agents tab is rakazo's own UI in btd's skin, not a btd component. The skin changes only
+rakazo's theme tokens, fonts and radius ([RAKAZO.md](RAKAZO.md)): Geist type, Geist dark
+surfaces and text, Blue for links and focus, Green for the working dot, Red for
+destructive actions. Your messages keep each bot's own colour, which rakazo darkens until
+white text reads clearly; bot replies stay on the neutral surface. Do not restyle rakazo's components from btd. Their layout follows
+rakazo, which keeps the skin intact across rakazo's updates. When a Geist value changes in
+`web/src/foundations.css`, change it in the skin too.
+
 ### Feedback
 
 - **Banner** for anything that needs resolving: failed operations, confirmations,

@@ -10,6 +10,7 @@ import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/sha
 import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 import type { ScreenDayReport } from '@btd/shared/screen-report';
 import type { AgentActivity, AgentMemory, AgentMessagesPage, AgentProfile, AgentSession, AgentSkill, AgentStreamEvent, AgentsSettings, AgentsStatus, KanbanBoard, KanbanTask, KanbanTaskDetail } from '@btd/shared/agents';
+import type { RakazoStatus } from '@btd/shared/rakazo';
 
 export const BTD_PLATFORM = 'web';
 /** An access token as the server makes them, so a pasted one can be told from a password. */
@@ -381,6 +382,8 @@ export class BtdClient {
   // ── Agents (Hermes) ────────────────────────────────────────────────────
 
   agentsStatus(): Promise<AgentsStatus> { return this.request('/api/v1/agents/status'); }
+  /** The rakazo instance the Agents tab frames (server/src/rakazo). */
+  rakazoStatus(): Promise<RakazoStatus> { return this.request('/api/v1/agents/rakazo'); }
   agentProfiles(): Promise<{ profiles: AgentProfile[] }> { return this.request('/api/v1/agents/profiles'); }
   /** Chats across every bot, or one bot's; newest activity first. */
   agentSessions(query: { profile?: string; limit?: number; offset?: number; sources?: string } = {}): Promise<{ sessions: AgentSession[]; hasMore: boolean; offset: number; errors: { profile: string; message: string }[] }> {

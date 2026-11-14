@@ -1,8 +1,24 @@
 # Implementation evidence
 
-Updated November 10, 2026. Current progress lives in [BTD.md](BTD.md); run instructions
+Updated November 14, 2026. Current progress lives in [BTD.md](BTD.md); run instructions
 live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md). The first section and Active
-architecture are current; the rest are dated records of work that still exists.
+architecture are current; the rest are dated records of work that still exists. A record's
+"uncommitted" or "not deployed" describes the day it was written: everything through
+November 13 is committed and pushed; BTD.md has the current state.
+
+## Agents: rakazo, November 14
+
+The Agents tab became the owner's self-hosted rakazo, framed through a front in btd's server
+(`server/src/rakazo`) that serves the instance's own app with btd's Geist skin linked in.
+btd does not build rakazo, so the client always matches the instance's API. Design, the
+skin rule and the update check: [RAKAZO.md](RAKAZO.md). Validation: typecheck, 193 server
+and shared tests and 105 web tests (15 new: the front against a synthetic instance with a
+live WebSocket, the status route, route checks, and the tab), the production web build, and
+`scripts/rakazo-skin-check.ts` at v0.10.0 and upstream main. Against `https://a.hax429.me`,
+read-only, from a local btd: the shell skinned, `frame-ancestors` naming btd, assets and
+build id through, and headless Chrome framing the skinned sign-in page from a btd origin.
+Sign-in, chats and computer screens were not tried against the instance; uncommitted and
+undeployed.
 
 ## Agents: Hermes bots, November 13
 
@@ -17,7 +33,8 @@ shared tests and 97 web tests (22 and 19 new), typecheck, the production web bui
 headless Chrome against `scripts/synthetic-hermes.ts` at 1440×900 and 390×844 (chat list,
 thread with tool group and failed turn, a streamed turn with math and a spoiler, the panel's
 four tabs, Settings › Agents, no console errors, no horizontal overflow on the phone). Not
-checked against the owner's Hermes; no commit, push or deployment.
+checked against the owner's Hermes at the time; committed and pushed the same day. The
+Hermes page is now the Agents tab's fallback when rakazo is not set up.
 
 ## Geist components and the screen time day view, November 11
 
@@ -205,7 +222,7 @@ Mac layout looks. An off-screen render could not draw Liquid Glass, and terminal
 capture has no permission, so the new layout has not been seen. `test:macos-window` does
 not compile, and `test:macos-production` and the Mac UI tests were not run. The iOS target
 builds for the Simulator, and its demo was launched and looked at once; `test:ios` and
-the iOS UI tests still describe the old UI. Open items are in [the roadmap](BTD.md#plane-and-calendar-november-10).
+the iOS UI tests still describe the old UI. Open items are in [the roadmap](BTD.md#plane-and-calendar-november-10-superseded).
 
 ## v0.5.2 Mac menu bar calendar, November 8
 

@@ -23,17 +23,21 @@ import { AgentsConfig } from './agents/config';
 import { HermesUpstream, type Transport } from './agents/upstream';
 import { AgentsRoutes } from './agents/routes';
 import { AgentFiles } from './agents/files';
+import { RakazoStatusSource } from './rakazo/status';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig
   /** Hermes settings and how to reach it; tests pass a synthetic transport. `filesDir` keeps attachments; without it uploads are refused. */
-  agentsConfig?: AgentsConfig; hermesTransport?: Transport; filesDir?: string } = {}) {
+  agentsConfig?: AgentsConfig; hermesTransport?: Transport; filesDir?: string
+  /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
+  rakazo?: RakazoStatusSource } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   const agentsConfig = options.agentsConfig ?? new AgentsConfig(store, {});
   const agentFiles = options.filesDir ? new AgentFiles(store, options.filesDir) : null;
   const agents = new AgentsRoutes(agentsConfig, new HermesUpstream(agentsConfig, options.hermesTransport ?? fetch), (request) => body(request), () => store.now(), agentFiles);
+  const rakazo = options.rakazo ?? new RakazoStatusSource(null);
   const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;
@@ -158,6 +162,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/settings/agents' && request.method === 'POST') return json(agentsConfig.setConnection(await body(request)));
       if (path === '/api/v1/settings/agents/profile' && request.method === 'POST') return json(agentsConfig.setProfile(await body(request)));
       if (path === '/api/v1/settings/agents/profile/remove' && request.method === 'POST') return json(agentsConfig.removeProfile(await body(request)));
+      if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());
       if (path.startsWith('/api/v1/agents/')) { const answer = await agents.handle(request, url, owner); if (answer) return answer; }
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));

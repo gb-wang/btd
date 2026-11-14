@@ -1,6 +1,6 @@
 # btd roadmap
 
-Status checked November 10, 2026. btd is a calendar with work items from self-hosted
+Status checked November 14, 2026. btd is a calendar with work items from self-hosted
 Plane and detailed Mac screen time. Production runs an earlier release at
 https://btd.gbwang.me; see [PRODUCTION.md](PRODUCTION.md). Run instructions are in
 [local development](LOCAL-DEVELOPMENT.md), and evidence in
@@ -9,11 +9,54 @@ https://btd.gbwang.me; see [PRODUCTION.md](PRODUCTION.md). Run instructions are 
 Checked means implemented and verified at the stated scope. Source inspection, unit
 checks, localhost HTTP tests, UI acceptance and production verification are separate.
 
-## Agents: Hermes bots (November 13)
+## Agents: rakazo (November 14)
 
-The Agents page shows and continues the owner's Hermes chats, one bot per profile, with a
-bot panel for what it is doing now, its kanban, its memory and its role. Design and
-verification: [HERMES.md](HERMES.md). **Not committed or deployed.**
+The Agents tab is the owner's self-hosted rakazo (`https://a.hax429.me`), framed through
+btd's rakazo front in btd's Geist skin. It reuses rakazo's own UI, looks like btd, and must
+stay compatible as the owner updates the instance about every two weeks. Requirements,
+design, the update check and verification: [RAKAZO.md](RAKAZO.md). **Not committed or
+deployed.**
+
+- [x] Front (`server/src/rakazo/front.ts`): serves the instance's own app, links the skin
+  into the app shell only, opens `frame-ancestors` to btd, and rewrites Origin, Referer,
+  redirects and cookie domains. WebSockets are bridged. Tested against a synthetic
+  instance, including a live WebSocket.
+- [x] Skin (`server/src/rakazo/skin`): Geist on rakazo's theme tokens only, in both
+  themes, with Geist fonts and an 8px radius. `scripts/rakazo-skin-check.ts` passes at the
+  pinned v0.10.0 and at upstream main of November 14.
+- [x] Tab (`web/src/ui/agents/RakazoTab.tsx`): frames the front, reopens at the last
+  route, and notes a newer instance build. It falls back to the Hermes page without
+  `RAKAZO_URL`. Tested.
+- [x] Against a.hax429.me, read-only, from a local btd: skinned shell, frame headers,
+  assets, build id and status. A btd-origin page framed the sign-in page.
+- [ ] Signing in, a chat and a computer screen through the front, against the real
+  instance.
+- [ ] The tab inside the Mac shell, whose navigation guard has not been checked with a
+  cross-origin frame.
+- [ ] Production: DNS and a certificate for the front's hostname,
+  `scripts/deploy/rakazo-front.conf`, the `RAKAZO_*` settings, deploy, then a browser
+  check.
+- [x] Per-bot accent colour on the owner's messages, with bot replies unchanged: rakazo does
+  this itself. Not yet checked in the skinned UI.
+- [ ] File thumbnails: images show inline; PDF, video and text cards open a preview but have
+  no thumbnail.
+- [ ] Link thumbnails: none in rakazo's web chat.
+- [ ] A filterable collection of every file and website the bots produce: rakazo's
+  Artifacts page covers files by bot, search and date; websites and a type filter are
+  missing. It needs a name other than "space", which rakazo uses for workspaces.
+- [ ] Decide how to add the missing parts without breaking updates: contribute them to
+  rakazo, or build a btd view over rakazo's API ([RAKAZO.md](RAKAZO.md#requests-from-before-the-switch-to-rakazo)).
+- [ ] Decide what deeper integration with btd should mean, beyond the tab and the skin.
+- [ ] Decide whether to remove the Hermes page, now only the fallback.
+
+## Agents: Hermes bots (November 13, now the fallback)
+
+The owner moved Agents to rakazo on November 14. The Hermes page stays only as the
+fallback without `RAKAZO_URL`, until the owner decides whether to remove it. Without
+rakazo, the Agents tab shows and continues the owner's Hermes chats, one bot per
+profile, with a bot panel for what it is doing now, its kanban, its memory and its role.
+Design and verification: [HERMES.md](HERMES.md). **Committed and pushed November 13;
+production not checked since.**
 
 - [x] Server proxy (`server/src/agents/`): per-profile keys, dashboard token, redaction,
   message cleaning, streaming turns, runs, kanban, memory, SOUL, skills, media. 22 tests
@@ -33,7 +76,8 @@ verification: [HERMES.md](HERMES.md). **Not committed or deployed.**
 
 Tasks are work items on btd's own server, shaped like Plane's, with screen time beside
 them. Design: [work items](WORK-ITEMS.md), [ADR 0003](adr/0003-plane-shaped-tasks.md),
-[conversion plan](../CONVERSION-PLAN.md). **Nothing here is committed or deployed.**
+[conversion plan](../CONVERSION-PLAN.md). **Committed and pushed November 12; production
+not checked since.**
 
 - [x] Step 0: `main` fast-forwarded to v0.5.2, the uncommitted work reapplied on top.
 - [x] Step 1: the work item store (states, priority, labels, sub-items, archive,

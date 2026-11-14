@@ -89,6 +89,7 @@ btd's own routes, using the field names of Plane's web type `TBaseIssue`
 | **btd UI** | One React app on `@makeplane/propel`, at btd.gbwang.me, installable as a PWA | Every UI change |
 | **btd Recorder** | Headless Swift Mac app, launched at login, holding Accessibility and Automation | Rarely |
 | **Tauri Mac shell** | Loads the UI and adds the menu bar panel, ⌃Q and ⌃W, the capture window and launch at login | Rarely |
+| **rakazo front** | In the server process: the owner's rakazo, framed by the Agents tab in btd's skin ([RAKAZO.md](docs/RAKAZO.md)) | When rakazo's theme surface changes |
 
 ### UI
 
@@ -154,9 +155,10 @@ source. Plane's name and logo stay out.
    category or project), and the manifest and service worker. The rest followed:
    the project timer (new on the web), sign-in, the dashboard, the day report and every
    settings page. No earlier view remains.
-3. Recorder: extract it from the Mac app and confirm the grants carry over. This does
-   not depend on 1 or 2 and can run at the same time.
-4. Tauri Mac shell.
+3. **Built.** Recorder: extracted from the Mac app as its own app
+   ([ADR 0004](docs/adr/0004-stable-recorder.md)). Grant carry-over is unchecked until it
+   is installed.
+4. **Built.** Tauri Mac shell (`shell/`), launched locally against the synthetic server.
 5. Retire the SwiftUI Mac and iOS apps and the widget extension.
 
 ## Still open
@@ -164,7 +166,6 @@ source. Plane's name and logo stay out.
 - Whether old btd tasks, or tasks already in Plane, are imported.
 - Whether descriptions are rich text, as in Plane, or plain text.
 - Whether moving an item to a `started` state should offer to start its timer.
-- Whether the Mac shell loads the UI from the server (recommended) or bundles it.
 - Whether to add web push for timer events on the iPhone.
 
 ## Sources

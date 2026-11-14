@@ -1,5 +1,10 @@
 # Agents: Hermes in btd
 
+**Superseded.** On November 14, 2026 the owner moved the Agents tab to rakazo
+([RAKAZO.md](RAKAZO.md)). This page applies only when `RAKAZO_URL` is not set. It is kept
+until the owner decides whether to remove it. The per-bot accent colour, thumbnails and the
+filterable collection the owner asked for here are now tracked against rakazo in RAKAZO.md.
+
 The Agents page shows and continues the owner's [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 conversations, the same chats he has on Telegram, with Hermes as the only engine. It is laid
 out as [rakazo](https://github.com/elie222/rakazo) lays out its bots: every Hermes profile is a

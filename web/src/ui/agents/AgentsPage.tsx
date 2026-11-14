@@ -1,5 +1,8 @@
 /**
- * Agents: Gabriel's Hermes bots in btd, laid out as rakazo lays out its bots. The rail
+ * Agents. With rakazo set up (server/src/rakazo, docs/RAKAZO.md) the tab is the owner's rakazo
+ * instance in btd's skin; without it, the Hermes page below.
+ *
+ * The Hermes page: Gabriel's Hermes bots in btd, laid out as rakazo lays out its bots. The rail
  * lists the bots and their chats (one continuous history per chat, grouped by day); the
  * middle is the open chat with its composer; the panel beside it is the bot itself: what
  * it is doing now, its tasks, its memory and its role. Hermes stays the engine and the
@@ -16,12 +19,20 @@ import { confirmAction } from '../banners';
 import type { AgentsStore } from './store';
 import { BotPanel, type PanelTab } from './BotPanel';
 import { BotMark, Thread, ThreadBoundary } from './Thread';
+import { RakazoTab, useRakazoStatus } from './RakazoTab';
 import { SOURCE_LABELS, groupSessions, relativeTime, sessionTitle } from './model';
 
 export type AgentRoute = { profile: string | null; session: string | null };
 type Props = { store: AgentsStore; api: () => BtdClient; route: AgentRoute; onOpen: (profile: string | null, session: string | null) => void };
 
-export function AgentsPage({ store, api, route, onOpen }: Props) {
+export function AgentsPage(props: Props) {
+  const [rakazo, retry] = useRakazoStatus(props.api);
+  if (rakazo === undefined) return <EmptyState title="Opening Agents…" loading />;
+  if (rakazo?.configured && rakazo.url) return <RakazoTab status={rakazo} onRetry={retry} />;
+  return <HermesAgentsPage {...props} />;
+}
+
+function HermesAgentsPage({ store, api, route, onOpen }: Props) {
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const [search, setSearch] = useState('');
   const [panel, setPanel] = useState<PanelTab | null>(() => { try { return (localStorage.getItem('btd.agents.panel') as PanelTab | null) || null; } catch { return null; } });

@@ -1,6 +1,7 @@
 # btd agent guide
 
-This is a fresh btd project. The sibling bkemo checkout is a reference, not a build dependency.
+This is a fresh btd project. The sibling bkemo checkout is a reference, not a build dependency; so is a sibling rakazo
+checkout, if present (read only; btd frames the owner's instance and copies no rakazo code).
 Read docs/BTD.md, docs/PRODUCT.md and docs/DESIGN.md before implementation.
 Tasks copy Plane's work item model but live on btd's own server: read docs/adr/0003-plane-shaped-tasks.md and CONVERSION-PLAN.md before changing anything about tasks.
 On the Mac they stay inside the calendar, edited in place.
@@ -12,7 +13,10 @@ The Mac is btd Recorder (app/Recorder, keeps the macOS grants, ships rarely) and
 Tauri shell in shell/; the UI ships with the server. Read docs/adr/0004-stable-recorder.md
 before changing either, and keep RECORDER_ROUTES in server/src/app.ts stable.
 The active Bun/SQLite server lives in server/src and binds to loopback.
-The Agents page talks to the owner's Hermes through server/src/agents; read docs/HERMES.md
+The Agents tab is the owner's rakazo (a.hax429.me) framed through server/src/rakazo in btd's skin;
+read docs/RAKAZO.md before changing it, keep the skin to rakazo's theme tokens, and run
+scripts/rakazo-skin-check.ts after the instance updates (about every two weeks; btd must stay
+compatible without rework). Without rakazo the tab talks to Hermes through server/src/agents; read docs/HERMES.md
 before changing it, and never put a Hermes key anywhere but Settings or the server environment.
 BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.

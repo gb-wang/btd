@@ -62,8 +62,9 @@ the session as away at the last heartbeat.
 
 ## Agents and a synthetic Hermes
 
-The Agents page needs a Hermes to talk to. For development, serve the synthetic one and
-point the local server at it (the keys below exist only there):
+Without `RAKAZO_URL` (next section), the Agents tab is the Hermes page, which needs a
+Hermes to talk to. For development, serve the synthetic one and point the local server at
+it (the keys below exist only there):
 
 ```sh
 bun scripts/synthetic-hermes.ts
@@ -78,6 +79,20 @@ Against a real Hermes, tunnel its loopback ports (`ssh -N -L 8642:127.0.0.1:8642
 instead of the environment; never put real keys in a checked-in file. Mermaid and KaTeX's
 stylesheet load lazily from `/vendor`, served from `node_modules` by the dev server and
 copied into `web/dist/vendor` by the build. See [HERMES.md](HERMES.md).
+
+## Agents and rakazo
+
+With `RAKAZO_URL` set, the Agents tab frames a rakazo instance through btd's rakazo front
+(`server/src/rakazo`). Locally the front listens beside btd on `RAKAZO_PORT`; keep both on
+`127.0.0.1` so they are same-site:
+
+```sh
+RAKAZO_URL=https://a.hax429.me RAKAZO_PORT=3001 \
+BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run server/src/index.ts
+```
+
+The tests use a synthetic instance only. After the instance updates, run
+`bun scripts/rakazo-skin-check.ts`. See [RAKAZO.md](RAKAZO.md).
 
 ## Native build
 
@@ -354,7 +369,7 @@ starts recording or reads real recorder preferences, credentials or activity.
 ## iPhone and iPad development
 
 `test:ios` and the iOS UI tests still describe the old task UI and will fail until they
-are rewritten (see [the roadmap](BTD.md#plane-and-calendar-november-10)). `bun run
+are rewritten (see [the roadmap](BTD.md#plane-and-calendar-november-10-superseded)). `bun run
 build:ios` works.
 
 The iOS destination supports iOS 26 and later and uses `app/project.yml`

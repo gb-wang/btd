@@ -41,6 +41,17 @@ copied from either. New browser dependencies: markdown-it, DOMPurify, KaTeX, hig
 and Mermaid (all MIT); Mermaid and KaTeX's stylesheet are copied into `web/dist/vendor`.
 No keys, `.env` files, databases or chats were copied from the Hermes host.
 
+## rakazo as the Agents tab on November 14, 2026
+
+[rakazo](https://github.com/elie222/rakazo) (Apache-2.0) is not copied into btd. The Agents
+tab frames the owner's own instance, whose app and NOTICE are served by that instance. btd
+adds a proxy (`server/src/rakazo/front.ts`) and a skin written for btd
+(`server/src/rakazo/skin`). The skin names rakazo's public theme tokens
+(`packages/ui-tokens`) and follows the instance theme format of
+`apps/web/src/instance-theme.ts`. The values are btd's Geist steps. A checkout of rakazo
+v0.10.0 was read to learn the token names, the app shell, the build handshake and the frame
+policy. No rakazo code, keys or account data were copied.
+
 ## Morning brief port on November 3, 2026
 
 The owner's daily service (`~/services/daily` on the btd host) was ported into

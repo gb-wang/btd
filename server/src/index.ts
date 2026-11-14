@@ -11,6 +11,8 @@ import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
 import { AgentsConfig } from './agents/config';
 import { AgentFiles } from './agents/files';
+import { RakazoFront, rakazoSettings } from './rakazo/front';
+import { RakazoStatusSource } from './rakazo/status';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -63,12 +65,20 @@ const timerExpiry = setInterval(() => {
   try { store.timer.sweep(); }
   catch { console.error('btd timer expiry sweep failed'); }
 }, 1000);
+// The Agents tab frames the owner's rakazo instance through its own front (rakazo/front.ts, docs/RAKAZO.md).
+const rakazoOptions = rakazoSettings(process.env, publicUrl, process.env.NODE_ENV === 'production');
+const webRoot = resolve(import.meta.dir, '../../web/dist');
+const rakazo = rakazoOptions ? new RakazoFront({ ...rakazoOptions, fontDirs: [resolve(webRoot, 'vendor/geist'), resolve(import.meta.dir, '../../web/node_modules/geist/dist/fonts')] }) : null;
+const rakazoServer = rakazo && rakazoOptions ? Bun.serve({ hostname: '127.0.0.1', port: rakazoOptions.port, idleTimeout: 0, maxRequestBodySize: 512 * 1024 * 1024,
+  fetch: (request, server) => rakazo.fetch(request, server), websocket: rakazo.websocket }) : null;
+if (rakazoServer && rakazo) console.log(`rakazo front: http://127.0.0.1:${rakazoServer.port} for ${rakazo.upstream.origin}, framed at ${rakazo.publicUrl.origin}`);
 // Attachments to Hermes turns may be large (up to 1 GiB, agents/files.ts); every other route checks its own body size.
 const server = Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.PORT ?? 3000), maxRequestBodySize: 1024 * 1024 * 1024 + 1024,
   // Hermes settings come from Settings › Agents, with HERMES_* in the environment as the fallback.
-  idleTimeout: 30, fetch: application(store, { webRoot: resolve(import.meta.dir, '../../web/dist'), build, reports, aiKeys, briefs, google, serverConfig, agentsConfig: new AgentsConfig(store), filesDir: resolve(dirname(path), 'agent-files') }) });
+  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, aiKeys, briefs, google, serverConfig, agentsConfig: new AgentsConfig(store), filesDir: resolve(dirname(path), 'agent-files'),
+    rakazo: new RakazoStatusSource(rakazoOptions ? { upstream: rakazoOptions.upstream, publicUrl: rakazoOptions.publicUrl } : null) }) });
 const agentFiles = new AgentFiles(store, resolve(dirname(path), 'agent-files'));
 const fileSweep = setInterval(() => void agentFiles.sweep().catch(() => console.error('btd attachment sweep failed')), 60 * 60 * 1000);
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(fileSweep); server.stop(true); store.close(); process.exit(0); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(fileSweep); server.stop(true); rakazoServer?.stop(true); store.close(); process.exit(0); });

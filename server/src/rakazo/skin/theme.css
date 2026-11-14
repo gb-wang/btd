@@ -1,0 +1,124 @@
+/*
+ * btd's skin for rakazo (server/src/rakazo/front.ts links it after the app's own stylesheet).
+ * Only rakazo's public theme surface is touched: its semantic colour tokens, --font-sans,
+ * --font-mono and --radius, the same surface RAKAZO_THEME writes. `html[data-theme]` outranks
+ * rakazo's `:root, [data-theme]` blocks. No component selectors, so an upstream update keeps
+ * the skin; `bun scripts/rakazo-skin-check.ts` lists tokens upstream added or dropped.
+ * Values are btd's Geist steps (web/src/foundations.css, docs/DESIGN.md). Verified against
+ * rakazo v0.10.0 (server/src/rakazo/upstream.json).
+ */
+@font-face {
+  font-family: "Geist";
+  src: url("/btd-skin/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/btd-skin/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+html:root {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* rakazo derives sm (radius - 4px) to 2xl (radius + 8px): 4px to 16px, nearer btd's 6px controls and 12px panels. */
+  --radius: 8px;
+}
+
+/* Geist dark, the theme btd runs in. */
+html[data-theme="dark"] {
+  --background: #0a0a0a;
+  --dialog: #0a0a0a;
+  --foreground: #ededed;
+  --card: #1a1a1a;
+  --card-foreground: #ededed;
+  --popover: #1a1a1a;
+  --popover-foreground: #ededed;
+  --glass-fill: #1a1a1a;
+  --glass-stroke: #ffffff24;
+  --primary: #ededed;
+  --primary-hover: #cccccc;
+  --primary-disabled: #ededed24;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1f1f1f;
+  --secondary-foreground: #ededed;
+  --chat-user: #1f1f1f;
+  --chat-user-foreground: #ededed;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --faint-foreground: #8f8f8f;
+  --accent: #1f1f1f;
+  --accent-foreground: #ededed;
+  --destructive: #ff6166;
+  --destructive-fill: #d93036;
+  --destructive-foreground: #ffffff;
+  --border: #2e2e2e;
+  --input: #454545;
+  --ring: #52a8ff;
+  --sidebar: #0a0a0a;
+  --sidebar-foreground: #ededed;
+  --sidebar-border: #1a1a1a;
+  --sidebar-accent: #1f1f1f;
+  --sidebar-accent-foreground: #ededed;
+  --link: #52a8ff;
+  --success: #62c073;
+  --warning: #f2a20d;
+  --status-working: #52a8ff;
+  --unread: #0072f5;
+  --working-dot: #45a557;
+  --overlay: #000000b3;
+  --scrollbar: #2e2e2e;
+  --scrollbar-hover: #454545;
+}
+
+/* Geist light, for a viewer who switches rakazo to light. */
+html[data-theme="light"] {
+  --background: #ffffff;
+  --dialog: #ffffff;
+  --foreground: #171717;
+  --card: #f2f2f2;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --glass-fill: #ffffff;
+  --glass-stroke: #00000014;
+  --primary: #171717;
+  --primary-hover: #383838;
+  --primary-disabled: #17171726;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2f2;
+  --secondary-foreground: #171717;
+  --chat-user: #ebebeb;
+  --chat-user-foreground: #171717;
+  --muted: #f2f2f2;
+  --muted-foreground: #666666;
+  --faint-foreground: #8f8f8f;
+  --accent: #ebebeb;
+  --accent-foreground: #171717;
+  --destructive: #cb2a2f;
+  --destructive-fill: #da2f35;
+  --destructive-foreground: #ffffff;
+  --border: #ebebeb;
+  --input: #c9c9c9;
+  --ring: #0068d6;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #171717;
+  --sidebar-border: #ebebeb;
+  --sidebar-accent: #ebebeb;
+  --sidebar-accent-foreground: #171717;
+  --link: #0068d6;
+  --success: #297a3a;
+  --warning: #a35200;
+  --status-working: #0068d6;
+  --unread: #0070f3;
+  --working-dot: #45a557;
+  --overlay: #00000066;
+  --scrollbar: #c9c9c9;
+  --scrollbar-hover: #a8a8a8;
+}
+
+::selection { background: color-mix(in srgb, var(--ring) 35%, transparent); }

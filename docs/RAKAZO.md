@@ -1,0 +1,157 @@
+# Agents: rakazo in btd
+
+The Agents tab is the owner's self-hosted [rakazo](https://github.com/elie222/rakazo)
+(Apache-2.0) at `https://a.hax429.me`, framed inside btd and drawn in btd's Geist skin.
+Rakazo stays the whole product: bots, chats, groups, routines, memory, computers, pages and
+sign-in. btd adds only the skin and the frame. Written November 14, 2026, against rakazo
+v0.10.0.
+
+Without rakazo set up, the tab falls back to the Hermes page ([HERMES.md](HERMES.md)).
+
+## What the owner wants
+
+These are the owner's requirements, from November 14, 2026. Everything else in this document
+serves them.
+
+1. **The Agents tab is rakazo.** btd shows rakazo's own web UI as a tab, reused rather than
+   rewritten.
+2. **It looks like btd.** The UI uses Geist and btd's styles, so it matches the rest of btd.
+3. **It talks to the owner's instance.** The instance is self-hosted at `https://a.hax429.me`.
+4. **It survives updates.** The owner updates the instance about every two weeks. btd must
+   stay compatible with each new rakazo release and keep its skin without rework.
+5. **It feels like part of btd.** Today that means a tab in btd's navigation, btd's skin, and
+   reopening at the last route. The owner has not yet said what deeper integration should
+   mean, for example links between rakazo and btd's work items or calendar.
+
+### Requests from before the switch to rakazo
+
+Before choosing rakazo, the owner asked for four things on the Hermes page. The table records
+where each stands in rakazo v0.10.0, since rakazo now supplies the chat UI.
+
+| Request | In rakazo v0.10.0 | Still missing |
+| --- | --- | --- |
+| **Per-bot accent colour.** Messages the owner sends take the bot's colour; the bot's replies stay as they are, for readability. | Done by rakazo. Your bubbles take the bot's colour (`chatUserBubbleColors`), darkened until white text has enough contrast. Bot replies stay neutral. The skin's `--chat-user` applies only where a bot has no colour, such as groups and image avatars. | Not yet checked in the skinned UI with a real bot. |
+| **Thumbnails for files.** | Partly. Images show inline. PDF, video and text files are cards that open a preview. | Thumbnails on file cards, for example a PDF's first page. |
+| **Thumbnails for links.** | No. Links in web chats are plain links, with no preview card. | A preview card with the page's title, site and image. |
+| **A "Space" like Claude's artifacts.** It collects every file and website all bots produce, and filters them. | Partly, as the Artifacts page. It covers files from every bot, filtered by bot, "made by bots", search and date, in a grid or list with previews. | Websites the bots link to or build; a filter by file type. Rakazo already uses "space" for a workspace, so this feature needs another name in btd. |
+
+**Open decision.** The missing parts are changes to rakazo's own UI. btd could add them
+through the front, but that would break requirement 4: they would depend on rakazo's
+internals and could fail at any update. Two paths keep compatibility. One is to contribute
+them upstream to rakazo. The other is to build them as a btd view over rakazo's API, which
+also changes between releases. The owner has not chosen between them.
+
+## Why the front exists
+
+btd does not rebuild rakazo's web app. It serves the instance's own build through a small
+front (`server/src/rakazo/front.ts`), so the client always matches the instance's API. When
+the instance updates, the tab updates with it, and no btd release is needed to stay
+compatible.
+
+The front exists for four reasons:
+
+1. **The frame.** Rakazo sends `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'none'`.
+   The front drops the first and replaces only the `frame-ancestors` directive, naming btd's
+   origins. The rest of the instance's policy passes unchanged.
+2. **The skin** (requirement 2). The front links `/btd-skin/theme.css` and `/btd-skin/skin.js` into the app
+   shell. It recognises the shell by its `<script src="/theme.js">` line, so a bot's shared
+   page or a computer screen is never touched.
+3. **The sign-in.** A framed app keeps its cookie only when it is same-site with btd. The
+   front runs on its own hostname under btd's domain and forwards every request to the
+   instance as if it came from the instance's own origin. It rewrites Origin, Referer,
+   redirects and cookie domains, so rakazo's CSRF and origin checks still pass.
+4. **Absolute paths.** Rakazo's paths (`/api`, `/rpc`, `/novnc`) are absolute and overlap
+   btd's own `/api`. So the front listens on its own port behind its own hostname, never
+   under a path of btd's.
+
+WebSockets, used by computer screens and live updates, are bridged with the cookie and the
+instance's origin. Server-sent events stream straight through.
+
+## The skin
+
+`server/src/rakazo/skin/theme.css` sets only rakazo's public theme surface. That is its
+semantic colour tokens, `--font-sans`, `--font-mono` and `--radius`, the same surface rakazo's
+own `RAKAZO_THEME` writes. It uses no component selectors, so upstream changes to rakazo's
+components keep the skin.
+
+- **Colours.** btd's Geist dark steps in `html[data-theme="dark"]`, with a Geist light mapping
+  for a viewer who switches rakazo to light.
+- **Type.** Geist and Geist Mono, served by the front from btd's build
+  (`web/dist/vendor/geist`) or from `node_modules` in development.
+- **Radius.** 8px, which gives rakazo's scale 4px to 16px.
+- **Start in dark.** `skin.js` sets rakazo's appearance to dark the first time, as btd runs.
+  It also posts the route and title to btd. The tab stores only the route, and only from its
+  own frame and origin, so the tab reopens where it was.
+
+## The update every two weeks
+
+This section serves requirement 4.
+
+When the instance moves to a new rakazo release:
+
+```sh
+bun scripts/rakazo-skin-check.ts --ref v0.11.0 --instance https://a.hax429.me
+bun scripts/rakazo-skin-check.ts --ref v0.11.0 --instance https://a.hax429.me --pin
+```
+
+The first command reports any token the skin sets that rakazo dropped, and any new token the
+skin leaves at rakazo's value. It also reports whether the app shell or `theme.js` changed in
+a way the front or `skin.js` relies on. It exits non-zero on a problem.
+
+The second command records the release in `server/src/rakazo/upstream.json`. Until you pin,
+the tab shows a dismissible note that the instance runs a newer build than the skin was
+checked against. Nothing breaks in the meantime: a token the skin misses shows rakazo's own
+value.
+
+## Configuration
+
+Set these in `config/server.env`. The front starts only when `RAKAZO_URL` is set.
+
+| Variable | Meaning |
+| --- | --- |
+| `RAKAZO_URL` | The instance, `https://a.hax429.me` |
+| `RAKAZO_PORT` | The front's loopback port; production uses `3031` (default `3001`) |
+| `RAKAZO_PUBLIC_URL` | Where browsers reach the front. Required in production, and it must be a subdomain of btd's domain, for example `https://agents.gbwang.me`. In development it defaults to btd's host on `RAKAZO_PORT`. |
+| `RAKAZO_FRAME_ANCESTORS` | Comma-separated origins allowed to frame it. Defaults to `BTD_PUBLIC_URL`, plus the dev web server in development. |
+
+`GET /api/v1/agents/rakazo` (`agents:read`) tells the tab where the front is, whether the
+instance answers and which build it runs.
+
+## Production
+
+1. Point DNS for the front's hostname at the btd host and issue its certificate. The
+   proposed name in the config is `agents.gbwang.me`.
+2. Install `scripts/deploy/rakazo-front.conf` beside `nginx.conf`. If the host already
+   defines a `$connection_upgrade` map, drop the one at the end of the file.
+3. Add `RAKAZO_URL=https://a.hax429.me`, `RAKAZO_PORT=3031` and
+   `RAKAZO_PUBLIC_URL=https://agents.gbwang.me` to `config/server.env`, then deploy and
+   restart btd.
+4. Open Agents in btd and sign in to rakazo inside the tab once.
+
+## Limits
+
+- **Passkeys.** Rakazo's passkeys are bound to the instance's host (`passkeyRpId`), so they do
+  not work through the front. Password sign-in does, and the instance has it on.
+- **Social sign-in.** Social sign-in redirects back to the instance's own host and would sign
+  in there, not in the tab. The instance has none configured today.
+- **Theme.** btd runs dark only. If the viewer switches rakazo to light, rakazo uses the Geist
+  light mapping inside the frame.
+- **Mac shell.** The Tauri shell opens other origins in the browser when its windows
+  navigate. Whether that guard also catches the frame has not been checked; if it does, the
+  shell must allow the front's origin.
+- **Local development.** Use `127.0.0.1` for both btd and the front, so they are same-site.
+  Safari may refuse rakazo's `Secure` cookies over plain http; use Chrome locally.
+
+## Verified on November 14, 2026
+
+Against `https://a.hax429.me` from a local btd, using public, read-only requests:
+
+- The app shell was skinned, with `skin.js` before `theme.js`.
+- `frame-ancestors` named btd, with no `X-Frame-Options`.
+- Assets, `/build-id` (20261111172034, v0.10.0) and `/api/auth/capabilities` passed through.
+- The status route reported the instance as reachable.
+- A page on a btd origin framed the sign-in page in Geist.
+
+Signing in through the front, sending a chat, a computer screen over the bridged WebSocket,
+and the bot-coloured bubbles were not tried against the real instance. The synthetic tests cover the origin
+rewrite and the WebSocket bridge.

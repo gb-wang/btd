@@ -277,3 +277,7 @@ details.btd-attachment { display: block; width: fit-content; }
 .btd-color-picker button[aria-checked="true"] { border-color: var(--geist-gray-1000); scale: 1.15; }
 @media (max-width: 640px) { .btd-profile-form, .btd-profile-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .btd-msg-bot[data-streaming] .btd-prose > :last-child::after { animation: none; } .btd-color-picker button, .btd-bots button, .btd-chat-row { transition: none; } }
+
+/* The rakazo tab (RakazoTab.tsx): the framed app fills the page; rakazo draws its own chrome in btd's skin. */
+.btd-rakazo { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--geist-background-100); }
+.btd-rakazo-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--geist-background-100); color-scheme: dark; }

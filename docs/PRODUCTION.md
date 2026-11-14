@@ -29,6 +29,13 @@ The daily backup timer runs around 04:30 UTC, makes a consistent SQLite snapshot
 checks its integrity and retains fourteen days. Encrypted original recovery
 archives are retained separately under `data/recovery` without automatic expiry.
 
+## Agents (rakazo)
+
+With `RAKAZO_URL` in `config/server.env`, btd also runs the rakazo front on
+`127.0.0.1:${RAKAZO_PORT}` (3031 in production) behind its own hostname, a subdomain of
+btd's domain, with the server block in `scripts/deploy/rakazo-front.conf`. It is not set
+up on the server yet. Setup and limits: [RAKAZO.md](RAKAZO.md#production).
+
 ## Deployment
 
 Run `./scripts/deploy.sh` on the Mac for a complete production update. It uses the

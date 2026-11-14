@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/elie222/rakazo",
+  "version": "v0.10.0",
+  "commit": "174792604318c4ece47dc5a8f79723fe56c25115",
+  "build": "20261111172034",
+  "verified": "2026-11-14",
+  "note": "The rakazo release the skin was last checked against. Bump it with scripts/rakazo-skin-check.ts after updating the instance (docs/RAKAZO.md)."
+}

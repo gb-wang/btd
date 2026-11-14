@@ -8,6 +8,7 @@ import { cleanUserText, normalizeMessage, normalizeMessages } from './messages';
 import { AgentsRoutes, memoryEntries, sseTransform } from './routes';
 import { HermesUpstream } from './upstream';
 import { AgentFiles } from './files';
+import { RakazoStatusSource } from '../rakazo/status';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -98,6 +99,16 @@ describe('settings', () => {
     expect(settings.profiles.some((p: { name: string }) => p.name === 'luke')).toBe(false);
     expect((await call('/api/v1/settings/agents/profile', { name: 'Bad Name' })).status).toBe(400);
     expect((await call('/api/v1/settings/agents', undefined, 'sk-demo-reader')).status).toBe(403);
+  });
+});
+
+describe('rakazo', () => {
+  test('the Agents tab learns where the rakazo front is, with the agents:read scope', async () => {
+    expect(await (await call('/api/v1/agents/rakazo')).json()).toMatchObject({ configured: false, url: null });
+    const rakazo = new RakazoStatusSource({ upstream: 'https://rakazo.synthetic.test', publicUrl: 'https://agents.synthetic.test' }, async () => new Response('20261111172034'));
+    app = application(store, { agentsConfig: config, hermesTransport: hermes.transport, rakazo });
+    expect(await (await call('/api/v1/agents/rakazo', undefined, 'sk-demo-reader')).json()).toMatchObject({ configured: true, url: 'https://agents.synthetic.test', reachable: true, build: '20261111172034', newer: false });
+    expect((await call('/api/v1/agents/rakazo', undefined, 'sk-demo-tasks')).status).toBe(403);
   });
 });
 

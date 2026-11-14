@@ -182,6 +182,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/settings/agents/profile', tag: 'Settings', summary: 'Add or edit a bot: a Hermes profile, its label, description, colour and API key (write only)', scope: 'settings:write',
     body: obj({ name: str('Profile name, as Hermes knows it'), label: str('What to call it'), description: str('Its role'), color: str('A Geist 700 colour'), key: str('The profile\'s API server key; null removes it') }, ['name']) },
   { method: 'POST', path: '/api/v1/settings/agents/profile/remove', tag: 'Settings', summary: 'Forget a bot and its key', scope: 'settings:write', body: obj({ name: str('Profile name') }, ['name']) },
+  { method: 'GET', path: '/api/v1/agents/rakazo', tag: 'Agents', summary: 'The rakazo instance the Agents tab frames: the front\'s address, whether the instance answers, its web build and the release btd\'s skin was checked against', scope: 'agents:read' },
   { method: 'GET', path: '/api/v1/agents/status', tag: 'Agents', summary: 'Whether Hermes is set up and answers for each bot, and whether the dashboard accepts the token', scope: 'agents:read' },
   { method: 'GET', path: '/api/v1/agents/profiles', tag: 'Agents', summary: 'The bots: one per Hermes profile, with label, role and colour', scope: 'agents:read' },
   { method: 'GET', path: '/api/v1/agents/sessions', tag: 'Agents', summary: 'Chats, newest activity first; across every bot unless `profile` is given. Hides internal child sessions', scope: 'agents:read',

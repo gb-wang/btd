@@ -40,4 +40,7 @@ await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: tr
 await cp(resolve(root, 'web/node_modules/mermaid/dist/mermaid.min.js'), resolve(root, 'web/dist/vendor/mermaid.min.js'));
 await cp(resolve(root, 'web/node_modules/katex/dist/katex.min.css'), resolve(root, 'web/dist/vendor/katex/katex.min.css'));
 await cp(resolve(root, 'web/node_modules/katex/dist/fonts'), resolve(root, 'web/dist/vendor/katex/fonts'), { recursive: true });
+// The rakazo front serves the Geist fonts to the framed rakazo app (server/src/rakazo/front.ts).
+await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-sans/Geist-Variable.woff2'));
+await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-mono/GeistMono-Variable.woff2'));
 console.log(`btd ${build.version} · build ${build.buildNumber} · ${build.buildId}`);
