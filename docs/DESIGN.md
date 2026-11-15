@@ -291,6 +291,10 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 
 ### The calendar shell
 
+- **Side columns** share two widths (`--btd-list-column`, `--btd-side-column` in foundations.css),
+  rakazo's own defaults so Agents lines up: the list column on the left (Calendar's days,
+  Settings' categories) is 316px, the panel on the right (Dashboard's day, Calendar's event)
+  384px; below 1280px they are 272px and 320px. Both are Background 1 with a Gray 400 edge.
 - **Sidebar**, 272px on desktop (Mac 296px including the traffic-light inset):
   the small month, the add row, the selected day's running list of events and
   work items, the project timer card and the destinations. Background 2, with a
@@ -651,7 +655,7 @@ close button through the hooks listed in RAKAZO.md. When a Geist value changes i
 
 ### Dashboard
 
-The dashboard is the add row, the figures and the Focus feed, with a 300px day column on its right
+The dashboard is the add row, the figures and the Focus feed, with the shared right column (`--btd-side-column`) on its right
 from 1024px (`web/src/ui/dashboard/Aside.tsx`). The column is drawn as Calendar's day column and
 rakazo's chat list: Background 1 with a Gray 400 edge, sections divided by single lines, each with a
 Gray 900 heading and a link to its page. It holds today's events (past ones dimmed, Join for a

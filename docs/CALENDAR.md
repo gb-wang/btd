@@ -82,8 +82,15 @@ hour from the half hour under the pointer in Week and Day, all day in Month and 
 row. Dragging down a day's column marks the span in quarter hours (5:00 to 7:00, say), and
 dragging across Month's days marks an all-day event over them; the mark stays on the grid
 while the panel is open, and Escape drops a drag. Turning the page slides the old and new
-pages together, and changing view zooms (calendar/motion.ts); the pages either side load in
-the background so their events are there when the grid turns. Settings ›
+pages together. Changing view morphs (calendar/motion.ts): Month to Week grows the selected
+week's row into the week, Month to Day grows its cell, Week to Day widens that day's header and
+all-day cell, and back again; the rest crossfades. The pages either side load in the background
+so their events are there when the grid turns.
+
+**Previews.** Resting the pointer on an event or a work item, in the grid or the day list, shows
+its short card after 350ms; moving straight on to a neighbour shows the next at once. The card
+goes as soon as the pointer leaves, presses or the page scrolls, and the pointer passes through
+it, so it never hides the entry below. A click still opens the event panel or the work item. Settings ›
 Calendar › New calendar makes a calendar in the owner's Google account and shows it at once.
 
 Calendars Google marks read-only (a subscribed holiday calendar, say) stay read-only in btd.

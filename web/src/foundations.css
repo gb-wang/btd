@@ -82,6 +82,13 @@
   --btd-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --btd-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --btd-radius-panel: 12px;
+  /*
+   * The two side columns every page shares: the list on the left (Calendar's days, Settings'
+   * categories) and the panel on the right (Dashboard's day, Calendar's event). They are
+   * rakazo's own defaults for its chat list and side panel, so Agents lines up too.
+   */
+  --btd-list-column: 316px;
+  --btd-side-column: 384px;
   --btd-divider: var(--geist-gray-100);
   --btd-panel-edge: var(--geist-gray-300);
   /* Hover steps Geist does not name: Gray 1000 and Red 800 one step deeper. */
@@ -188,3 +195,4 @@
     outline-color: Highlight;
   }
 }
+@media (max-width: 1279px) { :root { --btd-list-column: 272px; --btd-side-column: 320px; } }

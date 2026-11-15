@@ -12,7 +12,7 @@
     },
     "server": {
       "name": "@btd/server",
-      "version": "0.5.2",
+      "version": "1.0.0",
       "dependencies": {
         "@anthropic-ai/sdk": "1.4.0",
         "@btd/shared": "workspace:*",
@@ -21,7 +21,7 @@
     },
     "shared": {
       "name": "@btd/shared",
-      "version": "0.5.2",
+      "version": "1.0.0",
       "dependencies": {
         "zod": "4.1.12",
       },
@@ -35,7 +35,7 @@
     },
     "web": {
       "name": "@btd/web",
-      "version": "0.5.2",
+      "version": "1.0.0",
       "dependencies": {
         "@btd/shared": "workspace:*",
         "@makeplane/propel": "0.9.9",

@@ -5,7 +5,7 @@
  * whole page, as on the iPhone app. Where Google lets btd write, a double-click on empty grid
  * starts an event there and a drag marks its span: hours in Week and Day, days in Month.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Popover, PopoverTrigger, PopoverContent } from '@makeplane/propel/components/popover';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { Calendar } from '../Calendar';
@@ -13,14 +13,14 @@ import { ChevronLeftOutline, ChevronRightOutline, ChevronDownOutline, CloseOutli
 import { isClosedGroup, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from '../items/store';
-import { StateIcon } from '../items/properties';
-import { localDay, toggledState } from '../items/model';
+import { PriorityIcon, StateIcon } from '../items/properties';
+import { PRIORITY_TITLES, localDay, toggledState } from '../items/model';
 import { Peek } from '../items/Peek';
 import { CATEGORY_COLORS } from '../screen/colors';
 import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
 import { EventPanel, type PanelTarget } from './EventPanel';
-import { pageMotion, turnPage } from './motion';
+import { turnPage } from './motion';
 import type { GoogleStatus } from '../../api';
 import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
@@ -88,8 +88,9 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const go = (next: { selected?: string; mode?: CalendarMode }) => {
     const from = view.current, to = { selected: next.selected ?? from.selected, mode: next.mode ?? from.mode };
     if (to.selected === from.selected && to.mode === from.mode) return;
-    const motion = pageMotion({ mode: from.mode, first: visibleDays(from.mode, from.selected, FIRST_DAY)[0]! }, { mode: to.mode, first: visibleDays(to.mode, to.selected, FIRST_DAY)[0]! });
-    turnPage(surface.current, motion, () => { view.current = to; setSelectedNow(to.selected); setModeNow(to.mode); });
+    turnPage(surface.current, { mode: from.mode, day: from.selected, first: visibleDays(from.mode, from.selected, FIRST_DAY)[0]! },
+      { mode: to.mode, day: to.selected, first: visibleDays(to.mode, to.selected, FIRST_DAY)[0]! },
+      () => { view.current = to; setSelectedNow(to.selected); setModeNow(to.mode); });
   };
   const setSelected = (day: string) => go({ selected: day });
   const setMode = (m: CalendarMode) => go({ mode: m });
@@ -182,7 +183,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
       </div>
     </PageHeader>
     <div className="btd-calendar-workspace flex min-h-0 flex-1">
-      <aside aria-label="Days" className="btd-calendar-sidebar flex w-full shrink-0 flex-col overflow-y-auto border-r border-subtle lg:w-[272px]">
+      <aside aria-label="Days" className="btd-calendar-sidebar flex w-full shrink-0 flex-col overflow-y-auto">
         {loading && !days.size && <p className="px-4 pt-3 text-caption-sm-regular text-tertiary"><LoadingDots>Loading events and activity</LoadingDots></p>}
         <SideColumn ctx={ctx} items={items} listDays={listDays} />
       </aside>
@@ -242,25 +243,89 @@ function ItemLine({ ctx, item, done, showDue, block }: { ctx: Ctx; item: WorkIte
       onClick={(e) => { e.stopPropagation(); ctx.toggle(item); }} className="shrink-0 rounded-full"><StateIcon state={state} /></button>
   );
   const onContextMenu = ctx.itemMenu?.(item);
+  const anchor = useRef<HTMLDivElement>(null);
+  const preview = useHoverPreview();
+  const card = <ItemPreview ctx={ctx} item={item} anchor={anchor} open={preview.open && ctx.open !== item.id} onClose={preview.close} />;
   if (block) {
     return (
-      <div role="button" tabIndex={0} title={`${item.key} ${item.name}`} onContextMenu={onContextMenu} onClick={(e) => { e.stopPropagation(); ctx.onOpen(item.id); }}
+      <>
+      <div ref={anchor} {...preview.bind} data-no-tip="" role="button" tabIndex={0} onContextMenu={onContextMenu} onClick={(e) => { e.stopPropagation(); preview.close(); ctx.onOpen(item.id); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) ctx.onOpen(item.id); }}
         className={`btd-calendar-entry flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-1 transition-colors ${ctx.open === item.id ? 'border-transparent bg-layer-2-hover' : 'border-transparent bg-transparent hover:bg-layer-2-hover'}`}>
         {ring}
         <span className="hidden shrink-0 text-caption-md-medium text-tertiary 2xl:inline">{item.key}</span>
         <span className={`min-w-0 truncate text-caption-md-medium lg:text-body-xs-regular ${done ? 'text-tertiary line-through' : 'text-primary'}`}>{item.name}</span>
       </div>
+      {card}
+      </>
     );
   }
   return (
-    <div className="btd-agenda-row flex min-w-0 items-center gap-2" onContextMenu={onContextMenu}>
+    <div ref={anchor} {...preview.bind} data-no-tip="" className="btd-agenda-row flex min-w-0 items-center gap-2" onContextMenu={onContextMenu}>
       {ring}
-      <button type="button" onClick={(e) => { e.stopPropagation(); ctx.onOpen(item.id); }} title={`${item.key} ${item.name}`}
+      <button type="button" onClick={(e) => { e.stopPropagation(); preview.close(); ctx.onOpen(item.id); }}
         className={`btd-agenda-item-title min-w-0 text-left text-body-sm-regular hover:underline ${done ? 'text-tertiary line-through' : 'text-primary'}`}>{item.name}</button>
       {showDue && item.target_date && <span className="ml-auto shrink-0 text-caption-md-regular text-danger-primary">{fmt(item.target_date, { month: 'short', day: 'numeric' })}</span>}
+      {card}
     </div>
   );
+}
+
+/** A work item's short card, as an event's: key and project, title, state, priority, dates, labels and the start of its description. */
+function ItemPreview({ ctx, item, anchor, open, onClose }: { ctx: Ctx; item: WorkItem; anchor: React.RefObject<HTMLElement | null>; open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  const state = ctx.feed.states.find((s) => s.id === item.state_id);
+  const project = ctx.feed.projects.find((p) => p.id === item.project_id);
+  const labels = ctx.feed.labels.filter((l) => item.label_ids.includes(l.id));
+  const day = (d: string) => fmt(d, { weekday: 'short', month: 'short', day: 'numeric' });
+  return (
+    <Popover open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <PopoverContent anchor={anchor} data-btd-event="" data-btd-preview="" initialFocus={false} finalFocus={false}>
+        <div className="btd-event-details text-body-sm-regular">
+          <p className="text-caption-sm-medium text-tertiary">{item.key}{project ? ` · ${project.name}` : ''}</p>
+          <h3 className="text-h6-semibold text-primary">{item.name}</h3>
+          <dl className="btd-event-facts">
+            <dt>State</dt><dd className="flex items-center gap-1.5"><StateIcon state={state} />{state?.name ?? 'No state'}</dd>
+            {item.priority !== 'none' && <><dt>Priority</dt><dd className="flex items-center gap-1.5"><PriorityIcon priority={item.priority} />{PRIORITY_TITLES[item.priority]}</dd></>}
+            {item.target_date && <><dt>Due</dt><dd>{day(item.target_date)}</dd></>}
+            {item.start_date && item.start_date !== item.target_date && <><dt>Starts</dt><dd>{day(item.start_date)}</dd></>}
+            {item.completed_at && <><dt>Done</dt><dd>{day(localDay(new Date(item.completed_at)))}</dd></>}
+            {labels.length > 0 && <><dt>Labels</dt><dd>{labels.map((l) => l.name).join(', ')}</dd></>}
+          </dl>
+          {item.description.trim() && <p className="btd-event-description text-body-xs-regular text-secondary">{item.description}</p>}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * A preview that follows the pointer: it opens after a short rest on an entry and closes the
+ * moment the pointer leaves, presses or the page scrolls, so it never hides the next entry.
+ * Moving straight on to a neighbour opens its preview at once, as tooltips do.
+ */
+let previewClosedAt = 0;
+function useHoverPreview(delay = 350) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const close = () => { clearTimeout(timer.current); setOpen((was) => { if (was) previewClosedAt = Date.now(); return false; }); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    const away = () => close();
+    window.addEventListener('wheel', away, { passive: true, capture: true });
+    window.addEventListener('scroll', away, true);
+    return () => { window.removeEventListener('wheel', away, { capture: true }); window.removeEventListener('scroll', away, true); };
+  }, [open]);
+  return { open, close, bind: {
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.buttons) return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setOpen(true), Date.now() - previewClosedAt < 400 ? 60 : delay);
+    },
+    onPointerLeave: close,
+    onPointerDown: close,
+  } };
 }
 
 /** An event: a coloured bar and its title; all-day events are a tinted band, as in calendar apps. */
@@ -307,17 +372,19 @@ function eventWhen(event: CalendarEvent) {
 }
 
 /**
- * An event's short card shows under it on hover; a click opens the event in full in the right
- * panel instead (EventPanel.tsx). Keyboard and touch open the card as before.
+ * An event's short card shows under it while the pointer rests on it, and goes the moment the
+ * pointer moves off (useHoverPreview). A click opens the event in full in the right panel
+ * instead (EventPanel.tsx); where there is no panel, a click or Enter pins the card open.
  */
 function EventPopover({ event, children, onClick, onContextMenu, shown }: { event: CalendarEvent; children: ReactNode; onClick?: () => void; onContextMenu?: (e: React.MouseEvent) => void; shown?: boolean }) {
   const when = eventWhen(event);
-  const [open, setOpen] = useState(false);
+  const preview = useHoverPreview();
+  const [pinned, setPinned] = useState(false);
   return (
-    <Popover open={open && !shown} onOpenChange={setOpen}>
-      <PopoverTrigger openOnHover openOnClick={!onClick} delay={350} render={<button type="button" data-shown={shown || undefined} onContextMenu={onContextMenu}
-        onClick={(e) => { e.stopPropagation(); if (onClick) { setOpen(false); onClick(); } }} className="btd-event-trigger block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
-      <PopoverContent data-btd-event="">
+    <Popover open={(pinned || preview.open) && !shown} onOpenChange={(next) => { if (!next) { setPinned(false); preview.close(); } }}>
+      <PopoverTrigger openOnClick={false} render={<button type="button" data-no-tip="" data-shown={shown || undefined} onContextMenu={onContextMenu} {...preview.bind}
+        onClick={(e) => { e.stopPropagation(); preview.close(); if (onClick) onClick(); else setPinned((p) => !p); }} className="btd-event-trigger block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
+      <PopoverContent data-btd-event="" data-btd-preview={pinned ? undefined : ''} initialFocus={pinned} finalFocus={pinned}>
         <div className="btd-event-details text-body-sm-regular">
           <div className="flex items-start gap-2">
             <span className="btd-event-dot" style={{ background: calendarColor(event) }} />
@@ -327,12 +394,13 @@ function EventPopover({ event, children, onClick, onContextMenu, shown }: { even
           <dl className="btd-event-facts">
             <dt>{event.allDay ? 'All day' : 'When'}</dt><dd>{when}</dd>
             {!event.allDay && <><dt>Duration</dt><dd>{hours(Math.max(0, (Date.parse(event.end) - Date.parse(event.start)) / 1000))}</dd></>}
+            {event.recurring && <><dt>Repeats</dt><dd>Yes</dd></>}
           </dl>
           {event.description && <p className="btd-event-description text-body-xs-regular text-secondary">{event.description}</p>}
-          <div className="flex gap-3">
+          {pinned && <div className="flex gap-3">
             {event.meeting && <a href={event.meeting} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><VideoOutline className="size-3.5" />Join</a>}
             {event.link && <a href={event.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><LinkOutline className="size-3.5" />Google Calendar</a>}
-          </div>
+          </div>}
         </div>
       </PopoverContent>
     </Popover>
@@ -478,13 +546,14 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
   const cells = useRef<HTMLDivElement>(null);
   // How many 24px entries fit under the date row; one fewer when "+N more" needs its line.
   const [room, setRoom] = useState(3);
-  // Keep the date, overflow action and activity footer visible at every height.
-  useEffect(() => {
+  // Keep the date, overflow action and activity footer visible at every height. Measured before
+  // the first paint too, so a view change's transition captures the month as it settles (motion.ts).
+  useLayoutEffect(() => {
     const node = cells.current;
     if (!node) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setRoom(Math.max(0, Math.min(10, Math.floor((entry.contentRect.height / 6 - 28 - 6) / 26))));
-    });
+    const fit = (height: number) => setRoom(Math.max(0, Math.min(10, Math.floor((height / 6 - 28 - 6) / 26))));
+    fit(node.clientHeight);
+    const observer = new ResizeObserver(([entry]) => { if (entry) fit(entry.contentRect.height); });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -499,7 +568,7 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
       <div className="grid grid-cols-7 border-b border-subtle">
         {grid.slice(0, 7).map((day) => <div key={day} className="px-3 py-3 text-left text-caption-sm-medium text-tertiary">{fmt(day, { weekday: 'short' })}</div>)}
       </div>
-      <div ref={cells} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6"
+      <div ref={cells} className="flex min-h-0 flex-1 flex-col"
         onPointerDown={create && ((e) => { const day = dayAt(e); if (day && e.button === 0 && e.pointerType !== 'touch' && onEmpty(e)) setSpan({ anchor: day, over: day, pointer: e.pointerId }); })}
         onPointerMove={(e) => {
           if (!span || e.pointerId !== span.pointer) return;
@@ -515,7 +584,8 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
           if (span.over !== span.anchor) { const [from, to] = [span.anchor, span.over].sort() as [string, string]; create?.({ day: from, allDay: true, endDay: to }); }
         }}
         onPointerCancel={() => setSpan(null)}>
-        {grid.map((day) => {
+        {/* Six week rows, so a week can morph into the Week view (motion.ts). */}
+        {[0, 1, 2, 3, 4, 5].map((week) => <div key={week} className="btd-month-row grid min-h-0 flex-1 grid-cols-7">{grid.slice(week * 7, week * 7 + 7).map((day) => {
           const data = ctx.days.get(day), placed = ctx.placed.get(day) ?? { due: [], done: [] };
           const events = ctx.eventsOn(day), allDay = events.filter((e) => e.allDay), timed = events.filter((e) => !e.allDay);
           // Items due come before timed events, so what is due is not hidden behind "+N more".
@@ -546,7 +616,7 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
               {more > 0 && <button type="button" onClick={(e) => { e.stopPropagation(); onDay(day); }} className="btd-month-more">+{more} more</button>}
             </div>
           );
-        })}
+        })}</div>)}
       </div>
     </div>
   );
@@ -558,7 +628,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(timer); }, []);
   // Open at eight in the morning, or just before now on today.
   // Turning the page keeps the hours in view, so the slide reads as one surface moving.
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, (grid.includes(ctx.today) ? now.getHours() - 1 : 8)) * HOUR; }, []);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, (grid.includes(ctx.today) ? now.getHours() - 1 : 8)) * HOUR; }, []);
   // A drag down a day's column marks a new event's span in quarter hours; a double-click starts an hour there.
   const [drag, setDrag] = useState<{ day: string; anchor: number; from: number; to: number; y: number; moved: boolean; pointer: number } | null>(null);
   useEscape(!!drag, () => setDrag(null));
@@ -598,7 +668,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
       <div className="grid border-b border-subtle" style={{ gridTemplateColumns: columns }}>
         <div />
         {grid.map((day) => (
-          <button key={day} type="button" onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)} className={`flex items-baseline gap-1.5 px-2 py-1.5 text-left ${day === ctx.selected ? 'bg-layer-1-selected' : ''}`}>
+          <button key={day} type="button" data-head-day={day} onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)} className={`flex items-baseline gap-1.5 px-2 py-1.5 text-left ${day === ctx.selected ? 'bg-layer-1-selected' : ''}`}>
             <span className="text-caption-sm-medium text-tertiary">{fmt(day, { weekday: 'short' })}</span>
             <span className={`text-body-sm-medium ${day === ctx.today ? 'text-accent-primary' : 'text-primary'}`}>{Number(day.slice(8))}</span>
             <span className="ml-auto"><Weather day={ctx.days.get(day)} /></span>
@@ -611,7 +681,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
         {grid.map((day) => {
           const placed = ctx.placed.get(day) ?? { due: [], done: [] };
           return (
-            <div key={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1" onContextMenu={ctx.dayMenu?.(day)}
+            <div key={day} data-allday-day={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1" onContextMenu={ctx.dayMenu?.(day)}
               data-marked={(ctx.draft?.allDay && day >= ctx.draft.day && day <= (ctx.draft.endDay ?? ctx.draft.day)) || undefined}
               onDoubleClick={create && ((e) => { if (onEmpty(e)) create({ day, allDay: true }); })}>
               {ctx.eventsOn(day).filter((e) => e.allDay).map((e) => <EventLine key={e.id} ctx={ctx} event={e} block />)}
