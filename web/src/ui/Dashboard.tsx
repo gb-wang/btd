@@ -9,6 +9,7 @@
  * Rows differ from Work items on purpose: Work items shows an item's properties to
  * manage it; the dashboard says why the item is here.
  */
+import { PageHeader } from './PageHeader';
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PlayFilled, CloseOutline } from '@makeplane/propel/icons';
 import type { WorkItemFeed } from '@btd/shared/work-items';
@@ -63,12 +64,9 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) 
   return (
     <div className="flex h-full min-h-0">
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <header className="btd-toolbar">
-          <h2>Dashboard</h2>
-          <span className="hidden text-body-sm-regular text-secondary sm:inline">{new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</span>
-          <span className="flex-1" />
+        <PageHeader title="Dashboard" context={new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}>
           <HealthStatus store={store} go={go} />
-        </header>
+        </PageHeader>
         <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
           <HealthAlert store={store} go={go} />
           <AddBox feed={feed} items={items} />

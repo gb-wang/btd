@@ -145,6 +145,27 @@ Geist component patterns follow Vercel's official documentation; these component
 are implemented locally on the shared Geist tokens. The app does not import an
 unrelated package named Geist UI or claim to import Vercel's component package.
 
+## Phones
+
+Below 768px the browser app follows iOS rather than shrinking the desktop (`web/src/mobile.css`):
+
+- **Tab bar.** `ui/TabBar.tsx` replaces the sidebar: Dashboard, Calendar, Work items and Screen
+  time, then More. More opens a bottom sheet (a native `<dialog>`) with Agents, Settings, the
+  project timer and the projects. A running timer puts a green dot on More (amber when paused).
+- **Safe areas.** The status bar is translucent when installed, so the page starts below
+  `safe-area-inset-top`; the tab bar, the sheet and full-screen panels keep clear of the Home
+  indicator, and landscape keeps clear of the notch.
+- **Header.** The page name keeps its row; actions that do not fit take a second row and
+  scroll sideways instead of wrapping. Context that names something only wide screens show
+  (the calendar grid's range) is left out.
+- **Touch.** Fields are 16px on touch screens so Safari does not zoom on focus; keyboard hints
+  are hidden; taps have no grey flash or double-tap delay. Installed, the page does not
+  rubber-band.
+- **Install.** Safari has no install prompt, so `ui/install.tsx` says how: Share, then Add to
+  Home Screen. It shows once as a card above the tab bar (dismissed for good with ×) and stays
+  in the More sheet until btd runs from the Home Screen. The manifest, Apple meta tags and
+  service worker make the installed app open full screen and read offline.
+
 ## Review a change
 
 Build and check against a throwaway synthetic server, following

@@ -170,8 +170,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Google Calendar events from enabled calendars, overlapping a range of local days', scope: 'calendar:read', query: [day('from'), day('to')] },
   { method: 'GET', path: '/api/v1/google/status', tag: 'Calendar', summary: 'Whether Google Calendar is set up and connected, and its calendars', scope: 'settings:read' },
   { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser', scope: 'settings:write' },
-  { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar', scope: 'settings:write',
-    body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' } }, ['id', 'enabled']) },
+  { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar, or set the colour btd shows it in (null goes back to Google\'s)', scope: 'settings:write',
+    body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' }, color: { type: 'string', nullable: true, description: 'A #rrggbb colour; null uses Google\'s' } }, ['id']) },
   { method: 'POST', path: '/api/v1/google/sync', tag: 'Calendar', summary: 'Refresh calendars and events now', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/disconnect', tag: 'Calendar', summary: 'Revoke Google access and remove cached events', scope: 'settings:write' },
   // Agents: the owner's rakazo, framed by the Agents tab (server/src/rakazo). Rakazo's own API is not btd's.

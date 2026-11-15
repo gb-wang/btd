@@ -71,6 +71,24 @@ describe('Google Calendar', () => {
     expect(() => google.setCalendar(1, { id: 'unknown', enabled: true })).toThrow();
   });
 
+  test("the owner's colour for a calendar outlives a sync, and null goes back to Google's", async () => {
+    const google = new GoogleCalendar(store, config, fakeGoogle);
+    await connect(google);
+    const classes = () => google.status(1).calendars.find((c) => c.id === 'classes@example.com')!;
+    const syncs = () => requests.filter((u) => u.includes('/calendarList')).length;
+    const before = syncs();
+    google.setCalendar(1, { id: 'classes@example.com', color: '#45A557' });
+    expect(classes()).toMatchObject({ color: '#45a557', googleColor: '#b8659a', custom: true, enabled: true });
+    expect(syncs()).toBe(before);
+    await google.sync(1, true);
+    expect(classes()).toMatchObject({ color: '#45a557', custom: true });
+    expect(google.events(1, '2026-11-01', '2026-11-30').calendars).toContainEqual({ id: 'classes@example.com', name: 'Classes', color: '#45a557' });
+    google.setCalendar(1, { id: 'classes@example.com', color: null });
+    expect(classes()).toMatchObject({ color: '#b8659a', custom: false });
+    expect(() => google.setCalendar(1, { id: 'classes@example.com', color: 'green' })).toThrow();
+    expect(() => google.setCalendar(1, { id: 'classes@example.com' })).toThrow();
+  });
+
   test('refreshes after 15 minutes and reports a revoked grant', async () => {
     const google = new GoogleCalendar(store, config, fakeGoogle);
     await connect(google);

@@ -84,15 +84,35 @@
   .btd-toolbar .btd-search { width: 150px; }
 }
 .btd-toolbar h1, .btd-toolbar h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.32px; color: var(--txt-primary); }
+/* The page header (ui/PageHeader.tsx): the page in Gray 1000, then a slash and what is open in Gray 900. */
 .btd-toolbar .btd-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--txt-secondary); }
+.btd-page-header { position: sticky; top: 0; z-index: 10; }
+.btd-page-header .btd-crumbs { flex: 0 1 auto; overflow: hidden; }
+.btd-page-header .btd-crumbs h1 { flex-shrink: 0; white-space: nowrap; }
+.btd-crumb-slash { color: var(--geist-gray-500); }
+.btd-crumb-context { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--txt-secondary); }
 .btd-toolbar > span.text-secondary { font-size: 14px; line-height: 20px; font-weight: 500; }
 
 /* The page frame: the black sidebar and margin, one bordered workspace inside (Geist medium material). */
 main { background: var(--geist-background-200); }
 .btd-workspace { margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
 @media (max-width: 767px) { .btd-workspace { margin: 0; border-width: 0; border-radius: 0; } }
-/* Agents: rakazo's chat list continues btd's rail as one sidebar, so the page meets the rail with no frame between. */
-.btd-workspace[data-bleed] { margin: 0; border-width: 0; border-radius: 0; }
+
+/* Colour picker (ui/ColorPicker.tsx): a swatch button, then Geist's marks and a hex field. */
+.btd-swatch-button { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-control); background: var(--geist-background-100); cursor: pointer; transition: border-color 150ms ease; }
+.btd-swatch-button:hover { border-color: var(--geist-gray-500); }
+.btd-swatch-button > span { width: 10px; height: 10px; border-radius: 999px; }
+.btd-color-picker { display: grid; gap: 12px; width: 232px; }
+.btd-color-swatches { display: grid; grid-template-columns: repeat(8, 20px); justify-content: space-between; row-gap: 8px; }
+.btd-color-swatch { width: 20px; height: 20px; border-radius: 999px; cursor: pointer; transition: box-shadow 150ms ease; }
+.btd-color-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-gray-1000); }
+.btd-color-swatch:focus-visible { outline: 2px solid var(--geist-blue-700); outline-offset: 2px; }
+.btd-color-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.btd-color-hex { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-color-hex .btd-field { width: 96px; height: 28px; font-family: var(--font-code); font-size: 13px; }
+.btd-color-reset { height: 28px; padding: 0 8px; border-radius: var(--btd-radius-control); font-size: 12px; font-weight: 500; color: var(--txt-secondary); cursor: pointer; }
+.btd-color-reset:enabled:hover { color: var(--txt-primary); background: var(--geist-gray-100); }
+.btd-color-reset:disabled { color: var(--geist-gray-700); cursor: default; }
 
 /* Panels: Geist medium material. */
 .btd-panel { border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
@@ -143,7 +163,14 @@ button.btd-metric[aria-pressed="true"] { background: var(--geist-gray-200); box-
 
 .btd-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 48px 24px; text-align: center; }
 
-/* Navigation. */
+/* Navigation. The sidebar keeps the owner's width on every page (ui/sidebar.ts); folded, it is the 56px rail phones use. */
+@media (min-width: 768px) { .btd-main-nav:not([data-rail]) { width: var(--btd-nav-width, 220px); } }
+.btd-nav-resize { position: absolute; top: 0; bottom: 0; right: -5px; width: 9px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.btd-nav-resize::after { content: ""; position: absolute; top: 8px; bottom: 8px; left: 4px; width: 1px; background: transparent; transition: background-color 150ms ease; }
+.btd-nav-resize:hover::after, .btd-nav-resize[data-dragging]::after { background: var(--geist-gray-600); }
+.btd-nav-resize:focus-visible::after { background: var(--geist-blue-700); width: 2px; }
+body:has(.btd-nav-resize[data-dragging]) { cursor: col-resize; user-select: none; }
+body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; }
 .btd-nav-link { position: relative; height: 36px; border: 1px solid transparent; transition: background-color 150ms ease, scale 160ms var(--btd-ease-out); }
 .btd-nav-link:active { scale: .97; }
 /* The current link's highlight: one element that slides between links (App.tsx useNavIndicator). */
@@ -668,6 +695,11 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
  .btd-settings-destinations button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: var(--btd-radius-control); color: var(--txt-secondary); text-align: left; font-size: 14px; line-height: 20px; cursor: pointer; }
 .btd-settings-destinations button:hover { background: var(--geist-gray-100); }
 .btd-settings-destinations button[aria-current=page] { background: var(--geist-gray-200); color: var(--txt-primary); }
+.btd-settings-destinations button[data-open] { color: var(--txt-primary); }
+.btd-settings-destinations button[data-open] .btd-settings-destination-icon { color: var(--txt-primary); }
+/* An open category's sections, nested under it in place of tabs. */
+.btd-settings-sections { display: grid; gap: 2px; padding: 2px 0 6px 26px; }
+.btd-settings-sections button { padding: 6px 12px; font-size: 13px; line-height: 20px; }
 .btd-settings-destination-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--txt-secondary); }
 .btd-settings-destinations button:hover .btd-settings-destination-icon, .btd-settings-destinations button[aria-current=page] .btd-settings-destination-icon { color: var(--txt-primary); }
 

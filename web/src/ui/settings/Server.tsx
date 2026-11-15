@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { confirmAction } from '../banners';
 import { CopyButton } from '../geist';
+import { ColorPicker } from '../ColorPicker';
 import type { AiKeyStatus, AiProvider, BackfillJob, BriefStatus, GoogleStatus, ServerField, ServerSettings } from '../../api';
 import type { Store } from '../../store';
 import { addDays } from '../calendar/model';
@@ -215,7 +216,9 @@ export function CalendarSettings({ store }: { store: Store }) {
     {status?.connected && status.calendars.length > 0 && (
       <Group title="Calendars">
         {status.calendars.map((c) => (
-          <Row key={c.id} label={<><span className="size-2.5 rounded-full" style={{ background: c.color }} />{c.name}</>} help={c.primary ? 'Primary calendar' : undefined}>
+          <Row key={c.id} label={<><ColorPicker label={`Colour of ${c.name}`} value={c.color} onChange={(color) => void act(() => store.api.setGoogleCalendarColor(c.id, color))}
+              reset={{ label: "Use Google's colour", active: !c.custom, run: () => void act(() => store.api.setGoogleCalendarColor(c.id, null)) }} />{c.name}</>}
+            help={[c.primary ? 'Primary calendar' : null, c.custom ? 'Your colour in btd' : null].filter(Boolean).join(' · ') || undefined}>
             <Toggle checked={c.enabled} label={`Show ${c.name}`} onChange={(v) => void act(() => store.api.setGoogleCalendar(c.id, v))} />
           </Row>
         ))}

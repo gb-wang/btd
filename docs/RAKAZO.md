@@ -81,12 +81,12 @@ components keep the skin.
 - **Type.** Geist and Geist Mono, served by the front from btd's build
   (`web/dist/vendor/geist`) or from `node_modules` in development.
 - **Radius.** 8px, which gives rakazo's scale 4px to 16px.
-- **One sidebar.** `--sidebar` is Background 2, as btd's own sidebar. On Agents, btd folds its
-  sidebar to the icon rail and runs the frame edge to edge, so rakazo's chat list continues
-  the rail as one sidebar. That keeps the tab to three panels: sidebar, chat and details
-  (PRODUCT.md, principle 7). It is a token, so it needs no hook.
+- **A list column.** `--sidebar` is Background 1 with a Gray 400 edge, as Calendar's day list:
+  the frame sits in btd's workspace under btd's header, and rakazo's chat list reads as the
+  page's list column beside btd's sidebar, which keeps the shape the owner gave it
+  (DESIGN.md, One frame). It is a token, so it needs no hook.
 - **Start in dark.** `skin.js` sets rakazo's appearance to dark the first time, as btd runs.
-  It also posts the route and title to btd. The tab stores only the route, and only from its
+  It also posts the route and title to btd. The title names the open chat in btd's header. The tab stores only the route, and only from its
   own frame and origin, so the tab reopens where it was.
 
 ## Settings in btd

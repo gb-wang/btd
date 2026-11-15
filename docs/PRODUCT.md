@@ -135,9 +135,10 @@ task analytics and Words.
    be turned off and stays on the owner's own server.
 7. **Three panels at most.** Any screen shows at most three panels side by side:
    navigation, a list, and the thing being worked on. A fourth panel is not added; one of
-   the others folds into another (owner's decision, 2026-11-14). On Agents, btd's sidebar
-   folds to its icon rail and continues into rakazo's chat list as one sidebar, which
-   leaves the chat and its details. Popovers and menus float and do not count.
+   the others folds into another (owner's decision, 2026-11-14). The sidebar's shape is the
+   owner's, not the page's: they drag its width or fold it to the icon rail, and every page,
+   Agents included, keeps that shape (owner's decision, 2026-11-14). Popovers and menus float
+   and do not count.
 
 ## Accessibility & Inclusion
 

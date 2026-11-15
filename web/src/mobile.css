@@ -1,0 +1,105 @@
+/*
+ * btd on a phone, in Safari or installed to the Home Screen (docs/WEB-DESIGN.md, Phones).
+ * Below 768px the sidebar gives way to a tab bar at the bottom; the page keeps clear of the
+ * status bar, the Home indicator and, in landscape, the notch.
+ */
+
+/* The page header: actions sit at the end of the row on every width. */
+.btd-page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.btd-page-actions > * { flex-shrink: 0; }
+.btd-crumb-tail { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+@media (max-width: 1023px) { .btd-crumb-tail[data-wide] { display: none; } }
+
+/* The tab bar: Background 2 under a Gray 400 edge, as the sidebar; 49pt of tabs over the Home indicator. */
+.btd-tabbar {
+  display: flex; flex-shrink: 0; border-top: 1px solid var(--geist-gray-400); background: var(--geist-background-200);
+  padding: 0 max(4px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-left, 0px));
+}
+.btd-tab {
+  position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  height: 52px; color: var(--txt-secondary); font-size: 12px; line-height: 14px; font-weight: 500; -webkit-tap-highlight-color: transparent; cursor: pointer;
+}
+.btd-tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-tab[aria-current="page"], .btd-tab[data-current] { color: var(--txt-primary); }
+.btd-tab-icon { width: 22px; height: 22px; }
+.btd-tab:active .btd-tab-icon, .btd-tab:active .btd-tab-more { scale: .9; }
+.btd-tab-icon, .btd-tab-more { transition: scale 120ms var(--btd-ease-out); }
+.btd-tab:focus-visible { outline: 2px solid var(--geist-blue-700); outline-offset: -4px; border-radius: 10px; }
+.btd-tab-more { display: flex; align-items: center; justify-content: center; gap: 3px; width: 22px; height: 22px; }
+.btd-tab-more i { width: 4px; height: 4px; border-radius: 999px; background: currentColor; }
+/* A running timer shows on More, where the timer lives on a phone. */
+.btd-tab-badge { position: absolute; top: 7px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 999px; background: var(--geist-green-700); box-shadow: 0 0 0 2px var(--geist-background-200); }
+.btd-tab-badge[data-paused] { background: var(--geist-amber-700); }
+
+/* More: a sheet from the bottom edge, Geist's modal material. */
+.btd-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; max-height: min(85dvh, 720px); margin: 0; padding: 0; border: 0; border-top: 1px solid var(--geist-gray-400);
+  border-radius: 16px 16px 0 0; background: var(--geist-background-100); color: var(--txt-primary); box-shadow: var(--geist-shadow-modal); }
+.btd-sheet::backdrop { background: rgb(0 0 0 / .5); }
+.btd-sheet-body { display: flex; flex-direction: column; gap: 12px; max-height: inherit; overflow-y: auto; overscroll-behavior: contain;
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.btd-sheet-header { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.btd-sheet-header h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.32px; }
+.btd-sheet-label { padding: 4px 4px 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--txt-tertiary, var(--txt-secondary)); }
+.btd-sheet-list { display: grid; overflow: hidden; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-panel); }
+.btd-sheet-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; font-size: 15px; line-height: 20px; border-top: 1px solid var(--geist-gray-400); -webkit-tap-highlight-color: transparent; }
+.btd-sheet-row:first-child { border-top: 0; }
+.btd-sheet-row:active { background: var(--geist-gray-100); }
+.btd-sheet-row[aria-current="page"] { background: var(--geist-gray-200); }
+@media (prefers-reduced-motion: no-preference) {
+  .btd-sheet[open] { animation: btd-sheet-in 280ms cubic-bezier(.32, .72, 0, 1); }
+  .btd-sheet[open]::backdrop { animation: btd-fade-in 200ms ease-out; }
+}
+@keyframes btd-sheet-in { from { translate: 0 100%; } }
+@keyframes btd-fade-in { from { opacity: 0; } }
+
+/* Install on iOS: in the sheet, and once as a card above the tab bar. */
+.btd-install { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-panel); background: var(--geist-background-100);
+  font-size: 13px; line-height: 18px; color: var(--txt-secondary); }
+.btd-install b { color: var(--txt-primary); font-weight: 600; }
+.btd-install p { flex: 1; min-width: 0; }
+.btd-install-banner { margin: 0 max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); box-shadow: var(--geist-shadow-menu); }
+
+@media (max-width: 767px) {
+  /* The status bar is translucent when installed: the page starts below it. */
+  .btd-shell > main { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+
+  /* Header: the name truncates; actions that do not fit take the next row and scroll sideways. */
+  .btd-page-header { flex-wrap: wrap; row-gap: 8px; min-height: 52px; padding: 8px 16px; }
+  /* The name keeps its whole width when it can; the actions then take the next row. */
+  .btd-page-header .btd-crumbs { flex: 1 0 auto; max-width: 100%; }
+  .btd-page-header .btd-crumbs h1 { font-size: 20px; line-height: 28px; letter-spacing: -0.4px; }
+  .btd-page-actions { flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .btd-page-actions::-webkit-scrollbar { display: none; }
+  .btd-page-actions .btd-search { width: 168px; }
+
+  /* Overlays cover the page: they keep clear of the status bar and the Home indicator. */
+  .btd-inspector-scrim, .btd-inspector:not(.btd-inspector-scrim .btd-inspector, .btd-inspector .btd-inspector) { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--geist-background-100); }
+  .btd-toast { right: 16px; left: 16px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); text-align: center; }
+
+  /* Settings: the two menus stand apart. */
+  .btd-settings-nav { display: grid; gap: 12px; }
+
+  /* The dashboard's start-timer button stays on its row; only Move to today takes a row of its own. */
+  .btd-feed-row { flex-wrap: nowrap; }
+  .btd-feed-main { flex-basis: auto; flex: 1; min-width: 0; }
+  .btd-feed-actions { width: auto; padding-left: 0; }
+  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) { flex-wrap: wrap; }
+  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) .btd-feed-actions { width: 100%; padding-left: 26px; }
+}
+
+/* Touch screens: 16px fields so Safari does not zoom in on focus, no tap flash, no double-tap delay. */
+@media (pointer: coarse) {
+  input, select, textarea, .btd-field { font-size: 16px !important; }
+  a, button, [role="button"], label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  /* Keyboard hints mean nothing without a keyboard. */
+  .btd-kbd { display: none; }
+}
+/* Installed to the Home Screen: no rubber band around the app, no text-size boost, no callouts on links. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (display-mode: standalone) {
+  html, body { overscroll-behavior: none; }
+  a, img { -webkit-touch-callout: none; }
+}
+
+/* Wider screens keep the sidebar: no tab bar, no install card. (Unlayered, so Tailwind's md:hidden alone would lose.) */
+@media (min-width: 768px) { .btd-tabbar, .btd-install-banner { display: none; } }

@@ -20,6 +20,7 @@ import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
 import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
+import { PageHeader } from '../PageHeader';
 import { useShortcut } from '../shortcuts';
 import { TaskInput } from '../items/TaskInput';
 import {
@@ -83,23 +84,24 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
     <div className="btd-calendar-page flex h-full min-h-0 flex-col">
       {error && <Banner variant="error" label={<>Events and activity did not load: {error}</>}
         action={{ label: 'Retry Calendar', onClick: () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); } }} />}
+    <PageHeader title="Calendar" context={title} contextWide className="btd-calendar-toolbar">
+      {/* The grid's controls; below 1024px the page is the day list alone. */}
+      <div className="hidden items-center gap-2 lg:flex">
+        <SearchField label="Search calendar" value={search} onChange={setSearch} />
+        <Button onClick={() => setSelected(localDay())} title="Go to today">Today</Button>
+        <div className="flex">
+          <IconButton label="Previous" onClick={() => setSelected(step(mode, selected, -1))}><ChevronLeftOutline /></IconButton>
+          <IconButton label="Next" onClick={() => setSelected(step(mode, selected, 1))}><ChevronRightOutline /></IconButton>
+        </div>
+        <SegmentedControl label="View" value={mode} onChange={setMode} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
+      </div>
+    </PageHeader>
     <div className="btd-calendar-workspace flex min-h-0 flex-1">
       <aside aria-label="Days" className="btd-calendar-sidebar flex w-full shrink-0 flex-col overflow-y-auto border-r border-subtle lg:w-[272px]">
         {loading && !days.size && <p className="px-4 pt-3 text-caption-sm-regular text-tertiary"><LoadingDots>Loading events and activity</LoadingDots></p>}
         <SideColumn ctx={ctx} items={items} listDays={listDays} />
       </aside>
       <section aria-label="Calendar" className="btd-calendar-grid relative hidden min-w-0 flex-1 flex-col overflow-hidden lg:flex">
-        <header className="btd-toolbar btd-calendar-toolbar">
-          <h2 className="text-h6-semibold text-primary">{title}</h2>
-          <span className="flex-1" />
-          <SearchField label="Search calendar" value={search} onChange={setSearch} />
-          <Button onClick={() => setSelected(localDay())} title="Go to today">Today</Button>
-          <div className="flex">
-            <IconButton label="Previous" onClick={() => setSelected(step(mode, selected, -1))}><ChevronLeftOutline /></IconButton>
-            <IconButton label="Next" onClick={() => setSelected(step(mode, selected, 1))}><ChevronRightOutline /></IconButton>
-          </div>
-          <SegmentedControl label="View" value={mode} onChange={setMode} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
-        </header>
         <div ref={surface} className="btd-calendar-surface flex min-h-0 flex-1 flex-col">
           {mode === 'month' ? <MonthGrid ctx={ctx} grid={grid} onDay={(day) => { setSelected(day); setMode('day'); }} /> : <TimeGrid ctx={ctx} grid={grid} />}
         </div>

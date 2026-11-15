@@ -19,7 +19,9 @@ const STALE = 15 * 60 * 1000;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 type Account = { refreshToken: string; email: string | null; connectedAt: string; syncedAt: string | null; error: string | null }
-type Calendar = { id: string; name: string; color: string; primary: boolean; enabled: boolean };
+/** `color` is what btd shows: the owner's own colour when `custom`, else Google's (`googleColor`). Google is read-only, so a colour never goes back to Google. */
+type Calendar = { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean };
+const hex = /^#[0-9a-fA-F]{6}$/;
 export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null
   /** Plain text: Google descriptions can hold HTML, which is reduced to text here. */
   description?: string | null; meeting?: string | null };
@@ -135,10 +137,13 @@ export class GoogleCalendar {
     try {
       const list = await this.get(account, 'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250');
       const known = new Map(this.calendars(account).map((c) => [c.id, c]));
-      const calendars: Calendar[] = ((list.items ?? []) as any[]).filter((c) => !c.deleted).map((c) => ({
-        id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id), color: /^#[0-9a-fA-F]{6}$/.test(c.backgroundColor ?? '') ? c.backgroundColor : '#8a8f98',
-        primary: !!c.primary, enabled: known.get(String(c.id))?.enabled ?? true,
-      })).sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name));
+      const calendars: Calendar[] = ((list.items ?? []) as any[]).filter((c) => !c.deleted).map((c) => {
+        const before = known.get(String(c.id));
+        const googleColor = hex.test(c.backgroundColor ?? '') ? String(c.backgroundColor).toLowerCase() : '#8a8f98';
+        const custom = !!before?.custom && hex.test(before.color);
+        return { id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id), color: custom ? before!.color : googleColor, googleColor, custom,
+          primary: !!c.primary, enabled: before?.enabled ?? true };
+      }).sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name));
       this.put(account, 'google-calendars', calendars);
       const today = this.now().toISOString().slice(0, 10);
       const timeMin = new Date(Date.parse(shift(today, -31) + 'T00:00:00Z')).toISOString(), timeMax = new Date(Date.parse(shift(today, 93) + 'T00:00:00Z')).toISOString();
@@ -191,11 +196,19 @@ export class GoogleCalendar {
   }
 
   setCalendar(account: number, value: unknown) {
-    const input = z.object({ id: z.string().min(1).max(500), enabled: z.boolean() }).strict().parse(value);
+    // `color` is the owner's colour for the calendar; null goes back to Google's.
+    const input = z.object({ id: z.string().min(1).max(500), enabled: z.boolean().optional(), color: z.string().regex(hex).nullable().optional() }).strict()
+      .refine((v) => v.enabled !== undefined || v.color !== undefined, 'Send enabled or color').parse(value);
     const calendars = this.calendars(account);
     if (!calendars.some((c) => c.id === input.id)) throw new HttpError(404, 'Unknown calendar');
-    this.put(account, 'google-calendars', calendars.map((c) => c.id === input.id ? { ...c, enabled: input.enabled } : c));
-    void this.sync(account, true).catch(() => {});
+    this.put(account, 'google-calendars', calendars.map((c) => {
+      if (c.id !== input.id) return c;
+      const googleColor = c.googleColor ?? (c.custom ? '#8a8f98' : c.color);
+      const colour = input.color === undefined ? {} : input.color === null ? { color: googleColor, googleColor, custom: false } : { color: input.color.toLowerCase(), googleColor, custom: true };
+      return { ...c, ...(input.enabled === undefined ? {} : { enabled: input.enabled }), ...colour };
+    }));
+    // Showing or hiding a calendar changes which events to fetch; a colour does not.
+    if (input.enabled !== undefined) void this.sync(account, true).catch(() => {});
     return this.status(account);
   }
 

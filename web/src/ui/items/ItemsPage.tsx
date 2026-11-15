@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Menu, MenuTrigger, MenuContent, MenuItem, MenuCheckboxItem, MenuSeparator } from '@makeplane/propel/components/menu';
-import { AddOutline, ListLayoutOutline, BoardLayoutOutline, SearchOutline, ChevronDownOutline, ChevronRightOutline, SubWorkItemsOutline, DisplayOutline, WorkItemsOutline } from '@makeplane/propel/icons';
+import { AddOutline, ListLayoutOutline, BoardLayoutOutline, SearchOutline, ChevronDownOutline, ChevronRightOutline, SubWorkItemsOutline, DisplayOutline } from '@makeplane/propel/icons';
 import type { StateGroup, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from './store';
@@ -17,6 +17,7 @@ import { PRIORITIES, type Priority } from '@btd/shared/work-items';
 import { DateMenu, DateRangeMenu, LabelsMenu, PriorityIcon, PriorityMenu, StateIcon, StateMenu, isClosed } from './properties';
 import { StateGroupIcon } from '@makeplane/propel/icons';
 import { Peek } from './Peek';
+import { PageHeader } from '../PageHeader';
 import { capturedItem, parseCapture } from './capture';
 import { CAPTURE_KINDS, CaptureMarks, SYNTAX_HINT } from './TaskInput';
 import { moveRow } from './motion';
@@ -74,10 +75,8 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
   return (
     <div className="flex h-full min-h-0">
       <section className="btd-items-pane flex min-w-0 flex-1 flex-col">
-        <header className="btd-toolbar min-w-0 [&>*]:shrink-0">
-          {/* Breadcrumb: the page, then the project, as in Plane's header. */}
-          <span className="hidden items-center gap-1.5 text-secondary sm:flex"><WorkItemsOutline className="size-4" />Work items</span>
-          <span className="hidden text-tertiary sm:inline">/</span>
+        {/* Breadcrumb: the page, then the project to pick, as in Plane's header. */}
+        <PageHeader title="Work items" context={<span className="inline-flex items-center gap-2">
           <Menu>
             <MenuTrigger render={<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-body-sm-medium text-primary hover:bg-layer-transparent-hover">
               {project && <span className="size-2 rounded-full" style={{ background: project.color }} />}{project ? project.name : 'All projects'}<ChevronDownOutline className="size-3.5 text-tertiary" /></button>} />
@@ -88,7 +87,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
             </MenuContent>
           </Menu>
           <span className="hidden rounded-md bg-layer-2 px-1.5 text-caption-md-medium text-tertiary sm:inline">{total}</span>
-          <span className="flex-1" />
+        </span>}>
           <SearchField label="Search work items" value={filters.search} onChange={(search) => update({ search })} />
           <SegmentedControl label="Layout" value={layout} onChange={onLayout} options={[{ value: 'list', label: 'List', icon: <ListLayoutOutline className="size-4" /> }, { value: 'board', label: 'Board', icon: <BoardLayoutOutline className="size-4" /> }]} />
           <Menu>
@@ -103,7 +102,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
           </Menu>
           <Button tone="primary" aria-label="Add work item" disabled={!openProjects.length} onClick={() => setCreating(true)}>
             <AddOutline className="size-3.5" /><span className="btd-wide-label hidden sm:inline">Add work item</span></Button>
-        </header>
+        </PageHeader>
 
         <FilterBar filters={filterParams} label="Work item filters" />
         {feed.projects.length === 0 ? (
@@ -220,7 +219,7 @@ function ListRow({ item, feed, store, active, onOpen, depth, expand }: { item: W
     <div role="button" tabIndex={0} data-item-id={item.id} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
       className={`btd-item-list-row group relative flex min-h-11 cursor-pointer flex-col gap-2 border-b py-2.5 pl-3 pr-3 outline-none transition-colors md:flex-row md:items-center md:gap-3 md:pl-5 ${active ? 'border-accent-strong bg-layer-transparent-hover' : 'border-subtle hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-hover'}`}>
       <div className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: depth * 20 }}>
-        <span className="w-16 shrink-0 font-code text-caption-md-medium text-tertiary">{item.key}</span>
+        <span className="min-w-16 shrink-0 whitespace-nowrap font-code text-caption-md-medium text-tertiary">{item.key}</span>
         <span className="grid size-4 shrink-0 place-items-center">
           {expand && <button type="button" aria-label={expand.open ? 'Hide sub-work items' : 'Show sub-work items'} aria-expanded={expand.open}
             onClick={(e) => { e.stopPropagation(); expand.toggle(); }} className="grid size-4 place-items-center rounded-sm text-placeholder hover:text-tertiary">

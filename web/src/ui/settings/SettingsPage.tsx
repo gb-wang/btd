@@ -11,7 +11,8 @@ import { Button, Group, Row } from './parts';
 import { RecorderSettingsPage } from './Recorder';
 import { Tokens } from './Tokens';
 import { ShortcutSettings } from './Shortcuts';
-import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../geist';
+import { PARAMS_EVENT, PieGauge, useSearchParams } from '../geist';
+import { PageHeader } from '../PageHeader';
 import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
@@ -47,6 +48,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     : item.tabs;
   const tab = tabs.find((t) => t.value === rakazoTab(section))?.value ?? tabs[0]?.value ?? '';
   const framed = item.id === 'agents' && tab !== 'instance' && rakazo;
+  const current = tabs.length > 1 ? tabs.find((t) => t.value === tab) ?? null : null;
   const asking = item.id === 'agents' && rakazo === undefined;
   const [search, setSearch] = useState('');
   const switchedCategory = useSwitched(item.id);
@@ -83,11 +85,10 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     : <About store={store} />;
   return <div className="btd-settings-page">
     <div className="btd-settings-workspace">
-      <header className="btd-toolbar btd-settings-toolbar">
-        <h1 className="btd-crumbs"><span>Settings</span><span aria-hidden>/</span><span className="text-primary">{item.label}</span></h1>
-        <span className="flex-1" />
+      <PageHeader title="Settings" className="btd-settings-toolbar" context={current
+        ? <>{item.label}<span aria-hidden className="btd-crumb-slash">/</span>{current.label}</> : item.label}>
         <SearchField label="Find a setting" value={search} onChange={setSearch} />
-      </header>
+      </PageHeader>
       <div className="btd-settings-layout">
         <nav aria-label="Settings" className="btd-settings-nav">
           <label className="btd-settings-mobile-select">Category
@@ -95,10 +96,26 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
               {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </Select>
           </label>
+          {tabs.length > 1 && <label className="btd-settings-mobile-select">Section
+            <Select aria-label={`${item.label} section`} value={tab} onChange={(e) => select(item.id, e.target.value)}>
+              {tabs.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </Select>
+          </label>}
           <div className="btd-settings-destinations">
-            {matches.map((c) => <button key={c.id} type="button" aria-label={c.label} aria-current={item.id === c.id ? 'page' : undefined} onClick={() => { select(c.id); setSearch(''); }}>
-              <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
-            </button>)}
+            {matches.map((c) => {
+              const open = item.id === c.id;
+              // A category's sections sit under it while it is open: one list, no second row of tabs.
+              const sections = open && tabs.length > 1 ? tabs : [];
+              return <div key={c.id} className="btd-settings-destination">
+                <button type="button" aria-label={c.label} aria-current={open && !sections.length ? 'page' : undefined} aria-expanded={sections.length ? true : undefined}
+                  data-open={open || undefined} onClick={() => { select(c.id); setSearch(''); }}>
+                  <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
+                </button>
+                {sections.length > 0 && <div role="group" aria-label={`${c.label} sections`} className="btd-settings-sections">
+                  {sections.map((t) => <button key={t.value} type="button" aria-current={t.value === tab ? 'page' : undefined} onClick={() => select(c.id, t.value)}>{t.label}</button>)}
+                </div>}
+              </div>;
+            })}
             {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
           </div>
         </nav>
@@ -109,13 +126,9 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
               <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
               {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
             </div>}
-            {asking ? null : framed ? <>
-              {/* One frame for every rakazo section, kept across tabs, so a section opens without a reload. */}
-              <Tabs label={`${item.label} sections`} value={tab} options={tabs} onChange={(value) => select(item.id, value)}>{null}</Tabs>
-              {content}
-            </> : tabs.length ? <Tabs label={`${item.label} sections`} value={tab} options={tabs} onChange={(value) => select(item.id, value)}>
-              <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>
-            </Tabs> : <div className="space-y-6">{content}</div>}
+            {/* One frame for every rakazo section, kept across sections, so a section opens without a reload. */}
+            {asking ? null : framed ? content
+              : <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>}
           </div>
         </div>
       </div>

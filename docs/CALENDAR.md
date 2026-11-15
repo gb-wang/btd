@@ -199,7 +199,7 @@ were given `calendar:read` and `brief:read` where they held `tasks:read`, and
 | `POST brief/build` | brief:write | Build today's brief now, in the background |
 | `GET google/status` | settings:read | Connected, account, calendars; never the token |
 | `POST google/connect` | settings:write | A consent URL to open in a browser |
-| `POST google/calendars` | settings:write | `{id, enabled}` |
+| `POST google/calendars` | settings:write | `{id, enabled?, color?}`: show or hide a calendar, or set the colour btd shows it in (`null` goes back to Google's; Google itself is read-only and unchanged) |
 | `POST google/sync` · `POST google/disconnect` | settings:write | |
 
 ```sh

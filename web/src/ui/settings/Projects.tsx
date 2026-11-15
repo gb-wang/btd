@@ -13,6 +13,7 @@ import type { ItemsStore } from '../items/store';
 import { localDay } from '../items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 import { CheckBox } from '../primitives';
+import { ColorPicker } from '../ColorPicker';
 
 const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
   { kind: 'site', label: 'Site', hint: 'webwork.jhu.edu or github.com/jhu-ip/' },
@@ -21,9 +22,6 @@ const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
   { kind: 'repo', label: 'Git repo', hint: 'github.com/jhu-ip/' },
   { kind: 'path', label: 'File path', hint: '/Users/you/Vault/Calc III/' },
 ];
-/** Geist's 700 steps: blue, amber, green, pink, teal, purple, red, then Gray 700. */
-const COLORS = ['#0072F5', '#FFB224', '#45A557', '#EA3E83', '#12A594', '#8E4EC6', '#E5484D', '#8F8F8F'];
-const COLOR_NAMES: Record<string, string> = { '#0072f5': 'Blue', '#ffb224': 'Amber', '#45a557': 'Green', '#ea3e83': 'Pink', '#12a594': 'Teal', '#8e4ec6': 'Purple', '#e5484d': 'Red', '#8f8f8f': 'Gray' };
 const kindLabel = (kind: RuleKind) => KINDS.find((k) => k.kind === kind)!.label;
 const yesterday = (day: string) => new Date(Date.parse(day + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
 /** A rule is on today when it has no end, or ends today or later. */
@@ -60,13 +58,10 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
           <div key={project.tag} className="btd-project-setting">
             <div className="btd-project-overview">
               <div className="btd-project-identity">
-                <span className="size-2.5 shrink-0 rounded-full" style={{ background: project.color }} />
+                <ColorPicker label={`Colour of #${project.tag}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />
                 <div><h4>{project.name ?? `#${project.tag}`}</h4><p>#{project.tag} · {count === 1 ? '1 rule' : `${count} rules`}{project.archivedOn ? ' · Archived' : ''}</p></div>
               </div>
               <div className="btd-project-actions">
-                <select aria-label={`Colour of #${project.tag}`} value={project.color} onChange={(e) => void write('update', { tag: project.tag, color: e.target.value })} className="btd-field">
-                  {[...new Set([project.color, ...COLORS])].map((c) => <option key={c} value={c}>{COLOR_NAMES[c.toLowerCase()] ?? 'Custom'}</option>)}
-                </select>
                 <Button onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })}>Edit name</Button>
                 <Menu>
                   <MenuTrigger render={<Button aria-label={`More actions for ${project.name ?? project.tag}`}>•••</Button>} />

@@ -4,6 +4,7 @@
  * apps, windows and sites, and time by project, coloured by category or by project.
  * The browser only reads; the Mac records.
  */
+import { PageHeader } from '../PageHeader';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeftOutline, ChevronRightOutline, RefreshOutline } from '@makeplane/propel/icons';
 import { formatScreenDuration, type ScreenTimeTotal } from '@btd/shared/screen-time';
@@ -91,9 +92,7 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
 
   return (
     <div className="h-full overflow-y-auto">
-      <header className="btd-toolbar sticky top-0 z-10 [&>*]:shrink-0">
-        <h2 className="text-h6-semibold text-primary">{title}</h2>
-        <span className="flex-1" />
+      <PageHeader title="Screen time" context={title}>
         <SegmentedControl label="Period" value={period} onChange={setPeriod} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         <div className="flex">
           <IconButton label="Previous" onClick={() => setAnchor(shift(period, anchor, -1))}><ChevronLeftOutline /></IconButton>
@@ -103,7 +102,7 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
         <SegmentedControl label="Colour by" value={colorBy} onChange={setColorBy} options={[{ value: 'category', label: 'Category' }, { value: 'project', label: 'Project' }]} />
         {period === 'day' && <Button tone="primary" onClick={() => onReport(from)}>Day report</Button>}
         <IconButton label="Refresh" onClick={() => setNonce((n) => n + 1)}><RefreshOutline /></IconButton>
-      </header>
+      </PageHeader>
 
       <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
         {error ? <Banner variant="error" label={<>Screen time did not load: {error}</>} action={{ label: 'Retry Screen Time', onClick: () => setNonce((n) => n + 1) }} />

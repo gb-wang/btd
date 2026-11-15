@@ -3,8 +3,8 @@
  * holds the pages and the project timer; the store keeps the session, health and
  * projects; work items, the calendar and screen time load their own data.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, AgentOutline, AgentFilled } from '@makeplane/propel/icons';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
+import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, AgentOutline, AgentFilled, LeftSidePaneOutline } from '@makeplane/propel/icons';
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { AgentsPage } from './agents/AgentsPage';
@@ -15,6 +15,8 @@ import { Dashboard } from './Dashboard';
 import { markOpened } from './dashboard/feed';
 import { Login } from './Login';
 import { MenuBarPanel } from './MenuBarPanel';
+import { TabBar } from './TabBar';
+import { InstallHint } from './install';
 import { SettingsPage } from './settings/SettingsPage';
 import { ReportDialog } from './report/ReportDialog';
 import { Timer } from './timer/Timer';
@@ -24,6 +26,9 @@ import { updates } from './updateState';
 import { EmptyState, useSwitched } from './primitives';
 import { Banner, PieGauge } from './geist';
 import { showError, useBanner } from './banners';
+import { useShortcut, shortcutKeys } from './shortcuts';
+import { comboParts } from './geist';
+import { SIDEBAR_DEFAULT, SIDEBAR_FOLD, setSidebar, toggleSidebar, useSidebar } from './sidebar';
 
 export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings' | 'menubar' | 'agents'; item: string | null;
   /** A project picked in the sidebar: `#project/<id>`. */
@@ -78,11 +83,13 @@ export function App({ store }: { store: Store }) {
   const pageKey = route.project ? `project/${route.project}` : route.page;
   const switched = useSwitched(pageKey);
   const nav = useRef<HTMLElement>(null);
-  // Three panels at most (PRODUCT.md): Agents brings its own chat list, so btd's sidebar folds
-  // to its icon rail and joins that list as one sidebar, with the page running edge to edge.
-  const rail = route.page === 'agents';
-  const wide = (classes: string) => rail ? 'sr-only' : `hidden md:inline ${classes}`.trim();
-  const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${state.feed?.projects.length ?? 0}`);
+  // One frame on every page: the sidebar keeps the width the owner dragged it to, or the icon
+  // rail they folded it to, whichever page is open (Agents included).
+  const sidebar = useSidebar();
+  const rail = sidebar.collapsed;
+  useShortcut('toggleSidebar', toggleSidebar);
+  const wide = (classes: string) => rail ? 'sr-only' : classes;
+  const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${sidebar.width}|${state.feed?.projects.length ?? 0}`);
   // Opening an item is attention; the dashboard's ranking restores faded overdue work.
   useEffect(() => { if (route.item) markOpened(route.item); }, [route.item]);
 
@@ -110,10 +117,15 @@ export function App({ store }: { store: Store }) {
 
   return (
     <TimerContext.Provider value={timer}>
-      <div className="flex h-dvh bg-canvas text-primary">
-        <nav ref={nav} aria-label="Main" data-rail={rail || undefined} className={`btd-main-nav relative flex w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 ${rail ? '' : 'md:w-[220px] md:items-stretch md:px-3'}`}>
+      <div className="btd-shell flex h-dvh flex-col bg-canvas text-primary md:flex-row">
+        <nav ref={nav} aria-label="Main" data-rail={rail || undefined} style={{ '--btd-nav-width': `${sidebar.width}px` } as CSSProperties}
+          className={`btd-main-nav relative hidden w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 md:flex ${rail ? '' : 'md:items-stretch md:px-3'}`}>
           <span className="btd-nav-indicator" aria-hidden {...indicator} />
-          <div className="mb-5 flex h-8 items-center gap-2.5 px-2"><img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className={wide('text-h5-semibold text-primary')}>btd</span></div>
+          <div className={`flex h-8 items-center gap-2.5 px-2 ${rail ? 'mb-1' : 'mb-5'}`}>
+            <img src="/icon.svg" alt="" className="size-6 rounded-md" /><span className={wide('text-h5-semibold text-primary')}>btd</span>
+            {!rail && <><span className="flex-1" /><FoldButton rail={false} /></>}
+          </div>
+          {rail && <div className="mb-4"><FoldButton rail /></div>}
           {NAV.map(({ page, label, Glyph, Active }) => {
             // The current page's icon is filled, as in Plane's and the Mac's own sidebars.
             const current = route.page === page && !route.project;
@@ -124,20 +136,20 @@ export function App({ store }: { store: Store }) {
             </a>;
           })}
           {/* Plane's Projects section: each opens its work items. */}
-          {!rail && feed && feed.projects.some((p) => !p.archived_on) && (
-            <div className="mt-5 hidden flex-col gap-1 pt-4 md:flex" aria-label="Projects">
-              <span className="px-2 pb-1 text-caption-sm-medium text-tertiary">Projects</span>
+          {feed && feed.projects.some((p) => !p.archived_on) && (
+            <div className={`mt-5 flex flex-col gap-1 pt-4 ${rail ? 'items-center' : ''}`} aria-label="Projects">
+              <span className={rail ? 'sr-only' : 'px-2 pb-1 text-caption-sm-medium text-tertiary'}>Projects</span>
               {feed.projects.filter((p) => !p.archived_on).map((p) => {
                 const own = feed.items.filter((i) => i.project_id === p.id && !i.parent_id);
                 const closed = own.filter((i) => ['completed', 'cancelled'].includes(feed.states.find((s) => s.id === i.state_id)?.group ?? '')).length;
                 const open = own.length - closed;
                 const done = own.length ? Math.round((closed / own.length) * 100) : 0;
                 return (
-                  <a key={p.id} href={`#project/${p.id}`} aria-current={route.project === p.id ? 'page' : undefined}
+                  <a key={p.id} href={`#project/${p.id}`} aria-current={route.project === p.id ? 'page' : undefined} title={rail ? `${p.name} · ${open} open` : undefined}
                     className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-xs-medium ${route.project === p.id ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
                     <span className="grid size-4 place-items-center"><span className="size-2 rounded-full" style={{ background: p.color }} /></span>
-                    <span className="truncate">{p.name}</span>
-                    <span className="ml-auto flex items-center gap-1.5 text-caption-md-regular text-tertiary" title={`${open} open · ${done}% done`}>{open}<PieGauge value={done} size={13} label={`${done}% done`} /></span>
+                    <span className={rail ? 'sr-only' : 'truncate'}>{p.name}</span>
+                    {!rail && <span className="ml-auto flex items-center gap-1.5 text-caption-md-regular text-tertiary" title={`${open} open · ${done}% done`}>{open}<PieGauge value={done} size={13} label={`${done}% done`} /></span>}
                   </a>
                 );
               })}
@@ -145,13 +157,13 @@ export function App({ store }: { store: Store }) {
           )}
           <span className="flex-1" />
           {rail ? <Timer timer={timer} feed={feed} items={items} compact />
-            : <><div className="btd-timer hidden md:block"><Timer timer={timer} feed={feed} items={items} /></div>
-              <div className="md:hidden"><Timer timer={timer} feed={feed} items={items} compact /></div></>}
+            : <div className="btd-timer"><Timer timer={timer} feed={feed} items={items} /></div>}
+          <ResizeEdge rail={rail} width={sidebar.width} />
         </nav>
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <PageBanner update={update.status} />
           {/* One workspace panel for every page, beside the sidebar, as in Linear. */}
-          <div className="btd-workspace min-h-0 flex-1" data-bleed={rail || undefined}>
+          <div className="btd-workspace min-h-0 flex-1">
           {/* Keyed by page, so a switch fades the new page in; the page on load just appears. */}
           <div key={pageKey} className="btd-page h-full" data-enter={switched || undefined}>
           {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)
@@ -164,6 +176,8 @@ export function App({ store }: { store: Store }) {
           </div>
           </div>
         </main>
+        <InstallHint banner />
+        <TabBar page={route.page} project={route.project} feed={feed} items={items} timer={timer} />
         {report && <ReportDialog store={store} date={report} onClose={() => setReport(null)} />}
         {update.status === 'available' && (
           <div role="status" className="btd-toast fixed bottom-4 right-4 z-40 px-4 py-2 text-body-sm-regular text-primary">
@@ -173,6 +187,42 @@ export function App({ store }: { store: Store }) {
       </div>
     </TimerContext.Provider>
   );
+}
+
+/** Folds the sidebar to its rail, or opens it again; ⌘\ does the same. */
+function FoldButton({ rail }: { rail: boolean }) {
+  const label = `${rail ? 'Expand' : 'Collapse'} sidebar (${comboParts(shortcutKeys('toggleSidebar')!).join('')})`;
+  return <button type="button" onClick={toggleSidebar} aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!rail} title={label}
+    className="btd-nav-fold grid size-8 place-items-center rounded-md text-secondary hover:bg-layer-transparent-hover hover:text-primary">
+    <LeftSidePaneOutline className="size-4" aria-hidden />
+  </button>;
+}
+
+/**
+ * The sidebar's right edge: drag to set its width, or past the fold to leave the icon rail.
+ * Arrow keys step it, Enter folds it, and a double click goes back to the default width.
+ */
+function ResizeEdge({ rail, width }: { rail: boolean; width: number }) {
+  const [dragging, setDragging] = useState(false);
+  const start = useRef<{ x: number; width: number } | null>(null);
+  const RAIL = 56;
+  return <div role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabIndex={0}
+    aria-valuenow={rail ? RAIL : width} aria-valuemin={RAIL} aria-valuemax={360} data-dragging={dragging || undefined}
+    className="btd-nav-resize"
+    onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); start.current = { x: e.clientX, width: rail ? RAIL : width }; setDragging(true); }}
+    onPointerMove={(e) => {
+      if (!start.current) return;
+      const next = start.current.width + e.clientX - start.current.x;
+      setSidebar(next < SIDEBAR_FOLD ? { collapsed: true } : { collapsed: false, width: next });
+    }}
+    onPointerUp={(e) => { start.current = null; setDragging(false); e.currentTarget.releasePointerCapture(e.pointerId); }}
+    onPointerCancel={() => { start.current = null; setDragging(false); }}
+    onDoubleClick={() => setSidebar({ collapsed: false, width: SIDEBAR_DEFAULT })}
+    onKeyDown={(e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); if (!rail) setSidebar(width - 16 < SIDEBAR_FOLD + 40 ? { collapsed: true } : { width: width - 16 }); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); setSidebar(rail ? { collapsed: false } : { width: width + 16 }); }
+      else if (e.key === 'Enter') { e.preventDefault(); toggleSidebar(); }
+    }} />;
 }
 
 /**

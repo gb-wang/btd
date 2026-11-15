@@ -1,8 +1,7 @@
 /* The Agents tab (web/src/ui/agents/RakazoTab.tsx): the framed rakazo fills the page and draws its own chrome in btd's skin (docs/RAKAZO.md). */
 .btd-rakazo { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--geist-background-100); }
 .btd-rakazo-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--geist-background-100); color-scheme: dark; }
-/* Settings › Agents: rakazo's settings fill the content below btd's tabs (ui/settings/RakazoSettings.tsx). */
+/* Settings › Agents: rakazo's settings fill the section's content (ui/settings/RakazoSettings.tsx). */
 .btd-settings-content:has(> .btd-settings-content-inner[data-frame]) { overflow: hidden; }
 .btd-settings-content-inner[data-frame] { display: flex; flex-direction: column; height: 100%; padding-bottom: 0; }
-.btd-settings-content-inner[data-frame] > .btd-tabs, .btd-settings-content-inner[data-frame] > [data-slot="tabs"] { flex: none; }
 .btd-rakazo-settings-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--geist-background-100); color-scheme: dark; }

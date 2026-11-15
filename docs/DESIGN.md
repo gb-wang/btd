@@ -165,7 +165,7 @@ Due-today uses Amber 800 (`#ff990a`), one step hotter than due-soon.
 - **Work item state** reads from the Plane state group: backlog and unstarted
   Gray 900, started Amber 700, completed Green 700, cancelled Gray 700. A project
   that sets its own state colours in Plane keeps them; they are data.
-- **Data colours stay with their data:** Google calendar colours on event marks,
+- **Data colours stay with their data:** a calendar's colour (Google's, or the one the owner picks in Settings › Calendar) on event marks,
   a project's chosen colour on its marks. They never tint text or a whole cell.
 - **Screen-time categories** use the 700 step of one scale each: code blue,
   writing red, design teal, research amber, communication pink, browsing green,
@@ -304,17 +304,26 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 A screen holds at most three panels side by side ([PRODUCT.md](PRODUCT.md), principle 7):
 navigation, a list, and the thing being worked on. Calendar is the sidebar, the agenda column
 and the grid; Work items is the sidebar, the list and the inspector; Settings is the sidebar,
-the category rail and the section. Popovers, menus and dialogs float and do not count. A
-page that brings its own list folds btd's sidebar instead of adding a column:
+the category rail and the section; Agents is the sidebar, rakazo's chat list and the chat. Popovers, menus and
+dialogs float and do not count.
 
-- **The rail.** btd's sidebar folds to its 56px icon rail, the one phones use: the icon, one
-  32px icon link per page with its name as a tooltip and accessible name, and the compact
-  timer. Projects are left out.
-- **One sidebar.** The page runs edge to edge, with no workspace inset, edge or corners. Its
-  own list sits flush against the rail on Background 2, so the rail and the list read as one
-  sidebar. A single sidebar edge then separates them from the content.
-- Agents uses it today: btd's rail, rakazo's chat list, the chat, and rakazo's details when
-  they are open.
+### One frame
+
+Every page has the same frame, and no page changes it:
+
+- **The sidebar** keeps the shape the owner gives it (`web/src/ui/sidebar.ts`). Its right edge
+  drags between 180px and 360px; a double click goes back to 220px. Dragging past 140px, the
+  fold button beside the wordmark, or ⌘\ folds it to the 56px icon rail phones use: the icon,
+  one 32px icon link per page and per project with its name as a tooltip and accessible
+  name, and the compact timer. The shape is kept in the browser.
+- **The header** (`web/src/ui/PageHeader.tsx`) is the workspace's first row on every page: the
+  page's name in heading-16, a Gray 500 slash, then what is open in Gray 900 (the date, the
+  range, the project, the settings category and section, the open chat), then the page's
+  actions on the right. No page has a second title, and nothing sits above the header.
+- **Sections** of a settings category are nested under it in the category list. Pages do not
+  use a row of tabs for navigation.
+- **Phones** (below 768px) trade the sidebar for a tab bar at the bottom, with More for the
+  rest ([WEB-DESIGN.md](WEB-DESIGN.md#phones)).
 
 ## Components
 

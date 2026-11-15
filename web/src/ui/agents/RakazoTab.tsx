@@ -36,7 +36,14 @@ export function openRakazoSettings(section: string, space: string | null = null)
   location.hash = '#settings';
 }
 
-export function RakazoTab({ status, onRetry }: { status: RakazoStatus; onRetry: () => void }) {
+/** The frame's page title as the header's context: rakazo's own name is dropped, so a chat reads as itself. */
+export function rakazoContext(title: string, instance: string | null): string | null {
+  const names = ['rakazo', instance ?? ''].filter(Boolean).map((n) => n.toLowerCase());
+  const parts = title.split(/\s+[-–—|·]\s+/).map((p) => p.trim()).filter((p) => p && !names.includes(p.toLowerCase()));
+  return parts.join(' · ') || null;
+}
+
+export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; onRetry: () => void; onTitle?: (title: string) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const front = status.url!;
   // The first address is decided once: later routes come from the frame itself and must not reload it.
@@ -49,6 +56,7 @@ export function RakazoTab({ status, onRetry }: { status: RakazoStatus; onRetry: 
       if (event.origin !== origin || !own || event.source !== own) return;
       const route = rakazoRoute(event.data);
       if (!route) return;
+      onTitle?.(route.title);
       const settings = rakazoSettingsRoute(route.path);
       if (settings.kind !== 'section') { write(ROUTE_KEY, route.path); return; }
       // Rakazo's gear, menus and links to its settings open btd's Settings › Agents at that section.
@@ -57,7 +65,7 @@ export function RakazoTab({ status, onRetry }: { status: RakazoStatus; onRetry: 
     };
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
-  }, [front]);
+  }, [front, onTitle]);
 
   if (!status.reachable) return <EmptyState title={`${status.instance ?? 'rakazo'} is not answering`}
     action={<Button tone="primary" onClick={onRetry}>Try again</Button>}>{status.error ?? 'The instance did not answer.'} The tab opens as soon as it does.</EmptyState>;

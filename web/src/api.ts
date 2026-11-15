@@ -28,7 +28,7 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
 export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
-  calendars: { id: string; name: string; color: string; primary: boolean; enabled: boolean }[] };
+  calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean }[] };
 export type BriefStatus = { enabled: boolean; timeZone: string; buildHour: number
   lastBuild: { date: string; status: 'running' | 'ok' | 'failed'; stage: string; detail: string; startedAt: string; finishedAt: string | null; attempts: number } | null
   brief?: { date: string; mood_line: string } | null };
@@ -202,6 +202,8 @@ export class BtdClient {
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }
   googleConnect(): Promise<{ url: string }> { return this.post('/api/v1/google/connect', {}); }
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
+  /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
+  setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
   disconnectGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/disconnect', {}); }
   briefStatus(date: string): Promise<BriefStatus> { return this.request('/api/v1/brief', { query: { date } }); }
