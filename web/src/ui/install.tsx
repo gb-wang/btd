@@ -8,8 +8,10 @@ import { CloseOutline } from '@makeplane/propel/icons';
 const DISMISSED = 'btd.install.dismissed';
 export const isIOS = () => typeof navigator !== 'undefined'
   && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+/** From the Home Screen, or in btd's iOS app (its native tab bar's handler is there). */
 export const isInstalled = () => typeof window !== 'undefined'
-  && ((navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches);
+  && ((navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches
+    || !!(window as { webkit?: { messageHandlers?: { btdTabs?: unknown } } }).webkit?.messageHandlers?.btdTabs);
 const read = () => { try { return localStorage.getItem(DISMISSED) === '1'; } catch { return false; } };
 
 /** The steps, in the More sheet; `banner` is the one-time card above the tab bar. */

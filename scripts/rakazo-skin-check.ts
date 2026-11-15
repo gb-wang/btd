@@ -73,6 +73,9 @@ if (!transcript.includes('data-message-id={message.id}')) notes.push('Messages n
 for (const id of ['message-bot-bubble', 'message-user-bubble']) {
   if (!messageView.includes(`data-testid="${id}"`)) notes.push(`message-view.tsx no longer marks data-testid="${id}"; Copy Message would copy the whole row, actions included.`);
 }
+// 4b. On a phone, rakazo pads #root by the safe-area insets; skin.js drops that padding in btd's frame (docs/RAKAZO.md, "On a phone").
+const appStyles = await upstreamFile('apps/web/src/styles.css');
+if (!/#root\s*\{[^}]*safe-area-inset/.test(appStyles)) notes.push('apps/web/src/styles.css no longer pads #root by the safe-area insets; if the padding moved, the framed Agents tab shows status-bar gaps on a phone again.');
 // 5. The instance, when named: it serves the app shell the front skins, and which build.
 let build: string | null = null;
 if (values.instance) {

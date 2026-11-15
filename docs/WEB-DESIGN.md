@@ -149,9 +149,19 @@ unrelated package named Geist UI or claim to import Vercel's component package.
 
 Below 768px the browser app follows iOS rather than shrinking the desktop (`web/src/mobile.css`):
 
-- **Tab bar.** `ui/TabBar.tsx` replaces the sidebar: Dashboard, Calendar, Work items and Screen
-  time, then More. More opens a bottom sheet (a native `<dialog>`) with Agents, Settings, the
-  project timer and the projects. A running timer puts a green dot on More (amber when paused).
+- **Tab bar.** `ui/TabBar.tsx` replaces the sidebar with up to four pages, then More. The owner
+  picks and orders the four with Edit in the More sheet; by default they are Dashboard, Calendar,
+  Work items and Screen time. The choice belongs to the phone, so it is kept on the device
+  (`ui/tabLayout.ts`), like the sidebar's shape. More opens a bottom sheet (a native `<dialog>`)
+  with the other pages, the project timer and the projects. A running timer puts a green dot on
+  More (amber when paused).
+- **Icons only.** Tabs show no labels; each names its page to assistive technology.
+- **In the iOS app** (`shell/`), UIKit draws the tab bar, in Liquid Glass, over the page
+  (`shell/src-tauri/gen/apple/Sources/btd-shell/NativeTabs.swift`). The page posts its tabs,
+  the current page and the timer's dot to the `btdTabs` message handler, which listens only to
+  btd's own top-level page; a tap sets the route or opens More. The web bar and the install card
+  are hidden there.
+- **Calendar.** The month fills the phone's width, with 36pt days to tap, above the agenda.
 - **Safe areas.** The status bar is translucent when installed, so the page starts below
   `safe-area-inset-top`; the tab bar, the sheet and full-screen panels keep clear of the Home
   indicator, and landscape keeps clear of the notch.

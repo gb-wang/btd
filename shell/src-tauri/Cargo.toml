@@ -1,7 +1,7 @@
 [package]
 name = "btd-shell"
 version = "1.0.0"
-description = "btd's Mac shell: the web UI in a window, a menu bar item and launch at login"
+description = "btd's shell: the web UI in a window; on the Mac also a menu bar item and launch at login"
 license = "GPL-3.0-only"
 edition = "2021"
 
@@ -14,6 +14,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+
+# The Mac's menu bar, shortcut, login item and lock watch. iOS is one window.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"

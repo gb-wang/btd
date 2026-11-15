@@ -4,6 +4,9 @@
 // In btd › Settings › Agents the frame is named "btd-rakazo-settings": the script then links
 // embed.css, which draws only the settings section, reports rakazo's settings nav so btd can show
 // it as tabs, and opens the section btd asks for (docs/RAKAZO.md, "Settings in btd").
+// Inside btd's frame the app drops its own safe-area padding: btd's page already keeps clear of
+// the status bar and the Home indicator, so on a phone rakazo would leave the same gaps again
+// (docs/RAKAZO.md, "On a phone").
 // Inside btd's frame, a right-click that rakazo's own menus do not take gets btd's small menu
 // instead of the browser's: Copy for a message or selected text, Open and Copy for a link or image,
 // the edit commands in a field (docs/DESIGN.md#context-menus). It is drawn with rakazo's theme
@@ -14,6 +17,7 @@
     if (localStorage.getItem(key) === null) localStorage.setItem(key, "dark");
   } catch {}
   if (window.parent === window) return;
+  framedInsets();
   if (window.name === "btd-rakazo-settings") embed();
   contextMenu();
   let last = "";
@@ -41,6 +45,12 @@
     const title = document.querySelector("title");
     if (title) new MutationObserver(report).observe(title, { childList: true, characterData: true, subtree: true });
   });
+
+  function framedInsets() {
+    const style = document.createElement("style");
+    style.textContent = "#root{padding:0!important}";
+    document.head.appendChild(style);
+  }
 
   function embed() {
     document.documentElement.dataset.btdEmbed = "settings";

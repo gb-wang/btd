@@ -114,6 +114,16 @@ accepted that this needs a few of rakazo's hooks beyond its theme tokens.
   `?settings=<section>`. The skin check reports when a release drops one. Until the hook is
   fixed, the frame shows rakazo's own dialog, which still works.
 
+## On a phone
+
+Rakazo pads its `#root` by `env(safe-area-inset-*)`, so it keeps clear of the notch when it
+runs alone. Inside btd's frame on an iPhone, WebKit gives the frame the same insets, so rakazo
+left a second status-bar gap above its chat list and a Home-indicator gap above btd's tab bar.
+btd's page already keeps clear of both. `skin.js` therefore sets `#root`'s padding to 0 in a
+framed document, and only there. The owner asked for this on November 15, 2026. It is the one
+layout hook outside settings and the right-click menu. The skin check notes when rakazo stops
+padding `#root`.
+
 ## Opening fast
 
 The tab should open at once. btd asks where rakazo is right after sign-in and keeps the answer for

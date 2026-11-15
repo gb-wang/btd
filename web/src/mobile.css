@@ -15,20 +15,20 @@
   display: flex; flex-shrink: 0; border-top: 1px solid var(--geist-gray-400); background: var(--geist-background-200);
   padding: 0 max(4px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-left, 0px));
 }
+/* Icons only; each tab names its page to assistive technology. */
 .btd-tab {
-  position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  height: 52px; color: var(--txt-secondary); font-size: 12px; line-height: 14px; font-weight: 500; -webkit-tap-highlight-color: transparent; cursor: pointer;
+  position: relative; display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center;
+  height: 49px; color: var(--txt-secondary); -webkit-tap-highlight-color: transparent; cursor: pointer;
 }
-.btd-tab > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btd-tab[aria-current="page"], .btd-tab[data-current] { color: var(--txt-primary); }
-.btd-tab-icon { width: 22px; height: 22px; }
+.btd-tab-icon { width: 24px; height: 24px; }
 .btd-tab:active .btd-tab-icon, .btd-tab:active .btd-tab-more { scale: .9; }
 .btd-tab-icon, .btd-tab-more { transition: scale 120ms var(--btd-ease-out); }
 .btd-tab:focus-visible { outline: 2px solid var(--geist-blue-700); outline-offset: -4px; border-radius: 10px; }
-.btd-tab-more { display: flex; align-items: center; justify-content: center; gap: 3px; width: 22px; height: 22px; }
+.btd-tab-more { display: flex; align-items: center; justify-content: center; gap: 3px; width: 24px; height: 24px; }
 .btd-tab-more i { width: 4px; height: 4px; border-radius: 999px; background: currentColor; }
 /* A running timer shows on More, where the timer lives on a phone. */
-.btd-tab-badge { position: absolute; top: 7px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 999px; background: var(--geist-green-700); box-shadow: 0 0 0 2px var(--geist-background-200); }
+.btd-tab-badge { position: absolute; top: 10px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 999px; background: var(--geist-green-700); box-shadow: 0 0 0 2px var(--geist-background-200); }
 .btd-tab-badge[data-paused] { background: var(--geist-amber-700); }
 
 /* More: a sheet from the bottom edge, Geist's modal material. */
@@ -49,6 +49,15 @@
   .btd-sheet[open] { animation: btd-sheet-in 280ms cubic-bezier(.32, .72, 0, 1); }
   .btd-sheet[open]::backdrop { animation: btd-fade-in 200ms ease-out; }
 }
+/* Edit tab bar: the row's controls sit at its end, 40px targets in a 48px row. */
+.btd-sheet-edit { gap: 8px; padding-right: 8px; }
+.btd-sheet-edit .btd-button { flex-shrink: 0; }
+.btd-sheet-edit .btd-icon-button { width: 40px; height: 40px; }
+.btd-sheet-edit .btd-icon-button svg { width: 18px; height: 18px; }
+/* A move that cannot happen leaves its place empty; a full tab bar greys out To tab bar. */
+.btd-sheet-edit .btd-icon-button:disabled { visibility: hidden; }
+.btd-sheet-edit .btd-button:disabled { background: transparent; border-color: transparent; box-shadow: none; color: var(--geist-gray-700); }
+
 @keyframes btd-sheet-in { from { translate: 0 100%; } }
 @keyframes btd-fade-in { from { opacity: 0; } }
 
@@ -75,6 +84,20 @@
   /* Overlays cover the page: they keep clear of the status bar and the Home indicator. */
   .btd-inspector-scrim, .btd-inspector:not(.btd-inspector-scrim .btd-inspector, .btd-inspector .btd-inspector) { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--geist-background-100); }
   .btd-toast { right: 16px; left: 16px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); text-align: center; }
+  /* In the iOS shell the tab bar is UIKit's, over the page: the workspace ends above it, and the
+     shell says how tall it is. The More sheet rises above it too. */
+  [data-native-tabs] .btd-workspace { padding-bottom: var(--btd-native-tabbar, 0px); }
+  [data-native-tabs] .btd-sheet { bottom: var(--btd-native-tabbar, 0px); border-radius: 16px; margin-inline: 8px; width: calc(100% - 16px); }
+  [data-native-tabs] .btd-sheet-body { padding-bottom: 16px; }
+  [data-native-tabs] .btd-toast { bottom: calc(var(--btd-native-tabbar, 0px) + 12px); }
+
+  /* Calendar: the month fills the phone's width, its days large enough to tap, as in the menu bar panel. */
+  .btd-calendar-sidebar .btd-mini-month { padding: 8px 12px 12px; }
+  .btd-calendar-sidebar .btd-geist-calendar { width: 100%; }
+  .btd-calendar-sidebar .btd-geist-calendar > div, .btd-calendar-sidebar .btd-mini-month .w-70 { width: 100%; max-width: none; }
+  .btd-calendar-sidebar .btd-geist-calendar tr > :is(td, th) { flex: 1 1 0; width: auto; height: 40px; }
+  .btd-calendar-sidebar .btd-geist-calendar th { height: 28px; }
+  .btd-calendar-sidebar .btd-geist-calendar td > button { width: 100%; max-width: 44px; height: 36px; margin-inline: auto; font-size: 15px; }
 
   /* Settings: the two menus stand apart. */
   .btd-settings-nav { display: grid; gap: 12px; }

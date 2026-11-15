@@ -1,4 +1,5 @@
-//! btd's Mac shell (docs/adr/0004-stable-recorder.md).
+//! btd's Mac shell (docs/adr/0004-stable-recorder.md), and on iOS the same page in one
+//! full-screen window with the same navigation rules and nothing else.
 //!
 //! It loads the web UI from the server, so a UI change ships with the server and never
 //! needs a new shell. It holds no macOS privacy grants: recording belongs to btd Recorder,
@@ -6,13 +7,22 @@
 //! through two DOM events, when the Mac locks, unlocks or wakes; the page asks the shell
 //! for things through btd-shell:// links, which are intercepted and never loaded.
 
+#![cfg_attr(mobile, allow(dead_code))]
+
+#[cfg(desktop)]
 mod session;
 
+#[cfg(desktop)]
 use tauri::image::Image;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
-use tauri::{ActivationPolicy, AppHandle, LogicalSize, Manager, PhysicalPosition, Rect, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(desktop)]
+use tauri::{ActivationPolicy, LogicalSize, PhysicalPosition, Rect, WindowEvent};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// The UI the windows show. Builds for development name a local server.
@@ -34,6 +44,7 @@ fn window<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R
     app.get_webview_window(label)
 }
 
+#[cfg(desktop)]
 /// The main window. The Dock icon comes back with it and leaves when it is hidden,
 /// so btd lives in the menu bar while its window is away.
 fn show<R: Runtime>(app: &AppHandle<R>) {
@@ -45,6 +56,7 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+#[cfg(desktop)]
 fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Some(main) = window(app, "main") {
         let _ = main.hide();
@@ -52,11 +64,13 @@ fn hide<R: Runtime>(app: &AppHandle<R>) {
     let _ = app.set_activation_policy(ActivationPolicy::Accessory);
 }
 
+#[cfg(desktop)]
 fn toggle<R: Runtime>(app: &AppHandle<R>) {
     let visible = window(app, "main").map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)).unwrap_or(false);
     if visible { hide(app) } else { show(app) }
 }
 
+#[cfg(desktop)]
 /// The menu bar panel, under the menu bar icon.
 fn toggle_panel<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
     let Some(panel) = window(app, "panel") else { return };
@@ -79,6 +93,7 @@ fn toggle_panel<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
     let _ = panel.set_focus();
 }
 
+#[cfg(desktop)]
 /// Starts btd Recorder in the background if it is installed and not running.
 fn open_recorder(foreground: bool) {
     let mut command = std::process::Command::new("/usr/bin/open");
@@ -93,9 +108,14 @@ fn open_recorder(foreground: bool) {
     let _ = command.spawn();
 }
 
+#[cfg(desktop)]
 fn open_externally(url: &Url) {
     let _ = std::process::Command::new("/usr/bin/open").arg(url.as_str()).spawn();
 }
+
+/// iOS has no `open`; another site stays out of the window rather than replacing btd.
+#[cfg(mobile)]
+fn open_externally(_url: &Url) {}
 
 /// Whether `url` loads in place: btd's own pages, and any page of the same site, which is how
 /// the Agents tab's rakazo front (agents.<btd's domain>, docs/RAKAZO.md) shows inside the window.
@@ -116,6 +136,7 @@ fn same_site_as(ui: &Url, url: &Url) -> bool {
     matches!((site(ui), site(url)), (Some(a), Some(b)) if a == b)
 }
 
+#[cfg(desktop)]
 /// What a page asked for with a btd-shell:// link.
 fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     match url.host_str() {
@@ -153,7 +174,9 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .on_navigation(move |url| {
             if url.scheme() == "btd-shell" {
+                #[cfg(desktop)]
                 handle(&requests, url);
+                let _ = &requests;
                 false
             } else if same_site(url) || url.scheme() == "about" || url.scheme() == "blob" {
                 true
@@ -168,12 +191,41 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
         })
 }
 
+#[cfg(desktop)]
 fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
     if let Some(main) = window(app, "main") {
         let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('{name}', {{ detail: {detail} }}))"));
     }
 }
 
+#[cfg(target_os = "ios")]
+extern "C" {
+    /// gen/apple/Sources/btd-shell/NativeTabs.swift: UIKit's tab bar over the web view.
+    fn btd_native_tabs_attach(web_view: *mut std::ffi::c_void, controller: *mut std::ffi::c_void, host: *const std::ffi::c_char);
+}
+
+/// iOS: the page, full screen. It owns its safe areas (web/src/mobile.css); its tab bar is
+/// drawn natively, in Liquid Glass, from what the page posts (NativeTabs.swift).
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let url = Url::parse(UI_URL).expect("BTD_SHELL_URL is a URL");
+            let host = std::ffi::CString::new(url.host_str().unwrap_or_default()).unwrap_or_default();
+            let main = build(&handle, "main", url).build()?;
+            #[cfg(target_os = "ios")]
+            main.with_webview(move |webview| unsafe { btd_native_tabs_attach(webview.inner(), webview.view_controller(), host.as_ptr()) })?;
+            #[cfg(not(target_os = "ios"))]
+            let _ = (main, host);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("btd shell failed to start");
+}
+
+#[cfg(desktop)]
 pub fn run() {
     let toggle_shortcut = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyQ);
     tauri::Builder::default()
