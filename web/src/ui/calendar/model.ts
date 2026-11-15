@@ -7,7 +7,7 @@ import { isClosedGroup, type State, type WorkItem, type WorkItemFeed } from '@bt
 
 export type CalendarMode = 'month' | 'week' | 'day';
 export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null;
-  description?: string | null; meeting?: string | null };
+  description?: string | null; meeting?: string | null; recurring?: boolean };
 export type DayWeather = { glyph: string; high: number; low: number; headline: string; forecast: boolean; alerts: number };
 /** One day from `GET /api/v1/calendar/days`; each part is present only when the token may read it. */
 export type CalendarDay = { date: string; events?: CalendarEvent[]; weather?: DayWeather | null; mood?: string | null;

@@ -10,6 +10,8 @@
 #![cfg_attr(mobile, allow(dead_code))]
 
 #[cfg(desktop)]
+mod downloads;
+#[cfg(desktop)]
 mod session;
 
 #[cfg(desktop)]
@@ -159,6 +161,7 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
             }
             open_recorder(true);
         }
+        Some("downloads") => downloads_request(app, url),
         Some("hide") => {
             if let Some(panel) = window(app, "panel") {
                 let _ = panel.hide();
@@ -168,10 +171,70 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     }
 }
 
+#[cfg(desktop)]
+/// Settings › General › Downloads: `btd-shell://downloads` reports the folder; `?choose` asks
+/// with the Mac's folder picker; `?folder=<path>` sets it; `?reset` goes back to ~/Downloads.
+/// Every request answers with a `btd:downloads` event.
+fn downloads_request<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    let query: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let has = |key: &str| query.iter().any(|(k, _)| k == key);
+    if has("choose") {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let error = downloads::choose(&downloads::folder(&app)).and_then(|path| downloads::set(&app, Some(&path)).err());
+            dispatch(&app, "btd:downloads", downloads::state(&app, error.as_deref()));
+        });
+        return;
+    }
+    let error = if has("reset") {
+        downloads::set(app, None).err()
+    } else if let Some((_, path)) = query.iter().find(|(k, _)| k == "folder") {
+        downloads::set(app, Some(std::path::Path::new(path))).err()
+    } else {
+        None
+    };
+    dispatch(app, "btd:downloads", downloads::state(app, error.as_deref()));
+}
+
 /// btd's own site loads in place (with rakazo's blob: previews); btd-shell:// links are requests; anything else opens in the browser.
+/// Files dragged in reach the page as a drop, so rakazo's chat can take them as attachments.
+/// On the Mac, downloads save to the chosen folder without asking (downloads.rs), and the page
+/// learns that it runs in the shell from `window.btdShell`, which carries no way into Rust.
 fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
     let requests = app.clone();
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)).disable_drag_drop_handler();
+    #[cfg(desktop)]
+    let builder = {
+        let saves = app.clone();
+        let pending = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, String>::new()));
+        builder
+            .initialization_script("Object.defineProperty(window, 'btdShell', { value: Object.freeze({ downloads: true }) });")
+            .on_download(move |_, event| {
+                match event {
+                    tauri::webview::DownloadEvent::Requested { url, destination } => {
+                        let folder = downloads::folder(&saves);
+                        let name = downloads::requested_name(&downloads::default_folder(&saves), &folder, destination);
+                        *destination = downloads::free_path(&folder, &name);
+                        let saved = destination.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        if let Ok(mut pending) = pending.lock() {
+                            pending.insert(url.to_string(), saved);
+                        }
+                    }
+                    tauri::webview::DownloadEvent::Finished { url, success, .. } => {
+                        let name = pending.lock().ok().and_then(|mut p| p.remove(url.as_str())).unwrap_or_default();
+                        let folder = downloads::folder(&saves);
+                        dispatch(&saves, "btd:downloaded", format!(
+                            "{{ name: {}, folder: {}, ok: {success} }}",
+                            downloads::js_string(&name),
+                            downloads::js_string(&folder.to_string_lossy()),
+                        ));
+                    }
+                    _ => {}
+                }
+                true
+            })
+    };
+    builder
         .on_navigation(move |url| {
             if url.scheme() == "btd-shell" {
                 #[cfg(desktop)]

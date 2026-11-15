@@ -58,6 +58,27 @@ the same detail panel as Work items, at `#calendar/<id>`. Keys, when not typing:
 ← → move, M W D switch the view. A two-finger swipe left or right on the grid turns to
 the next or previous day, week or month, one page per swipe. On a phone the left column is the whole page.
 
+**Events in full.** Hovering an event shows its short card under it. Clicking it opens the
+event in full in a panel on the right (`EventPanel.tsx`), drawn like the dashboard's day
+column: sections under small headings, divided by rules. Right-click › Show Details does the
+same. A work item opening takes the right side instead, so the page keeps three panels at
+most. On a phone the panel covers the page.
+
+## Editing
+
+The owner asked on November 15, 2026 to write to Google Calendar from btd. When Google has
+granted editing, the event panel edits in place: title, all day or times, calendar (which
+moves the event), location and description, with Save (⌘Enter) and Cancel (Esc), and Delete.
+Only the fields that changed go to Google, so an untouched description keeps Google's own
+formatting even though btd holds it as plain text. A repeating event changes this occurrence
+only. **New event** in the header, and New Event on a day's menu, open an empty panel: the
+next whole hour today, otherwise 9:00, for an hour, on the primary calendar. Settings ›
+Calendar › New calendar makes a calendar in the owner's Google account and shows it at once.
+
+Calendars Google marks read-only (a subscribed holiday calendar, say) stay read-only in btd.
+Each write goes to Google first, then into the server's copy, so the calendar shows it at
+once without waiting for the next sync.
+
 Not yet on the web: the hourly screen-time strip in Week and Day (the per-day answer
 has no hours), Google calendar colours (a stable hue per calendar stands in), and the
 brief beyond its weather and mood line.
@@ -94,7 +115,7 @@ Clients show the last copy of a range at once, then each server answer as it
 arrives, so slow screen time never holds back events. A range fetched within
 the last minute is not fetched again, except by an explicit refresh.
 
-## Google Calendar (read only)
+## Google Calendar
 
 The server holds the OAuth client and the owner's refresh token, so the Mac
 and the iPhone show the same events and no client stores Google credentials.
@@ -102,7 +123,8 @@ and the iPhone show the same events and no client stores Google credentials.
 1. In Google Cloud Console create a project, enable the **Google Calendar API**,
    configure the OAuth consent screen (External, the owner as a test user is
    enough for one person) and add the scope
-   `https://www.googleapis.com/auth/calendar.readonly`.
+   `https://www.googleapis.com/auth/calendar` (read and edit; btd asked only for
+   `calendar.readonly` before November 15, 2026).
 2. Create an **OAuth client ID** of type **Web application** with the
    authorized redirect URI `https://btd.gbwang.me/api/google/callback`
    (locally `http://127.0.0.1:3000/api/google/callback`).
@@ -119,7 +141,9 @@ The server keeps one month back and three months ahead of events from the
 enabled calendars and refreshes that window every 15 minutes, or when a client
 opens the calendar and its copy is older. Recurring events are expanded by
 Google. Disconnect revokes the grant and deletes the cached events. A revoked
-grant shows "Connect again" in Settings. Demo mode never contacts Google.
+grant shows "Connect again" in Settings. An account connected under the earlier read-only
+scope keeps reading, and Settings › Calendar shows **Allow Editing**, which connects again
+with the editing scope. Demo mode never contacts Google.
 
 ## Morning brief
 
@@ -193,13 +217,17 @@ were given `calendar:read` and `brief:read` where they held `tasks:read`, and
 | --- | --- | --- |
 | `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `weather` and `mood` (brief:read), `screenTime` and `score` (screentime:read). `included` lists them. |
 | `GET calendar/events?from&to` | calendar:read | Events from enabled calendars overlapping those days (UTC instants) |
+| `POST calendar/events` | calendar:write | `{calendarId, title, allDay, start, end, location?, description?}`: create an event. All day: `start` and `end` are days, `end` the day after the last; else ISO instants |
+| `PATCH calendar/events/{calendarId}/{eventId}` | calendar:write | Change only the fields sent; `allDay`, `start` and `end` go together; a new `calendarId` moves the event |
+| `DELETE calendar/events/{calendarId}/{eventId}` | calendar:write | Delete the event in Google |
+| `POST calendar/calendars` | calendar:write | `{name, timeZone?, color?}`: a new calendar the owner owns, shown at once |
 | `GET brief?date` | brief:read | One brief, or null, with build status |
 | `GET brief/days?from&to` | brief:read | Weather and mood line per day, forecasts marked |
 | `POST brief` | brief:write | Save a brief for `date`, replacing that day's (same fields as the schema) |
 | `POST brief/build` | brief:write | Build today's brief now, in the background |
-| `GET google/status` | settings:read | Connected, account, calendars; never the token |
+| `GET google/status` | settings:read | Connected, account, `canWrite`, calendars (each `writable` or not); never the token |
 | `POST google/connect` | settings:write | A consent URL to open in a browser |
-| `POST google/calendars` | settings:write | `{id, enabled?, color?}`: show or hide a calendar, or set the colour btd shows it in (`null` goes back to Google's; Google itself is read-only and unchanged) |
+| `POST google/calendars` | settings:write | `{id, enabled?, color?}`: show or hide a calendar, or set the colour btd shows it in (`null` goes back to Google's; btd's colour is not written to Google) |
 | `POST google/sync` · `POST google/disconnect` | settings:write | |
 
 ```sh

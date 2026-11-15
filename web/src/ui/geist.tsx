@@ -33,14 +33,18 @@ export function GeistToggle({ checked, label, disabled, onChange }: { checked: b
   </Switch>;
 }
 
-/** Sibling settings views; the selected tab's panel holds `children`. */
-export function Tabs({ label, value, options, onChange, children }: { label: string; value: string; options: readonly { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode }) {
-  return <UiTabs value={value} onValueChange={(next) => { if (next !== null) onChange(next); }}>
+/**
+ * Sibling settings views; the selected tab's panel holds `children`. There is one panel, which
+ * follows the selected tab, so what it holds stays mounted when the tab changes (Settings ›
+ * Agents keeps one rakazo frame across its sections).
+ */
+export function Tabs({ label, value, options, onChange, children, className }: { label: string; value: string; options: readonly { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode; className?: string }) {
+  return <UiTabs value={value} onValueChange={(next) => { if (next !== null) onChange(next); }} className={className}>
     <TabsList className="btd-tabs" aria-label={label}>
       <TabsIndicator className="btd-tabs-indicator" />
       {options.map((o) => <TabsTab key={o.value} value={o.value}>{o.label}</TabsTab>)}
     </TabsList>
-    {options.map((o) => <TabsPanel key={o.value} value={o.value} className="btd-settings-panel">{o.value === value && children}</TabsPanel>)}
+    <TabsPanel value={value} className="btd-settings-panel">{children}</TabsPanel>
   </UiTabs>;
 }
 

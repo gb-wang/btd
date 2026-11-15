@@ -73,6 +73,15 @@ if (!transcript.includes('data-message-id={message.id}')) notes.push('Messages n
 for (const id of ['message-bot-bubble', 'message-user-bubble']) {
   if (!messageView.includes(`data-testid="${id}"`)) notes.push(`message-view.tsx no longer marks data-testid="${id}"; Copy Message would copy the whole row, actions included.`);
 }
+// 4a. The message actions the menu reaches through rakazo's hover row, and the composer a drop attaches to.
+const hover = await upstreamFile('apps/web/src/pages/shell/message-hover-actions.tsx');
+const metadata = await upstreamFile('apps/web/src/components/MessageHoverMetadata.tsx');
+const composer = await upstreamFile('apps/web/src/pages/shell/composer.tsx');
+if (!hover.includes('data-testid="message-hover-actions"')) notes.push('message-hover-actions.tsx lost data-testid="message-hover-actions"; the right-click menu loses React, Reply and Mark as Unread.');
+if (!metadata.includes('data-testid="message-hover-rail"')) notes.push('MessageHoverMetadata.tsx lost data-testid="message-hover-rail"; with a mouse, rakazo\'s hover row shows again beside the menu.');
+if (!/<PopoverTrigger[\s\S]*aria-label=\{t`Reply`\}[\s\S]*<DropdownMenuTrigger/.test(hover)) notes.push('The hover row is no longer [React], Reply, More in that order; check rakazoActions() in skin.js.');
+if (!/Mark as unread[\s\S]*<Trans>Copy<\/Trans>/.test(hover)) notes.push('More no longer lists Reply, Mark as unread, Copy; check markUnread() in skin.js.');
+if (!composer.includes('data-testid="composer-bar"') || !composer.includes('type="file"')) notes.push('The composer lost data-testid="composer-bar" or its file field; files dropped on a chat no longer attach.');
 // 4b. On a phone, rakazo pads #root by the safe-area insets; skin.js drops that padding in btd's frame (docs/RAKAZO.md, "On a phone").
 const appStyles = await upstreamFile('apps/web/src/styles.css');
 if (!/#root\s*\{[^}]*safe-area-inset/.test(appStyles)) notes.push('apps/web/src/styles.css no longer pads #root by the safe-area insets; if the padding moved, the framed Agents tab shows status-bar gaps on a phone again.');

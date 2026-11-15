@@ -118,7 +118,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
       else if (path.startsWith('/api/v1/agents/')) scope = 'agents:read';
-      else if (path.startsWith('/api/v1/calendar/')) scope = 'calendar:read';
+      else if (path.startsWith('/api/v1/calendar/')) scope = request.method === 'GET' ? 'calendar:read' : 'calendar:write';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
       const recorderRoute = RECORDER_ROUTES.has(request.method + ' ' + path) && account.scopes.includes('recorder');
@@ -249,6 +249,11 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
+      if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);
+      if (path === '/api/v1/calendar/calendars' && request.method === 'POST') return json(await google.createCalendar(owner, await body(request)), 201);
+      const eventPath = path.match(/^\/api\/v1\/calendar\/events\/([^/]+)\/([^/]+)$/);
+      if (eventPath && request.method === 'PATCH') return json(await google.updateEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!), await body(request)));
+      if (eventPath && request.method === 'DELETE') return json(await google.deleteEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!)));
       if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
       if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
       if (path === '/api/v1/google/calendars' && request.method === 'POST') return json(google.setCalendar(owner, await body(request)));

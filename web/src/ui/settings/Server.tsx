@@ -190,6 +190,15 @@ export function CalendarSettings({ store }: { store: Store }) {
     finally { setWaiting(false); }
   };
   const redirect = status?.redirectUri ?? `${location.origin}/api/google/callback`;
+  const [newName, setNewName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const createCalendar = async () => {
+    const name = newName.trim();
+    if (!name) return;
+    setCreating(true); setError(null);
+    try { setStatus((await store.api.createGoogleCalendar(name)).status); setNewName(''); } catch (e) { setError(message(e)); }
+    finally { setCreating(false); }
+  };
   return (<>
     <Group title="Google OAuth client">
       <Row label="Redirect URI" help="Add this exactly under Authorized redirect URIs on the Web application client.">
@@ -202,7 +211,7 @@ export function CalendarSettings({ store }: { store: Store }) {
     {status && (
       <Group title="Connection">
         {!status.configured ? <Row label="Not ready" help="Save the client ID and secret above, then connect." />
-          : !status.connected ? <Row label="Not connected" help="Opens Google in a new tab. Approve read-only access, then come back here.">
+          : !status.connected ? <Row label="Not connected" help="Opens Google in a new tab. Approve access to your calendars, so btd can show and edit them, then come back here.">
               <Button tone="primary" disabled={waiting} onClick={() => void connect()}>{waiting ? 'Waiting for Google…' : 'Connect Google Calendar'}</Button></Row>
           : <>
               <Row label={status.email ?? 'Connected'} help={status.syncedAt ? `Synced ${new Date(status.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. Refreshes every 15 minutes.` : 'Syncing for the first time…'}>
@@ -210,6 +219,8 @@ export function CalendarSettings({ store }: { store: Store }) {
                 <Button tone="quiet" onClick={async () => { if (await confirmAction({ label: 'Disconnect Google Calendar? Its events leave btd on every device.', confirm: 'Disconnect Calendar' })) void act(() => store.api.disconnectGoogle()); }}>Disconnect</Button>
               </Row>
               {status.error && <Row label="Needs attention" help={status.error} />}
+              {!status.canWrite && <Row label="Read only" badge="Connect again" help="btd was connected when it could only read your calendars. Connect again and approve editing to create calendars and add or change events from btd.">
+                <Button tone="primary" disabled={waiting} onClick={() => void connect()}>{waiting ? 'Waiting for Google…' : 'Allow Editing'}</Button></Row>}
             </>}
       </Group>
     )}
@@ -218,14 +229,20 @@ export function CalendarSettings({ store }: { store: Store }) {
         {status.calendars.map((c) => (
           <Row key={c.id} label={<><ColorPicker label={`Colour of ${c.name}`} value={c.color} onChange={(color) => void act(() => store.api.setGoogleCalendarColor(c.id, color))}
               reset={{ label: "Use Google's colour", active: !c.custom, run: () => void act(() => store.api.setGoogleCalendarColor(c.id, null)) }} />{c.name}</>}
-            help={[c.primary ? 'Primary calendar' : null, c.custom ? 'Your colour in btd' : null].filter(Boolean).join(' · ') || undefined}>
+            help={[c.primary ? 'Primary calendar' : null, c.writable === false ? 'Read only in Google' : null, c.custom ? 'Your colour in btd' : null].filter(Boolean).join(' · ') || undefined}>
             <Toggle checked={c.enabled} label={`Show ${c.name}`} onChange={(v) => void act(() => store.api.setGoogleCalendar(c.id, v))} />
           </Row>
         ))}
+        {status.canWrite && <Row label="New calendar" htmlFor="btd-new-calendar" help="Made in your Google account, in this time zone, and shown here at once.">
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void createCalendar(); }}>
+            <Input id="btd-new-calendar" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Study" maxLength={200} />
+            <Button type="submit" busy={creating} disabled={!newName.trim()}>Create</Button>
+          </form>
+        </Row>}
       </Group>
     )}
     <Note text={error ?? fieldError} tone="error" />
-    <p className="text-caption-sm-regular text-secondary">Set up the client in Google Cloud: enable the Google Calendar API, add the <code>calendar.readonly</code> scope on the consent screen,
+    <p className="text-caption-sm-regular text-secondary">Set up the client in Google Cloud: enable the Google Calendar API, add the <code>calendar</code> scope on the consent screen (btd reads and edits your calendars),
       publish the app so access does not expire after 7 days, then create a Web application client.</p>
   </>);
 }

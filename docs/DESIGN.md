@@ -322,8 +322,9 @@ Every page has the same frame, and no page changes it:
   page's name in heading-16, a Gray 500 slash, then what is open in Gray 900 (the date, the
   range, the project, the settings category and section, the open chat), then the page's
   actions on the right. No page has a second title, and nothing sits above the header.
-- **Sections** of a settings category are nested under it in the category list. Pages do not
-  use a row of tabs for navigation.
+- **Sections** of a settings category are Geist Tabs above its content, on every width; the
+  category list holds categories only (the owner's choice, November 15, 2026). Other pages do
+  not use a row of tabs for navigation.
 - **Phones** (below 768px) trade the sidebar for a tab bar at the bottom, with More for the
   rest ([WEB-DESIGN.md](WEB-DESIGN.md#phones)).
 
@@ -607,8 +608,8 @@ Seven destinations, grouped by what the person wants to do:
 
 | Destination | Sections |
 | --- | --- |
-| General | Account; Keyboard shortcuts |
-| Projects & time | Projects; Time attribution |
+| General | Account; Downloads; Keyboard shortcuts |
+| Projects & time | Projects; Time attribution; Mac recorder |
 | Calendar | Google connection, OAuth client and visible calendars |
 | Reports & brief | Day reports (provider, budget and history); Morning brief |
 | Agents | Rakazo's own settings sections, as rakazo lists them; Instance |
@@ -620,7 +621,8 @@ Category navigation shows names only, without descriptions. Sibling
 sections use Geist Tabs, with arrow, Home and End keys and a labelled panel.
 Category and section are URL parameters; earlier saved categories map to their
 new destinations. Find a setting searches category names, descriptions and keywords.
-Phones use a labelled Select for categories instead of a horizontal strip.
+Phones use a labelled Select for categories instead of a horizontal strip; the section tabs
+stay above the content and scroll sideways when they do not fit.
 
 Related controls use Geist Fieldset panels: a 16px heading, generous 20px row insets,
 14px labels and 13px / 20px help. Controls move below the label when the fieldset is

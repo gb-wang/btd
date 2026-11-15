@@ -11,7 +11,8 @@ import { Button, Group, Row } from './parts';
 import { RecorderSettingsPage } from './Recorder';
 import { Tokens } from './Tokens';
 import { ShortcutSettings } from './Shortcuts';
-import { PARAMS_EVENT, PieGauge, useSearchParams } from '../geist';
+import { DownloadSettings } from './Downloads';
+import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../geist';
 import { PageHeader } from '../PageHeader';
 import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
@@ -21,7 +22,7 @@ import { RakazoSettingsFrame, rakazoTab, useRakazoReady, useRakazoSections } fro
 
 type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'agents' | 'access' | 'about';
 const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
-  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session and keyboard preferences.', keywords: 'account sign out session shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
+  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, downloads and keyboard preferences.', keywords: 'account sign out session downloads folder save files shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'downloads', label: 'Downloads' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
   { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
   { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
@@ -75,7 +76,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     setParams(next); localStorage.setItem(STORAGE, category);
   };
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : <Account store={store} items={items} />)
+  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : <Account store={store} items={items} />)
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
     : item.id === 'calendar' ? <CalendarSettings store={store} />
     : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <AiReports store={store} />)
@@ -83,6 +84,9 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
         onSection={(next, space) => { if (next !== section || (space ?? null) !== params.get('space')) select('agents', next, space); }} /> : <AgentsSettingsPage store={store} />)
     : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)
     : <About store={store} />;
+  // One frame for every rakazo section, kept across sections, so a section opens without a reload.
+  const body = asking ? null : framed ? content
+    : <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
   return <div className="btd-settings-page">
     <div className="btd-settings-workspace">
       <PageHeader title="Settings" className="btd-settings-toolbar" context={current
@@ -96,26 +100,12 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
               {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </Select>
           </label>
-          {tabs.length > 1 && <label className="btd-settings-mobile-select">Section
-            <Select aria-label={`${item.label} section`} value={tab} onChange={(e) => select(item.id, e.target.value)}>
-              {tabs.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </Select>
-          </label>}
           <div className="btd-settings-destinations">
-            {matches.map((c) => {
-              const open = item.id === c.id;
-              // A category's sections sit under it while it is open: one list, no second row of tabs.
-              const sections = open && tabs.length > 1 ? tabs : [];
-              return <div key={c.id} className="btd-settings-destination">
-                <button type="button" aria-label={c.label} aria-current={open && !sections.length ? 'page' : undefined} aria-expanded={sections.length ? true : undefined}
-                  data-open={open || undefined} onClick={() => { select(c.id); setSearch(''); }}>
-                  <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
-                </button>
-                {sections.length > 0 && <div role="group" aria-label={`${c.label} sections`} className="btd-settings-sections">
-                  {sections.map((t) => <button key={t.value} type="button" aria-current={t.value === tab ? 'page' : undefined} onClick={() => select(c.id, t.value)}>{t.label}</button>)}
-                </div>}
-              </div>;
-            })}
+            {/* Categories only; a category's sections are tabs above its content, on every width. */}
+            {matches.map((c) => <button key={c.id} type="button" aria-label={c.label} aria-current={item.id === c.id ? 'page' : undefined}
+              onClick={() => { select(c.id); setSearch(''); }}>
+              <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
+            </button>)}
             {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
           </div>
         </nav>
@@ -126,9 +116,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
               <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
               {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
             </div>}
-            {/* One frame for every rakazo section, kept across sections, so a section opens without a reload. */}
-            {asking ? null : framed ? content
-              : <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>}
+            {tabs.length > 1 ? <Tabs className="btd-settings-tabs" label={`${item.label} sections`} value={tab} options={tabs} onChange={(next) => select(item.id, next)}>{body}</Tabs> : body}
           </div>
         </div>
       </div>

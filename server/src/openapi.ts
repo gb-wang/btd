@@ -12,7 +12,7 @@ import type { BuildInfo } from '../../shared/lib/buildInfo';
  */
 type Param = { name: string; description: string; required?: boolean; example?: string };
 export type RouteDoc = {
-  method: 'GET' | 'POST'; path: string; tag: string; summary: string
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; tag: string; summary: string
   /** The scope a token needs; null for public routes, 'any' for any valid token. */
   scope: (typeof TOKEN_SCOPES)[number] | 'any' | null
   query?: Param[]; body?: Record<string, unknown>; bodyType?: string; response?: string
@@ -168,6 +168,15 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, weather, mood, screen time and score (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
     query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the brief time zone', example: 'America/New_York' }] },
   { method: 'GET', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Google Calendar events from enabled calendars, overlapping a range of local days', scope: 'calendar:read', query: [day('from'), day('to')] },
+  { method: 'POST', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Create a Google Calendar event. All day: start and end are days, end the day after the last; else ISO times', scope: 'calendar:write',
+    body: obj({ calendarId: str('Calendar id'), title: str('Title'), allDay: { type: 'boolean' }, start: str('YYYY-MM-DD or an ISO time'), end: str('YYYY-MM-DD or an ISO time'),
+      location: { type: 'string', nullable: true }, description: { type: 'string', nullable: true } }, ['calendarId', 'title', 'allDay', 'start', 'end']), response: 'The event' },
+  { method: 'PATCH', path: '/api/v1/calendar/events/{calendarId}/{eventId}', tag: 'Calendar', summary: 'Change an event: only the fields sent. allDay, start and end go together; a new calendarId moves it', scope: 'calendar:write',
+    body: obj({ calendarId: str('Move to this calendar'), title: str('Title'), allDay: { type: 'boolean' }, start: str('YYYY-MM-DD or an ISO time'), end: str('YYYY-MM-DD or an ISO time'),
+      location: { type: 'string', nullable: true }, description: { type: 'string', nullable: true } }), response: 'The event' },
+  { method: 'DELETE', path: '/api/v1/calendar/events/{calendarId}/{eventId}', tag: 'Calendar', summary: 'Delete an event from Google Calendar', scope: 'calendar:write' },
+  { method: 'POST', path: '/api/v1/calendar/calendars', tag: 'Calendar', summary: 'Create a Google calendar the owner owns, shown in btd at once', scope: 'calendar:write',
+    body: obj({ name: str('Name'), timeZone: str('IANA zone'), color: str('#rrggbb, also set in Google') }, ['name']), response: 'The new calendar id and the Google status' },
   { method: 'GET', path: '/api/v1/google/status', tag: 'Calendar', summary: 'Whether Google Calendar is set up and connected, and its calendars', scope: 'settings:read' },
   { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar, or set the colour btd shows it in (null goes back to Google\'s)', scope: 'settings:write',
@@ -188,6 +197,7 @@ export function openApiDocument(build: BuildInfo, server = '/') {
       tags: [route.tag], summary: route.summary, description: scopeNote, security, 'x-btd-scope': route.scope,
       parameters: [
         ...(route.path.includes('{id}') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }] : []),
+        ...(route.path.includes('{calendarId}') ? [{ name: 'calendarId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'eventId', in: 'path', required: true, schema: { type: 'string' } }] : []),
         ...(route.query ?? []).map((p) => ({ name: p.name, in: 'query', required: !!p.required, description: p.description, schema: { type: 'string' }, ...(p.example ? { example: p.example } : {}) })),
       ],
       ...(route.body || route.bodyType ? { requestBody: { required: true, content: { [route.bodyType ?? 'application/json']: { schema: route.body ?? { type: 'string', format: 'binary' } } } } } : {}),

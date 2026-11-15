@@ -4,29 +4,70 @@ import type { TaskDatabase } from './store';
 import type { Fetch } from './brief/sources';
 
 /**
- * Read-only Google Calendar. The server holds the OAuth client (server.env) and
+ * Google Calendar. The server holds the OAuth client (server.env) and
  * the owner's refresh token (settings), keeps one month back and three months
  * ahead of events from the calendars switched on in Settings, and refreshes the
  * window every 15 minutes or when a client asks and the copy is older.
+ *
+ * Since November 15, 2026 btd also writes: it creates calendars, and creates, edits, moves and
+ * deletes events (docs/CALENDAR.md, Editing). That needs Google's `calendar` scope. An account
+ * connected under the earlier read-only scope keeps reading and is asked to connect again
+ * before it can write. A write goes to Google first and then into the local copy, so the
+ * calendar shows it at once.
  */
 export type GoogleConfig = { clientId: string; clientSecret: string; redirectUri: string } | null;
 export function googleConfig(publicUrl: string, env: Record<string, string | undefined> = process.env): GoogleConfig {
   return env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
     ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri: publicUrl.replace(/\/$/, '') + '/api/google/callback' } : null;
 }
-export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar';
+const READ_ONLY_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const STALE = 15 * 60 * 1000;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-type Account = { refreshToken: string; email: string | null; connectedAt: string; syncedAt: string | null; error: string | null }
-/** `color` is what btd shows: the owner's own colour when `custom`, else Google's (`googleColor`). Google is read-only, so a colour never goes back to Google. */
-type Calendar = { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean };
+/** `scopes` is what Google granted, space-separated; missing on accounts connected read-only. */
+type Account = { refreshToken: string; email: string | null; connectedAt: string; syncedAt: string | null; error: string | null; scopes?: string }
+/**
+ * `color` is what btd shows: the owner's own colour when `custom`, else Google's (`googleColor`).
+ * A btd colour never goes back to Google. `writable` is Google's access role: owner or writer.
+ */
+type Calendar = { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean };
 const hex = /^#[0-9a-fA-F]{6}$/;
 export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null
   /** Plain text: Google descriptions can hold HTML, which is reduced to text here. */
-  description?: string | null; meeting?: string | null };
+  description?: string | null; meeting?: string | null;
+  /** One occurrence of a repeating event; an edit changes this occurrence only. */
+  recurring?: boolean };
+const instant = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)), 'Not a time');
+const eventFields = { title: z.string().trim().min(1).max(500), allDay: z.boolean(), start: z.string(), end: z.string(),
+  location: z.string().max(500).nullable().optional(), description: z.string().max(8000).nullable().optional() };
+/** start and end are days for an all-day event (end is the day after the last), else instants. */
+const checkTimes = (v: { allDay?: boolean; start?: string; end?: string }, ctx: z.RefinementCtx) => {
+  if (v.start === undefined && v.end === undefined && v.allDay === undefined) return;
+  if (v.start === undefined || v.end === undefined || v.allDay === undefined) { ctx.addIssue({ code: 'custom', message: 'Send allDay, start and end together' }); return; }
+  const kind = v.allDay ? day : instant;
+  if (!kind.safeParse(v.start).success || !kind.safeParse(v.end).success) { ctx.addIssue({ code: 'custom', message: v.allDay ? 'An all-day event takes days, YYYY-MM-DD' : 'A timed event takes ISO times' }); return; }
+  if (Date.parse(v.end) <= Date.parse(v.start)) ctx.addIssue({ code: 'custom', message: 'The end must come after the start' });
+};
+const NewEvent = z.object({ calendarId: z.string().min(1).max(500), ...eventFields }).strict().superRefine(checkTimes);
+const EventPatch = z.object({ calendarId: z.string().min(1).max(500).optional(), title: eventFields.title.optional(), allDay: z.boolean().optional(),
+  start: z.string().optional(), end: z.string().optional(), location: eventFields.location, description: eventFields.description }).strict().superRefine(checkTimes);
+const NewCalendar = z.object({ name: z.string().trim().min(1).max(200), timeZone: z.string().min(1).max(100).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional() }).strict();
+const API = 'https://www.googleapis.com/calendar/v3';
 const plain = (html: string) => html.replace(/<br\s*\/?>|<\/p>|<\/li>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\n{3,}/g, '\n\n').trim();
+
+/** Google's event as btd keeps it, or null for a cancelled or undated one. */
+function toEvent(item: any, calendarId: string): CalendarEvent | null {
+  if (!item || item.status === 'cancelled' || !item.start || !item.end) return null;
+  const allDay = !!item.start.date;
+  return { id: String(item.id), calendarId, title: String(item.summary ?? '(No title)').slice(0, 500), allDay,
+    start: allDay ? item.start.date : new Date(item.start.dateTime).toISOString(), end: allDay ? item.end.date : new Date(item.end.dateTime).toISOString(),
+    location: item.location ? String(item.location).slice(0, 500) : null, link: typeof item.htmlLink === 'string' ? item.htmlLink : null,
+    description: typeof item.description === 'string' && item.description.trim() ? plain(item.description).slice(0, 4000) : null,
+    meeting: typeof item.hangoutLink === 'string' && item.hangoutLink.startsWith('https://') ? item.hangoutLink : null,
+    ...(item.recurringEventId ? { recurring: true } : {}) };
+}
 
 const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
@@ -57,7 +98,12 @@ export class GoogleCalendar {
   status(account: number) {
     const linked = this.linked(account);
     return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
-      error: linked?.error ?? null, calendars: this.calendars(account) };
+      error: linked?.error ?? null, canWrite: this.canWrite(account), calendars: this.calendars(account) };
+  }
+  /** Whether Google granted the write scope. Accounts connected read-only must connect again. */
+  canWrite(account: number) {
+    const scopes = this.linked(account)?.scopes?.split(/\s+/) ?? [];
+    return scopes.includes(GOOGLE_SCOPE);
   }
 
   /** The consent URL; its state is good for ten minutes and one use. */
@@ -88,7 +134,8 @@ export class GoogleCalendar {
     const tokens = await this.token({ code, grant_type: 'authorization_code', redirect_uri: this.config.redirectUri }).catch(() => null);
     if (!tokens?.refresh_token) return page('Not connected', 'Google did not grant offline access. Try again from btd.', 502);
     this.access.set(pending.account, { token: tokens.access_token, expires: Date.now() + (tokens.expires_in - 60) * 1000 });
-    this.put(pending.account, 'google', { refreshToken: tokens.refresh_token, email: null, connectedAt: this.now().toISOString(), syncedAt: null, error: null } satisfies Account);
+    this.put(pending.account, 'google', { refreshToken: tokens.refresh_token, email: null, connectedAt: this.now().toISOString(), syncedAt: null, error: null,
+      scopes: tokens.scope ?? READ_ONLY_SCOPE } satisfies Account);
     try { await this.sync(pending.account, true); } catch {}
     return page('Google Calendar connected', 'Your events will appear in the btd calendar. You can close this tab.');
   }
@@ -103,7 +150,7 @@ export class GoogleCalendar {
       if (error?.error === 'invalid_grant') throw new HttpError(401, 'invalid_grant');
       return null;
     }
-    return await response.json() as { access_token: string; expires_in: number; refresh_token?: string };
+    return await response.json() as { access_token: string; expires_in: number; refresh_token?: string; scope?: string };
   }
   private async bearer(account: number) {
     const cached = this.access.get(account);
@@ -119,6 +166,116 @@ export class GoogleCalendar {
     const response = await this.fetcher(url, { headers: { Authorization: `Bearer ${await this.bearer(account)}` }, signal: AbortSignal.timeout(20_000) });
     if (!response.ok) throw new Error(`Google returned ${response.status}`);
     return await response.json() as any;
+  }
+  /** A write to Google. Its refusals become messages the owner can act on. */
+  private async send(account: number, method: string, url: string, body?: unknown) {
+    this.writer(account);
+    const response = await this.fetcher(url, { method, signal: AbortSignal.timeout(20_000),
+      headers: { Authorization: `Bearer ${await this.bearer(account)}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    if (response.ok) return response.status === 204 ? null : await response.json().catch(() => null) as any;
+    const detail = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+    if (response.status === 403) throw new HttpError(403, `Google refused the change${detail?.error?.message ? `: ${detail.error.message}` : ''}`);
+    if (response.status === 404 || response.status === 410) throw new HttpError(404, 'Google no longer has that event or calendar');
+    if (response.status === 400) throw new HttpError(400, `Google did not accept the change${detail?.error?.message ? `: ${detail.error.message}` : ''}`);
+    throw new HttpError(502, `Google Calendar returned ${response.status}`);
+  }
+  /** Refuses a write before anything else when Google is not connected, or connected read-only. */
+  private writer(account: number) {
+    if (!this.linked(account)) throw new HttpError(409, 'Google Calendar is not connected');
+    if (!this.canWrite(account)) throw new HttpError(409, 'Connect Google Calendar again in Settings › Calendar to allow editing');
+  }
+  private writableCalendar(account: number, id: string) {
+    this.writer(account);
+    const calendar = this.calendars(account).find((c) => c.id === id);
+    if (!calendar) throw new HttpError(404, 'Unknown calendar');
+    if (calendar.writable === false) throw new HttpError(403, `${calendar.name} is read-only in Google`);
+    return calendar;
+  }
+  private cached(account: number, calendarId: string, id: string) {
+    const row = this.store.db.query('SELECT payload FROM googleEvents WHERE account=? AND calendar=? AND id=?').get(account, calendarId, id) as { payload: string } | null;
+    return row ? JSON.parse(row.payload) as CalendarEvent : null;
+  }
+  private keep(account: number, event: CalendarEvent) {
+    this.store.db.query('INSERT OR REPLACE INTO googleEvents VALUES (?,?,?,?,?,?)').run(account, event.calendarId, event.id, event.start.slice(0, 10), event.end.slice(0, 10), JSON.stringify(event));
+  }
+  private forget(account: number, calendarId: string, id: string) {
+    this.store.db.query('DELETE FROM googleEvents WHERE account=? AND calendar=? AND id=?').run(account, calendarId, id);
+  }
+  /** Google's start and end for btd's: dates for all day, instants otherwise; the other field is cleared on a switch. */
+  private static times(allDay: boolean, start: string, end: string) {
+    return allDay ? { start: { date: start, dateTime: null }, end: { date: end, dateTime: null } }
+      : { start: { dateTime: new Date(start).toISOString(), date: null }, end: { dateTime: new Date(end).toISOString(), date: null } };
+  }
+
+  /** Creates an event and returns it as the calendar shows it. */
+  async createEvent(account: number, value: unknown) {
+    const input = NewEvent.parse(value);
+    this.writableCalendar(account, input.calendarId);
+    const body = { summary: input.title, location: input.location || undefined, description: input.description || undefined, ...GoogleCalendar.times(input.allDay, input.start, input.end) };
+    const item = await this.send(account, 'POST', `${API}/calendars/${encodeURIComponent(input.calendarId)}/events`, body);
+    const event = toEvent(item, input.calendarId);
+    if (!event) throw new HttpError(502, 'Google returned an event btd could not read');
+    this.keep(account, event);
+    return event;
+  }
+
+  /**
+   * Changes an event: only the fields sent. A new `calendarId` moves it there first. An untouched
+   * description keeps Google's own formatting, since btd holds it only as plain text.
+   */
+  async updateEvent(account: number, calendarId: string, id: string, value: unknown) {
+    const input = EventPatch.parse(value);
+    this.writableCalendar(account, calendarId);
+    let at = calendarId;
+    let item: any = null;
+    if (input.calendarId && input.calendarId !== calendarId) {
+      this.writableCalendar(account, input.calendarId);
+      item = await this.send(account, 'POST', `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}/move?destination=${encodeURIComponent(input.calendarId)}`);
+      at = input.calendarId;
+    }
+    const body: Record<string, unknown> = {};
+    if (input.title !== undefined) body.summary = input.title;
+    if (input.location !== undefined) body.location = input.location ?? '';
+    if (input.description !== undefined) body.description = input.description ?? '';
+    if (input.allDay !== undefined) Object.assign(body, GoogleCalendar.times(input.allDay, input.start!, input.end!));
+    if (Object.keys(body).length) item = await this.send(account, 'PATCH', `${API}/calendars/${encodeURIComponent(at)}/events/${encodeURIComponent(id)}`, body);
+    if (!item) {
+      const known = this.cached(account, calendarId, id);
+      if (!known) throw new HttpError(400, 'Nothing to change');
+      return known;
+    }
+    const event = toEvent(item, at);
+    if (!event) throw new HttpError(502, 'Google returned an event btd could not read');
+    this.forget(account, calendarId, id);
+    this.keep(account, event);
+    return event;
+  }
+
+  async deleteEvent(account: number, calendarId: string, id: string) {
+    this.writableCalendar(account, calendarId);
+    try { await this.send(account, 'DELETE', `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}`); }
+    catch (error) { if (!(error instanceof HttpError && error.status === 404)) throw error; }
+    this.forget(account, calendarId, id);
+    return { deleted: true };
+  }
+
+  /** A new calendar the owner owns, shown in btd at once, optionally in a colour Google also uses. */
+  async createCalendar(account: number, value: unknown) {
+    const input = NewCalendar.parse(value);
+    this.writer(account);
+    const made = await this.send(account, 'POST', `${API}/calendars`, { summary: input.name, ...(input.timeZone ? { timeZone: input.timeZone } : {}) });
+    const id = String(made?.id ?? '');
+    if (!id) throw new HttpError(502, 'Google did not return the new calendar');
+    if (input.color) {
+      await this.send(account, 'PATCH', `${API}/users/me/calendarList/${encodeURIComponent(id)}?colorRgbFormat=true`,
+        { backgroundColor: input.color.toLowerCase(), foregroundColor: '#ffffff' }).catch(() => null);
+    }
+    const color = input.color?.toLowerCase() ?? '#8a8f98';
+    const calendars = this.calendars(account).filter((c) => c.id !== id);
+    this.put(account, 'google-calendars', [...calendars, { id, name: input.name, color, googleColor: color, custom: false, primary: false, enabled: true, writable: true }]);
+    void this.sync(account, true).catch(() => {});
+    return { id, status: this.status(account) };
   }
 
   /** Refreshes the calendar list and every enabled calendar's window. Concurrent calls share one run. */
@@ -142,7 +299,7 @@ export class GoogleCalendar {
         const googleColor = hex.test(c.backgroundColor ?? '') ? String(c.backgroundColor).toLowerCase() : '#8a8f98';
         const custom = !!before?.custom && hex.test(before.color);
         return { id: String(c.id), name: String(c.summaryOverride ?? c.summary ?? c.id), color: custom ? before!.color : googleColor, googleColor, custom,
-          primary: !!c.primary, enabled: before?.enabled ?? true };
+          primary: !!c.primary, enabled: before?.enabled ?? true, writable: c.accessRole === 'owner' || c.accessRole === 'writer' };
       }).sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name));
       this.put(account, 'google-calendars', calendars);
       const today = this.now().toISOString().slice(0, 10);
@@ -156,13 +313,8 @@ export class GoogleCalendar {
           for (const [key, value] of Object.entries({ timeMin, timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '2500', ...(page ? { pageToken: page } : {}) })) url.searchParams.set(key, value);
           const value = await this.get(account, url.toString());
           for (const item of (value.items ?? []) as any[]) {
-            if (item.status === 'cancelled' || !item.start || !item.end) continue;
-            const allDay = !!item.start.date;
-            events.push({ id: String(item.id), calendarId: calendar.id, title: String(item.summary ?? '(No title)').slice(0, 500), allDay,
-              start: allDay ? item.start.date : new Date(item.start.dateTime).toISOString(), end: allDay ? item.end.date : new Date(item.end.dateTime).toISOString(),
-              location: item.location ? String(item.location).slice(0, 500) : null, link: typeof item.htmlLink === 'string' ? item.htmlLink : null,
-              description: typeof item.description === 'string' && item.description.trim() ? plain(item.description).slice(0, 4000) : null,
-              meeting: typeof item.hangoutLink === 'string' && item.hangoutLink.startsWith('https://') ? item.hangoutLink : null });
+            const event = toEvent(item, calendar.id);
+            if (event) events.push(event);
           }
           page = value.nextPageToken;
         } while (page);
@@ -191,8 +343,8 @@ export class GoogleCalendar {
     const events = (this.store.db.query('SELECT payload FROM googleEvents WHERE account=? AND startDay<=? AND endDay>=? ORDER BY startDay')
       .all(account, shift(toDay, 1), shift(fromDay, -1)) as { payload: string }[]).map((r) => JSON.parse(r.payload) as CalendarEvent).filter((e) => enabled.has(e.calendarId));
     const status = this.status(account);
-    return { connected: status.connected, syncedAt: status.syncedAt, error: status.error,
-      calendars: status.calendars.filter((c) => c.enabled).map(({ id, name, color }) => ({ id, name, color })), events };
+    return { connected: status.connected, syncedAt: status.syncedAt, error: status.error, canWrite: status.canWrite,
+      calendars: status.calendars.filter((c) => c.enabled).map(({ id, name, color, writable }) => ({ id, name, color, writable: writable !== false })), events };
   }
 
   setCalendar(account: number, value: unknown) {

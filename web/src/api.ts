@@ -28,7 +28,11 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
 export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
-  calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean }[] };
+  /** Whether Google granted editing; an account connected read-only must connect again. */
+  canWrite?: boolean;
+  calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean }[] };
+/** An event as btd sends it to Google: days for all day (end is the day after the last), else ISO times. */
+export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null };
 export type BriefStatus = { enabled: boolean; timeZone: string; buildHour: number
   lastBuild: { date: string; status: 'running' | 'ok' | 'failed'; stage: string; detail: string; startedAt: string; finishedAt: string | null; attempts: number } | null
   brief?: { date: string; mood_line: string } | null };
@@ -267,6 +271,18 @@ export class BtdClient {
   /** Google Calendar events overlapping a range of local days, with no length limit: the server's whole copy when the range is wide. */
   calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[] }> {
     return this.request('/api/v1/calendar/events', { query: { from, to } });
+  }
+
+  createCalendarEvent(draft: EventDraft): Promise<import('./ui/calendar/model').CalendarEvent> { return this.post('/api/v1/calendar/events', draft); }
+  /** Only the fields sent change; a new calendarId moves the event there. */
+  updateCalendarEvent(calendarId: string, id: string, patch: Partial<EventDraft>): Promise<import('./ui/calendar/model').CalendarEvent> {
+    return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  deleteCalendarEvent(calendarId: string, id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+  createGoogleCalendar(name: string, color?: string): Promise<{ id: string; status: GoogleStatus }> {
+    return this.post('/api/v1/calendar/calendars', { name, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(color ? { color } : {}) });
   }
 
   // ── Project timer ──────────────────────────────────────────────────────

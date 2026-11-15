@@ -18,6 +18,8 @@ import { Peek } from '../items/Peek';
 import { CATEGORY_COLORS } from '../screen/colors';
 import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
+import { EventPanel, type PanelTarget } from './EventPanel';
+import type { GoogleStatus } from '../../api';
 import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
 import { PageHeader } from '../PageHeader';
@@ -57,9 +59,10 @@ function calendarProject(feed: WorkItemFeed): string | null {
 /** The local day an event is on: its date when all day, else the day it starts. */
 const eventDay = (event: CalendarEvent) => event.allDay ? event.start.slice(0, 10) : localDay(new Date(event.start));
 
-/** An event's menu: join it, open it in Google Calendar, make it a work item, or copy it. */
-function eventEntries(event: CalendarEvent, add: ((event: CalendarEvent) => void) | null): MenuEntries {
+/** An event's menu: open it in the panel, join it, open it in Google Calendar, make it a work item, or copy it. */
+function eventEntries(event: CalendarEvent, add: ((event: CalendarEvent) => void) | null, show?: (event: CalendarEvent) => void): MenuEntries {
   return groups(
+    [show && { label: 'Show Details', run: () => show(event) }],
     [event.meeting && { label: 'Join Meeting', run: () => { window.open(event.meeting!, '_blank', 'noopener'); } },
       event.link && { label: 'Open in Google Calendar', run: () => { window.open(event.link!, '_blank', 'noopener'); } }],
     [add && { label: 'Add as Work Item', detail: fmt(eventDay(event), { month: 'short', day: 'numeric' }), run: () => add(event) }],
@@ -106,7 +109,8 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const [adding, setAdding] = useState<string | null>(null);
   const show = (day: string, view: CalendarMode) => { setSelected(day); setMode(view); };
   const dayMenu = (day: string) => menu(() => groups(
-    [{ label: `Add Work Item on ${fmt(day, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(day) }],
+    [{ label: `Add Work Item on ${fmt(day, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(day) },
+      newEvent && { label: `New Event on ${fmt(day, { month: 'short', day: 'numeric' })}`, run: () => newEvent(day) }],
     [{ label: 'Show Day', keys: 'D', run: () => show(day, 'day') }, { label: 'Show Week', keys: 'W', run: () => show(day, 'week') }, { label: 'Show Month', keys: 'M', run: () => show(day, 'month') }],
     [day !== today && { label: 'Go to Today', keys: 'T', run: () => setSelected(today) }],
   ));
@@ -116,16 +120,29 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
     const item = await items.create({ project_id: project, name: event.title, target_date: eventDay(event) });
     if (item) onOpen(item.id);
   };
-  const eventMenu = (event: CalendarEvent) => menu(() => eventEntries(event, calendarProject(feed) ? addEvent : null));
+  // The event panel on the right: an event in full, editable when Google allows (EventPanel.tsx).
+  const [panel, setPanel] = useState<PanelTarget | null>(null);
+  const [google, setGoogle] = useState<GoogleStatus | null>(null);
+  useEffect(() => { let live = true; api().googleStatus().then((s) => { if (live) setGoogle(s); }, () => {}); return () => { live = false; }; }, [api]);
+  const canWrite = !!google?.connected && !!google.canWrite;
+  const openEvent = (event: CalendarEvent) => { onOpen(null); setPanel({ event }); };
+  const newEvent = canWrite ? (day: string) => { onOpen(null); setPanel({ day }); } : null;
+  // A work item opening takes the right side, as on the dashboard: three panels at most.
+  useEffect(() => { if (open) setPanel(null); }, [open]);
+  const reload = () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); };
+  const eventMenu = (event: CalendarEvent) => menu(() => eventEntries(event, calendarProject(feed) ? addEvent : null, openEvent));
+  const colorOf = (calendarId: string) => calendarColor({ calendarId } as CalendarEvent);
   // The grid's blank space: today, paging and the view.
   usePageMenu(() => groups(
     [{ label: 'Go to Today', keys: 'T', disabled: selected === today, run: () => setSelected(today) }],
     [{ label: `Previous ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '←', run: () => setSelected(step(mode, selected, -1)) },
       { label: `Next ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '→', run: () => setSelected(step(mode, selected, 1)) }],
     [{ kind: 'submenu', label: 'View', detail: mode[0]!.toUpperCase() + mode.slice(1), items: (['day', 'week', 'month'] as const).map((m) => ({ label: m[0]!.toUpperCase() + m.slice(1), keys: m[0]!.toUpperCase(), selected: mode === m, run: () => setMode(m) })) }],
-    [{ label: `Add Work Item on ${fmt(selected, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(selected) }],
+    [{ label: `Add Work Item on ${fmt(selected, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(selected) },
+      newEvent && { label: `New Event on ${fmt(selected, { month: 'short', day: 'numeric' })}`, run: () => newEvent(selected) }],
   ));
-  const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open, itemMenu, dayMenu, eventMenu };
+  const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open, itemMenu, dayMenu, eventMenu, openEvent,
+    shownEvent: panel && 'event' in panel ? panel.event : null };
 
   const title = mode === 'month' ? fmt(selected, { month: 'long', year: 'numeric' })
     : mode === 'week' ? `${fmt(grid[0]!, { month: 'short', day: 'numeric' })} – ${fmt(grid[6]!, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -145,6 +162,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
           <IconButton label="Next" onClick={() => setSelected(step(mode, selected, 1))}><ChevronRightOutline /></IconButton>
         </div>
         <SegmentedControl label="View" value={mode} onChange={setMode} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
+        {newEvent && <Button tone="primary" onClick={() => newEvent(selected)} title={`New event on ${fmt(selected, { month: 'short', day: 'numeric' })}`}>New event</Button>}
       </div>
     </PageHeader>
     <div className="btd-calendar-workspace flex min-h-0 flex-1">
@@ -158,6 +176,9 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
         </div>
         {search.trim() && <SearchSheet ctx={ctx} api={api} query={search} from={grid[0]!} to={grid.at(-1)!} view={title} onClose={() => setSearch('')} />}
       </section>
+      {panel && <EventPanel key={'event' in panel ? `${panel.event.calendarId}/${panel.event.id}` : `new/${panel.day}`} target={panel} calendars={google?.calendars ?? []} canWrite={canWrite}
+        api={api} color={colorOf} onClose={() => setPanel(null)} onAddWorkItem={calendarProject(feed) ? (e) => void addEvent(e) : undefined}
+        onChanged={(event) => { reload(); setPanel(event ? { event } : null); }} />}
       {open && feed.items.some((i) => i.id === open) && (
         <div className="btd-inspector fixed inset-0 z-30 md:left-auto md:w-[min(560px,calc(100vw-56px))]">
           <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
@@ -178,7 +199,11 @@ type Ctx = {
   itemMenu?: (item: WorkItem) => (e: React.MouseEvent) => void;
   dayMenu?: (day: string) => (e: React.MouseEvent) => void;
   eventMenu?: (event: CalendarEvent) => (e: React.MouseEvent) => void;
+  /** Opens an event in the right panel; `shownEvent` is the one there. */
+  openEvent?: (event: CalendarEvent) => void;
+  shownEvent?: CalendarEvent | null;
 };
+const isShown = (ctx: Ctx, event: CalendarEvent) => !!ctx.shownEvent && ctx.shownEvent.id === event.id && ctx.shownEvent.calendarId === event.calendarId;
 
 /**
  * A work item where it appears. In the grids it is Plane's calendar block (issue-block.tsx):
@@ -220,7 +245,7 @@ function EventLine({ ctx, event, compact, block }: { ctx: Ctx; event: CalendarEv
   const onContextMenu = ctx.eventMenu?.(event);
   if (block) {
     return (
-      <EventPopover event={event} onContextMenu={onContextMenu}>
+      <EventPopover event={event} onContextMenu={onContextMenu} onClick={() => ctx.openEvent?.(event)} shown={isShown(ctx, event)}>
         <span className="btd-calendar-entry flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1 text-body-xs-regular"
           style={event.allDay ? { background: `color-mix(in srgb, ${color} 22%, transparent)` } : undefined}>
           <span className="h-3.5 w-0.5 shrink-0 rounded-sm" style={{ background: color }} />
@@ -231,7 +256,7 @@ function EventLine({ ctx, event, compact, block }: { ctx: Ctx; event: CalendarEv
     );
   }
   return (
-    <EventPopover event={event} onContextMenu={onContextMenu}>
+    <EventPopover event={event} onContextMenu={onContextMenu} onClick={() => ctx.openEvent?.(event)} shown={isShown(ctx, event)}>
       <span className="btd-agenda-event">
         <span className="btd-event-dot" style={{ background: color }} />
         <span className="min-w-0">
@@ -257,11 +282,17 @@ function eventWhen(event: CalendarEvent) {
     : `${new Date(event.start).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })}, ${time(event.start)} – ${time(event.end)}`;
 }
 
-function EventPopover({ event, children, onClick, onContextMenu }: { event: CalendarEvent; children: ReactNode; onClick?: () => void; onContextMenu?: (e: React.MouseEvent) => void }) {
+/**
+ * An event's short card shows under it on hover; a click opens the event in full in the right
+ * panel instead (EventPanel.tsx). Keyboard and touch open the card as before.
+ */
+function EventPopover({ event, children, onClick, onContextMenu, shown }: { event: CalendarEvent; children: ReactNode; onClick?: () => void; onContextMenu?: (e: React.MouseEvent) => void; shown?: boolean }) {
   const when = eventWhen(event);
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
-      <PopoverTrigger render={<button type="button" onContextMenu={onContextMenu} onClick={(e) => { e.stopPropagation(); onClick?.(); }} className="block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
+    <Popover open={open && !shown} onOpenChange={setOpen}>
+      <PopoverTrigger openOnHover openOnClick={!onClick} delay={350} render={<button type="button" data-shown={shown || undefined} onContextMenu={onContextMenu}
+        onClick={(e) => { e.stopPropagation(); if (onClick) { setOpen(false); onClick(); } }} className="btd-event-trigger block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
       <PopoverContent data-btd-event="">
         <div className="btd-event-details text-body-sm-regular">
           <div className="flex items-start gap-2">
@@ -341,7 +372,7 @@ function SearchSheet({ ctx, api, query, from, to, view, onClose }: { ctx: Ctx; a
       const e = hit.event;
       return (
         <li key={'e' + e.calendarId + e.id}>
-          <EventPopover event={e} onClick={go}>
+          <EventPopover event={e} onClick={() => { go(); ctx.openEvent?.(e); }}>
             <span className="btd-search-row">
               {date}
               <span className="btd-event-dot" style={{ background: calendarColor(e) }} />
@@ -509,7 +540,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
               {layoutTimed(ctx.eventsOn(day), day, ZONE).map((block) => (
                 <div key={block.event.id} className="absolute px-0.5" style={{ top: block.top * HOUR / 60, height: Math.max(18, block.height * HOUR / 60),
                   left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
-                  <EventPopover event={block.event} onContextMenu={ctx.eventMenu?.(block.event)}>
+                  <EventPopover event={block.event} onContextMenu={ctx.eventMenu?.(block.event)} onClick={() => ctx.openEvent?.(block.event)} shown={isShown(ctx, block.event)}>
                     <span className="btd-timed-event flex h-full flex-col overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-caption-sm-regular"
                       style={{ borderColor: calendarColor(block.event), background: `color-mix(in srgb, ${calendarColor(block.event)} 18%, transparent)`, height: Math.max(18, block.height * HOUR / 60) - 2 }}>
                       <span className="text-secondary">{time(block.event.start)}</span>

@@ -121,6 +121,8 @@ describe('OpenAPI', () => {
     const source = readFileSync(resolve(import.meta.dir, 'app.ts'), 'utf8');
     const served = new Set([...source.matchAll(/path === '(\/[^']+)'/g)].map((m) => m[1]).filter((p) => !p.endsWith('/')));
     for (const action of ['pause', 'resume', 'stop']) served.add('/api/v1/btd/timer/' + action);
+    // Matched by pattern in app.ts (eventPath), so the scan above cannot see it.
+    if (source.includes('const eventPath = path.match(')) served.add('/api/v1/calendar/events/{calendarId}/{eventId}');
     const documented = new Set(ROUTES.map((r) => r.path));
     expect([...served].filter((p) => !documented.has(p))).toEqual([]);
     expect([...documented].filter((p) => !served.has(p))).toEqual([]);

@@ -121,7 +121,7 @@ runs alone. Inside btd's frame on an iPhone, WebKit gives the frame the same ins
 left a second status-bar gap above its chat list and a Home-indicator gap above btd's tab bar.
 btd's page already keeps clear of both. `skin.js` therefore sets `#root`'s padding to 0 in a
 framed document, and only there. The owner asked for this on November 15, 2026. It is the one
-layout hook outside settings and the right-click menu. The skin check notes when rakazo stops
+layout hook outside settings, the right-click menu and file drops. The skin check notes when rakazo stops
 padding `#root`.
 
 ## Opening fast
@@ -137,10 +137,29 @@ frame stays loaded while other pages show, so going back to Agents does not load
 btd never shows the browser's context menu (DESIGN.md, Context menus), and the frame is another
 origin, so `skin.js` handles right-clicks inside it. Rakazo's own menus (chats, bots) mark the
 event handled and keep it. Any other right-click gets a small menu drawn with rakazo's theme tokens:
-Copy for selected text, Open and Copy for a link or image, the edit commands in a field, Copy
-Message on a message, else Back and Reload. A message is found by `data-message-id` and its text
-by `data-testid="message-bot-bubble"` or `message-user-bubble`. The skin check notes when a release
-drops one; without them the menu still works, without Copy Message.
+Copy for selected text, Open and Copy for a link or image, the edit commands in a field, else
+Back and Reload. A message is found by `data-message-id` and its text by
+`data-testid="message-bot-bubble"` or `message-user-bubble`.
+
+On a message the menu holds what rakazo's hover row did, as the owner asked on November 15,
+2026: a row of reactions, Reply, Mark as Unread, Copy Message and Download as Markdown. With a
+mouse the hover row (`message-hover-rail` holding `message-hover-actions`) is hidden; touch keeps
+it under the bubble. React, Reply and Mark as Unread click rakazo's own hidden buttons, found by
+order (React, Reply, More), since their labels are translated, so rakazo still does the work;
+its popovers open unseen meanwhile. Copy Message and Download as Markdown write the drawn
+message back as Markdown, leaving out buttons and hidden labels. The file is named for the chat
+and the message's time and saves as a download: in btd's Mac app straight to the folder in
+Settings › General › Downloads (`~/Downloads` by default), without asking.
+
+## Files dropped on a chat
+
+Rakazo takes a dropped file only on its composer. `skin.js` takes a drop anywhere else in the
+chat, shows "Drop to attach" while files are over it, and hands them to the composer's own file
+field (`composer-bar`'s `input[type=file]`), so they attach as the paperclip's would; Enter sends
+them. The Mac shell turns off Tauri's own drop handling so the page sees the drop.
+
+The skin check notes when a release drops any hook these use; without them the menu still works
+with fewer entries, and drops fall back to the composer alone.
 
 ## The update every two weeks
 

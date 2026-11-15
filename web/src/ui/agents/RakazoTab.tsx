@@ -94,6 +94,19 @@ export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; 
     return () => removeEventListener('message', onMessage);
   }, [front, onTitle]);
 
+  // The Mac shell saves downloads without asking (Settings › General › Downloads), so say where one went.
+  const [saved, setSaved] = useState<{ text: string; at: number } | null>(null);
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const { name, folder, ok } = (event as CustomEvent<{ name?: string; folder?: string; ok?: boolean }>).detail ?? {};
+      const where = (folder ?? '').replace(/^\/Users\/[^/]+/, '~');
+      setSaved({ text: ok ? `Saved ${name || 'the file'} to ${where || 'Downloads'}` : `Could not save ${name || 'the file'}`, at: Date.now() });
+    };
+    addEventListener('btd:downloaded', heard);
+    return () => removeEventListener('btd:downloaded', heard);
+  }, []);
+  useEffect(() => { if (!saved) return; const timer = setTimeout(() => setSaved(null), 4000); return () => clearTimeout(timer); }, [saved]);
+
   if (!status.reachable) return <EmptyState title={`${status.instance ?? 'rakazo'} is not answering`}
     action={<Button tone="primary" onClick={onRetry}>Try again</Button>}>{status.error ?? 'The instance did not answer.'} The tab opens as soon as it does.</EmptyState>;
   return <div className="btd-rakazo">
@@ -102,5 +115,6 @@ export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; 
     <iframe ref={frame} className="btd-rakazo-frame" src={src} title="Agents (rakazo)"
       // rakazo's voice chat, calls, dictation, screen sharing and copy buttons need these inside a frame.
       allow="microphone; camera; display-capture; clipboard-read; clipboard-write; fullscreen; autoplay; screen-wake-lock" />
+    {saved && <p key={saved.at} role="status" className="btd-rakazo-saved">{saved.text}</p>}
   </div>;
 }

@@ -5,7 +5,7 @@ import { HttpError } from './contract';
 import { TaskTimerDatabase } from './timer';
 import { WorkItems } from './workItems';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','brief:read','brief:write','agents:read','recorder'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','brief:read','brief:write','agents:read','recorder'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'Read work items, their states and labels, projects and the project timer.',
@@ -15,6 +15,7 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'screentime:read': 'Read Mac screen time, day reports, devices and app icons.',
   'screentime:write': 'Upload screen time days and app icons, and rewrite day reports.',
   'calendar:read': 'Read Google Calendar events and the per-day calendar; each day includes only what the token\'s other scopes allow.',
+  'calendar:write': 'Create Google calendars, and create, edit, move and delete their events.',
   'brief:read': 'Read morning briefs and their weather by day.',
   'brief:write': 'Save a morning brief for a day, or build today\'s now.',
   'agents:read': 'Read where the Agents tab\'s rakazo instance is, whether it answers and which build it runs. Rakazo itself signs in on its own.',

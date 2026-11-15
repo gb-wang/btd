@@ -678,12 +678,14 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-checkbox[data-disabled] { cursor: not-allowed; background: var(--geist-gray-100); border-color: var(--geist-gray-400); }
 .btd-checkbox-indicator { display: grid; place-items: center; }
 .btd-checkbox-indicator svg { width: 12px; height: 12px; }
-.btd-tabs { position: relative; display: flex; gap: 24px; border-bottom: 1px solid var(--btd-divider); margin-bottom: 24px; }
+/* The rule is an inset shadow, so a strip too wide for its column scrolls sideways without clipping the underline. */
+.btd-tabs { position: relative; display: flex; gap: 24px; box-shadow: inset 0 -1px var(--btd-divider); margin-bottom: 24px; overflow-x: auto; scrollbar-width: none; }
+.btd-tabs::-webkit-scrollbar { display: none; }
 .btd-tabs [data-slot="tabs-tab"] { position: relative; padding: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--txt-secondary); white-space: nowrap; cursor: pointer; border-radius: var(--btd-radius-control) var(--btd-radius-control) 0 0; }
 .btd-tabs [data-slot="tabs-tab"][data-selected] { color: var(--txt-primary); font-weight: 500; }
 /* The underline slides to the selected tab, as the segmented control's indicator does. */
 .btd-tabs-indicator {
-  position: absolute; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: var(--geist-gray-1000);
+  position: absolute; bottom: 0; left: 0; height: 2px; border-radius: 2px; background: var(--geist-gray-1000);
   width: var(--active-tab-width); translate: var(--active-tab-left) 0;
   transition: translate 200ms var(--btd-ease-in-out), width 200ms var(--btd-ease-in-out);
 }
@@ -695,11 +697,7 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
  .btd-settings-destinations button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: var(--btd-radius-control); color: var(--txt-secondary); text-align: left; font-size: 14px; line-height: 20px; cursor: pointer; }
 .btd-settings-destinations button:hover { background: var(--geist-gray-100); }
 .btd-settings-destinations button[aria-current=page] { background: var(--geist-gray-200); color: var(--txt-primary); }
-.btd-settings-destinations button[data-open] { color: var(--txt-primary); }
-.btd-settings-destinations button[data-open] .btd-settings-destination-icon { color: var(--txt-primary); }
 /* An open category's sections, nested under it in place of tabs. */
-.btd-settings-sections { display: grid; gap: 2px; padding: 2px 0 6px 26px; }
-.btd-settings-sections button { padding: 6px 12px; font-size: 13px; line-height: 20px; }
 .btd-settings-destination-icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--txt-secondary); }
 .btd-settings-destinations button:hover .btd-settings-destination-icon, .btd-settings-destinations button[aria-current=page] .btd-settings-destination-icon { color: var(--txt-primary); }
 
@@ -812,6 +810,20 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-dashboard-aside { display: none; width: 300px; flex-shrink: 0; flex-direction: column; overflow-y: auto; border-left: 1px solid var(--geist-gray-400); background: var(--geist-background-100); }
 @media (min-width: 1024px) { .btd-dashboard-aside { display: flex; } }
 .btd-aside-section { padding: 16px; border-bottom: 1px solid var(--btd-divider); }
+/* The calendar's event panel (ui/calendar/EventPanel.tsx): the dashboard's column, on the calendar's right. Below 1024px it covers the day list. */
+.btd-calendar-detail { display: flex; width: 344px; }
+@media (max-width: 1023px) { .btd-calendar-detail { position: fixed; inset: 0; z-index: 30; width: auto; border-left: 0; padding-bottom: env(safe-area-inset-bottom); } }
+.btd-calendar-detail .btd-aside-heading { align-items: center; }
+.btd-calendar-detail-close { margin: -6px -6px -6px 0; }
+.btd-calendar-detail-title { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; outline: none; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--txt-primary); overflow-wrap: anywhere; }
+.btd-calendar-detail-title::placeholder { color: var(--geist-gray-700); font-weight: 500; }
+.btd-calendar-detail-when { display: grid; gap: 10px; }
+.btd-calendar-detail-times { display: grid; grid-template-columns: 44px minmax(0, 1fr) 96px; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--txt-secondary); }
+.btd-calendar-detail-times:not(:has(input[type=time])) { grid-template-columns: 44px minmax(0, 1fr); }
+.btd-calendar-detail textarea { resize: vertical; min-height: 96px; }
+.btd-calendar-detail-actions { position: sticky; bottom: 0; display: grid; gap: 8px; margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--btd-divider); background: var(--geist-background-100); }
+.btd-calendar-detail-delete { color: var(--geist-red-900); }
+.btd-event-trigger[data-shown] { background: var(--geist-gray-200); }
 .btd-aside-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--geist-gray-900); }
 .btd-aside-link { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--geist-gray-900); }
 .btd-aside-link:hover { color: var(--geist-gray-1000); }
