@@ -46,9 +46,15 @@ The [design system](DESIGN.md) follows Geist; [WEB-DESIGN.md](WEB-DESIGN.md) rec
 how `web/src/foundations.css` maps Propel's tokens and type roles onto it.
 
 Builds add a manifest and a service worker (`web/public/`), so the page installs on
-the iPhone and stays readable offline. Every GET goes to the network first and falls
-back to the last answer; writes are never queued, and signing out deletes the kept
-answers. The dev server does not register the worker.
+the iPhone and stays readable offline. The UI opens from the device: the worker serves
+the page and its files from a cache kept per build, so the Mac app opens without waiting
+on the network. The page checks the server's build every minute, on focus and when the
+device comes back online; on a new build the worker fetches it whole (the page and every
+file `scripts/build-web.ts` lists in `precache.json`), switches to it and the page reloads,
+once nothing is being typed. A failed download keeps the working build. Data goes to the
+network first and falls back to the last answer; writes are never queued, and signing
+out deletes the kept answers. Content-hashed files are served as immutable. The dev
+server does not register the worker.
 
 For a visual preview, run the real server with `BTD_LOCAL_DEMO=1` on a throwaway
 database (see the top of this page) and add synthetic projects and work items through

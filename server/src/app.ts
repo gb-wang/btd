@@ -25,6 +25,9 @@ import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
+/** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
+const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
+
 export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig
   /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
   rakazo?: RakazoStatusSource } = {}) {
@@ -103,7 +106,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
           if (!filename.startsWith(resolve(options.webRoot) + '/')) throw new HttpError(404, 'Not found');
           const file = Bun.file(filename);
           if (relative.split('/').some((part) => part.startsWith('.'))) throw new HttpError(404, 'Not found');
-          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+          // A file named for its content (name-<hash>.ext, as the build writes them) never changes.
+          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': HASHED.test(relative) ? 'public, max-age=31536000, immutable' : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
           if (!path.includes('.')) return new Response(Bun.file(join(options.webRoot, 'index.html')), { headers: { 'Cache-Control': 'no-store' } });
         }
         throw new HttpError(404, 'Not found');

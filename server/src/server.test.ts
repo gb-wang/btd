@@ -31,7 +31,7 @@ describe('active local server contract', () => {
     expect(health.headers.get('cache-control')).toBe('no-store');
     expect((await health.json()).build).toEqual(build);
   });
-  test('HTML and browser assets cannot be cached; dotfiles are refused', async () => {
+  test('HTML and unhashed assets cannot be cached, content-hashed files are kept for good; dotfiles are refused', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'btd-web-test-'));
     try {
       await Bun.write(join(folder, 'index.html'), '<!doctype html><title>Synthetic btd</title>');
@@ -43,6 +43,8 @@ describe('active local server contract', () => {
         expect(response.status).toBe(200);
         expect(response.headers.get('cache-control')).toBe('no-store');
       }
+      await Bun.write(join(folder, 'chunk-hew6wwk4.js'), 'console.log("hashed");');
+      expect((await web(new Request('http://127.0.0.1/chunk-hew6wwk4.js'))).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       expect((await web(new Request('http://127.0.0.1/.secret'))).status).toBe(404);
       expect((await web(new Request('http://127.0.0.1/missing.js'))).status).toBe(404);
     } finally { rmSync(folder, { recursive: true }); }

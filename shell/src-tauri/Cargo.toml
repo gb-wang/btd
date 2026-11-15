@@ -1,6 +1,6 @@
 [package]
 name = "btd-shell"
-version = "1.0.1"
+version = "1.1.9"
 description = "btd's shell: the web UI in a window; on the Mac also a menu bar item and launch at login"
 license = "GPL-3.0-only"
 edition = "2021"

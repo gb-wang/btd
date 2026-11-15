@@ -19,6 +19,21 @@ export function needsUpdate(local: BuildInfo, remote: BuildInfo): boolean {
     && (local.revision !== remote.revision || local.buildId !== remote.buildId);
 }
 
+/**
+ * Asks the service worker (public/sw.js) to fetch the server's build whole. True when it has, or
+ * when no worker controls the page, so a plain reload reaches the server.
+ */
+export async function workerHasBuild(timeoutMs = 120_000): Promise<boolean> {
+  const worker = typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null;
+  if (!worker) return true;
+  return new Promise<boolean>((done) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => done(false), timeoutMs);
+    channel.port1.onmessage = (event) => { clearTimeout(timer); done(!!(event.data as { ok?: boolean })?.ok); };
+    worker.postMessage({ type: 'update' }, [channel.port2]);
+  });
+}
+
 export function startUpdates(options: { busy: () => boolean; changed: (state: UpdateState) => void; intervalMs?: number }) {
   let state: UpdateState = { server: null, status: 'checking' };
   let checking = false;
@@ -40,8 +55,14 @@ export function startUpdates(options: { busy: () => boolean; changed: (state: Up
     if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLElement && field.isContentEditable) drafts.add(field);
   };
   document.addEventListener('input', input, true);
+  let preparing = false;
   async function reload(): Promise<void> {
-    if (!state.server || reloading || options.busy() || hasDraft() || document.visibilityState !== 'visible') return;
+    if (!state.server || reloading || preparing || options.busy() || hasDraft() || document.visibilityState !== 'visible') return;
+    // The service worker serves the UI from its cache, so it fetches the new build whole first;
+    // if that fails (offline), the next check tries again.
+    preparing = true;
+    const ready = await workerHasBuild().finally(() => { preparing = false; });
+    if (!ready) { state = { ...state, status: 'retry' }; notify(); return; }
     // A stale proxy must not trap the tab in an endless reload loop.
     try {
       if (sessionStorage.getItem(guardKey) === state.server.buildId) { state = { ...state, status: 'retry' }; notify(); return; }
