@@ -23,7 +23,7 @@ const time = (instant: string) => new Date(instant).toLocaleTimeString(undefined
 
 type Props = { store: Store; feed: WorkItemFeed; api: () => BtdClient; today: string; onReport: (date: string) => void;
   /** Opens Work items with these filters. */
-  inItems: (params: Record<string, string>) => void };
+  inItems: (params: Record<string, string>, projectId?: string | null) => void };
 
 export function DashboardAside({ store, feed, api, today, onReport, inItems }: Props) {
   const [day, setDay] = useState<CalendarDay | null | undefined>(undefined);
@@ -125,28 +125,38 @@ function ProjectWeek({ week, projects }: { week: Store['current']['projectWeek']
   );
 }
 
-/** Tags on open work items, by name across projects; each opens Work items filtered to it. */
-function Tags({ feed, inItems }: { feed: WorkItemFeed; inItems: (params: Record<string, string>) => void }) {
+/**
+ * Tags on open work items: projects first, as the add row's #tag names them (#ip, #calc), then
+ * labels by name across projects. A project opens Work items on that project; a label opens
+ * Work items filtered to it.
+ */
+function Tags({ feed, inItems }: { feed: WorkItemFeed; inItems: (params: Record<string, string>, projectId?: string | null) => void }) {
   const tags = useMemo(() => {
     const open = feed.items.filter((i) => !isClosedGroup(feed.states.find((s) => s.id === i.state_id)?.group ?? 'backlog'));
-    const byName = new Map<string, { name: string; color: string; count: number }>();
+    type Tag = { key: string; name: string; color: string; count: number; open: () => void };
+    const projects: Tag[] = feed.projects.filter((p) => !p.archived_on).map((p) => ({
+      key: 'project:' + p.id, name: projectKey(p.identifier), color: p.color,
+      count: open.filter((i) => i.project_id === p.id).length, open: () => inItems({}, p.id) }));
+    const byName = new Map<string, Tag>();
     for (const label of feed.labels) {
       const key = label.name.trim().toLowerCase();
       const count = open.filter((i) => i.label_ids.includes(label.id)).length;
       const seen = byName.get(key);
-      if (seen) seen.count += count; else byName.set(key, { name: label.name.trim(), color: label.color, count });
+      if (seen) seen.count += count;
+      else byName.set(key, { key: 'label:' + key, name: label.name.trim(), color: label.color, count, open: () => inItems({ label: key }) });
     }
-    return [...byName.entries()].sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name));
-  }, [feed]);
+    const order = (a: Tag, b: Tag) => b.count - a.count || a.name.localeCompare(b.name);
+    return [...projects.sort(order), ...[...byName.values()].sort(order)];
+  }, [feed, inItems]);
   return (
     <Section title="Tags" link={{ label: 'Work items', href: '#items' }}>
       {!tags.length ? <p className="btd-aside-quiet">No tags yet. Add one with #tag in the add row.</p> : (
         <ul className="flex flex-wrap gap-1.5">
-          {tags.map(([key, t]) => (
-            <li key={key}>
-              <button type="button" className="btd-aside-tag" onClick={() => inItems({ label: key })} title={`Open work items tagged ${t.name}`}
-                onContextMenu={menu(() => [{ label: 'Open in Work Items', run: () => inItems({ label: key }) }, { label: 'Copy Tag', detail: '#' + t.name, run: () => copyText('#' + t.name) }])}>
-                <span className="size-2 shrink-0 rounded-full" style={{ background: t.color }} />{t.name}<span className="text-tertiary tabular-nums">{t.count}</span>
+          {tags.map((t) => (
+            <li key={t.key}>
+              <button type="button" className="btd-aside-tag" onClick={t.open} title={`Open work items tagged #${t.name}`}
+                onContextMenu={menu(() => [{ label: 'Open in Work Items', run: t.open }, { label: 'Copy Tag', detail: '#' + t.name, run: () => copyText('#' + t.name) }])}>
+                <span className="size-2 shrink-0 rounded-full" style={{ background: t.color }} />#{t.name}<span className="text-tertiary tabular-nums">{t.count}</span>
               </button>
             </li>
           ))}

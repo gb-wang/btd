@@ -19,7 +19,7 @@ import type { ItemsStore } from './items/store';
 import { localDay, toggledState, PRIORITY_TITLES } from './items/model';
 import { PriorityIcon, StateIcon } from './items/properties';
 import { Peek } from './items/Peek';
-import { showAllProjects } from './items/ItemsPage';
+import { showProject } from './items/ItemsPage';
 import { TimerContext } from './timer/context';
 import { Button, IconButton, Metric, Select } from './primitives';
 import { LoadingDots, PieGauge } from './geist';
@@ -58,8 +58,8 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go, onReport 
   const count = (v: Exclude<View, 'focus'>) => ranked.filter(VIEWS[v].test).length;
   const overdue = count('overdue'), dueToday = count('today'), doing = count('doing'), week = count('week');
   const pick = (next: View) => { setView((v) => v === next ? 'focus' : next); setMore(false); };
-  const inItems = (params: Record<string, string>) => {
-    showAllProjects();
+  const inItems = (params: Record<string, string>, projectId: string | null = null) => {
+    showProject(projectId);
     const query = new URLSearchParams(params).toString();
     // The filters ride in the query; the hash change then switches page.
     history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);

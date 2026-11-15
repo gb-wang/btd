@@ -39,10 +39,10 @@ function savedFilters(): { filters: Filters; groupBy: GroupBy } {
   return { filters: DEFAULT_FILTERS, groupBy: 'state' };
 }
 
-/** Clears the saved project choice, for links that should land on every project. */
-export function showAllProjects() {
-  try { const saved = savedFilters(); localStorage.setItem(FILTERS_KEY, JSON.stringify({ ...saved, filters: { ...saved.filters, projectId: null } })); }
-  catch { /* Without storage there is no saved choice to clear. */ }
+/** Sets the saved project choice, for links that should land on one project (or, with null, on every project). */
+export function showProject(projectId: string | null) {
+  try { const saved = savedFilters(); localStorage.setItem(FILTERS_KEY, JSON.stringify({ ...saved, filters: { ...saved.filters, projectId } })); }
+  catch { /* Without storage there is no saved choice to set. */ }
 }
 
 export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, project: pinned }: Props) {

@@ -654,7 +654,8 @@ from 1024px (`web/src/ui/dashboard/Aside.tsx`). The column is drawn as Calendar'
 rakazo's chat list: Background 1 with a Gray 400 edge, sections divided by single lines, each with a
 Gray 900 heading and a link to its page. It holds today's events (past ones dimmed, Join for a
 meeting still to come), today's screen time with Day report, this week's time by project, and the
-tags on open work items, each opening Work items filtered to it. The header spans the feed and the
+tags on open work items: projects first as the add row's `#tag` names them (`#ip`), then labels,
+each opening Work items on that project or filtered to that label. The header spans the feed and the
 column. When a work item opens, the inspector takes the column's place.
 
 ### Tooltips
