@@ -16,13 +16,40 @@ const DISMISS_KEY = 'btd.rakazo.newer-dismissed';
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* a private window */ } };
 
-/** Loads the rakazo status; `undefined` while loading, null when the route itself failed. */
+const known = new WeakMap<BtdClient, RakazoStatus>();
+const asking = new WeakMap<BtdClient, Promise<RakazoStatus>>();
+/**
+ * Asks btd where rakazo is, once at a time per client, and remembers the answer for the tab.
+ * The app asks right after sign-in, so Agents opens on a known address; the first answer also
+ * warms the connection to the front.
+ */
+export function loadRakazoStatus(client: BtdClient): Promise<RakazoStatus> {
+  const pending = asking.get(client);
+  if (pending) return pending;
+  const promise = client.rakazoStatus().then((status) => {
+    const first = !known.has(client);
+    known.set(client, status);
+    if (first && status.url && typeof document !== 'undefined') {
+      const link = Object.assign(document.createElement('link'), { rel: 'preconnect', href: new URL(status.url).origin });
+      document.head.append(link);
+    }
+    return status;
+  }).finally(() => asking.delete(client));
+  asking.set(client, promise);
+  return promise;
+}
+
+/**
+ * The rakazo status: the last known answer at once, then a fresh one behind it. `undefined` while
+ * nothing is known yet, null when the route itself failed.
+ */
 export function useRakazoStatus(api: () => BtdClient): [RakazoStatus | null | undefined, () => void] {
-  const [status, setStatus] = useState<RakazoStatus | null | undefined>(undefined);
+  const [status, setStatus] = useState<RakazoStatus | null | undefined>(() => known.get(api()));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    api().rakazoStatus().then((s) => { if (live) setStatus(s); }, () => { if (live) setStatus(null); });
+    const client = api();
+    loadRakazoStatus(client).then((s) => { if (live) setStatus(s); }, () => { if (live) setStatus(known.get(client) ?? null); });
     return () => { live = false; };
   }, [api, attempt]);
   return [status, () => { setStatus(undefined); setAttempt((n) => n + 1); }];

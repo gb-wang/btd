@@ -26,6 +26,7 @@ import { LoadingDots, PieGauge } from './geist';
 import { TaskInput } from './items/TaskInput';
 import { FEED_TITLES, makeFeed, rank, readOpened, reason, sections, type Entry } from './dashboard/feed';
 import { useItemMenu } from './items/item-menu';
+import { DashboardAside } from './dashboard/Aside';
 import { menu, usePageMenu } from './menu/ContextMenu';
 import { groups, type MenuEntries } from './menu/model';
 
@@ -44,9 +45,10 @@ const VIEWS: Record<Exclude<View, 'focus'>, { title: string; test: (e: Entry) =>
   week: { title: 'Next 7 days', test: (e) => e.days !== null && e.days >= 1 && e.days <= 7, params: { due: 'week' } },
 };
 
-type Props = { store: Store; feed: WorkItemFeed; items: ItemsStore; api: () => BtdClient; open: string | null; onOpen: (id: string | null) => void; go: (hash: string) => void };
+type Props = { store: Store; feed: WorkItemFeed; items: ItemsStore; api: () => BtdClient; open: string | null; onOpen: (id: string | null) => void; go: (hash: string) => void;
+  onReport: (date: string) => void };
 
-export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) {
+export function Dashboard({ store, feed, items, api, open, onOpen, go, onReport }: Props) {
   const today = localDay();
   const [view, setView] = useState<View>('focus');
   const [more, setMore] = useState(false);
@@ -78,11 +80,13 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) 
   ));
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
+      {/* The header spans the feed and the column beside it, as Calendar's spans its columns. */}
+      <PageHeader title="Dashboard" context={new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}>
+        <HealthStatus store={store} go={go} />
+      </PageHeader>
+      <div className="flex min-h-0 flex-1">
       <div className="min-w-0 flex-1 overflow-y-auto">
-        <PageHeader title="Dashboard" context={new Date(today + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}>
-          <HealthStatus store={store} go={go} />
-        </PageHeader>
         <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
           <HealthAlert store={store} go={go} />
           <AddBox feed={feed} items={items} />
@@ -127,12 +131,15 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) 
           </section>
         </div>
       </div>
+      {/* The day at a glance, until a work item takes the third panel. */}
+      {!(open && feed.items.some((i) => i.id === open)) && <DashboardAside store={store} feed={feed} api={api} today={today} onReport={onReport} inItems={inItems} />}
       {open && feed.items.some((i) => i.id === open) && (
         <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent"
           onClick={(e) => { if (e.target === e.currentTarget) onOpen(null); }}>
           <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
         </div>
       )}
+      </div>
     </div>
   );
 }

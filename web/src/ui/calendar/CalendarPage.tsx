@@ -244,7 +244,7 @@ function EventLine({ ctx, event, compact, block }: { ctx: Ctx; event: CalendarEv
   );
 }
 /** Google calendar colours are not in the per-day answer; a stable hue per calendar stands in. */
-function calendarColor(event: CalendarEvent) {
+export function calendarColor(event: CalendarEvent) {
   let hash = 0;
   for (const c of event.calendarId) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
   return `hsl(${hash % 360} 55% 60%)`;
@@ -555,7 +555,7 @@ export function CalendarColumn({ feed, items, api, onOpen }: { feed: WorkItemFee
  * The selected day's screen time: the total and score, one bar of categories, and the
  * three largest by name, so the colours read without a key. The rest fold into "Other".
  */
-function ScreenTimeSummary({ total, categories, score }: { total: number; categories: { id: string; label: string; seconds: number }[]; score: number | null }) {
+export function ScreenTimeSummary({ total, categories, score }: { total: number; categories: { id: string; label: string; seconds: number }[]; score: number | null }) {
   const top = categories.slice(0, 3);
   const rest = categories.slice(3).reduce((sum, c) => sum + c.seconds, 0);
   const rows = rest > 0 ? [...top, { id: 'rest', label: 'Other', seconds: rest }] : top;

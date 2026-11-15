@@ -147,6 +147,11 @@ describe('status', () => {
     expect(await source.status()).toEqual({ configured: true, url: FRONT, instance: 'rakazo.synthetic.test', reachable: true, build: '20261201000000', verified: { version: pin.version, build: pin.build }, newer: true, error: null });
     now = 30_000; await source.status();
     expect(seen.length).toBe(1);
+    // After a minute the last answer still comes back at once, and the instance is asked once behind it.
+    now = 120_000;
+    expect((await Promise.all([source.status(), source.status()]))[0].build).toBe('20261201000000');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen.length).toBe(2);
     expect((await new RakazoStatusSource(() => null).status()).configured).toBe(false);
     const down = await new RakazoStatusSource(() => ({ upstream: INSTANCE, publicUrl: FRONT, frameAncestors: [] }), null, async () => { throw new Error('offline'); }).status();
     expect(down).toMatchObject({ reachable: false, error: 'offline', newer: false });

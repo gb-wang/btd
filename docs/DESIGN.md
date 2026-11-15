@@ -304,7 +304,8 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 A screen holds at most three panels side by side ([PRODUCT.md](PRODUCT.md), principle 7):
 navigation, a list, and the thing being worked on. Calendar is the sidebar, the agenda column
 and the grid; Work items is the sidebar, the list and the inspector; Settings is the sidebar,
-the category rail and the section; Agents is the sidebar, rakazo's chat list and the chat. Popovers, menus and
+the category rail and the section; Agents is the sidebar, rakazo's chat list and the chat; Dashboard is the sidebar,
+the feed and the day column, which gives way to the inspector when a work item opens. Popovers, menus and
 dialogs float and do not count.
 
 ### One frame
@@ -315,7 +316,8 @@ Every page has the same frame, and no page changes it:
   drags between 180px and 360px; a double click goes back to 220px. Dragging past 140px, the
   fold button beside the wordmark, or ⌘\ folds it to the 56px icon rail phones use: the icon,
   one 32px icon link per page and per project with its name as a tooltip and accessible
-  name, and the compact timer. The shape is kept in the browser.
+  name, and the compact timer. It starts folded to the rail, the same on every page, until the
+  owner opens it; the shape is then kept in the browser (`btd.sidebar.v2`).
 - **The header** (`web/src/ui/PageHeader.tsx`) is the workspace's first row on every page: the
   page's name in heading-16, a Gray 500 slash, then what is open in Gray 900 (the date, the
   range, the project, the settings category and section, the open chat), then the page's
@@ -644,6 +646,16 @@ layout follows rakazo, which keeps the skin intact across rakazo's updates. The 
 is rakazo's settings inside Settings › Agents, where `embed.css` hides rakazo's own nav and
 close button through the hooks listed in RAKAZO.md. When a Geist value changes in
 `web/src/foundations.css`, change it in the skin too.
+
+### Dashboard
+
+The dashboard is the add row, the figures and the Focus feed, with a 300px day column on its right
+from 1024px (`web/src/ui/dashboard/Aside.tsx`). The column is drawn as Calendar's day column and
+rakazo's chat list: Background 1 with a Gray 400 edge, sections divided by single lines, each with a
+Gray 900 heading and a link to its page. It holds today's events (past ones dimmed, Join for a
+meeting still to come), today's screen time with Day report, this week's time by project, and the
+tags on open work items, each opening Work items filtered to it. The header spans the feed and the
+column. When a work item opens, the inspector takes the column's place.
 
 ### Tooltips
 

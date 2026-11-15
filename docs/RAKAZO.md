@@ -114,6 +114,14 @@ accepted that this needs a few of rakazo's hooks beyond its theme tokens.
   `?settings=<section>`. The skin check reports when a release drops one. Until the hook is
   fixed, the frame shows rakazo's own dialog, which still works.
 
+## Opening fast
+
+The tab should open at once. btd asks where rakazo is right after sign-in and keeps the answer for
+the tab, so Agents draws its frame on a known address and warms the connection to the front. The
+server answers from its last check of the instance's build and checks again behind it when that is
+over a minute old. Once Agents has been open, or the pointer rests on its link in the sidebar, its
+frame stays loaded while other pages show, so going back to Agents does not load rakazo again.
+
 ## Right-click in the frame
 
 btd never shows the browser's context menu (DESIGN.md, Context menus), and the frame is another

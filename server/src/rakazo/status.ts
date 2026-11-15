@@ -18,7 +18,25 @@ export class RakazoStatusSource {
     const addresses = this.addresses();
     if (!addresses) return { configured: false, url: null, instance: null, reachable: false, build: null, verified, newer: false, error: null };
     const key = JSON.stringify(addresses);
-    if (this.cached?.key === key && this.now() - this.cached.at < 60_000) return this.cached.value;
+    if (this.cached?.key === key) {
+      // Fresh within a minute; older, the last answer still goes out at once and the instance is
+      // asked again behind it, so opening Agents never waits on the instance's build id.
+      if (this.now() - this.cached.at >= 60_000) void this.check(addresses, key, verified);
+      return this.cached.value;
+    }
+    return this.check(addresses, key, verified);
+  }
+
+  private checking: { key: string; promise: Promise<RakazoStatus> } | null = null;
+  /** Asks the instance for its build; calls while one runs share it. */
+  private check(addresses: RakazoAddresses, key: string, verified: RakazoStatus['verified']): Promise<RakazoStatus> {
+    if (this.checking?.key === key) return this.checking.promise;
+    const promise = this.ask(addresses, key, verified).finally(() => { if (this.checking?.promise === promise) this.checking = null; });
+    this.checking = { key, promise };
+    return promise;
+  }
+
+  private async ask(addresses: RakazoAddresses, key: string, verified: RakazoStatus['verified']): Promise<RakazoStatus> {
     const base = { configured: true, url: addresses.publicUrl, instance: new URL(addresses.upstream).host, verified };
     // A frame from another site loses rakazo's sign-in cookie, so say so instead of showing a signed-out app.
     const crossSite = this.btdPublicUrl && !sameSite(addresses.publicUrl, this.btdPublicUrl)

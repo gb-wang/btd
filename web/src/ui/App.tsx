@@ -8,6 +8,7 @@ import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled,
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { AgentsPage } from './agents/AgentsPage';
+import { loadRakazoStatus } from './agents/RakazoTab';
 import { ItemsPage, type Layout } from './items/ItemsPage';
 import { CalendarPage } from './calendar/CalendarPage';
 import { ScreenPage } from './screen/ScreenPage';
@@ -84,6 +85,10 @@ export function App({ store }: { store: Store }) {
   const [report, setReport] = useState<string | null>(null);
   const pageKey = route.project ? `project/${route.project}` : route.page;
   const switched = useSwitched(pageKey);
+  // Agents is a whole app in a frame. Once opened (or pointed at in the sidebar) it stays loaded,
+  // hidden, so coming back is instant instead of loading rakazo again.
+  const [agentsKept, setAgentsKept] = useState(route.page === 'agents');
+  useEffect(() => { if (route.page === 'agents') setAgentsKept(true); }, [route.page]);
   const nav = useRef<HTMLElement>(null);
   // One frame on every page: the sidebar keeps the width the owner dragged it to, or the icon
   // rail they folded it to, whichever page is open (Agents included).
@@ -118,6 +123,8 @@ export function App({ store }: { store: Store }) {
   useEffect(() => {
     if (!session) return;
     void items.refresh(); void timer.refresh(); void store.refreshHealth(); void store.refreshProjects();
+    // Where rakazo is, before Agents is opened.
+    void loadRakazoStatus(store.api).catch(() => {});
     const stop = new AbortController();
     void items.follow(stop.signal);
     let seen = items.snapshot().feed;
@@ -149,6 +156,7 @@ export function App({ store }: { store: Store }) {
             const current = route.page === page && !route.project;
             const Icon = current ? Active : Glyph;
             return <a key={page} href={`#${page}`} aria-current={current ? 'page' : undefined} title={rail ? label : undefined} onContextMenu={pageMenu(label)}
+              onPointerEnter={page === 'agents' ? () => setAgentsKept(true) : undefined} onFocus={page === 'agents' ? () => setAgentsKept(true) : undefined}
               className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${current ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
               <Icon className="size-4 shrink-0" aria-hidden /><span className={wide('')}>{label}</span>
             </a>;
@@ -189,15 +197,16 @@ export function App({ store }: { store: Store }) {
           {/* One workspace panel for every page, beside the sidebar, as in Linear. */}
           <div className="btd-workspace min-h-0 flex-1">
           {/* Keyed by page, so a switch fades the new page in; the page on load just appears. */}
-          <div key={pageKey} className="btd-page h-full" data-enter={switched || undefined}>
+          {route.page !== 'agents' && <div key={pageKey} className="btd-page h-full" data-enter={switched || undefined}>
           {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)
             : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
-            : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'dashboard', item })} go={(hash) => { location.hash = hash; }} /> : loading)
+            : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'dashboard', item })} go={(hash) => { location.hash = hash; }} onReport={setReport} /> : loading)
             : route.page === 'screentime' ? <ScreenPage api={api} onReport={setReport} />
-            : route.page === 'agents' ? <AgentsPage api={api} />
             : <SettingsPage store={store} items={items} />}
-          </div>
+          </div>}
+          {agentsKept && <div className="btd-page h-full" style={route.page === 'agents' ? undefined : { display: 'none' }} aria-hidden={route.page !== 'agents' || undefined}>
+            <AgentsPage api={api} /></div>}
           </div>
         </main>
         <InstallHint banner />

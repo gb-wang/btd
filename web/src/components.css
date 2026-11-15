@@ -807,3 +807,20 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 
 /* Context menus (ui/menu/ContextMenu.tsx) are Propel's menu; only the keys at a row's end are btd's. */
 .btd-menu-keys { margin-left: 16px; color: var(--geist-gray-900); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The dashboard's right column (ui/dashboard/Aside.tsx): a list column like Calendar's day column and rakazo's chat list. */
+.btd-dashboard-aside { display: none; width: 300px; flex-shrink: 0; flex-direction: column; overflow-y: auto; border-left: 1px solid var(--geist-gray-400); background: var(--geist-background-100); }
+@media (min-width: 1024px) { .btd-dashboard-aside { display: flex; } }
+.btd-aside-section { padding: 16px; border-bottom: 1px solid var(--btd-divider); }
+.btd-aside-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--geist-gray-900); }
+.btd-aside-link { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--geist-gray-900); }
+.btd-aside-link:hover { color: var(--geist-gray-1000); }
+.btd-aside-quiet { font-size: 13px; line-height: 18px; color: var(--geist-gray-900); }
+.btd-aside-event { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; line-height: 18px; }
+.btd-aside-event[data-past] { opacity: .55; }
+.btd-aside-bar { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; }
+.btd-aside-track { display: block; height: 4px; overflow: hidden; border-radius: 9999px; background: var(--geist-gray-100); }
+.btd-aside-track > span { display: block; height: 100%; border-radius: 9999px; }
+.btd-aside-tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--geist-gray-400); border-radius: 6px;
+  font-size: 12px; line-height: 16px; color: var(--geist-gray-1000); transition: background-color 150ms var(--btd-ease-out), border-color 150ms var(--btd-ease-out); }
+.btd-aside-tag:hover { background: var(--geist-gray-100); border-color: var(--geist-gray-500); }
