@@ -15,6 +15,8 @@
 // Mark as Unread still go through those buttons, so rakazo does the work (docs/RAKAZO.md,
 // "Right-click in the frame").
 // Files dropped anywhere on a chat attach to its composer, as a drop on the composer itself does.
+// Inside btd's frame, rakazo's browser notifications go to btd, which posts them as system
+// notifications in its Mac and iOS apps (docs/RAKAZO.md, "Notifications").
 (() => {
   try {
     const key = "rakazo.uiAppearance";
@@ -22,6 +24,7 @@
   } catch {}
   if (window.parent === window) return;
   framedInsets();
+  notifications(window.name !== "btd-rakazo-settings");
   if (window.name === "btd-rakazo-settings") embed();
   contextMenu();
   fileDrop();
@@ -50,6 +53,52 @@
     const title = document.querySelector("title");
     if (title) new MutationObserver(report).observe(title, { childList: true, characterData: true, subtree: true });
   });
+
+  // Rakazo raises its alerts with the web's Notification API, which the shells' web views lack and
+  // a frame may not be allowed. This stand-in is always granted and posts each one to btd instead;
+  // btd sends a click back, and rakazo's own onclick opens the chat. The settings frame runs a
+  // second copy of rakazo, so there it stays quiet and only the Agents frame notifies.
+  function notifications(forward) {
+    const shown = new Map();
+    let count = 0;
+    const btd = (location.ancestorOrigins && location.ancestorOrigins[0]) || "*";
+    // Its own listener list: a plain EventTarget's dispatch would call onclick in some engines and not in others.
+    class BtdNotification {
+      static get permission() { return "granted"; }
+      static requestPermission(callback) { if (typeof callback === "function") callback("granted"); return Promise.resolve("granted"); }
+      constructor(title, options = {}) {
+        this.listeners = { click: new Set(), close: new Set(), show: new Set(), error: new Set() };
+        this.title = String(title);
+        this.body = options.body == null ? "" : String(options.body);
+        this.tag = options.tag == null ? "" : String(options.tag);
+        this.data = options.data;
+        this.onclick = this.onclose = this.onshow = this.onerror = null;
+        this.id = ++count + "-" + Date.now();
+        if (!forward) return;
+        shown.set(this.id, this);
+        if (shown.size > 50) shown.delete(shown.keys().next().value);
+        window.parent.postMessage({ source: "btd-rakazo", notification: { id: this.id, title: this.title, body: this.body, tag: this.tag } }, btd);
+      }
+      addEventListener(type, listener) { this.listeners[type]?.add(listener); }
+      removeEventListener(type, listener) { this.listeners[type]?.delete(listener); }
+      fire(type) {
+        const event = new Event(type);
+        const handler = this["on" + type];
+        if (typeof handler === "function") handler.call(this, event);
+        for (const listener of this.listeners[type] ?? []) typeof listener === "function" ? listener.call(this, event) : listener.handleEvent?.(event);
+      }
+      close() {
+        if (shown.delete(this.id)) this.fire("close");
+      }
+    }
+    try { Object.defineProperty(window, "Notification", { value: BtdNotification, configurable: true, writable: true }); } catch {}
+    addEventListener("message", (event) => {
+      const data = event.data;
+      if (event.source !== window.parent || !data || data.source !== "btd" || typeof data.notificationClick !== "string") return;
+      const notification = shown.get(data.notificationClick);
+      if (notification) notification.fire("click");
+    });
+  }
 
   function framedInsets() {
     const style = document.createElement("style");

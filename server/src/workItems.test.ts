@@ -64,6 +64,47 @@ describe('work items, shaped like Plane', () => {
     expect(add(syn, 'Born done', { state_id: done }).completed_at).toBe('2026-11-10T11:00:00.000Z');
   });
 
+  test('a due date takes an item out of the backlog, unless the write names a state', () => {
+    const syn = project('SYN'), backlog = stateIn(syn, 'backlog'), todo = stateIn(syn, 'unstarted'), started = stateIn(syn, 'started');
+    expect(add(syn, 'dated', { target_date: '2026-11-12' }).state_id).toBe(todo);
+    expect(add(syn, 'kept', { target_date: '2026-11-12', state_id: backlog }).state_id).toBe(backlog);
+    const later = add(syn, 'later');
+    expect(later.state_id).toBe(backlog);
+    expect(work.update(A, { id: later.id, target_date: '2026-11-13' }).item.state_id).toBe(todo);
+    expect(work.update(A, { id: later.id, state_id: backlog }).item.state_id).toBe(backlog);
+    expect(work.update(A, { id: later.id, name: 'renamed' }).item.state_id).toBe(backlog);
+    const going = add(syn, 'going', { state_id: started });
+    expect(work.update(A, { id: going.id, target_date: '2026-11-14' }).item.state_id).toBe(started);
+  });
+
+  test('dated backlog items already stored move to Todo once', () => {
+    const syn = project('SYN'), backlog = stateIn(syn, 'backlog');
+    const item = add(syn, 'old', { target_date: '2026-11-12', state_id: backlog });
+    store.db.query("DELETE FROM meta WHERE key='workItems.dueToTodo'").run();
+    (work as unknown as { dueToTodo(): void }).dueToTodo();
+    expect(work.detail(A, item.id).item.state_id).toBe(stateIn(syn, 'unstarted'));
+    work.update(A, { id: item.id, state_id: backlog });
+    (work as unknown as { dueToTodo(): void }).dueToTodo();
+    expect(work.detail(A, item.id).item.state_id).toBe(backlog);
+  });
+
+  test('moving an item to another project gives it a new key, a matching state and labels, and no parent', () => {
+    const syn = project('SYN'), oth = project('OTH');
+    add(oth, 'filler');
+    const parent = add(syn, 'parent');
+    const keep = work.createLabel(A, { project_id: syn, name: 'Reading' }).label;
+    work.createLabel(A, { project_id: syn, name: 'Only here' });
+    const there = work.createLabel(A, { project_id: oth, name: 'reading' }).label;
+    const only = work.feed(A, new URLSearchParams()).labels.find((l) => l.name === 'Only here')!;
+    const item = add(syn, 'moved', { state_id: stateIn(syn, 'started'), parent_id: parent.id, label_ids: [keep.id, only.id] });
+    const child = add(syn, 'child', { parent_id: item.id });
+    const moved = work.update(A, { id: item.id, project_id: oth }).item;
+    expect(moved).toMatchObject({ project_id: oth, key: 'OTH-2', state_id: stateIn(oth, 'started'), parent_id: null, label_ids: [there.id] });
+    expect(work.detail(A, child.id).item.parent_id).toBeNull();
+    expect(work.detail(A, item.id).activity.some((a) => a.field === 'project' && a.new_value === oth)).toBe(true);
+    expect(add(syn, 'next').key).toBe('SYN-4');
+  });
+
   test('fields are validated as Plane does', () => {
     const syn = project('SYN'), other = project('OTH');
     expect(status(() => add(syn, 'x', { priority: 'critical' }))).toBe(400);

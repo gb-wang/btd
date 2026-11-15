@@ -180,7 +180,10 @@ the minus button.
 
 Production builds keep the bundle identifier btd.gbwang.me, display the app name
 btd, and accept only https://btd.gbwang.me. Use ./scripts/deploy.sh for the complete commit,
-push, server deployment and Mac installation sequence. The following server
+push, server deployment and Mac installation sequence. When the version in
+package.json has no release tag yet, the script tags the deployed revision
+`v<version>` and pushes the tag; bumping the version is how a release is cut.
+The following server
 override rules also support explicit development builds:
 
     1. `--url` on the command line, which wins over anything else:

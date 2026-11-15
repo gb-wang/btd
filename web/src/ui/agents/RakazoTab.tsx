@@ -9,6 +9,7 @@ import { rakazoFrameUrl, rakazoRoute, rakazoSettingsRoute, withoutRakazoSettings
 import type { BtdClient } from '../../api';
 import { Button, EmptyState } from '../primitives';
 import { Banner } from '../geist';
+import { showNotification } from '../../notifications';
 
 export const RAKAZO_ROUTE_KEY = 'btd.rakazo.route';
 const ROUTE_KEY = RAKAZO_ROUTE_KEY;
@@ -70,6 +71,17 @@ export function rakazoContext(title: string, instance: string | null): string | 
   return parts.join(' · ') || null;
 }
 
+/**
+ * A notification rakazo raised inside the frame. Rakazo uses the web's Notification API, which
+ * the shells' web views lack, so skin.js stands in for it and posts each one to btd.
+ */
+export function rakazoNotification(data: unknown): { id: string; title: string; body: string } | null {
+  if (!data || typeof data !== 'object' || (data as { source?: unknown }).source !== 'btd-rakazo') return null;
+  const n = (data as { notification?: unknown }).notification as { id?: unknown; title?: unknown; body?: unknown } | undefined;
+  if (!n || typeof n.id !== 'string' || typeof n.title !== 'string') return null;
+  return { id: n.id.slice(0, 100), title: n.title.slice(0, 200), body: typeof n.body === 'string' ? n.body.slice(0, 1000) : '' };
+}
+
 export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; onRetry: () => void; onTitle?: (title: string) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const front = status.url!;
@@ -81,6 +93,8 @@ export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; 
     const onMessage = (event: MessageEvent) => {
       const own = frame.current?.contentWindow;
       if (event.origin !== origin || !own || event.source !== own) return;
+      const note = rakazoNotification(event.data);
+      if (note) { showNotification({ id: `rakazo:${note.id}`, title: note.title, body: note.body, hash: '#agents' }); return; }
       const route = rakazoRoute(event.data);
       if (!route) return;
       onTitle?.(route.title);
@@ -90,8 +104,14 @@ export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; 
       write(ROUTE_KEY, withoutRakazoSettings(route.path));
       openRakazoSettings(settings.section, settings.space);
     };
+    // A click on one of rakazo's notifications runs rakazo's own handler, which opens that chat.
+    const onClick = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (id?.startsWith('rakazo:')) frame.current?.contentWindow?.postMessage({ source: 'btd', notificationClick: id.slice('rakazo:'.length) }, origin);
+    };
     addEventListener('message', onMessage);
-    return () => removeEventListener('message', onMessage);
+    addEventListener('btd:notification-click', onClick);
+    return () => { removeEventListener('message', onMessage); removeEventListener('btd:notification-click', onClick); };
   }, [front, onTitle]);
 
   // The Mac shell saves downloads without asking (Settings › General › Downloads), so say where one went.

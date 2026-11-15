@@ -10,8 +10,8 @@ const posted: unknown[] = [];
 const clicks: string[] = [];
 let saved: { name: string; text: Promise<string> } | null = null;
 
+const parent = { postMessage: (m: unknown) => posted.push(m) };
 beforeAll(() => {
-  const parent = { postMessage: (m: unknown) => posted.push(m) };
   const framed = new Proxy(window, { get: (t, k) => k === 'parent' ? parent : (v => typeof v === 'function' ? v.bind(t) : v)(Reflect.get(t, k)) });
   URL.createObjectURL = (blob: Blob) => { saved = { name: '', text: blob.text() }; return 'blob:test'; };
   URL.revokeObjectURL = () => {};
@@ -112,5 +112,19 @@ describe('a file dropped on the chat', () => {
     expect(assigned).toBe(files);
     expect(changed).toBe(1);
     expect(document.documentElement.dataset.btdDropping).toBeUndefined();
+  });
+
+  test('rakazo\'s notifications go to btd, and btd\'s click runs rakazo\'s handler', () => {
+    const Shim = (window as unknown as { Notification: { permission: string; new (title: string, options?: { body?: string; tag?: string }): { onclick: (() => void) | null; id: string } } }).Notification;
+    expect(Shim.permission).toBe('granted');
+    posted.length = 0;
+    const shown = new Shim('Chief', { body: 'Done with the report', tag: 't1' });
+    expect(posted).toEqual([{ source: 'btd-rakazo', notification: { id: shown.id, title: 'Chief', body: 'Done with the report', tag: 't1' } }]);
+    let opened = 0;
+    shown.onclick = () => { opened++; };
+    const message = new MessageEvent('message', { data: { source: 'btd', notificationClick: shown.id } });
+    Object.defineProperty(message, 'source', { value: parent });
+    window.dispatchEvent(message);
+    expect(opened).toBe(1);
   });
 });

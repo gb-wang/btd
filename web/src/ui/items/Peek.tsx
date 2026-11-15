@@ -8,14 +8,14 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { confirmAction } from '../banners';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
-import { CloseOutline, MoreHorizontalOutline, ArchiveOutline, DeleteOutline, AddOutline, PlayFilled, LinkOutline, ParentOutline, LabelsOutline,
+import { CloseOutline, MoreHorizontalOutline, ArchiveOutline, DeleteOutline, AddOutline, PlayFilled, LinkOutline, ParentOutline, ProjectsOutline,
   CreatedAtOutline, UpdatedAtOutline, CompletedAtOutline, ChevronDownOutline, ActivityOutline, StateOutline, PriorityOutline, StartDateOutline, DueDateOutline } from '@makeplane/propel/icons';
 import { TimerContext } from '../timer/context';
 import type { WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from './store';
 import { moveRow } from './motion';
-import { DateMenu, LabelsMenu, ParentMenu, PriorityMenu, StateIcon, StateMenu, isClosed } from './properties';
+import { DateMenu, ParentMenu, PriorityMenu, ProjectMenu, StateIcon, StateMenu, isClosed } from './properties';
 import { PRIORITY_TITLES } from './model';
 import { IconButton } from '../primitives';
 
@@ -60,7 +60,7 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
   const closed = isClosed(item, feed.states);
   const save = (patch: Parameters<ItemsStore['update']>[1]) => {
     const write = () => void store.update(item.id, patch);
-    if ('state_id' in patch || 'priority' in patch || 'start_date' in patch || 'target_date' in patch || 'parent_id' in patch) moveRow(item.id, write); else write();
+    if ('project_id' in patch || 'state_id' in patch || 'priority' in patch || 'start_date' in patch || 'target_date' in patch || 'parent_id' in patch) moveRow(item.id, write); else write();
   };
 
   return (
@@ -99,8 +99,8 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
         <section aria-label="Properties" className="mt-3">
           <Property icon={<StateOutline className="size-4" />} label="State"><StateMenu look="ghost" item={item} states={feed.states} onChange={(state_id) => save({ state_id })} /></Property>
           <Property icon={<PriorityOutline className="size-4" />} label="Priority"><PriorityMenu look="ghost" item={item} onChange={(priority) => save({ priority })} /></Property>
-          <Property icon={<LabelsOutline className="size-4" />} label="Labels">
-            <LabelsMenu look="ghost" item={item} labels={feed.labels} onChange={(label_ids) => save({ label_ids })} onCreate={(n) => store.createLabel(item.project_id, n)} /></Property>
+          <Property icon={<ProjectsOutline className="size-4" />} label="Project">
+            <ProjectMenu look="ghost" item={item} projects={feed.projects} onChange={(project_id) => save({ project_id })} /></Property>
           <Property icon={<StartDateOutline className="size-4" />} label="Start date"><DateMenu look="ghost" kind="start" value={item.start_date} onChange={(start_date) => save({ start_date })} /></Property>
           <Property icon={<DueDateOutline className="size-4" />} label="Due date"><DateMenu look="ghost" kind="target" value={item.target_date} closed={closed} onChange={(target_date) => save({ target_date })} /></Property>
           <Property icon={<ParentOutline className="size-4" />} label="Parent"><ParentMenu look="ghost" item={item} items={feed.items} onChange={(parent_id) => save({ parent_id })} /></Property>
@@ -185,6 +185,7 @@ export function describeActivity(a: WorkItemActivity, feed: WorkItemFeed): strin
   const labelNames = (value: string | null) => { try { return (JSON.parse(value ?? '[]') as string[]).map((l) => feed.labels.find((x) => x.id === l)?.name ?? 'a removed label').join(', ') || 'none'; } catch { return 'labels'; } };
   const day = (v: string | null) => v ? new Date(v + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   switch (a.field) {
+    case 'project': return `moved it to ${feed.projects.find((p) => p.id === a.new_value)?.name ?? 'another project'}`;
     case 'name': return `renamed it to "${a.new_value}"`;
     case 'description': return 'updated the description';
     case 'state': return `moved it to ${stateName(a.new_value)}`;

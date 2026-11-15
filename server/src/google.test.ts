@@ -68,6 +68,16 @@ async function connect(google: GoogleCalendar) {
 }
 
 describe('Google Calendar', () => {
+  test('reminders default to 15 minutes before and can be changed or turned off', async () => {
+    const google = new GoogleCalendar(store, config, fakeGoogle);
+    expect(google.status(1).reminderMinutes).toBe(15);
+    expect(google.setReminder(1, { minutes: 30 }).reminderMinutes).toBe(30);
+    expect(google.events(1, '2026-11-01', '2026-11-02').reminderMinutes).toBe(30);
+    expect(google.setReminder(1, { minutes: null }).reminderMinutes).toBeNull();
+    expect(() => google.setReminder(1, { minutes: -5 })).toThrow();
+    expect(() => google.setReminder(1, { minutes: 2.5 })).toThrow();
+  });
+
   test('connects, syncs enabled calendars and never returns the refresh token', async () => {
     const google = new GoogleCalendar(store, config, fakeGoogle);
     await connect(google);

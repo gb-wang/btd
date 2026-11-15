@@ -261,6 +261,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
       if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
       if (path === '/api/v1/google/calendars' && request.method === 'POST') return json(google.setCalendar(owner, await body(request)));
+      if (path === '/api/v1/google/reminders' && request.method === 'POST') return json(google.setReminder(owner, await body(request)));
       if (path === '/api/v1/google/sync' && request.method === 'POST') {
         await google.sync(owner, true).catch(() => {});
         return json(google.status(owner));

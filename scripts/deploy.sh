@@ -61,6 +61,17 @@ revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
 echo '==> Pushing through the active GitHub CLI account'
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD:main
+# A new version in package.json gets its release tag on the deployed revision; an existing tag is left alone.
+version=$(bun -e 'console.log(require("./package.json").version)')
+tag="v$version"
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
+if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+  echo "==> $tag is already tagged; no new release tag"
+else
+  echo "==> Tagging $tag"
+  git tag -a "$tag" "$revision" -m "btd $version"
+  git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin "refs/tags/$tag"
+fi
 echo '==> Deploying the same Git revision on gbwang'
 sh scripts/deploy-server.sh
 echo '==> Installing the matching btd Recorder and btd shell'

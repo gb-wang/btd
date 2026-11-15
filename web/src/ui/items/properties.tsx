@@ -9,8 +9,8 @@ import { Menu, MenuTrigger, MenuContent, MenuItem, MenuSearch, MenuCheckboxItem,
 import { Popover, PopoverTrigger, PopoverContent } from '@makeplane/propel/components/popover';
 import { Calendar } from '../Calendar';
 import { addDays } from '../calendar/model';
-import { StateGroupIcon, PriorityHigh, PriorityLow, PriorityMedium, PriorityNone, PriorityUrgent, LabelsOutline, DueDateOutline, StartDateOutline, ParentOutline, CloseOutline } from '@makeplane/propel/icons';
-import { PRIORITIES, isClosedGroup, type Label, type Priority, type State, type WorkItem } from '@btd/shared/work-items';
+import { StateGroupIcon, PriorityHigh, PriorityLow, PriorityMedium, PriorityNone, PriorityUrgent, LabelsOutline, DueDateOutline, StartDateOutline, ParentOutline, CloseOutline, ProjectsOutline } from '@makeplane/propel/icons';
+import { PRIORITIES, isClosedGroup, type Label, type Priority, type State, type WorkItem, type WorkItemProject } from '@btd/shared/work-items';
 import { PRIORITY_TITLES, dueLabel, localDay, orderedStates } from './model';
 
 const PRIORITY_ICONS = { urgent: PriorityUrgent, high: PriorityHigh, medium: PriorityMedium, low: PriorityLow, none: PriorityNone } as const;
@@ -68,6 +68,26 @@ export function StateMenu({ item, states, onChange, look = 'pill' }: { item: Wor
       <MenuContent>
         <MenuSearch placeholder="Change state" value={query} onValueChange={setQuery} resetOnClose />
         {shown.map((state) => <MenuItem key={state.id} label={state.name} icon={<StateIcon state={state} />} selected={state.id === item.state_id} onClick={() => onChange(state.id)} />)}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/** The project an item belongs to; moving it gives it a new key in the new project. */
+export function ProjectMenu({ item, projects, onChange, look = 'pill' }: { item: WorkItem; projects: WorkItemProject[]; onChange: (id: string) => void; look?: Look }) {
+  const current = projects.find((p) => p.id === item.project_id);
+  const [query, setQuery] = useState('');
+  const text = query.trim().toLowerCase();
+  const shown = projects.filter((p) => (!p.archived_on || p.id === item.project_id) && `${p.name} ${p.identifier}`.toLowerCase().includes(text));
+  const dot = (p: WorkItemProject) => <span className="size-2 shrink-0 rounded-full" style={{ background: p.color }} />;
+  return (
+    <Menu>
+      <MenuTrigger render={<Trigger look={look} label={`Project: ${current?.name ?? 'none'}`} wide>
+        {current ? <>{dot(current)}<span className="truncate">{current.name}</span></> : <><ProjectsOutline className="size-3.5 shrink-0" /><span className={muted(look === 'ghost')}>Project</span></>}
+      </Trigger>} />
+      <MenuContent>
+        <MenuSearch placeholder="Move to project" value={query} onValueChange={setQuery} resetOnClose />
+        {shown.map((p) => <MenuItem key={p.id} label={p.name} icon={dot(p)} selected={p.id === item.project_id} onClick={() => { if (p.id !== item.project_id) onChange(p.id); }} />)}
       </MenuContent>
     </Menu>
   );

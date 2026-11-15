@@ -22,7 +22,10 @@ import type { TaskDatabase } from './store';
  * - only completed or cancelled items can be archived, and archived items are read only.
  *
  * btd's own choices: a sub-item's parent is in the same project and no item is its own
- * ancestor; deleting an item is soft and detaches its sub-items.
+ * ancestor; deleting an item is soft and detaches its sub-items. An item in a backlog state
+ * that gets a due date moves to the project's Todo (its unstarted state), unless the same
+ * write names a state. Moving an item to another project gives it a new key, the state of
+ * the same group there, the labels of the same names, no parent, and detaches its sub-items.
  *
  * Projects are the existing btd projects (store.ts, projects.ts), so screen-time rules,
  * periods and timer sessions keep naming them by tag. Each project gets a stable id here.
@@ -46,7 +49,7 @@ export const createInput = z.object({
   sort_order: sortOrder.optional(),
 }).strict();
 export const updateInput = z.object({
-  id: uuid, name: name.optional(), description: description.optional(), state_id: uuid.optional(), priority: priority.optional(),
+  id: uuid, project_id: uuid.optional(), name: name.optional(), description: description.optional(), state_id: uuid.optional(), priority: priority.optional(),
   label_ids: labelIds.optional(), parent_id: uuid.nullable().optional(), start_date: day.nullable().optional(), target_date: day.nullable().optional(),
   sort_order: sortOrder.optional(),
 }).strict();
@@ -96,6 +99,23 @@ export class WorkItems {
       CREATE TABLE IF NOT EXISTS workActivity(account INTEGER NOT NULL,id TEXT NOT NULL,item TEXT NOT NULL,verb TEXT NOT NULL,field TEXT,
         old TEXT,new TEXT,at TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE INDEX IF NOT EXISTS workActivity_item ON workActivity(account,item,at);`);
+    this.dueToTodo();
+  }
+  /** Once per database: open backlog items that already have a due date move to Todo. */
+  private dueToTodo() {
+    const done = 'workItems.dueToTodo';
+    if (this.db.query('SELECT 1 FROM meta WHERE key=?').get(done)) return;
+    this.db.transaction(() => {
+      const rows = this.db.query(`SELECT i.account,i.id,i.project,i.state FROM workItems i JOIN workStates s ON s.account=i.account AND s.id=i.state
+        WHERE i.targetDate IS NOT NULL AND i.deletedAt IS NULL AND i.archivedAt IS NULL AND s.grp='backlog'`).all() as { account: number; id: string; project: string; state: string }[];
+      for (const r of rows) {
+        const todo = this.todoState(r.account, r.project);
+        if (!todo) continue;
+        this.db.query('UPDATE workItems SET state=?,updatedAt=? WHERE account=? AND id=?').run(todo.id, this.now(), r.account, r.id);
+        this.record(r.account, r.id, 'updated', 'state', r.state, todo.id);
+      }
+      this.db.query('INSERT INTO meta VALUES (?,?)').run(done, this.now());
+    })();
   }
   private get db() { return this.store.db; }
   private now() { return this.store.now().toISOString(); }
@@ -146,6 +166,16 @@ export class WorkItems {
     const state = states.find((s) => s.default) ?? states[0];
     if (!state) throw new HttpError(409, 'This project has no states');
     return state;
+  }
+  /** Where a dated backlog item goes: the default unstarted state, else the first. */
+  private todoState(account: number, project: string): State | null {
+    const open = this.states(account, project).filter((s) => s.group === 'unstarted');
+    return open.find((s) => s.default) ?? open[0] ?? null;
+  }
+  /** A moved item's state: the same group's default there, else its first, else the default. */
+  private sameGroupState(account: number, project: string, group: StateGroup): State {
+    const like = this.states(account, project).filter((s) => s.group === group);
+    return like.find((s) => s.default) ?? like[0] ?? this.defaultState(account, project);
   }
   private labelOut(row: LabelRow): Label {
     return { id: row.id, project_id: row.project, name: row.name, color: row.color, sort_order: row.sortOrder, parent: row.parent };
@@ -268,9 +298,10 @@ export class WorkItems {
       }
     }
     const project = this.project(account, input.project_id, true);
-    const state = input.state_id ? this.state(account, input.state_id) : this.defaultState(account, project.id);
-    if (state.project_id !== project.id) throw new HttpError(400, 'That state is in another project');
     const start = input.start_date ?? null, target = input.target_date ?? null;
+    let state = input.state_id ? this.state(account, input.state_id) : this.defaultState(account, project.id);
+    if (state.project_id !== project.id) throw new HttpError(400, 'That state is in another project');
+    if (!input.state_id && target && state.group === 'backlog') state = this.todoState(account, project.id) ?? state;
     this.checkDates(start, target);
     if (input.label_ids) this.checkLabels(account, project.id, input.label_ids);
     const id = input.id ?? crypto.randomUUID(), now = this.now();
@@ -294,33 +325,66 @@ export class WorkItems {
     this.prepare(account);
     const before = this.row(account, input.id);
     if (before.archivedAt) throw new HttpError(409, 'Restore this work item before changing it');
+    const moving = input.project_id !== undefined && input.project_id !== before.project;
+    const project = moving ? input.project_id! : before.project;
     this.project(account, before.project, true);
-    const state = input.state_id !== undefined ? this.state(account, input.state_id) : null;
-    if (state && state.project_id !== before.project) throw new HttpError(400, 'That state is in another project');
-    const start = input.start_date !== undefined ? input.start_date : before.startDate;
+    if (moving) this.project(account, project, true);
     const target = input.target_date !== undefined ? input.target_date : before.targetDate;
+    const start = input.start_date !== undefined ? input.start_date : before.startDate;
     this.checkDates(start, target);
-    if (input.label_ids) this.checkLabels(account, before.project, input.label_ids);
-    if (input.parent_id) this.checkParent(account, before.project, before.id, input.parent_id);
+
+    let stateId = input.state_id;
+    if (moving && stateId === undefined) stateId = this.sameGroupState(account, project, this.state(account, before.state).group).id;
+    // A due date takes an item out of the backlog, unless this write also names a state.
+    if (input.state_id === undefined && input.target_date && input.target_date !== before.targetDate
+      && this.state(account, stateId ?? before.state).group === 'backlog') stateId = this.todoState(account, project)?.id ?? stateId;
+    const state = stateId !== undefined ? this.state(account, stateId) : null;
+    if (state && state.project_id !== project) throw new HttpError(400, 'That state is in another project');
+
+    let labelIds = input.label_ids;
+    if (moving && !labelIds) {
+      const names = new Map(this.labels(account).filter((l) => l.project_id === project).map((l) => [l.name.toLowerCase(), l.id]));
+      const old = this.db.query('SELECT l.name FROM workItemLabels i JOIN workLabels l ON l.account=i.account AND l.id=i.label WHERE i.account=? AND i.item=?').all(account, before.id) as { name: string }[];
+      labelIds = old.map((l) => names.get(l.name.toLowerCase())).filter((id): id is string => !!id);
+    }
+    if (labelIds) this.checkLabels(account, project, labelIds);
+    let parentId = input.parent_id;
+    if (moving && parentId === undefined && before.parent) parentId = null;
+    if (parentId) this.checkParent(account, project, before.id, parentId);
+    let sortOrder = input.sort_order;
+    if (moving && sortOrder === undefined) {
+      const largest = (this.db.query('SELECT MAX(sortOrder) m FROM workItems WHERE account=? AND project=? AND state=?').get(account, project, stateId!) as { m: number | null }).m;
+      sortOrder = largest === null ? FIRST_SORT_ORDER : largest + SORT_ORDER_GAP;
+    }
 
     const changes: [column: string, field: string, old: unknown, next: unknown][] = [];
     const change = (column: string, field: string, next: unknown, old: unknown) => { if (next !== undefined && next !== old) changes.push([column, field, old, next]); };
+    change('project', 'project', moving ? project : undefined, before.project);
     change('name', 'name', input.name, before.name);
     change('description', 'description', input.description, before.description);
-    change('state', 'state', input.state_id, before.state);
+    change('state', 'state', stateId, before.state);
     change('priority', 'priority', input.priority, before.priority);
-    change('parent', 'parent', input.parent_id, before.parent);
+    change('parent', 'parent', parentId, before.parent);
     change('startDate', 'start_date', input.start_date, before.startDate);
     change('targetDate', 'target_date', input.target_date, before.targetDate);
-    change('sortOrder', 'sort_order', input.sort_order, before.sortOrder);
+    change('sortOrder', 'sort_order', sortOrder, before.sortOrder);
     const oldLabels = (this.db.query('SELECT label FROM workItemLabels WHERE account=? AND item=? ORDER BY label').all(account, before.id) as { label: string }[]).map((r) => r.label);
-    const newLabels = input.label_ids ? [...new Set(input.label_ids)].sort() : null;
+    const newLabels = labelIds ? [...new Set(labelIds)].sort() : null;
     const labelsChanged = !!newLabels && JSON.stringify(newLabels) !== JSON.stringify(oldLabels);
     if (!changes.length && !labelsChanged) return { item: this.one(account, before.id) };
 
     const now = this.now();
     this.db.transaction(() => {
       for (const [column, , , next] of changes) this.db.query(`UPDATE workItems SET ${column}=? WHERE account=? AND id=?`).run(next as string | number | null, account, before.id);
+      if (moving) {
+        // A new key in the new project; the old sequence stays used, as after a delete.
+        const { lastSequence } = this.db.query('UPDATE projects SET lastSequence=lastSequence+1 WHERE account=? AND id=? RETURNING lastSequence').get(account, project) as { lastSequence: number };
+        this.db.query('UPDATE workItems SET sequence=? WHERE account=? AND id=?').run(lastSequence, account, before.id);
+        for (const child of this.db.query('SELECT id FROM workItems WHERE account=? AND parent=? AND deletedAt IS NULL').all(account, before.id) as { id: string }[]) {
+          this.db.query('UPDATE workItems SET parent=NULL,updatedAt=? WHERE account=? AND id=?').run(now, account, child.id);
+          this.record(account, child.id, 'updated', 'parent', before.id, null);
+        }
+      }
       // Plane's _sync_completed_at: only a change of state moves completed_at.
       if (state && state.id !== before.state) {
         this.db.query('UPDATE workItems SET completedAt=? WHERE account=? AND id=?').run(state.group === 'completed' ? now : null, account, before.id);

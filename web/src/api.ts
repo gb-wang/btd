@@ -30,6 +30,8 @@ export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: Ser
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
+  /** Minutes before a timed event that btd's apps notify; null is off. */
+  reminderMinutes?: number | null;
   calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean }[] };
 /** An event as btd sends it to Google: days for all day (end is the day after the last), else ISO times. */
 export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null };
@@ -208,6 +210,8 @@ export class BtdClient {
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
   /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
   setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
+  /** Minutes before each timed event to notify; null turns reminders off. */
+  setCalendarReminder(minutes: number | null): Promise<GoogleStatus> { return this.post('/api/v1/google/reminders', { minutes }); }
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
   disconnectGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/disconnect', {}); }
   briefStatus(date: string): Promise<BriefStatus> { return this.request('/api/v1/brief', { query: { date } }); }
@@ -269,7 +273,7 @@ export class BtdClient {
   }
 
   /** Google Calendar events overlapping a range of local days, with no length limit: the server's whole copy when the range is wide. */
-  calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[] }> {
+  calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[]; reminderMinutes?: number | null }> {
     return this.request('/api/v1/calendar/events', { query: { from, to } });
   }
 

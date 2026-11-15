@@ -11,6 +11,8 @@
 
 #[cfg(desktop)]
 mod downloads;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod notify;
 #[cfg(desktop)]
 mod session;
 
@@ -203,12 +205,17 @@ fn downloads_request<R: Runtime>(app: &AppHandle<R>, url: &Url) {
 fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
     let requests = app.clone();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)).disable_drag_drop_handler();
+    // What the page may ask for: downloads on the Mac, system notifications on both (notify.rs).
+    let builder = builder.initialization_script(if cfg!(desktop) {
+        "Object.defineProperty(window, 'btdShell', { value: Object.freeze({ downloads: true, notifications: true }) });"
+    } else {
+        "Object.defineProperty(window, 'btdShell', { value: Object.freeze({ notifications: true }) });"
+    });
     #[cfg(desktop)]
     let builder = {
         let saves = app.clone();
         let pending = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<String, String>::new()));
         builder
-            .initialization_script("Object.defineProperty(window, 'btdShell', { value: Object.freeze({ downloads: true }) });")
             .on_download(move |_, event| {
                 match event {
                     tauri::webview::DownloadEvent::Requested { url, destination } => {
@@ -237,6 +244,10 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
     builder
         .on_navigation(move |url| {
             if url.scheme() == "btd-shell" {
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                if url.host_str() == Some("notify") {
+                    notify::handle(url);
+                }
                 #[cfg(desktop)]
                 handle(&requests, url);
                 let _ = &requests;
@@ -261,6 +272,31 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
     }
 }
 
+/// A click on a notification: btd comes forward at the notification's route, and the page hears
+/// `btd:notification-click` with its id (rakazo's own click handler opens the chat).
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    notify::install(move |hash, id| {
+        let app = app.clone();
+        let _ = app.clone().run_on_main_thread(move || {
+            #[cfg(desktop)]
+            {
+                if let Some(panel) = window(&app, "panel") {
+                    let _ = panel.hide();
+                }
+                show(&app);
+            }
+            let Some(main) = window(&app, "main") else { return };
+            if notify::plain_route(&hash) {
+                let _ = main.eval(&format!("if (location.hash !== '{hash}') location.hash = '{hash}'"));
+            }
+            let id = serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into());
+            let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('btd:notification-click', {{ detail: {{ id: {id} }} }}))"));
+        });
+    });
+}
+
 #[cfg(target_os = "ios")]
 extern "C" {
     /// gen/apple/Sources/btd-shell/NativeTabs.swift: UIKit's tab bar over the web view.
@@ -278,6 +314,8 @@ pub fn run() {
             let url = Url::parse(UI_URL).expect("BTD_SHELL_URL is a URL");
             let host = std::ffi::CString::new(url.host_str().unwrap_or_default()).unwrap_or_default();
             let main = build(&handle, "main", url).build()?;
+            #[cfg(target_os = "ios")]
+            notification_clicks(&handle);
             #[cfg(target_os = "ios")]
             main.with_webview(move |webview| unsafe { btd_native_tabs_attach(webview.inner(), webview.view_controller(), host.as_ptr()) })?;
             #[cfg(not(target_os = "ios"))]
@@ -308,6 +346,8 @@ pub fn run() {
             let handle = app.handle().clone();
             let base = Url::parse(UI_URL).expect("BTD_SHELL_URL is a URL");
             build(&handle, "main", base.clone()).title("btd").inner_size(1380.0, 880.0).min_inner_size(1050.0, 700.0).build()?;
+            #[cfg(target_os = "macos")]
+            notification_clicks(&handle);
             let mut panel_url = base;
             panel_url.set_query(Some("panel"));
             panel_url.set_fragment(Some("menubar"));

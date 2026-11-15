@@ -9,6 +9,8 @@ import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { AgentsPage } from './agents/AgentsPage';
 import { loadRakazoStatus } from './agents/RakazoTab';
+import { useEventReminders } from './calendar/reminders';
+import { nativeNotifications } from '../notifications';
 import { ItemsPage, type Layout } from './items/ItemsPage';
 import { CalendarPage } from './calendar/CalendarPage';
 import { ScreenPage } from './screen/ScreenPage';
@@ -87,7 +89,8 @@ export function App({ store }: { store: Store }) {
   const switched = useSwitched(pageKey);
   // Agents is a whole app in a frame. Once opened (or pointed at in the sidebar) it stays loaded,
   // hidden, so coming back is instant instead of loading rakazo again.
-  const [agentsKept, setAgentsKept] = useState(route.page === 'agents');
+  // In the Mac and iOS shells it loads at once, so rakazo's messages notify before Agents is opened.
+  const [agentsKept, setAgentsKept] = useState(route.page === 'agents' || (nativeNotifications() && route.page !== 'menubar'));
   useEffect(() => { if (route.page === 'agents') setAgentsKept(true); }, [route.page]);
   const nav = useRef<HTMLElement>(null);
   // One frame on every page: the sidebar keeps the width the owner dragged it to, or the icon
@@ -116,6 +119,8 @@ export function App({ store }: { store: Store }) {
     sidebarEntries(),
   ));
 
+  // Event reminders are scheduled from the main window only, not the menu bar panel.
+  useEventReminders(api, !!session && route.page !== 'menubar');
   useEffect(() => {
     items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
   }, [items]);

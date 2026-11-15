@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { State, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
 import { fuzzyScore, itemsByDay, layoutTimed, searchCalendar, step, visibleDays, type CalendarEvent } from './model';
-import { toggledState } from '../items/model';
+import { ringAction, steppedState, toggledState } from '../items/model';
 
 const state = (id: string, group: State['group'], sequence: number, isDefault = false): State => ({ id, project_id: 'p', name: id, color: '#888888', group, sequence, default: isDefault });
 const item = (id: string, fields: Partial<WorkItem> = {}): WorkItem => ({
   id, project_id: 'p', sequence_id: 1, key: 'SYN-' + id, name: 'Synthetic ' + id, description: '', state_id: 'todo', priority: 'none', label_ids: [], parent_id: null,
   sub_issues_count: 0, start_date: null, target_date: null, sort_order: 65535, completed_at: null, archived_at: null, created_at: '', updated_at: '', ...fields,
 });
-const states = [state('back', 'backlog', 1, true), state('todo', 'unstarted', 2), state('done', 'completed', 3), state('gone', 'cancelled', 4)];
+const states = [state('back', 'backlog', 1, true), state('todo', 'unstarted', 2), state('doing', 'started', 2.5), state('done', 'completed', 3), state('gone', 'cancelled', 4)];
 const event = (id: string, start: string, end: string, allDay = false): CalendarEvent => ({ id, calendarId: 'c', title: id, start, end, allDay, location: null, link: null });
 
 describe('calendar days', () => {
@@ -61,6 +61,15 @@ describe('calendar days', () => {
     expect(toggledState(item('x'), states)).toBe('done');
     expect(toggledState(item('x', { state_id: 'done' }), states)).toBe('back');
     expect(toggledState(item('x', { state_id: 'gone' }), states)).toBe('back');
+  });
+
+  test('a ring click starts an item, then completes it, then reopens it', () => {
+    expect(steppedState(item('x'), states)).toBe('doing');
+    expect(steppedState(item('x', { state_id: 'todo' }), states)).toBe('doing');
+    expect(steppedState(item('x', { state_id: 'doing' }), states)).toBe('done');
+    expect(steppedState(item('x', { state_id: 'done' }), states)).toBe('back');
+    expect(steppedState(item('x'), states.filter((s) => s.group !== 'started'))).toBe('done');
+    expect([undefined, states[1], states[2], states[3]].map(ringAction)).toEqual(['Start', 'Start', 'Mark done', 'Reopen']);
   });
 
   test('fuzzy matching forgives typos, partial words and accents, and rejects the unrelated', () => {

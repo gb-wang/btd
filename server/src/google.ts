@@ -115,12 +115,23 @@ export class GoogleCalendar {
   }
   private linked(account: number) { return this.setting<Account>(account, 'google'); }
   calendars(account: number) { return this.setting<Calendar[]>(account, 'google-calendars') ?? []; }
+  /** Minutes before a timed event that btd's apps notify; null is off. 15 until the owner chooses. */
+  reminderMinutes(account: number): number | null {
+    const stored = this.setting<{ minutes: number | null }>(account, 'calendar-reminder');
+    return stored ? stored.minutes : 15;
+  }
+  setReminder(account: number, value: unknown) {
+    const { minutes } = z.object({ minutes: z.number().int().min(0).max(1440).nullable() }).strict().parse(value);
+    this.put(account, 'calendar-reminder', { minutes });
+    this.store.publishChange(account);
+    return this.status(account);
+  }
 
   /** The refresh token is never returned. */
   status(account: number) {
     const linked = this.linked(account);
     return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
-      error: linked?.error ?? null, canWrite: this.canWrite(account), calendars: this.calendars(account) };
+      error: linked?.error ?? null, canWrite: this.canWrite(account), calendars: this.calendars(account), reminderMinutes: this.reminderMinutes(account) };
   }
   /** Whether Google granted the write scope. Accounts connected read-only must connect again. */
   canWrite(account: number) {
@@ -392,7 +403,7 @@ export class GoogleCalendar {
     const events = (this.store.db.query('SELECT payload FROM googleEvents WHERE account=? AND startDay<=? AND endDay>=? ORDER BY startDay')
       .all(account, shift(toDay, 1), shift(fromDay, -1)) as { payload: string }[]).map((r) => JSON.parse(r.payload) as CalendarEvent).filter((e) => enabled.has(e.calendarId));
     const status = this.status(account);
-    return { connected: status.connected, syncedAt: status.syncedAt, error: status.error, canWrite: status.canWrite,
+    return { connected: status.connected, syncedAt: status.syncedAt, error: status.error, canWrite: status.canWrite, reminderMinutes: status.reminderMinutes,
       calendars: status.calendars.filter((c) => c.enabled).map(({ id, name, color, writable }) => ({ id, name, color, writable: writable !== false })), events };
   }
 

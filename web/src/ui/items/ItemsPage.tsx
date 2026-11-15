@@ -14,7 +14,7 @@ import { DEFAULT_FILTERS, DUE_TITLES, GROUP_ORDER, GROUP_TITLES, PRIORITY_TITLES
 import { FilterBar, Kbd, readFilter, useSearchParams, type FilterParam } from '../geist';
 import { useShortcut } from '../shortcuts';
 import { PRIORITIES, type Priority } from '@btd/shared/work-items';
-import { DateMenu, DateRangeMenu, LabelsMenu, PriorityIcon, PriorityMenu, StateIcon, StateMenu, isClosed } from './properties';
+import { DateMenu, DateRangeMenu, PriorityIcon, PriorityMenu, StateIcon, StateMenu, isClosed } from './properties';
 import { StateGroupIcon } from '@makeplane/propel/icons';
 import { Peek } from './Peek';
 import { PageHeader } from '../PageHeader';
@@ -217,23 +217,28 @@ function ListLayout({ groups, feed, store, defaultProject, open, onOpen, nest }:
   );
 }
 
-/** A row's properties: Plane's pill chips, with start and due merged when both are set. */
-function Properties({ item, feed, store }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore }) {
+/**
+ * A row's properties: Plane's pill chips, with start and due merged when both are set.
+ * Each sits in a fixed-width column so state, priority and dates line up down the list.
+ */
+function Properties({ item, feed, store, columns = false }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore; columns?: boolean }) {
   const closed = isClosed(item, feed.states);
+  // On a card the chips just wrap; in the list each gets its column.
+  const col = (cls: string) => columns ? `flex shrink-0 ${cls}` : '';
   return (
-    <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
-      <StateMenu item={item} states={feed.states} onChange={(state_id) => moveRow(item.id, () => void store.update(item.id, { state_id }))} />
+    <div className={columns ? 'flex shrink-0 items-center gap-1' : 'flex flex-wrap items-center gap-1'} onClick={(e) => e.stopPropagation()}>
+      {(columns || item.sub_issues_count > 0) && <span className={col('w-10 justify-end')}>
+        {item.sub_issues_count > 0 && <span className="inline-flex h-6 items-center gap-1 rounded-md border border-transparent bg-layer-2 px-1.5 text-body-xs-regular text-secondary" title="Sub-work items">
+          <SubWorkItemsOutline className="size-3.5" />{item.sub_issues_count}</span>}</span>}
+      <span className={col('w-32 min-w-0')}>
+        <StateMenu item={item} states={feed.states} onChange={(state_id) => moveRow(item.id, () => void store.update(item.id, { state_id }))} /></span>
       {/* Unset properties fade until the row is hovered or focused, as in Linear. */}
-      <span className="btd-prop" data-empty={item.priority === 'none' || undefined}>
+      <span className={`btd-prop ${col('w-8 justify-center')}`} data-empty={item.priority === 'none' || undefined}>
         <PriorityMenu item={item} onChange={(priority) => moveRow(item.id, () => void store.update(item.id, { priority }))} /></span>
-      <span className="btd-prop" data-empty={!item.label_ids.length || undefined}>
-        <LabelsMenu item={item} labels={feed.labels} onChange={(label_ids) => moveRow(item.id, () => void store.update(item.id, { label_ids }))} onCreate={(n) => store.createLabel(item.project_id, n)} /></span>
-      <span className="btd-prop" data-empty={(!item.start_date && !item.target_date) || undefined}>
+      <span className={`btd-prop ${col('w-36 min-w-0 justify-end')}`} data-empty={(!item.start_date && !item.target_date) || undefined}>
       {item.start_date && item.target_date
         ? <DateRangeMenu start={item.start_date} target={item.target_date} closed={closed} onChange={(start_date, target_date) => moveRow(item.id, () => void store.update(item.id, { start_date, target_date }))} />
         : <DateMenu kind="target" value={item.target_date} closed={closed} onChange={(target_date) => moveRow(item.id, () => void store.update(item.id, { target_date }))} />}</span>
-      {item.sub_issues_count > 0 && <span className="inline-flex h-6 items-center gap-1 rounded-md border border-transparent bg-layer-2 px-1.5 text-body-xs-regular text-secondary" title="Sub-work items">
-        <SubWorkItemsOutline className="size-3.5" />{item.sub_issues_count}</span>}
     </div>
   );
 }
@@ -253,7 +258,7 @@ function ListRow({ item, feed, store, active, onOpen, depth, expand }: { item: W
         </span>
         <span className="min-w-0 truncate text-body-xs-medium text-primary">{item.name}</span>
       </div>
-      <Properties item={item} feed={feed} store={store} />
+      <Properties item={item} feed={feed} store={store} columns />
     </div>
   );
 }

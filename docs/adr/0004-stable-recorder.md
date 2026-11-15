@@ -37,7 +37,8 @@ change, and local builds signed without a certificate lost them on every rebuild
   click opens the menu bar panel (`?panel#menubar`: the timer and the calendar's side
   column) in a 320×640 window under it, and a right click shows Show btd, Open btd
   Recorder and Quit. While the main window is hidden btd leaves the Dock. Pages ask the
-  shell for things with `btd-shell://open?hash=…`, `btd-shell://recorder` and `btd-shell://hide` links, which it
+  shell for things with `btd-shell://open?hash=…`, `btd-shell://recorder`, `btd-shell://hide` and
+  `btd-shell://notify` (system notifications, `src/notify.rs`, on the Mac and iOS) links, which it
   intercepts; links to other sites open in the default browser. It gives the page no bridge into Rust. Downloads save without asking to ~/Downloads or the
   folder chosen in Settings › General › Downloads (`btd-shell://downloads`, `src/downloads.rs`),
   and dropped files reach the page. It polls the login session every two

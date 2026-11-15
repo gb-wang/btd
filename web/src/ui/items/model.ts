@@ -134,6 +134,24 @@ export function localDay(date = new Date()): string {
  * state; a closed one back to the default open state, else the first unstarted, else the
  * first open state (as the older `done` route does).
  */
+/**
+ * The state a click on the ring moves an item to, one step at a time: an item not yet
+ * started to its project's first started state, a started one to its first completed
+ * state, and a closed one back as `toggledState` reopens it.
+ */
+export function steppedState(item: WorkItem, states: State[]): string | null {
+  const own = orderedStates(states.filter((s) => s.project_id === item.project_id));
+  const current = own.find((s) => s.id === item.state_id);
+  if (current && isClosedGroup(current.group)) return toggledState(item, states);
+  if (current?.group !== 'started') { const started = own.find((s) => s.group === 'started'); if (started) return started.id; }
+  return toggledState(item, states);
+}
+
+/** What the next ring click does, for its label. */
+export function ringAction(state: State | undefined): 'Start' | 'Mark done' | 'Reopen' {
+  return state && isClosedGroup(state.group) ? 'Reopen' : state?.group === 'started' ? 'Mark done' : 'Start';
+}
+
 export function toggledState(item: WorkItem, states: State[]): string | null {
   const own = orderedStates(states.filter((s) => s.project_id === item.project_id));
   const current = own.find((s) => s.id === item.state_id);

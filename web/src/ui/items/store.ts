@@ -8,7 +8,7 @@ import type { WorkItem, WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 
 export type ItemsState = { feed: WorkItemFeed | null; loading: boolean; error: string | null };
-export type ItemPatch = Partial<Pick<WorkItem, 'name' | 'description' | 'state_id' | 'priority' | 'label_ids' | 'parent_id' | 'start_date' | 'target_date' | 'sort_order'>>;
+export type ItemPatch = Partial<Pick<WorkItem, 'project_id' | 'name' | 'description' | 'state_id' | 'priority' | 'label_ids' | 'parent_id' | 'start_date' | 'target_date' | 'sort_order'>>;
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -82,6 +82,8 @@ export class ItemsStore {
     try {
       const { item } = await this.api().workItemWrite('update', { id, ...patch });
       this.replace(item);
+      // A move to another project changes the key, the state and the sub-items' parent.
+      if (patch.project_id) void this.refresh();
       return item;
     } catch (error) {
       if (before) this.replace(before);

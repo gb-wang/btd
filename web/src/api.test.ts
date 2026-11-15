@@ -95,7 +95,7 @@ describe('HTTP adapter', () => {
       const project = (await api.planeItems()).projects[0]!;
       expect(project.states.map((s) => s.name)).toEqual(['Backlog', 'Todo', 'In Progress', 'Done', 'Cancelled']);
       const created = await api.createPlaneItem({ projectId: project.id, title: 'Synthetic errand', due: '2026-11-11' });
-      expect(created).toMatchObject({ identifier: 'SYN-1', due: '2026-11-11', state: { name: 'Backlog' } });
+      expect(created).toMatchObject({ identifier: 'SYN-1', due: '2026-11-11', state: { name: 'Todo' } });
       expect((await api.planeItems()).items.map((i) => i.title)).toEqual(['Synthetic errand']);
       expect((await api.planeRange('2026-11-10', '2026-11-12')).items).toHaveLength(1);
       expect((await api.updatePlaneItem(created.id, { done: true })).state?.group).toBe('completed');

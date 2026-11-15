@@ -16,7 +16,7 @@ import type { WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient, HealthPart } from '../api';
 import type { Store } from '../store';
 import type { ItemsStore } from './items/store';
-import { localDay, toggledState, PRIORITY_TITLES } from './items/model';
+import { localDay, ringAction, steppedState, PRIORITY_TITLES } from './items/model';
 import { PriorityIcon, StateIcon } from './items/properties';
 import { Peek } from './items/Peek';
 import { showProject } from './items/ItemsPage';
@@ -155,8 +155,8 @@ function FeedRow({ entry, feed, items, today, active, onOpen }: { entry: Entry; 
   const itemMenu = useItemMenu(feed, items, onOpen);
   return (
     <div className="btd-feed-row" data-active={active || undefined} data-item-id={item.id} onContextMenu={itemMenu(item)}>
-      <button type="button" aria-label={`Mark ${item.key} done`} title="Mark done" className="btd-feed-ring"
-        onClick={() => { const s = toggledState(item, feed.states); if (s) void items.update(item.id, { state_id: s }); }}><StateIcon state={state} /></button>
+      <button type="button" aria-label={`${ringAction(state)} ${item.key}`} title={ringAction(state)} className="btd-feed-ring"
+        onClick={() => { const s = steppedState(item, feed.states); if (s) void items.update(item.id, { state_id: s }); }}><StateIcon state={state} /></button>
       <button type="button" onClick={() => onOpen(item.id)} className="btd-feed-main" aria-describedby={`why-${item.id}`}>
         <span className="btd-feed-title">{item.name}</span>
         <span id={`why-${item.id}`} className="btd-feed-why">

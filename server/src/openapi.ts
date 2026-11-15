@@ -178,6 +178,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/calendar/calendars', tag: 'Calendar', summary: 'Create a Google calendar the owner owns, shown in btd at once', scope: 'calendar:write',
     body: obj({ name: str('Name'), timeZone: str('IANA zone'), color: str('#rrggbb, also set in Google') }, ['name']), response: 'The new calendar id and the Google status' },
   { method: 'GET', path: '/api/v1/google/status', tag: 'Calendar', summary: 'Whether Google Calendar is set up and connected, and its calendars', scope: 'settings:read' },
+  { method: 'POST', path: '/api/v1/google/reminders', tag: 'Calendar', summary: 'How many minutes before a timed event btd notifies; null turns reminders off', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar, or set the colour btd shows it in (null goes back to Google\'s)', scope: 'settings:write',
     body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' }, color: { type: 'string', nullable: true, description: 'A #rrggbb colour; null uses Google\'s' } }, ['id']) },

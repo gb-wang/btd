@@ -161,6 +161,25 @@ them. The Mac shell turns off Tauri's own drop handling so the page sees the dro
 The skin check notes when a release drops any hook these use; without them the menu still works
 with fewer entries, and drops fall back to the composer alone.
 
+## Notifications
+
+The owner asked on November 15, 2026 for a system notification when rakazo sends a message, on
+the Mac and the iPhone. Rakazo already raises its alerts (bot replies, failed or stopped runs,
+messages in other chats) with the web's `Notification` API, and decides itself what is news: not
+the chat you are reading, not your own messages, not a snoozed chat. The shells' web views have no
+`Notification`, so inside the Agents frame `skin.js` stands in for it. The stand-in is always
+granted and posts each notification to btd (`{ source: "btd-rakazo", notification }`). btd hands
+it to the shell, which shows it through the system (`shell/src-tauri/src/notify.rs`). A click
+opens btd at Agents and runs rakazo's own `onclick`, which opens the chat. In the settings frame
+the stand-in stays quiet, so a notification never shows twice. In a plain browser btd shows it
+with the browser's own API, if allowed.
+
+In the shells the Agents frame loads when btd starts, not when the tab is first opened, so
+messages notify from the start. On the iPhone a message notifies only while btd is open or just
+backgrounded: iOS suspends the page soon after, and a notification while it is suspended would
+need push from the server. The hook is rakazo's use of the global `Notification`; if a release
+moves to a service worker's `showNotification`, the stand-in stops seeing them.
+
 ## The update every two weeks
 
 This section serves requirement 4.

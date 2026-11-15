@@ -13,6 +13,8 @@ import type { Store } from '../../store';
 import { addDays } from '../calendar/model';
 import { localDay } from '../items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
+import { Select } from '../primitives';
+import { askBrowserPermission, nativeNotifications } from '../../notifications';
 
 // ── One server setting ───────────────────────────────────────────────────
 
@@ -165,6 +167,9 @@ export function AiReports({ store }: { store: Store }) {
 
 // ── Calendar ─────────────────────────────────────────────────────────────
 
+const REMINDER_CHOICES: [string, string][] = [['off', 'Off'], ['0', 'At the start'], ['5', '5 minutes before'], ['10', '10 minutes before'],
+  ['15', '15 minutes before'], ['30', '30 minutes before'], ['60', '1 hour before'], ['120', '2 hours before'], ['1440', '1 day before']];
+
 export function CalendarSettings({ store }: { store: Store }) {
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [waiting, setWaiting] = useState(false);
@@ -222,6 +227,21 @@ export function CalendarSettings({ store }: { store: Store }) {
               {!status.canWrite && <Row label="Read only" badge="Connect again" help="btd was connected when it could only read your calendars. Connect again and approve editing to create calendars and add or change events from btd.">
                 <Button tone="primary" disabled={waiting} onClick={() => void connect()}>{waiting ? 'Waiting for Google…' : 'Allow Editing'}</Button></Row>}
             </>}
+      </Group>
+    )}
+    {status?.connected && (
+      <Group title="Reminders">
+        <Row label="Notify before events" htmlFor="btd-reminder"
+          help={`A notification on your Mac and iPhone before each timed event${nativeNotifications() ? '' : ', and in this browser while btd is open'}. All-day events get none.`}>
+          <Select id="btd-reminder" value={status.reminderMinutes == null ? 'off' : String(status.reminderMinutes)}
+            onChange={(e) => {
+              const minutes = e.target.value === 'off' ? null : Number(e.target.value);
+              askBrowserPermission();
+              void act(async () => { const next = await store.api.setCalendarReminder(minutes); dispatchEvent(new Event('btd:reminders-changed')); return next; });
+            }}>
+            {REMINDER_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Select>
+        </Row>
       </Group>
     )}
     {status?.connected && status.calendars.length > 0 && (

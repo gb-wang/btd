@@ -14,7 +14,7 @@ import { isClosedGroup, type WorkItem, type WorkItemFeed } from '@btd/shared/wor
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from '../items/store';
 import { PriorityIcon, StateIcon } from '../items/properties';
-import { PRIORITY_TITLES, localDay, toggledState } from '../items/model';
+import { PRIORITY_TITLES, localDay, ringAction, steppedState } from '../items/model';
 import { Peek } from '../items/Peek';
 import { CATEGORY_COLORS } from '../screen/colors';
 import { categoryParts } from '../screen/model';
@@ -119,7 +119,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
 
   const eventsOn = (day: string) => days.get(day)?.events ?? [];
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE), [feed, grid[0], grid.at(-1), listDays[0], today]);
-  const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
+  const toggle = (item: WorkItem) => { const state = steppedState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
   const itemMenu = useItemMenu(feed, items, onOpen);
   // A day added to from its menu opens Create work item, due that day.
   const [adding, setAdding] = useState<string | null>(null);
@@ -237,9 +237,8 @@ const isShown = (ctx: Ctx, event: CalendarEvent) => !!ctx.shownEvent && ctx.show
  */
 function ItemLine({ ctx, item, done, showDue, block }: { ctx: Ctx; item: WorkItem; done?: boolean; showDue?: boolean; block?: boolean }) {
   const state = ctx.feed.states.find((s) => s.id === item.state_id);
-  const closed = state ? isClosedGroup(state.group) : false;
   const ring = (
-    <button type="button" aria-label={closed ? `Reopen ${item.key}` : `Mark ${item.key} done`} title={closed ? 'Reopen' : 'Mark done'}
+    <button type="button" aria-label={`${ringAction(state)} ${item.key}`} title={ringAction(state)}
       onClick={(e) => { e.stopPropagation(); ctx.toggle(item); }} className="shrink-0 rounded-full"><StateIcon state={state} /></button>
   );
   const onContextMenu = ctx.itemMenu?.(item);
@@ -746,7 +745,7 @@ export function CalendarColumn({ feed, items, api, onOpen }: { feed: WorkItemFee
   useEffect(() => { void daysStore.load(grid[0]!, grid.at(-1)!); }, [daysStore, grid[0], grid.at(-1)]);
   useEffect(() => { void daysStore.load(listDays[0]!, listDays.at(-1)!); }, [daysStore, listDays[0]]);
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE, ''), [feed, grid[0], grid.at(-1), listDays[0], today]);
-  const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
+  const toggle = (item: WorkItem) => { const state = steppedState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
   const itemMenu = useItemMenu(feed, items, onOpen);
   const ctx: Ctx = { feed, days, eventsOn: (day) => days.get(day)?.events ?? [], placed: placed.byDay, overdue: placed.overdue,
     today, selected, select: setSelected, toggle, onOpen, open: null, itemMenu, eventMenu: (event) => menu(() => eventEntries(event, null)) };
