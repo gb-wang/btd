@@ -9,6 +9,7 @@
 
 #![cfg_attr(mobile, allow(dead_code))]
 
+mod browser;
 #[cfg(desktop)]
 mod downloads;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -65,7 +66,15 @@ fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Some(main) = window(app, "main") {
         let _ = main.hide();
     }
-    let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+    // The Dock icon stays while the viewer (browser.rs) is open.
+    if app.webview_windows().keys().all(|label| !browser::is_viewer(label)) {
+        let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+    }
+}
+
+#[cfg(desktop)]
+fn window_visible<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    window(app, label).is_some_and(|w| w.is_visible().unwrap_or(false))
 }
 
 #[cfg(desktop)]
@@ -204,6 +213,7 @@ fn downloads_request<R: Runtime>(app: &AppHandle<R>, url: &Url) {
 /// learns that it runs in the shell from `window.btdShell`, which carries no way into Rust.
 fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
     let requests = app.clone();
+    let popups = app.clone();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)).disable_drag_drop_handler();
     // What the page may ask for: downloads on the Mac, system notifications on both (notify.rs).
     let builder = builder.initialization_script(if cfg!(desktop) {
@@ -254,13 +264,21 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
                 false
             } else if same_site(url) || url.scheme() == "about" || url.scheme() == "blob" {
                 true
+            } else if browser::in_app(url) {
+                // The owner's own sites open in btd's viewer, not in place of btd (browser.rs).
+                browser::open(&requests, url.clone());
+                false
             } else {
                 open_externally(url);
                 false
             }
         })
-        .on_new_window(|url, _| {
-            open_externally(&url);
+        .on_new_window(move |url, _| {
+            if browser::in_app(&url) {
+                browser::open(&popups, url);
+            } else {
+                open_externally(&url);
+            }
             NewWindowResponse::Deny
         })
 }
@@ -412,6 +430,13 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 api.prevent_close();
                 hide(window.app_handle());
+            }
+            // Closing the viewer while the main window is hidden leaves the Dock again.
+            WindowEvent::Destroyed if browser::is_viewer(window.label()) => {
+                let app = window.app_handle();
+                if !window_visible(app, "main") {
+                    let _ = app.set_activation_policy(ActivationPolicy::Accessory);
+                }
             }
             // The panel goes away when you click elsewhere, like a menu.
             WindowEvent::Focused(false) if window.label() == "panel" => {

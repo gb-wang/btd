@@ -30,7 +30,7 @@ import Testing
         await model.refresh()
         #expect(model.loaded && model.connected && model.error == nil)
         let item = try #require(await model.create(projectId: project.id, title: "Synthetic errand", due: "2026-11-11"))
-        #expect(item.identifier == tag + "-1" && item.state?.name == "Backlog" && item.due == "2026-11-11")
+        #expect(item.identifier == tag + "-1" && item.state?.name == "Todo" && item.due == "2026-11-11")
         let done = try #require(await model.toggle(item))
         #expect(done.state?.group == .completed && done.completedAt != nil)
         #expect(try await api.planeItems(from: "2026-11-10", to: "2026-11-12").items.contains { $0.id == item.id })
