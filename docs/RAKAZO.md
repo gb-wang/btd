@@ -224,6 +224,21 @@ One setting stays in `config/server.env`, and you won't normally touch it:
 | --- | --- |
 | `RAKAZO_PORT` | The loopback port the front listens on, which nginx forwards `agents.gbwang.me` to. Default `3031` in production, and the port after btd's in development. |
 
+### Signing in to p.hax429.me
+
+p.hax429.me (the bots' published pages) is behind p-gate on the rakazo host, which accepts the
+owner's rakazo password. btd vouches first, so pages opened from btd need no password: the gate
+sends a visitor without its cookie to `agents.gbwang.me/_btd/p-pass` (server/src/rakazo/pass.ts).
+If the browser holds a rakazo session on the front, which the Agents tab signs in on the Mac, on
+iOS and on the web, the front answers with a one-time ticket valid for one minute; otherwise the
+visitor goes back to the password form. The `BtdAgent/` user agent plays no part: anyone can send it.
+
+| Variable | Meaning |
+| --- | --- |
+| `P_GATE_SITE` | The gated site, `https://p.hax429.me`. With the key unset, the front forwards the path to rakazo like any other. |
+| `P_GATE_TICKET_KEY` | Shared with p-gate's `ticket_key` and nothing else; 32 characters or more. |
+| `P_GATE_OWNER_EMAIL` | Optional: only this rakazo account gets a ticket. |
+
 `GET /api/v1/agents/rakazo` (`agents:read`) tells the tab where the front is, whether the
 instance answers and which build it runs. Settings › Agents shows the same, and warns if
 the shown-at address is not the same site as btd.

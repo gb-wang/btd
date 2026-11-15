@@ -17,6 +17,7 @@
  */
 import { resolve } from 'node:path';
 import type { Server, ServerWebSocket, WebSocketHandler } from 'bun';
+import { pass, PASS_PATH, type PassOptions } from './pass';
 
 export type RakazoFrontOptions = {
   /** The rakazo instance, e.g. https://a.hax429.me. */
@@ -28,6 +29,8 @@ export type RakazoFrontOptions = {
   /** Folders searched for the Geist font files, first match wins. */
   fontDirs: string[];
   transport?: (input: Request) => Promise<Response>;
+  /** p.hax429.me's gate trusts btd through this front (pass.ts); off when null. */
+  pass?: PassOptions | null;
 };
 
 export const SKIN_PATH = '/btd-skin/';
@@ -70,6 +73,7 @@ export class RakazoFront {
   async fetch(request: Request, server?: Server<Bridge>): Promise<Response | undefined> {
     const url = new URL(request.url);
     if (url.pathname.startsWith(SKIN_PATH)) return this.skin(url.pathname.slice(SKIN_PATH.length));
+    if (url.pathname === PASS_PATH && this.options.pass) return pass(request, this.options.pass, this.upstream, this.transport);
     const target = new URL(url.pathname + url.search, this.upstream);
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
       if (!server) return new Response('WebSockets need the server', { status: 426 });
@@ -235,13 +239,14 @@ const NOT_SET_UP = `<!doctype html><meta charset="utf-8"><title>Rakazo is not se
  */
 export class RakazoHost {
   private current: { key: string; front: RakazoFront } | null = null;
-  constructor(readonly addresses: () => RakazoAddresses | null, readonly fontDirs: string[], readonly transport?: (input: Request) => Promise<Response>) {}
+  constructor(readonly addresses: () => RakazoAddresses | null, readonly fontDirs: string[], readonly transport?: (input: Request) => Promise<Response>,
+    readonly pass: PassOptions | null = null) {}
 
   front(): RakazoFront | null {
     const addresses = this.addresses();
     if (!addresses) { this.current = null; return null; }
     const key = JSON.stringify(addresses);
-    if (this.current?.key !== key) this.current = { key, front: new RakazoFront({ ...addresses, fontDirs: this.fontDirs, transport: this.transport }) };
+    if (this.current?.key !== key) this.current = { key, front: new RakazoFront({ ...addresses, fontDirs: this.fontDirs, transport: this.transport, pass: this.pass }) };
     return this.current.front;
   }
 

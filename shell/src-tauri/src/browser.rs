@@ -12,6 +12,8 @@ use tauri::{AppHandle, Runtime, Url};
 
 /// Sites that open inside btd.
 pub const IN_APP_HOSTS: &[&str] = &["p.hax429.me"];
+/// Shows a Markdown file as a page instead of raw text (markdown.js).
+const MARKDOWN: &str = include_str!("markdown.js");
 /// The token in the viewer's user agent.
 pub const AGENT_TOKEN: &str = concat!("BtdAgent/", env!("CARGO_PKG_VERSION"));
 
@@ -55,6 +57,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, url: Url) {
             .inner_size(1100.0, 800.0)
             .min_inner_size(480.0, 400.0)
             .user_agent(&user_agent())
+            .initialization_script(MARKDOWN)
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(if title.is_empty() { "btd" } else { &title });
             })
@@ -78,20 +81,33 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, url: Url) {
 #[cfg(target_os = "ios")]
 extern "C" {
     /// gen/apple/Sources/btd-shell/InAppBrowser.swift.
-    fn btd_open_in_app(url: *const std::ffi::c_char, agent: *const std::ffi::c_char, hosts: *const std::ffi::c_char);
+    fn btd_open_in_app(url: *const std::ffi::c_char, agent: *const std::ffi::c_char, hosts: *const std::ffi::c_char, script: *const std::ffi::c_char);
+}
+
+/// Where p.hax429.me's gate checks the rakazo sign-in: btd's rakazo front, agents.<btd's domain>
+/// (server/src/rakazo/pass.ts). The viewer follows the gate there and back; it never opens there.
+#[cfg(target_os = "ios")]
+fn pass_host() -> Option<String> {
+    let ui = Url::parse(crate::UI_URL).ok()?;
+    let host = ui.host_str()?;
+    let site: Vec<&str> = host.rsplit('.').take(2).collect();
+    (site.len() == 2).then(|| format!("agents.{}.{}", site[1], site[0]))
 }
 
 #[cfg(target_os = "ios")]
 pub fn open<R: Runtime>(_app: &AppHandle<R>, url: Url) {
-    let (Ok(url), Ok(agent), Ok(hosts)) = (
+    let mut hosts: Vec<String> = IN_APP_HOSTS.iter().map(|h| h.to_string()).collect();
+    hosts.extend(pass_host());
+    let (Ok(url), Ok(agent), Ok(hosts), Ok(script)) = (
         std::ffi::CString::new(url.as_str()),
         std::ffi::CString::new(AGENT_TOKEN),
-        std::ffi::CString::new(IN_APP_HOSTS.join(",")),
+        std::ffi::CString::new(hosts.join(",")),
+        std::ffi::CString::new(MARKDOWN),
     ) else {
         return;
     };
     // The Swift side copies the strings before it returns.
-    unsafe { btd_open_in_app(url.as_ptr(), agent.as_ptr(), hosts.as_ptr()) }
+    unsafe { btd_open_in_app(url.as_ptr(), agent.as_ptr(), hosts.as_ptr(), script.as_ptr()) }
 }
 
 #[cfg(all(mobile, not(target_os = "ios")))]

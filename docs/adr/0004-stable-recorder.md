@@ -39,7 +39,7 @@ change, and local builds signed without a certificate lost them on every rebuild
   Recorder and Quit. While the main window is hidden btd leaves the Dock. Pages ask the
   shell for things with `btd-shell://open?hash=…`, `btd-shell://recorder`, `btd-shell://hide` and
   `btd-shell://notify` (system notifications, `src/notify.rs`, on the Mac and iOS) links, which it
-  intercepts; links to other sites open in the default browser, except the owner's own sites (today `p.hax429.me`, `src/browser.rs`), which open in btd's viewer: a window on the Mac and a sheet on iOS, whose user agent carries `BtdAgent/<version>` so those sites can tell they are shown in btd. It gives the page no bridge into Rust. Downloads save without asking to ~/Downloads or the
+  intercepts; links to other sites open in the default browser, except the owner's own sites (today `p.hax429.me`, `src/browser.rs`), which open in btd's viewer: a window on the Mac and a sheet on iOS, whose user agent carries `BtdAgent/<version>` so those sites can tell they are shown in btd. The viewer shows Markdown files as pages (`src/markdown.js`) and, on iOS, follows the site's sign-in check through btd's rakazo front (`server/src/rakazo/pass.ts`). It gives the page no bridge into Rust. Downloads save without asking to ~/Downloads or the
   folder chosen in Settings › General › Downloads (`btd-shell://downloads`, `src/downloads.rs`),
   and dropped files reach the page. It polls the login session every two
   seconds and dispatches `btd:away` on lock and `btd:back` (with `since`) on unlock or

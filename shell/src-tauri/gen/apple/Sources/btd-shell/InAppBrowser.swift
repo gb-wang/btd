@@ -1,5 +1,6 @@
 // The owner's own sites (src/browser.rs, today p.hax429.me) open in a sheet over btd instead of
-// leaving the app. Its web view adds the BtdAgent token to the user agent, so those sites can tell
+// leaving the app. It also follows p.hax429.me's sign-in check through btd's rakazo front and back,
+// and shows Markdown files as pages. Its web view adds the BtdAgent token to the user agent, so those sites can tell
 // they are shown in btd. Done closes it, the Safari button opens the page in Safari, and links to
 // other sites open in Safari. Rust calls btd_open_in_app for each link.
 
@@ -7,12 +8,13 @@ import UIKit
 import WebKit
 
 @_cdecl("btd_open_in_app")
-public func btdOpenInApp(_ url: UnsafePointer<CChar>, _ agent: UnsafePointer<CChar>, _ hosts: UnsafePointer<CChar>) {
+public func btdOpenInApp(_ url: UnsafePointer<CChar>, _ agent: UnsafePointer<CChar>, _ hosts: UnsafePointer<CChar>, _ script: UnsafePointer<CChar>) {
     guard let url = URL(string: String(cString: url)) else { return }
     let agent = String(cString: agent)
     let hosts = Set(String(cString: hosts).split(separator: ",").map(String.init))
+    let script = String(cString: script)
     DispatchQueue.main.async {
-        MainActor.assumeIsolated { InAppBrowser.open(url, agent: agent, hosts: hosts) }
+        MainActor.assumeIsolated { InAppBrowser.open(url, agent: agent, hosts: hosts, script: script) }
     }
 }
 
@@ -23,13 +25,13 @@ final class InAppBrowser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let hosts: Set<String>
     private var titleWatch: NSKeyValueObservation?
 
-    static func open(_ url: URL, agent: String, hosts: Set<String>) {
+    static func open(_ url: URL, agent: String, hosts: Set<String>, script: String) {
         if let current {
             current.web.load(URLRequest(url: url))
             return
         }
         guard let top = topController() else { return }
-        let browser = InAppBrowser(url: url, agent: agent, hosts: hosts)
+        let browser = InAppBrowser(url: url, agent: agent, hosts: hosts, script: script)
         let navigation = UINavigationController(rootViewController: browser)
         navigation.modalPresentationStyle = .pageSheet
         top.present(navigation, animated: true)
@@ -43,8 +45,10 @@ final class InAppBrowser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         return top
     }
 
-    private init(url: URL, agent: String, hosts: Set<String>) {
+    private init(url: URL, agent: String, hosts: Set<String>, script: String) {
         let configuration = WKWebViewConfiguration()
+        // Markdown files show as pages (src/markdown.js).
+        configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // WebKit appends this to its own user agent; "Mobile/15E148" is its default here.
         configuration.applicationNameForUserAgent = "Mobile/15E148 \(agent)"
         web = WKWebView(frame: .zero, configuration: configuration)

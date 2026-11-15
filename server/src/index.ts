@@ -10,6 +10,7 @@ import { briefConfig } from './brief/sources';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
 import { RakazoHost, rakazoAddresses } from './rakazo/front';
+import { passOptions } from './rakazo/pass';
 import { RakazoStatusSource } from './rakazo/status';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
@@ -77,7 +78,8 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodyS
   idleTimeout: 30, fetch: application(store, { webRoot, build, reports, aiKeys, briefs, google, serverConfig,
     rakazo: new RakazoStatusSource(addresses, publicUrl) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
-const rakazo = new RakazoHost(addresses, [resolve(webRoot, 'vendor/geist'), resolve(import.meta.dir, '../../web/node_modules/geist/dist/fonts')]);
+// P_GATE_SITE and P_GATE_TICKET_KEY let p.hax429.me's gate trust btd (rakazo/pass.ts); unset leaves it off.
+const rakazo = new RakazoHost(addresses, [resolve(webRoot, 'vendor/geist'), resolve(import.meta.dir, '../../web/node_modules/geist/dist/fonts')], undefined, passOptions());
 const rakazoServer = Bun.serve({ hostname: '127.0.0.1', port: frontPort, idleTimeout: 0, maxRequestBodySize: 512 * 1024 * 1024,
   fetch: (request, server) => rakazo.fetch(request, server), websocket: rakazo.websocket });
 rakazoSite.frontPort = rakazoServer.port ?? frontPort;
