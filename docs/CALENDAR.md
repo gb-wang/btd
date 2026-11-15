@@ -71,8 +71,19 @@ granted editing, the event panel edits in place: title, all day or times, calend
 moves the event), location and description, with Save (⌘Enter) and Cancel (Esc), and Delete.
 Only the fields that changed go to Google, so an untouched description keeps Google's own
 formatting even though btd holds it as plain text. A repeating event changes this occurrence
-only. **New event** in the header, and New Event on a day's menu, open an empty panel: the
-next whole hour today, otherwise 9:00, for an hour, on the primary calendar. Settings ›
+only. Deleting one asks in the panel, as Google Calendar does: **This event**, **This and
+following events** (the series' rule ends the moment before it; from the first occurrence that
+is the whole series) or **All events** (`DELETE …?scope=one|following|all`). **New event** in
+the header, and New Event on a day's menu, open an empty panel: the next whole hour today,
+otherwise 9:00, for an hour, on the primary calendar.
+
+On the grid (asked November 15, 2026), a double-click on empty space starts an event there: an
+hour from the half hour under the pointer in Week and Day, all day in Month and the all-day
+row. Dragging down a day's column marks the span in quarter hours (5:00 to 7:00, say), and
+dragging across Month's days marks an all-day event over them; the mark stays on the grid
+while the panel is open, and Escape drops a drag. Turning the page slides the old and new
+pages together, and changing view zooms (calendar/motion.ts); the pages either side load in
+the background so their events are there when the grid turns. Settings ›
 Calendar › New calendar makes a calendar in the owner's Google account and shows it at once.
 
 Calendars Google marks read-only (a subscribed holiday calendar, say) stay read-only in btd.

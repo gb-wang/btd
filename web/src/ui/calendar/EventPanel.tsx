@@ -3,7 +3,8 @@
  * dashboard's day column is (sections under small headings, divided by rules), so the two read
  * as one product (docs/CALENDAR.md, Editing). Clicking an event opens it here; hovering still
  * shows the short card under it. When Google lets btd write, the event edits in place, with Save
- * and Cancel, and a new event starts here too. A repeating event changes this occurrence only.
+ * and Cancel, and a new event starts here too. A repeating event changes this occurrence only;
+ * deleting one asks whether the later occurrences, or the whole series, go too.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CloseOutline, LinkOutline, VideoOutline } from '@makeplane/propel/icons';
@@ -14,7 +15,13 @@ import { GeistToggle } from '../geist';
 import { confirmAction } from '../banners';
 import { addDays, hours, type CalendarEvent } from './model';
 
-export type PanelTarget = { event: CalendarEvent } | { day: string };
+/**
+ * An event, or a new one on `day`. A new one may carry its times, as a drag or double-click
+ * on the grid gives them (minutes from midnight; `end` may be 24 * 60), or span all day to
+ * `endDay`, the last day.
+ */
+export type PanelTarget = { event: CalendarEvent } | { day: string; start?: number; end?: number; allDay?: boolean; endDay?: string };
+type DeleteScope = 'one' | 'following' | 'all';
 type Calendars = GoogleStatus['calendars'];
 type Form = { title: string; calendarId: string; allDay: boolean; startDay: string; startTime: string; endDay: string; endTime: string; location: string; description: string };
 
@@ -33,6 +40,13 @@ export function formFor(target: PanelTarget, calendars: Calendars, now = new Dat
       location: e.location ?? '', description: e.description ?? '' };
   }
   const home = calendars.find((c) => c.primary && c.writable !== false) ?? calendars.find((c) => c.writable !== false);
+  const blank = { title: '', calendarId: home?.id ?? '', location: '', description: '' };
+  if (target.allDay) return { ...blank, allDay: true, startDay: target.day, startTime: '09:00', endDay: target.endDay && target.endDay > target.day ? target.endDay : target.day, endTime: '10:00' };
+  if (target.start !== undefined) {
+    const start = at(target.day, '00:00'), from = new Date(start), to = new Date(start);
+    from.setMinutes(target.start); to.setMinutes(target.end ?? target.start + 60);
+    return { ...blank, allDay: false, startDay: localDay(from), startTime: clock(from), endDay: localDay(to), endTime: clock(to) };
+  }
   const hour = target.day === localDay(now) ? Math.min(23, now.getHours() + 1) : 9;
   const start = at(target.day, `${pad(hour)}:00`), end = new Date(start.getTime() + 3600_000);
   return { title: '', calendarId: home?.id ?? '', allDay: false, startDay: target.day, startTime: clock(start), endDay: localDay(end), endTime: clock(end), location: '', description: '' };
@@ -66,7 +80,7 @@ type Props = { target: PanelTarget; calendars: Calendars; canWrite: boolean; api
 
 export function EventPanel({ target, calendars, canWrite, api, color, onClose, onChanged, onAddWorkItem }: Props) {
   const existing = 'event' in target ? target.event : null;
-  const initial = useMemo(() => formFor(target, calendars), [existing?.id, existing?.calendarId, 'day' in target ? target.day : null, calendars.length]);
+  const initial = useMemo(() => formFor(target, calendars), [existing?.id, existing?.calendarId, 'day' in target ? JSON.stringify(target) : null, calendars.length]);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,17 +114,20 @@ export function EventPanel({ target, calendars, canWrite, api, color, onClose, o
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  const remove = async () => {
+  // A repeating event asks in the panel which occurrences go, as Google Calendar does.
+  const [asking, setAsking] = useState<DeleteScope | null>(null);
+  const remove = async (scope?: DeleteScope) => {
     if (!existing || busy) return;
-    if (!await confirmAction({ label: <>Delete “{existing.title}” from Google Calendar{existing.recurring ? ' (this occurrence only)' : ''}?</>, confirm: 'Delete Event' })) return;
+    if (existing.recurring && !scope) { setAsking('one'); return; }
+    if (!existing.recurring && !await confirmAction({ label: <>Delete “{existing.title}” from Google Calendar?</>, confirm: 'Delete Event' })) return;
     setBusy(true); setError(null);
-    try { await api().deleteCalendarEvent(existing.calendarId, existing.id); onChanged(null); onClose(); }
+    try { await api().deleteCalendarEvent(existing.calendarId, existing.id, scope ?? 'one'); setAsking(null); onChanged(null); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
-    else if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (existing && dirty) setForm(initial); else onClose(); }
+    else if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); if (asking) setAsking(null); else if (existing && dirty) setForm(initial); else onClose(); }
   };
 
   const span = draft ? (draft.allDay ? `${Math.round((Date.parse(draft.end) - Date.parse(draft.start)) / 86_400_000)} day${Date.parse(draft.end) - Date.parse(draft.start) > 86_400_000 ? 's' : ''}`
@@ -181,13 +198,25 @@ export function EventPanel({ target, calendars, canWrite, api, color, onClose, o
 
       {editable && <div className="btd-calendar-detail-actions">
         {error && <p role="alert" className="text-caption-sm-regular text-danger-primary">{error}</p>}
-        <div className="flex items-center gap-2">
+        {asking ? <fieldset className="btd-series-delete">
+          <legend className="text-body-sm-medium text-primary">Delete a repeating event</legend>
+          {([['one', 'This event'], ['following', 'This and following events'], ['all', 'All events']] as const).map(([value, label]) => (
+            <label key={value} className="btd-series-delete-option">
+              <input type="radio" name="btd-series-delete" value={value} checked={asking === value} onChange={() => setAsking(value)} autoFocus={value === 'one'} />
+              {label}
+            </label>
+          ))}
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button tone="quiet" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
+            <Button tone="danger" busy={busy} onClick={() => void remove(asking)}>Delete</Button>
+          </div>
+        </fieldset> : <div className="flex items-center gap-2">
           {existing && <Button tone="quiet" className="btd-calendar-detail-delete" disabled={busy} onClick={() => void remove()}>Delete</Button>}
           <span className="flex-1" />
           {existing ? dirty && <Button tone="quiet" disabled={busy} onClick={() => setForm(initial)}>Cancel</Button>
             : <Button tone="quiet" disabled={busy} onClick={onClose}>Cancel</Button>}
           {(dirty || !existing) && <Button tone="primary" busy={busy} disabled={!valid} onClick={() => void save()} title="⌘Enter">{existing ? 'Save' : 'Create event'}</Button>}
-        </div>
+        </div>}
       </div>}
     </aside>
   );

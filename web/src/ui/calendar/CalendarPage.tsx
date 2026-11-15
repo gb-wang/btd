@@ -2,7 +2,8 @@
  * The calendar: work items, Google Calendar events, the brief's weather and each day's
  * screen time on one grid (docs/CALENDAR.md). Month, Week and Day beside a left column
  * with a small month, an add row and the coming days. On a phone the left column is the
- * whole page, as on the iPhone app.
+ * whole page, as on the iPhone app. Where Google lets btd write, a double-click on empty grid
+ * starts an event there and a drag marks its span: hours in Week and Day, days in Month.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Popover, PopoverTrigger, PopoverContent } from '@makeplane/propel/components/popover';
@@ -19,6 +20,7 @@ import { CATEGORY_COLORS } from '../screen/colors';
 import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
 import { EventPanel, type PanelTarget } from './EventPanel';
+import { pageMotion, turnPage } from './motion';
 import type { GoogleStatus } from '../../api';
 import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
@@ -77,8 +79,21 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const today = localDay();
   const daysStore = useMemo(() => new DaysStore(api, ZONE), [api]);
   const { days, loading, error } = useSyncExternalStore(daysStore.subscribe, daysStore.snapshot);
-  const [mode, setMode] = useState<CalendarMode>(() => (localStorage.getItem('btd.calendar.mode') as CalendarMode) || 'month');
-  const [selected, setSelected] = useState(today);
+  const [mode, setModeNow] = useState<CalendarMode>(() => (localStorage.getItem('btd.calendar.mode') as CalendarMode) || 'month');
+  const [selected, setSelectedNow] = useState(today);
+  // Every change of day or view goes through `go`, so the grid turns its page smoothly (motion.ts).
+  const view = useRef({ mode, selected });
+  view.current = { mode, selected };
+  const surface = useRef<HTMLDivElement>(null);
+  const go = (next: { selected?: string; mode?: CalendarMode }) => {
+    const from = view.current, to = { selected: next.selected ?? from.selected, mode: next.mode ?? from.mode };
+    if (to.selected === from.selected && to.mode === from.mode) return;
+    const motion = pageMotion({ mode: from.mode, first: visibleDays(from.mode, from.selected, FIRST_DAY)[0]! }, { mode: to.mode, first: visibleDays(to.mode, to.selected, FIRST_DAY)[0]! });
+    turnPage(surface.current, motion, () => { view.current = to; setSelectedNow(to.selected); setModeNow(to.mode); });
+  };
+  const setSelected = (day: string) => go({ selected: day });
+  const setMode = (m: CalendarMode) => go({ mode: m });
+  const page = (direction: 1 | -1) => setSelected(step(view.current.mode, view.current.selected, direction));
   const [search, setSearch] = useState('');
   const grid = visibleDays(mode, selected, FIRST_DAY);
   const listDays = dayRange(selected, LIST_DAYS);
@@ -86,20 +101,20 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   useEffect(() => { void daysStore.load(grid[0]!, grid.at(-1)!); }, [daysStore, grid[0], grid.at(-1)]);
   useEffect(() => { void daysStore.load(listDays[0]!, listDays.at(-1)!); }, [daysStore, listDays[0]]);
   useEffect(() => { localStorage.setItem('btd.calendar.mode', mode); }, [mode]);
+  // The pages either side load once this one has, so turning to them shows their events at once.
+  useEffect(() => {
+    const timer = setTimeout(() => { for (const direction of [1, -1] as const) { const near = visibleDays(mode, step(mode, selected, direction), FIRST_DAY); void daysStore.load(near[0]!, near.at(-1)!); } }, 400);
+    return () => clearTimeout(timer);
+  }, [daysStore, mode, grid[0]]);
   // Shortcuts, set in Settings › Shortcuts: today, previous and next, and the three views.
   useShortcut('today', () => setSelected(localDay()));
-  useShortcut('previous', () => setSelected((s) => step(mode, s, -1)));
-  useShortcut('next', () => setSelected((s) => step(mode, s, 1)));
+  useShortcut('previous', () => page(-1));
+  useShortcut('next', () => page(1));
   useShortcut('viewMonth', () => setMode('month'));
   useShortcut('viewWeek', () => setMode('week'));
   useShortcut('viewDay', () => setMode('day'));
   // Two fingers left or right on the grid turn to the next or previous day, week or month.
-  const surface = useRef<HTMLDivElement>(null);
-  useSwipe(surface, (direction) => {
-    setSelected((s) => step(mode, s, direction));
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) surface.current?.animate(
-      [{ translate: `${direction * 32}px 0`, opacity: 0.5 }, { translate: '0 0', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
-  });
+  useSwipe(surface, page);
 
   const eventsOn = (day: string) => days.get(day)?.events ?? [];
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE), [feed, grid[0], grid.at(-1), listDays[0], today]);
@@ -107,7 +122,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const itemMenu = useItemMenu(feed, items, onOpen);
   // A day added to from its menu opens Create work item, due that day.
   const [adding, setAdding] = useState<string | null>(null);
-  const show = (day: string, view: CalendarMode) => { setSelected(day); setMode(view); };
+  const show = (day: string, mode: CalendarMode) => go({ selected: day, mode });
   const dayMenu = (day: string) => menu(() => groups(
     [{ label: `Add Work Item on ${fmt(day, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(day) },
       newEvent && { label: `New Event on ${fmt(day, { month: 'short', day: 'numeric' })}`, run: () => newEvent(day) }],
@@ -126,7 +141,8 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   useEffect(() => { let live = true; api().googleStatus().then((s) => { if (live) setGoogle(s); }, () => {}); return () => { live = false; }; }, [api]);
   const canWrite = !!google?.connected && !!google.canWrite;
   const openEvent = (event: CalendarEvent) => { onOpen(null); setPanel({ event }); };
-  const newEvent = canWrite ? (day: string) => { onOpen(null); setPanel({ day }); } : null;
+  const create = canWrite ? (target: NewEvent) => { onOpen(null); setPanel(target); } : undefined;
+  const newEvent = create ? (day: string) => create({ day }) : null;
   // A work item opening takes the right side, as on the dashboard: three panels at most.
   useEffect(() => { if (open) setPanel(null); }, [open]);
   const reload = () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); };
@@ -135,14 +151,14 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   // The grid's blank space: today, paging and the view.
   usePageMenu(() => groups(
     [{ label: 'Go to Today', keys: 'T', disabled: selected === today, run: () => setSelected(today) }],
-    [{ label: `Previous ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '←', run: () => setSelected(step(mode, selected, -1)) },
-      { label: `Next ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '→', run: () => setSelected(step(mode, selected, 1)) }],
+    [{ label: `Previous ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '←', run: () => page(-1) },
+      { label: `Next ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '→', run: () => page(1) }],
     [{ kind: 'submenu', label: 'View', detail: mode[0]!.toUpperCase() + mode.slice(1), items: (['day', 'week', 'month'] as const).map((m) => ({ label: m[0]!.toUpperCase() + m.slice(1), keys: m[0]!.toUpperCase(), selected: mode === m, run: () => setMode(m) })) }],
     [{ label: `Add Work Item on ${fmt(selected, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(selected) },
       newEvent && { label: `New Event on ${fmt(selected, { month: 'short', day: 'numeric' })}`, run: () => newEvent(selected) }],
   ));
   const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open, itemMenu, dayMenu, eventMenu, openEvent,
-    shownEvent: panel && 'event' in panel ? panel.event : null };
+    shownEvent: panel && 'event' in panel ? panel.event : null, create, draft: panel && 'day' in panel ? panel : null };
 
   const title = mode === 'month' ? fmt(selected, { month: 'long', year: 'numeric' })
     : mode === 'week' ? `${fmt(grid[0]!, { month: 'short', day: 'numeric' })} – ${fmt(grid[6]!, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -158,8 +174,8 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
         <SearchField label="Search calendar" value={search} onChange={setSearch} />
         <Button onClick={() => setSelected(localDay())} title="Go to today">Today</Button>
         <div className="flex">
-          <IconButton label="Previous" onClick={() => setSelected(step(mode, selected, -1))}><ChevronLeftOutline /></IconButton>
-          <IconButton label="Next" onClick={() => setSelected(step(mode, selected, 1))}><ChevronRightOutline /></IconButton>
+          <IconButton label="Previous" onClick={() => page(-1)}><ChevronLeftOutline /></IconButton>
+          <IconButton label="Next" onClick={() => page(1)}><ChevronRightOutline /></IconButton>
         </div>
         <SegmentedControl label="View" value={mode} onChange={setMode} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         {newEvent && <Button tone="primary" onClick={() => newEvent(selected)} title={`New event on ${fmt(selected, { month: 'short', day: 'numeric' })}`}>New event</Button>}
@@ -172,7 +188,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
       </aside>
       <section aria-label="Calendar" className="btd-calendar-grid relative hidden min-w-0 flex-1 flex-col overflow-hidden lg:flex">
         <div ref={surface} className="btd-calendar-surface flex min-h-0 flex-1 flex-col">
-          {mode === 'month' ? <MonthGrid ctx={ctx} grid={grid} onDay={(day) => { setSelected(day); setMode('day'); }} /> : <TimeGrid ctx={ctx} grid={grid} />}
+          {mode === 'month' ? <MonthGrid ctx={ctx} grid={grid} onDay={(day) => show(day, 'day')} /> : <TimeGrid ctx={ctx} grid={grid} />}
         </div>
         {search.trim() && <SearchSheet ctx={ctx} api={api} query={search} from={grid[0]!} to={grid.at(-1)!} view={title} onClose={() => setSearch('')} />}
       </section>
@@ -202,7 +218,15 @@ type Ctx = {
   /** Opens an event in the right panel; `shownEvent` is the one there. */
   openEvent?: (event: CalendarEvent) => void;
   shownEvent?: CalendarEvent | null;
+  /** Starts a new event in the panel, when Google lets btd write; `draft` is the one there. */
+  create?: (target: NewEvent) => void;
+  draft?: NewEvent | null;
 };
+type NewEvent = Extract<PanelTarget, { day: string }>;
+/** Whether a pointer is on a grid's empty space, not on an entry, date or link in it. */
+const onEmpty = (e: React.SyntheticEvent) => !(e.target as HTMLElement).closest('button, a, input, [role="button"]');
+const clockOf = (minutes: number) => new Date(2026, 0, 1, 0, minutes).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
+const SNAP = 15;
 const isShown = (ctx: Ctx, event: CalendarEvent) => !!ctx.shownEvent && ctx.shownEvent.id === event.id && ctx.shownEvent.calendarId === event.calendarId;
 
 /**
@@ -313,6 +337,18 @@ function EventPopover({ event, children, onClick, onContextMenu, shown }: { even
       </PopoverContent>
     </Popover>
   );
+}
+
+/** Runs `cancel` on Escape while `active`, before anything else hears the key. */
+function useEscape(active: boolean, cancel: () => void) {
+  const latest = useRef(cancel);
+  latest.current = cancel;
+  useEffect(() => {
+    if (!active) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); latest.current(); } };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [active]);
 }
 
 /**
@@ -452,12 +488,33 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+  // A drag from one day to another marks an all-day event across them; the panel's draft keeps the mark.
+  const [span, setSpan] = useState<{ anchor: string; over: string; pointer: number } | null>(null);
+  useEscape(!!span, () => setSpan(null));
+  const dayAt = (e: React.PointerEvent) => (document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-grid-day]') as HTMLElement | null)?.dataset.gridDay;
+  const marked = span ? [span.anchor, span.over].sort() as [string, string] : ctx.draft?.allDay ? [ctx.draft.day, ctx.draft.endDay ?? ctx.draft.day] : null;
+  const create = ctx.create;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-7 border-b border-subtle">
         {grid.slice(0, 7).map((day) => <div key={day} className="px-3 py-3 text-left text-caption-sm-medium text-tertiary">{fmt(day, { weekday: 'short' })}</div>)}
       </div>
-      <div ref={cells} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
+      <div ref={cells} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6"
+        onPointerDown={create && ((e) => { const day = dayAt(e); if (day && e.button === 0 && e.pointerType !== 'touch' && onEmpty(e)) setSpan({ anchor: day, over: day, pointer: e.pointerId }); })}
+        onPointerMove={(e) => {
+          if (!span || e.pointerId !== span.pointer) return;
+          const over = dayAt(e);
+          if (!over || over === span.over) return;
+          // Held from the first move on, so a plain click still reaches its day.
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
+          setSpan({ ...span, over });
+        }}
+        onPointerUp={() => {
+          if (!span) return;
+          setSpan(null);
+          if (span.over !== span.anchor) { const [from, to] = [span.anchor, span.over].sort() as [string, string]; create?.({ day: from, allDay: true, endDay: to }); }
+        }}
+        onPointerCancel={() => setSpan(null)}>
         {grid.map((day) => {
           const data = ctx.days.get(day), placed = ctx.placed.get(day) ?? { due: [], done: [] };
           const events = ctx.eventsOn(day), allDay = events.filter((e) => e.allDay), timed = events.filter((e) => !e.allDay);
@@ -471,7 +528,8 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
           const shown = rows.length <= room ? rows : rows.slice(0, Math.max(0, room - 1)), more = rows.length - shown.length;
           const isToday = day === ctx.today, isSelected = day === ctx.selected, inMonth = monthOf(day) === month;
           return (
-            <div key={day} data-selected={isSelected} data-outside={!inMonth} onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)}
+            <div key={day} data-grid-day={day} data-selected={isSelected} data-outside={!inMonth} data-marked={(marked && day >= marked[0] && day <= marked[1]) || undefined}
+              onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)} onDoubleClick={create && ((e) => { if (onEmpty(e)) create({ day, allDay: true }); })}
               className="btd-month-cell flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-subtle px-1.5 pb-1.5">
               <div className={`flex h-7 shrink-0 items-center gap-1.5 text-caption-sm-regular ${inMonth ? 'text-primary' : 'text-tertiary'}`}>
                 <button type="button" className="btd-date" aria-current={isToday ? 'date' : undefined} aria-pressed={isSelected}
@@ -499,7 +557,41 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(timer); }, []);
   // Open at eight in the morning, or just before now on today.
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, (grid.includes(ctx.today) ? now.getHours() - 1 : 8)) * HOUR; }, [grid[0]]);
+  // Turning the page keeps the hours in view, so the slide reads as one surface moving.
+  useEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, (grid.includes(ctx.today) ? now.getHours() - 1 : 8)) * HOUR; }, []);
+  // A drag down a day's column marks a new event's span in quarter hours; a double-click starts an hour there.
+  const [drag, setDrag] = useState<{ day: string; anchor: number; from: number; to: number; y: number; moved: boolean; pointer: number } | null>(null);
+  useEscape(!!drag, () => setDrag(null));
+  const create = ctx.create;
+  const minuteAt = (e: React.MouseEvent, column: HTMLElement) => Math.max(0, Math.min(24 * 60, (e.clientY - column.getBoundingClientRect().top) / HOUR * 60));
+  const dragHandlers = (day: string) => create ? {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || e.pointerType === 'touch' || !onEmpty(e)) return;
+      const anchor = Math.min(24 * 60 - SNAP, Math.floor(minuteAt(e, e.currentTarget) / SNAP) * SNAP);
+      setDrag({ day, anchor, from: anchor, to: anchor + SNAP, y: e.clientY, moved: false, pointer: e.pointerId });
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!drag || drag.day !== day || e.pointerId !== drag.pointer) return;
+      const moved = drag.moved || Math.abs(e.clientY - drag.y) > 4;
+      if (!moved) return;
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
+      // Near the scroller's edges the hours scroll on, so a long span fits one drag.
+      const box = scroller.current?.getBoundingClientRect();
+      if (box && scroller.current) { if (e.clientY > box.bottom - 32) scroller.current.scrollTop += 12; else if (e.clientY < box.top + 32) scroller.current.scrollTop -= 12; }
+      const m = minuteAt(e, e.currentTarget);
+      const down = m >= drag.anchor;
+      setDrag({ ...drag, moved, from: down ? drag.anchor : Math.floor(m / SNAP) * SNAP, to: down ? Math.min(24 * 60, Math.max(drag.anchor + SNAP, Math.ceil(m / SNAP) * SNAP)) : drag.anchor + SNAP });
+    },
+    onPointerUp: () => { if (!drag) return; setDrag(null); if (drag.moved) create({ day, start: drag.from, end: drag.to }); },
+    onPointerCancel: () => setDrag(null),
+    onDoubleClick: (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onEmpty(e)) return;
+      const start = Math.min(23 * 60, Math.floor(minuteAt(e, e.currentTarget) / 30) * 30);
+      create({ day, start, end: start + 60 });
+    },
+  } : {};
+  const ghostOn = (day: string) => drag?.moved && drag.day === day ? drag
+    : ctx.draft && !ctx.draft.allDay && ctx.draft.start !== undefined && ctx.draft.day === day ? { from: ctx.draft.start, to: ctx.draft.end ?? ctx.draft.start + 60 } : null;
   const columns = `3.5rem repeat(${grid.length}, minmax(0, 1fr))`;
   return (
     <div className="btd-time-grid flex min-h-0 flex-1 flex-col">
@@ -519,7 +611,9 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
         {grid.map((day) => {
           const placed = ctx.placed.get(day) ?? { due: [], done: [] };
           return (
-            <div key={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1" onContextMenu={ctx.dayMenu?.(day)}>
+            <div key={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1" onContextMenu={ctx.dayMenu?.(day)}
+              data-marked={(ctx.draft?.allDay && day >= ctx.draft.day && day <= (ctx.draft.endDay ?? ctx.draft.day)) || undefined}
+              onDoubleClick={create && ((e) => { if (onEmpty(e)) create({ day, allDay: true }); })}>
               {ctx.eventsOn(day).filter((e) => e.allDay).map((e) => <EventLine key={e.id} ctx={ctx} event={e} block />)}
               {placed.due.map((i) => <ItemLine key={i.id} ctx={ctx} item={i} block />)}
               {placed.done.map((i) => <ItemLine key={i.id} ctx={ctx} item={i} done block />)}
@@ -535,8 +629,9 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
                 {new Date(2026, 0, 1, h + 1).toLocaleTimeString(LOCALE, { hour: 'numeric' })}</span>
             ))}
           </div>
-          {grid.map((day) => (
-            <div key={day} className="relative border-l border-subtle" onContextMenu={ctx.dayMenu?.(day)} style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--btd-divider) ${HOUR - 1}px ${HOUR}px)` }}>
+          {grid.map((day) => { const ghost = ghostOn(day); return (
+            <div key={day} className="btd-time-column relative border-l border-subtle" onContextMenu={ctx.dayMenu?.(day)} {...dragHandlers(day)}
+              style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--btd-divider) ${HOUR - 1}px ${HOUR}px)` }}>
               {layoutTimed(ctx.eventsOn(day), day, ZONE).map((block) => (
                 <div key={block.event.id} className="absolute px-0.5" style={{ top: block.top * HOUR / 60, height: Math.max(18, block.height * HOUR / 60),
                   left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
@@ -550,11 +645,17 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
                   </EventPopover>
                 </div>
               ))}
+              {ghost && (
+                <div aria-hidden className="btd-draft-event" style={{ top: ghost.from * HOUR / 60, height: Math.max(12, (ghost.to - ghost.from) * HOUR / 60) }}>
+                  <span>New event</span>
+                  <span className="btd-draft-event-time">{clockOf(ghost.from)} – {clockOf(ghost.to)}</span>
+                </div>
+              )}
               {day === ctx.today && (
                 <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-[var(--geist-blue-700)]" style={{ top: (now.getHours() * 60 + now.getMinutes()) * HOUR / 60 }} />
               )}
             </div>
-          ))}
+          ); })}
         </div>
       </div>
     </div>

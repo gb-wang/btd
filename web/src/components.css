@@ -188,6 +188,34 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-calendar-grid { min-width: 0; }
 /* Sideways swipes turn the page here, not the browser's history. */
 .btd-calendar-surface { overscroll-behavior-x: none; }
+/* Dragging on the grid marks a new event, so it does not select text. */
+.btd-calendar-surface { -webkit-user-select: none; user-select: none; }
+.btd-month-cell[data-marked], .btd-time-grid [data-marked] { background: color-mix(in srgb, var(--geist-blue-700) 12%, transparent); }
+.btd-draft-event { position: absolute; inset-inline: 2px; z-index: 5; display: flex; flex-direction: column; overflow: hidden; padding: 2px 6px; pointer-events: none;
+  border-radius: var(--btd-radius-control); border-left: 2px solid var(--geist-blue-700); background: color-mix(in srgb, var(--geist-blue-700) 22%, var(--geist-background-100));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--geist-gray-1000); }
+.btd-draft-event-time { font-weight: 400; color: var(--geist-gray-900); font-variant-numeric: tabular-nums; }
+.btd-time-column { cursor: default; }
+
+/*
+ * The grid turning a page (calendar/motion.ts): next and previous slide both pages, a change
+ * of view zooms. Scoped to the grid where the browser can, else to the document.
+ */
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-old(root),
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-new(root) { animation: none; }
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-group(btd-calendar-page) { animation: none; overflow: clip; }
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-image-pair(btd-calendar-page) { isolation: isolate; }
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-old(btd-calendar-page) { animation: 220ms var(--btd-ease-out) both btd-page-old; }
+:is(html, .btd-calendar-grid)[data-btd-page]::view-transition-new(btd-calendar-page) { animation: 320ms var(--btd-ease-out) both btd-page-new; }
+:is(html, .btd-calendar-grid)[data-btd-page="next"] { --btd-page-from: 48px; --btd-page-to: -48px; --btd-page-scale-from: 1; --btd-page-scale-to: 1; }
+:is(html, .btd-calendar-grid)[data-btd-page="prev"] { --btd-page-from: -48px; --btd-page-to: 48px; --btd-page-scale-from: 1; --btd-page-scale-to: 1; }
+:is(html, .btd-calendar-grid)[data-btd-page="out"] { --btd-page-from: 0; --btd-page-to: 0; --btd-page-scale-from: 1.03; --btd-page-scale-to: 0.97; }
+:is(html, .btd-calendar-grid)[data-btd-page="in"] { --btd-page-from: 0; --btd-page-to: 0; --btd-page-scale-from: 0.97; --btd-page-scale-to: 1.03; }
+@keyframes btd-page-old { to { opacity: 0; translate: var(--btd-page-to) 0; scale: var(--btd-page-scale-to); } }
+@keyframes btd-page-new { from { opacity: 0; translate: var(--btd-page-from) 0; scale: var(--btd-page-scale-from); } }
+.btd-series-delete { display: grid; gap: 6px; }
+.btd-series-delete-option { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--geist-gray-1000); cursor: pointer; }
+.btd-series-delete-option input { accent-color: var(--geist-gray-1000); }
 /* Search results: a sheet over the lower half of the grid. */
 .btd-search-sheet {
   position: absolute; inset-inline: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; height: 50%;

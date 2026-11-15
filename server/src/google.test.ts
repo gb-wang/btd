@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { TaskDatabase } from './store';
 import { application } from './app';
-import { GoogleCalendar } from './google';
+import { GoogleCalendar, endSeriesBefore } from './google';
 
 let now: Date, store: TaskDatabase, requests: string[], writes: { method: string; url: string; body: any }[], granted: string;
 const config = { clientId: 'synthetic-client', clientSecret: 'synthetic-secret', redirectUri: 'http://127.0.0.1:3000/api/google/callback' };
@@ -31,6 +31,14 @@ const fakeGoogle = (async (input: string, init?: RequestInit) => {
     { id: 'owner@example.com', summary: 'Personal', backgroundColor: '#4f9d8f', primary: true, accessRole: 'owner' },
     { id: 'classes@example.com', summary: 'Classes', backgroundColor: '#b8659a', accessRole: 'reader' },
   ] });
+  // A synthetic weekly series, s1, from November 3, and its occurrence on November 10.
+  if (url.includes('/calendars/owner%40example.com/events/s1_')) {
+    const stamp = url.split('/events/s1_')[1]!;
+    const start = `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}T15:00:00Z`;
+    return Response.json({ id: `s1_${stamp}`, recurringEventId: 's1', summary: 'Synthetic standup', start: { dateTime: start }, end: { dateTime: start.replace('T15', 'T16') }, originalStartTime: { dateTime: start } });
+  }
+  if (url.endsWith('/calendars/owner%40example.com/events/s1')) return Response.json({ id: 's1', summary: 'Synthetic standup',
+    start: { dateTime: '2026-11-03T15:00:00Z' }, end: { dateTime: '2026-11-03T16:00:00Z' }, recurrence: ['RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=TU', 'EXDATE:20261124T150000Z'] });
   if (url.includes('/calendars/owner%40example.com/events')) return Response.json({ items: [
     { id: 'e1', summary: 'Synthetic meeting', start: { dateTime: '2026-11-04T15:00:00-05:00' }, end: { dateTime: '2026-11-04T16:00:00-05:00' }, location: 'Room 1',
       description: '<p>Agenda:<br>one &amp; two</p>', hangoutLink: 'https://meet.google.com/synthetic' },
@@ -150,6 +158,40 @@ describe('Google Calendar', () => {
     expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://www.googleapis.com/calendar/v3/calendars/owner%40example.com/events/made1' });
     expect(google.events(1, '2026-11-06', '2026-11-06').events.map((e) => e.id)).not.toContain('made1');
     expect(await google.deleteEvent(1, 'owner@example.com', 'gone')).toEqual({ deleted: true });
+  });
+
+  test('deletes one occurrence, the ones from it on, or a whole repeating series', async () => {
+    const google = new GoogleCalendar(store, config, fakeGoogle);
+    await connect(google);
+    const seed = () => {
+      for (const day of ['03', '10', '17']) (google as unknown as { keep: (a: number, e: object) => void }).keep(1, { id: `s1_202611${day}T150000Z`, calendarId: 'owner@example.com',
+        title: 'Synthetic standup', start: `2026-11-${day}T15:00:00.000Z`, end: `2026-11-${day}T16:00:00.000Z`, allDay: false, location: null, link: null, recurring: true });
+    };
+    const left = () => google.events(1, '2026-11-01', '2026-11-30').events.filter((e) => e.id.startsWith('s1_')).map((e) => e.start.slice(8, 10));
+
+    seed();
+    await google.deleteEvent(1, 'owner@example.com', 's1_20261110T150000Z', 'one');
+    expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://www.googleapis.com/calendar/v3/calendars/owner%40example.com/events/s1_20261110T150000Z' });
+    expect(left()).toEqual(['03', '17']);
+
+    // This and following: the rule ends the second before, COUNT gives way to UNTIL, other lines stay.
+    seed();
+    await google.deleteEvent(1, 'owner@example.com', 's1_20261110T150000Z', 'following');
+    expect(writes.at(-1)).toEqual({ method: 'PATCH', url: 'https://www.googleapis.com/calendar/v3/calendars/owner%40example.com/events/s1',
+      body: { recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20261110T145959Z', 'EXDATE:20261124T150000Z'] } });
+    expect(left()).toEqual(['03']);
+
+    // From the first occurrence on is the whole series.
+    seed();
+    await google.deleteEvent(1, 'owner@example.com', 's1_20261103T150000Z', 'following');
+    expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://www.googleapis.com/calendar/v3/calendars/owner%40example.com/events/s1' });
+    expect(left()).toEqual([]);
+
+    seed();
+    await google.deleteEvent(1, 'owner@example.com', 's1_20261117T150000Z', 'all');
+    expect(writes.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://www.googleapis.com/calendar/v3/calendars/owner%40example.com/events/s1' });
+    expect(left()).toEqual([]);
+    expect(endSeriesBefore(['RRULE:FREQ=DAILY;UNTIL=20261201'], { date: '2026-11-10' })).toEqual(['RRULE:FREQ=DAILY;UNTIL=20261109']);
   });
 
   test('creates a calendar, shown at once and coloured in Google too', async () => {

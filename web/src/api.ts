@@ -278,8 +278,9 @@ export class BtdClient {
   updateCalendarEvent(calendarId: string, id: string, patch: Partial<EventDraft>): Promise<import('./ui/calendar/model').CalendarEvent> {
     return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
   }
-  deleteCalendarEvent(calendarId: string, id: string): Promise<{ deleted: boolean }> {
-    return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  /** `scope`, for an occurrence of a repeating event: it alone, it and the later ones, or the whole series. */
+  deleteCalendarEvent(calendarId: string, id: string, scope: 'one' | 'following' | 'all' = 'one'): Promise<{ deleted: boolean }> {
+    return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'DELETE', ...(scope === 'one' ? {} : { query: { scope } }) });
   }
   createGoogleCalendar(name: string, color?: string): Promise<{ id: string; status: GoogleStatus }> {
     return this.post('/api/v1/calendar/calendars', { name, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(color ? { color } : {}) });

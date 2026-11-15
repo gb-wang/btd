@@ -39,4 +39,12 @@ describe('the event panel’s form', () => {
     expect(formFor({ day: '2026-11-20' }, calendars, now)).toMatchObject({ startDay: '2026-11-20', startTime: '09:00', endTime: '10:00' });
     expect(draftOf({ ...formFor({ day: '2026-11-20' }, calendars, now), endTime: '08:00' })).toBeNull();
   });
+
+  test('a drag on the grid gives the times, through midnight; one across days gives an all-day span', () => {
+    expect(formFor({ day: '2026-11-20', start: 17 * 60, end: 19 * 60 }, calendars)).toMatchObject({ allDay: false, startDay: '2026-11-20', startTime: '17:00', endDay: '2026-11-20', endTime: '19:00' });
+    expect(formFor({ day: '2026-11-20', start: 23 * 60, end: 24 * 60 }, calendars)).toMatchObject({ startTime: '23:00', endDay: '2026-11-21', endTime: '00:00' });
+    const span = formFor({ day: '2026-11-05', allDay: true, endDay: '2026-11-07' }, calendars);
+    expect(span).toMatchObject({ allDay: true, startDay: '2026-11-05', endDay: '2026-11-07' });
+    expect(draftOf(span)).toMatchObject({ start: '2026-11-05', end: '2026-11-08' });
+  });
 });

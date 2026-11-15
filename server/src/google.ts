@@ -69,6 +69,28 @@ function toEvent(item: any, calendarId: string): CalendarEvent | null {
     ...(item.recurringEventId ? { recurring: true } : {}) };
 }
 
+/** How much of a repeating event a delete takes: this occurrence, it and the later ones, or the series. */
+export type SeriesScope = 'one' | 'following' | 'all';
+type GoogleTime = { date?: string; dateTime?: string };
+/** Whether an occurrence starting at `cut` is the series' first, so "this and following" is the whole series. */
+const startsSeries = (start: GoogleTime | undefined, cut: GoogleTime) =>
+  !start || (cut.dateTime && start.dateTime ? Date.parse(cut.dateTime) <= Date.parse(start.dateTime) : (cut.date ?? cut.dateTime ?? '') <= (start.date ?? start.dateTime ?? ''));
+/**
+ * A series' recurrence lines with each RRULE ending just before the occurrence at `cut`:
+ * UNTIL the second before for timed events, the day before for all-day ones. COUNT goes,
+ * since a rule holds one or the other.
+ */
+export function endSeriesBefore(recurrence: string[], cut: GoogleTime): string[] {
+  const until = cut.dateTime
+    ? new Date(Date.parse(cut.dateTime) - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+    : shift(cut.date!, -1).replace(/-/g, '');
+  return recurrence.map((line) => {
+    if (!/^RRULE:/i.test(line)) return line;
+    const parts = line.slice(6).split(';').filter((part) => part && !/^(UNTIL|COUNT)=/i.test(part));
+    return `RRULE:${[...parts, `UNTIL=${until}`].join(';')}`;
+  });
+}
+
 const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
 export class GoogleCalendar {
@@ -252,8 +274,35 @@ export class GoogleCalendar {
     return event;
   }
 
-  async deleteEvent(account: number, calendarId: string, id: string) {
+  /**
+   * Deletes an event. For one occurrence of a repeating event, `scope` says how much goes:
+   * this occurrence (`one`), it and every later one (`following`, which ends the series' rule
+   * the moment before it), or the whole series (`all`). The local copy drops what went.
+   */
+  async deleteEvent(account: number, calendarId: string, id: string, scope: SeriesScope = 'one') {
     this.writableCalendar(account, calendarId);
+    if (scope !== 'one') {
+      const at = (eventId: string) => `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+      const instance = await this.get(account, at(id)).catch(() => null);
+      const seriesId = instance?.recurringEventId ? String(instance.recurringEventId) : null;
+      if (seriesId) {
+        const cut = instance.originalStartTime ?? instance.start;
+        const series = scope === 'following' ? await this.get(account, at(seriesId)) : null;
+        const recurrence = series && !startsSeries(series.start, cut) ? endSeriesBefore(series.recurrence ?? [], cut) : null;
+        try {
+          if (recurrence) await this.send(account, 'PATCH', at(seriesId), { recurrence });
+          else await this.send(account, 'DELETE', at(seriesId));
+        } catch (error) { if (!(error instanceof HttpError && error.status === 404)) throw error; }
+        const from = recurrence ? Date.parse(cut.dateTime ?? cut.date) : -Infinity;
+        const rows = this.store.db.query('SELECT id, payload FROM googleEvents WHERE account=? AND calendar=?').all(account, calendarId) as { id: string; payload: string }[];
+        for (const row of rows) {
+          if (row.id !== seriesId && !row.id.startsWith(seriesId + '_')) continue;
+          if (Date.parse((JSON.parse(row.payload) as CalendarEvent).start) >= from) this.forget(account, calendarId, row.id);
+        }
+        this.forget(account, calendarId, id);
+        return { deleted: true };
+      }
+    }
     try { await this.send(account, 'DELETE', `${API}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}`); }
     catch (error) { if (!(error instanceof HttpError && error.status === 404)) throw error; }
     this.forget(account, calendarId, id);

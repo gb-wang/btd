@@ -253,7 +253,11 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/calendar/calendars' && request.method === 'POST') return json(await google.createCalendar(owner, await body(request)), 201);
       const eventPath = path.match(/^\/api\/v1\/calendar\/events\/([^/]+)\/([^/]+)$/);
       if (eventPath && request.method === 'PATCH') return json(await google.updateEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!), await body(request)));
-      if (eventPath && request.method === 'DELETE') return json(await google.deleteEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!)));
+      if (eventPath && request.method === 'DELETE') {
+        const scope = url.searchParams.get('scope') ?? 'one';
+        if (scope !== 'one' && scope !== 'following' && scope !== 'all') throw new HttpError(400, 'scope is one, following or all');
+        return json(await google.deleteEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!), scope));
+      }
       if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
       if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
       if (path === '/api/v1/google/calendars' && request.method === 'POST') return json(google.setCalendar(owner, await body(request)));
