@@ -23,6 +23,10 @@ import { Banner, LoadingDots } from '../geist';
 import { PageHeader } from '../PageHeader';
 import { useShortcut } from '../shortcuts';
 import { TaskInput } from '../items/TaskInput';
+import { CreateDialog } from '../items/CreateDialog';
+import { useItemMenu } from '../items/item-menu';
+import { menu, usePageMenu } from '../menu/ContextMenu';
+import { copyText, groups, type MenuEntries } from '../menu/model';
 import {
   WEATHER_GLYPHS, addDays, dayRange, hours, itemsByDay, layoutTimed, monthOf, scoreTone, searchCalendar, step, visibleDays,
   type CalendarDay, type CalendarEvent, type CalendarMode, type DayItems, type SearchHit, type SearchTier,
@@ -42,6 +46,29 @@ const fmt = (day: string, options: Intl.DateTimeFormatOptions) => asDate(day).to
 const time = (instant: string) => new Date(instant).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 type Props = { feed: WorkItemFeed; items: ItemsStore; api: () => BtdClient; open: string | null; onOpen: (id: string | null) => void };
+
+/** The project the calendar adds to: the one chosen beside its add row, else the first open one. */
+function calendarProject(feed: WorkItemFeed): string | null {
+  const open = feed.projects.filter((p) => !p.archived_on);
+  let id: string | null = null;
+  try { id = localStorage.getItem('btd.calendar.project'); } catch { /* No storage: the first project. */ }
+  return (open.find((p) => p.id === id) ?? open[0])?.id ?? null;
+}
+/** The local day an event is on: its date when all day, else the day it starts. */
+const eventDay = (event: CalendarEvent) => event.allDay ? event.start.slice(0, 10) : localDay(new Date(event.start));
+
+/** An event's menu: join it, open it in Google Calendar, make it a work item, or copy it. */
+function eventEntries(event: CalendarEvent, add: ((event: CalendarEvent) => void) | null): MenuEntries {
+  return groups(
+    [event.meeting && { label: 'Join Meeting', run: () => { window.open(event.meeting!, '_blank', 'noopener'); } },
+      event.link && { label: 'Open in Google Calendar', run: () => { window.open(event.link!, '_blank', 'noopener'); } }],
+    [add && { label: 'Add as Work Item', detail: fmt(eventDay(event), { month: 'short', day: 'numeric' }), run: () => add(event) }],
+    [{ label: 'Copy Title', run: () => copyText(event.title) },
+      { label: 'Copy Time', run: () => copyText(eventWhen(event)) },
+      event.location && { label: 'Copy Location', run: () => copyText(event.location!) },
+      (event.meeting || event.link) && { label: 'Copy Link', run: () => copyText((event.meeting || event.link)!) }],
+  );
+}
 
 export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const today = localDay();
@@ -74,7 +101,31 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const eventsOn = (day: string) => days.get(day)?.events ?? [];
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE), [feed, grid[0], grid.at(-1), listDays[0], today]);
   const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
-  const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open };
+  const itemMenu = useItemMenu(feed, items, onOpen);
+  // A day added to from its menu opens Create work item, due that day.
+  const [adding, setAdding] = useState<string | null>(null);
+  const show = (day: string, view: CalendarMode) => { setSelected(day); setMode(view); };
+  const dayMenu = (day: string) => menu(() => groups(
+    [{ label: `Add Work Item on ${fmt(day, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(day) }],
+    [{ label: 'Show Day', keys: 'D', run: () => show(day, 'day') }, { label: 'Show Week', keys: 'W', run: () => show(day, 'week') }, { label: 'Show Month', keys: 'M', run: () => show(day, 'month') }],
+    [day !== today && { label: 'Go to Today', keys: 'T', run: () => setSelected(today) }],
+  ));
+  const addEvent = async (event: CalendarEvent) => {
+    const project = calendarProject(feed);
+    if (!project) return;
+    const item = await items.create({ project_id: project, name: event.title, target_date: eventDay(event) });
+    if (item) onOpen(item.id);
+  };
+  const eventMenu = (event: CalendarEvent) => menu(() => eventEntries(event, calendarProject(feed) ? addEvent : null));
+  // The grid's blank space: today, paging and the view.
+  usePageMenu(() => groups(
+    [{ label: 'Go to Today', keys: 'T', disabled: selected === today, run: () => setSelected(today) }],
+    [{ label: `Previous ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '←', run: () => setSelected(step(mode, selected, -1)) },
+      { label: `Next ${mode[0]!.toUpperCase()}${mode.slice(1)}`, keys: '→', run: () => setSelected(step(mode, selected, 1)) }],
+    [{ kind: 'submenu', label: 'View', detail: mode[0]!.toUpperCase() + mode.slice(1), items: (['day', 'week', 'month'] as const).map((m) => ({ label: m[0]!.toUpperCase() + m.slice(1), keys: m[0]!.toUpperCase(), selected: mode === m, run: () => setMode(m) })) }],
+    [{ label: `Add Work Item on ${fmt(selected, { month: 'short', day: 'numeric' })}`, disabled: !calendarProject(feed), run: () => setAdding(selected) }],
+  ));
+  const ctx: Ctx = { feed, days, eventsOn, placed: placed.byDay, overdue: placed.overdue, today, selected, select: setSelected, toggle, onOpen, open, itemMenu, dayMenu, eventMenu };
 
   const title = mode === 'month' ? fmt(selected, { month: 'long', year: 'numeric' })
     : mode === 'week' ? `${fmt(grid[0]!, { month: 'short', day: 'numeric' })} – ${fmt(grid[6]!, { month: 'short', day: 'numeric', year: 'numeric' })}`
@@ -112,6 +163,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
           <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
         </div>
       )}
+      {adding && <CreateDialog feed={feed} store={items} projectId={calendarProject(feed)} due={adding} onClose={() => setAdding(null)} onCreated={(id) => onOpen(id)} />}
     </div>
     </div>
   );
@@ -122,6 +174,10 @@ type Ctx = {
   today: string; selected: string; select: (day: string) => void; toggle: (item: WorkItem) => void; onOpen: (id: string) => void;
   /** The item open in the panel. */
   open: string | null;
+  /** Right-click handlers for a work item, a day and an event. */
+  itemMenu?: (item: WorkItem) => (e: React.MouseEvent) => void;
+  dayMenu?: (day: string) => (e: React.MouseEvent) => void;
+  eventMenu?: (event: CalendarEvent) => (e: React.MouseEvent) => void;
 };
 
 /**
@@ -136,9 +192,10 @@ function ItemLine({ ctx, item, done, showDue, block }: { ctx: Ctx; item: WorkIte
     <button type="button" aria-label={closed ? `Reopen ${item.key}` : `Mark ${item.key} done`} title={closed ? 'Reopen' : 'Mark done'}
       onClick={(e) => { e.stopPropagation(); ctx.toggle(item); }} className="shrink-0 rounded-full"><StateIcon state={state} /></button>
   );
+  const onContextMenu = ctx.itemMenu?.(item);
   if (block) {
     return (
-      <div role="button" tabIndex={0} title={`${item.key} ${item.name}`} onClick={(e) => { e.stopPropagation(); ctx.onOpen(item.id); }}
+      <div role="button" tabIndex={0} title={`${item.key} ${item.name}`} onContextMenu={onContextMenu} onClick={(e) => { e.stopPropagation(); ctx.onOpen(item.id); }}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) ctx.onOpen(item.id); }}
         className={`btd-calendar-entry flex h-8 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-1 transition-colors ${ctx.open === item.id ? 'border-transparent bg-layer-2-hover' : 'border-transparent bg-transparent hover:bg-layer-2-hover'}`}>
         {ring}
@@ -148,7 +205,7 @@ function ItemLine({ ctx, item, done, showDue, block }: { ctx: Ctx; item: WorkIte
     );
   }
   return (
-    <div className="btd-agenda-row flex min-w-0 items-center gap-2">
+    <div className="btd-agenda-row flex min-w-0 items-center gap-2" onContextMenu={onContextMenu}>
       {ring}
       <button type="button" onClick={(e) => { e.stopPropagation(); ctx.onOpen(item.id); }} title={`${item.key} ${item.name}`}
         className={`btd-agenda-item-title min-w-0 text-left text-body-sm-regular hover:underline ${done ? 'text-tertiary line-through' : 'text-primary'}`}>{item.name}</button>
@@ -160,9 +217,10 @@ function ItemLine({ ctx, item, done, showDue, block }: { ctx: Ctx; item: WorkIte
 /** An event: a coloured bar and its title; all-day events are a tinted band, as in calendar apps. */
 function EventLine({ ctx, event, compact, block }: { ctx: Ctx; event: CalendarEvent; compact?: boolean; block?: boolean }) {
   const color = ctx.feed && calendarColor(event);
+  const onContextMenu = ctx.eventMenu?.(event);
   if (block) {
     return (
-      <EventPopover event={event}>
+      <EventPopover event={event} onContextMenu={onContextMenu}>
         <span className="btd-calendar-entry flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1 text-body-xs-regular"
           style={event.allDay ? { background: `color-mix(in srgb, ${color} 22%, transparent)` } : undefined}>
           <span className="h-3.5 w-0.5 shrink-0 rounded-sm" style={{ background: color }} />
@@ -173,7 +231,7 @@ function EventLine({ ctx, event, compact, block }: { ctx: Ctx; event: CalendarEv
     );
   }
   return (
-    <EventPopover event={event}>
+    <EventPopover event={event} onContextMenu={onContextMenu}>
       <span className="btd-agenda-event">
         <span className="btd-event-dot" style={{ background: color }} />
         <span className="min-w-0">
@@ -192,13 +250,18 @@ function calendarColor(event: CalendarEvent) {
   return `hsl(${hash % 360} 55% 60%)`;
 }
 
-function EventPopover({ event, children, onClick }: { event: CalendarEvent; children: ReactNode; onClick?: () => void }) {
-  const when = event.allDay
+/** When an event is, as the popover and Copy Time say it. */
+function eventWhen(event: CalendarEvent) {
+  return event.allDay
     ? (addDays(event.start, 1) === event.end ? fmt(event.start, { weekday: 'long', month: 'long', day: 'numeric' }) : `${fmt(event.start, { month: 'short', day: 'numeric' })} – ${fmt(addDays(event.end, -1), { month: 'short', day: 'numeric' })}`)
     : `${new Date(event.start).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' })}, ${time(event.start)} – ${time(event.end)}`;
+}
+
+function EventPopover({ event, children, onClick, onContextMenu }: { event: CalendarEvent; children: ReactNode; onClick?: () => void; onContextMenu?: (e: React.MouseEvent) => void }) {
+  const when = eventWhen(event);
   return (
     <Popover>
-      <PopoverTrigger render={<button type="button" onClick={(e) => { e.stopPropagation(); onClick?.(); }} className="block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
+      <PopoverTrigger render={<button type="button" onContextMenu={onContextMenu} onClick={(e) => { e.stopPropagation(); onClick?.(); }} className="block w-full min-w-0 rounded text-left hover:bg-layer-1-hover">{children}</button>} />
       <PopoverContent data-btd-event="">
         <div className="btd-event-details text-body-sm-regular">
           <div className="flex items-start gap-2">
@@ -377,7 +440,7 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
           const shown = rows.length <= room ? rows : rows.slice(0, Math.max(0, room - 1)), more = rows.length - shown.length;
           const isToday = day === ctx.today, isSelected = day === ctx.selected, inMonth = monthOf(day) === month;
           return (
-            <div key={day} data-selected={isSelected} data-outside={!inMonth} onClick={() => ctx.select(day)}
+            <div key={day} data-selected={isSelected} data-outside={!inMonth} onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)}
               className="btd-month-cell flex min-h-0 min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-subtle px-1.5 pb-1.5">
               <div className={`flex h-7 shrink-0 items-center gap-1.5 text-caption-sm-regular ${inMonth ? 'text-primary' : 'text-tertiary'}`}>
                 <button type="button" className="btd-date" aria-current={isToday ? 'date' : undefined} aria-pressed={isSelected}
@@ -412,7 +475,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
       <div className="grid border-b border-subtle" style={{ gridTemplateColumns: columns }}>
         <div />
         {grid.map((day) => (
-          <button key={day} type="button" onClick={() => ctx.select(day)} className={`flex items-baseline gap-1.5 px-2 py-1.5 text-left ${day === ctx.selected ? 'bg-layer-1-selected' : ''}`}>
+          <button key={day} type="button" onClick={() => ctx.select(day)} onContextMenu={ctx.dayMenu?.(day)} className={`flex items-baseline gap-1.5 px-2 py-1.5 text-left ${day === ctx.selected ? 'bg-layer-1-selected' : ''}`}>
             <span className="text-caption-sm-medium text-tertiary">{fmt(day, { weekday: 'short' })}</span>
             <span className={`text-body-sm-medium ${day === ctx.today ? 'text-accent-primary' : 'text-primary'}`}>{Number(day.slice(8))}</span>
             <span className="ml-auto"><Weather day={ctx.days.get(day)} /></span>
@@ -425,7 +488,7 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
         {grid.map((day) => {
           const placed = ctx.placed.get(day) ?? { due: [], done: [] };
           return (
-            <div key={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1">
+            <div key={day} className="min-w-0 space-y-0.5 border-l border-subtle p-1" onContextMenu={ctx.dayMenu?.(day)}>
               {ctx.eventsOn(day).filter((e) => e.allDay).map((e) => <EventLine key={e.id} ctx={ctx} event={e} block />)}
               {placed.due.map((i) => <ItemLine key={i.id} ctx={ctx} item={i} block />)}
               {placed.done.map((i) => <ItemLine key={i.id} ctx={ctx} item={i} done block />)}
@@ -442,11 +505,11 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
             ))}
           </div>
           {grid.map((day) => (
-            <div key={day} className="relative border-l border-subtle" style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--btd-divider) ${HOUR - 1}px ${HOUR}px)` }}>
+            <div key={day} className="relative border-l border-subtle" onContextMenu={ctx.dayMenu?.(day)} style={{ backgroundImage: `repeating-linear-gradient(to bottom, transparent 0 ${HOUR - 1}px, var(--btd-divider) ${HOUR - 1}px ${HOUR}px)` }}>
               {layoutTimed(ctx.eventsOn(day), day, ZONE).map((block) => (
                 <div key={block.event.id} className="absolute px-0.5" style={{ top: block.top * HOUR / 60, height: Math.max(18, block.height * HOUR / 60),
                   left: `${(block.column / block.columns) * 100}%`, width: `${100 / block.columns}%` }}>
-                  <EventPopover event={block.event}>
+                  <EventPopover event={block.event} onContextMenu={ctx.eventMenu?.(block.event)}>
                     <span className="btd-timed-event flex h-full flex-col overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-caption-sm-regular"
                       style={{ borderColor: calendarColor(block.event), background: `color-mix(in srgb, ${calendarColor(block.event)} 18%, transparent)`, height: Math.max(18, block.height * HOUR / 60) - 2 }}>
                       <span className="text-secondary">{time(block.event.start)}</span>
@@ -482,8 +545,9 @@ export function CalendarColumn({ feed, items, api, onOpen }: { feed: WorkItemFee
   useEffect(() => { void daysStore.load(listDays[0]!, listDays.at(-1)!); }, [daysStore, listDays[0]]);
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE, ''), [feed, grid[0], grid.at(-1), listDays[0], today]);
   const toggle = (item: WorkItem) => { const state = toggledState(item, feed.states); if (state) void items.update(item.id, { state_id: state }); };
+  const itemMenu = useItemMenu(feed, items, onOpen);
   const ctx: Ctx = { feed, days, eventsOn: (day) => days.get(day)?.events ?? [], placed: placed.byDay, overdue: placed.overdue,
-    today, selected, select: setSelected, toggle, onOpen, open: null };
+    today, selected, select: setSelected, toggle, onOpen, open: null, itemMenu, eventMenu: (event) => menu(() => eventEntries(event, null)) };
   return <SideColumn ctx={ctx} items={items} listDays={listDays} />;
 }
 
@@ -569,7 +633,7 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
           const overdue = day === ctx.today ? ctx.overdue : [];
           const empty = !placed.due.length && !events.length && !overdue.length && !placed.done.length;
           return (
-            <li key={day} className="btd-agenda-day space-y-1.5">
+            <li key={day} className="btd-agenda-day space-y-1.5" onContextMenu={ctx.dayMenu?.(day)}>
               <button type="button" onClick={() => ctx.select(day)} className="flex w-full items-baseline gap-2 text-left">
                 <span className={`text-caption-sm-medium ${day === ctx.today ? 'text-accent-primary' : 'text-secondary'}`}>
                   {day === ctx.today ? 'Today' : day === addDays(ctx.today, 1) ? 'Tomorrow' : fmt(day, { weekday: 'long' })}</span>

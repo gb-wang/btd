@@ -25,6 +25,9 @@ import { Button, IconButton, Metric, Select } from './primitives';
 import { LoadingDots, PieGauge } from './geist';
 import { TaskInput } from './items/TaskInput';
 import { FEED_TITLES, makeFeed, rank, readOpened, reason, sections, type Entry } from './dashboard/feed';
+import { useItemMenu } from './items/item-menu';
+import { menu, usePageMenu } from './menu/ContextMenu';
+import { groups, type MenuEntries } from './menu/model';
 
 /** Each part's status as a Pie Gauge: full when working, half to watch, an empty red ring when down. */
 const GAUGE: Record<HealthPart['status'], { value: number; color: string; word: string }> = {
@@ -60,6 +63,19 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) 
     history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
     go('#items');
   };
+  const showMenu = (v: Exclude<View, 'focus'>): MenuEntries => groups(
+    [{ label: view === v ? 'Back to Focus' : `Show ${VIEWS[v].title}`, run: () => pick(v) }],
+    [{ label: 'Open in Work Items', run: () => inItems(VIEWS[v].params) }]);
+  // The page's blank space: add, choose what the feed shows, or go to every work item.
+  usePageMenu(() => groups(
+    [{ label: 'Add a Work Item', keys: 'C', run: () => document.querySelector<HTMLInputElement>('input[aria-label="Add a work item"]')?.focus() }],
+    [{ kind: 'submenu', label: 'Show', detail: view === 'focus' ? 'Focus' : VIEWS[view].title, items: [
+      { label: 'Focus', selected: view === 'focus', run: () => setView('focus') },
+      ...(Object.keys(VIEWS) as Exclude<View, 'focus'>[]).map((v) => ({ label: VIEWS[v].title, selected: view === v, run: () => { setView(v); setMore(false); } })),
+    ] },
+    { label: 'All Work Items', run: () => inItems({}) }],
+    [{ label: 'Refresh', run: () => items.refresh() }],
+  ));
 
   return (
     <div className="flex h-full min-h-0">
@@ -73,11 +89,11 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go }: Props) 
 
           <section aria-label="Today's figures" className="btd-metrics grid-cols-2 md:grid-cols-4">
             <Metric label="Overdue" value={overdue} detail={overdue ? 'Needs a new date' : 'All clear'} tone={overdue ? 'text-danger-primary' : undefined}
-              selected={view === 'overdue'} onClick={() => pick('overdue')} />
+              selected={view === 'overdue'} onClick={() => pick('overdue')} onContextMenu={menu(() => showMenu('overdue'))} />
             <Metric label="Due today" value={dueToday} detail={dueToday ? 'Finish or move' : 'Nothing today'} tone={dueToday ? 'text-icon-warning-primary' : undefined}
-              selected={view === 'today'} onClick={() => pick('today')} />
-            <Metric label="In progress" value={doing} detail={doing ? 'Started' : 'Nothing started'} selected={view === 'doing'} onClick={() => pick('doing')} />
-            <Metric label="Next 7 days" value={week} detail={week ? 'Coming up' : 'Quiet week'} selected={view === 'week'} onClick={() => pick('week')} />
+              selected={view === 'today'} onClick={() => pick('today')} onContextMenu={menu(() => showMenu('today'))} />
+            <Metric label="In progress" value={doing} detail={doing ? 'Started' : 'Nothing started'} selected={view === 'doing'} onClick={() => pick('doing')} onContextMenu={menu(() => showMenu('doing'))} />
+            <Metric label="Next 7 days" value={week} detail={week ? 'Coming up' : 'Quiet week'} selected={view === 'week'} onClick={() => pick('week')} onContextMenu={menu(() => showMenu('week'))} />
           </section>
 
           <section aria-label="Work items to look at" className="btd-panel overflow-hidden">
@@ -129,8 +145,9 @@ function FeedRow({ entry, feed, items, today, active, onOpen }: { entry: Entry; 
   const state = feed.states.find((s) => s.id === item.state_id);
   const project = feed.projects.find((p) => p.id === item.project_id);
   const tone = days !== null && days < 0 ? 'text-danger-primary' : days === 0 ? 'text-icon-warning-primary' : 'text-secondary';
+  const itemMenu = useItemMenu(feed, items, onOpen);
   return (
-    <div className="btd-feed-row" data-active={active || undefined} data-item-id={item.id}>
+    <div className="btd-feed-row" data-active={active || undefined} data-item-id={item.id} onContextMenu={itemMenu(item)}>
       <button type="button" aria-label={`Mark ${item.key} done`} title="Mark done" className="btd-feed-ring"
         onClick={() => { const s = toggledState(item, feed.states); if (s) void items.update(item.id, { state_id: s }); }}><StateIcon state={state} /></button>
       <button type="button" onClick={() => onOpen(item.id)} className="btd-feed-main" aria-describedby={`why-${item.id}`}>

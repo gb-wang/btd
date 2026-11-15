@@ -11,6 +11,27 @@ import type { DayAttribution } from '@btd/shared/projects';
 import { CATEGORY_COLORS } from './colors';
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from '@ui-sdk/react/tree';
 import { SegmentedControl } from '../primitives';
+import type { RuleKind } from '@btd/shared/projects';
+import { menu } from '../menu/ContextMenu';
+import { copyText, groups, type MenuEntries } from '../menu/model';
+
+/** What a rule made from an activity matches. */
+export type RuleTarget = { kind: RuleKind; pattern: string };
+type Rules = { projects: { tag: string; name: string; color: string }[]; add: (target: RuleTarget, tag: string) => void } | null;
+
+/** "Count toward project ›" for one app, site, file or title. */
+function ruleEntries(rules: Rules, target: RuleTarget | null, what: string): MenuEntries {
+  if (!rules || !target) return [];
+  return [{ kind: 'submenu', label: `Count ${what} Toward`, items: rules.projects.map((p) => ({
+    label: p.name, icon: <span className="size-2 rounded-full" style={{ background: p.color }} />, run: () => rules.add(target, p.tag) })) }];
+}
+/** The rule a tree row would make: an app by bundle, a page by site, a file by path, a window by title. */
+function ruleOf(node: ActivityNode): { target: RuleTarget; what: string } | null {
+  if (node.kind === 'app' && node.bundleId) return { target: { kind: 'app', pattern: node.bundleId }, what: 'App' };
+  if (node.kind === 'place') return /^~|^\//.test(node.label) ? { target: { kind: 'path', pattern: node.label }, what: 'Folder' } : { target: { kind: 'site', pattern: node.label }, what: 'Site' };
+  if (node.kind === 'title') return { target: { kind: 'title', pattern: node.label }, what: 'Title' };
+  return null;
+}
 import { activityTree, appRuns, projectSegments, timelineWindow, type ActivityNode, type ActivityView, type Range, type ScreenDay } from './model';
 
 const HOUR_PX = 56;
@@ -20,8 +41,8 @@ const hourLabel = (s: number) => new Date(s * 1000).toLocaleTimeString(LOCALE, {
 const colorOf = (category: string) => CATEGORY_COLORS[category] ?? CATEGORY_COLORS.other!;
 const VIEWS = [{ value: 'unified', label: 'Unified' }, { value: 'category', label: 'By category' }, { value: 'chronological', label: 'Chronological' }] as const;
 
-export function Activities({ day, attribution, projectColor, projectName, AppIcon }: {
-  day: ScreenDay; attribution: DayAttribution | null;
+export function Activities({ day, attribution, projectColor, projectName, AppIcon, rules = null }: {
+  day: ScreenDay; attribution: DayAttribution | null; rules?: Rules;
   projectColor: (tag: string | null) => string; projectName: (tag: string) => string;
   AppIcon: (props: { bundleId: string }) => React.ReactNode;
 }) {
@@ -52,10 +73,10 @@ export function Activities({ day, attribution, projectColor, projectName, AppIco
           : <Tree key={`${view}|${range?.start ?? ''}|${range?.end ?? ''}`} aria-label="Activities" mode="none" className="btd-activity-tree"
               defaultExpanded={tree.slice(0, 3).map((n) => n.id)}
               onAction={(value) => { if (value.startsWith(MORE)) setShownAll((all) => new Set(all).add(value.slice(MORE.length))); }}>
-              {tree.map((node) => <ActivityItem key={node.id} node={node} shownAll={shownAll} AppIcon={AppIcon} />)}
+              {tree.map((node) => <ActivityItem key={node.id} node={node} shownAll={shownAll} AppIcon={AppIcon} rules={rules} onRange={setRange} />)}
             </Tree>}
         <DayLanes day={day} attribution={attribution} projectColor={projectColor} projectName={projectName} AppIcon={AppIcon}
-          range={range} onRange={setRange} />
+          range={range} onRange={setRange} rules={rules} />
       </div>
     </section>
   );
@@ -63,7 +84,15 @@ export function Activities({ day, attribution, projectColor, projectName, AppIco
 
 const SHOWN = 8;
 const MORE = 'more:';
-function ActivityItem({ node, shownAll, AppIcon }: { node: ActivityNode; shownAll: ReadonlySet<string>; AppIcon: (p: { bundleId: string }) => React.ReactNode }) {
+function ActivityItem({ node, shownAll, AppIcon, rules, onRange }: { node: ActivityNode; shownAll: ReadonlySet<string>; AppIcon: (p: { bundleId: string }) => React.ReactNode;
+  rules: Rules; onRange: (r: (Range & { label: string }) | null) => void }) {
+  const rule = ruleOf(node);
+  const onContextMenu = menu(() => groups(
+    [node.kind === 'block' && node.start != null && { label: 'Show This Range', run: () => onRange({ start: node.start!, end: node.end!, label: `${clock(node.start!)} – ${clock(node.end!)}` }) }],
+    ruleEntries(rules, rule?.target ?? null, rule?.what ?? ''),
+    [{ label: node.kind === 'place' ? (/^~|^\//.test(node.label) ? 'Copy Path' : 'Copy Address') : 'Copy Name', run: () => copyText(node.label) },
+      { label: 'Copy Time', detail: formatScreenDuration(node.seconds), run: () => copyText(formatScreenDuration(node.seconds)) }],
+  ));
   const all = shownAll.has(node.id);
   const kids = all ? node.children : node.children.slice(0, SHOWN);
   const icon = node.kind === 'category' || node.kind === 'block'
@@ -73,7 +102,7 @@ function ActivityItem({ node, shownAll, AppIcon }: { node: ActivityNode; shownAl
     : <span className="btd-activity-dot" />;
   return (
     <TreeItem value={node.id} label={node.label}>
-      <TreeItemLabel className="btd-activity-row" title={node.label}>
+      <TreeItemLabel className="btd-activity-row" onContextMenu={onContextMenu}>
         <span className="btd-activity-time">{formatScreenDuration(node.seconds)}</span>
         {node.children.length > 0
           ? <TreeItemIndicator className="btd-activity-chevron"><ChevronRightOutline aria-hidden /></TreeItemIndicator>
@@ -84,7 +113,7 @@ function ActivityItem({ node, shownAll, AppIcon }: { node: ActivityNode; shownAl
       </TreeItemLabel>
       {node.children.length > 0 && (
         <TreeGroup>
-          {kids.map((c) => <ActivityItem key={c.id} node={c} shownAll={shownAll} AppIcon={AppIcon} />)}
+          {kids.map((c) => <ActivityItem key={c.id} node={c} shownAll={shownAll} AppIcon={AppIcon} rules={rules} onRange={onRange} />)}
           {!all && node.children.length > SHOWN && (
             <TreeItem value={MORE + node.id}>
               <TreeItemLabel className="btd-activity-row btd-activity-more">Show {node.children.length - SHOWN} more</TreeItemLabel>
@@ -97,9 +126,9 @@ function ActivityItem({ node, shownAll, AppIcon }: { node: ActivityNode; shownAl
 }
 
 /** The day top to bottom: hour rules, then category, app, activity and project lanes. */
-function DayLanes({ day, attribution, projectColor, projectName, AppIcon, range, onRange }: {
+function DayLanes({ day, attribution, projectColor, projectName, AppIcon, range, onRange, rules }: {
   day: ScreenDay; attribution: DayAttribution | null; projectColor: (tag: string | null) => string; projectName: (tag: string) => string;
-  AppIcon: (p: { bundleId: string }) => React.ReactNode; range: Range | null; onRange: (r: (Range & { label: string }) | null) => void;
+  AppIcon: (p: { bundleId: string }) => React.ReactNode; range: Range | null; onRange: (r: (Range & { label: string }) | null) => void; rules: Rules;
 }) {
   const summary = day.summary!;
   const window = timelineWindow(day.dayStart!, day.dayEnd!, summary.first, summary.last);
@@ -126,6 +155,9 @@ function DayLanes({ day, attribution, projectColor, projectName, AppIcon, range,
           {hours.map((t) => (
             <button key={t} type="button" style={{ top: y(t), height: HOUR_PX }} aria-pressed={same({ start: t, end: t + 3600 })}
               aria-label={`Show ${hourLabel(t)} to ${hourLabel(t + 3600)}`}
+              onContextMenu={menu(() => [same({ start: t, end: t + 3600 })
+                ? { label: 'Show the Whole Day', run: () => onRange(null) }
+                : { label: 'Show This Hour', run: () => onRange({ start: t, end: t + 3600, label: `${clock(t)} – ${clock(t + 3600)}` }) }])}
               onClick={() => onRange(same({ start: t, end: t + 3600 }) ? null : { start: t, end: t + 3600, label: `${clock(t)} – ${clock(t + 3600)}` })}>
               {hourLabel(t)}
             </button>
@@ -149,6 +181,12 @@ function DayLanes({ day, attribution, projectColor, projectName, AppIcon, range,
                 style={{ ...pos, ['--c' as string]: colorOf(b.category) }}
                 title={`${clock(b.start)} – ${clock(b.end)} · ${b.summary}`}
                 aria-label={`${clock(b.start)} to ${clock(b.end)}, ${formatScreenDuration(b.activeSeconds)}: ${b.summary}`}
+                onContextMenu={menu(() => groups(
+                  [selected ? { label: 'Show the Whole Day', run: () => onRange(null) } : { label: 'Show This Range', run: () => onRange({ start: b.start, end: b.end, label: `${clock(b.start)} – ${clock(b.end)}` }) }],
+                  ruleEntries(rules, { kind: 'app', pattern: b.bundleId }, 'App'),
+                  [{ label: 'Copy Summary', run: () => copyText(b.summary) },
+                    { label: 'Copy Time', detail: `${clock(b.start)} – ${clock(b.end)}`, run: () => copyText(`${clock(b.start)} – ${clock(b.end)}`) }],
+                ))}
                 onClick={() => onRange(selected ? null : { start: b.start, end: b.end, label: `${clock(b.start)} – ${clock(b.end)}` })}>
                 {pos.height >= 18 && <span>{b.summary}</span>}
               </button>

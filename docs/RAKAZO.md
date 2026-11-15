@@ -114,6 +114,16 @@ accepted that this needs a few of rakazo's hooks beyond its theme tokens.
   `?settings=<section>`. The skin check reports when a release drops one. Until the hook is
   fixed, the frame shows rakazo's own dialog, which still works.
 
+## Right-click in the frame
+
+btd never shows the browser's context menu (DESIGN.md, Context menus), and the frame is another
+origin, so `skin.js` handles right-clicks inside it. Rakazo's own menus (chats, bots) mark the
+event handled and keep it. Any other right-click gets a small menu drawn with rakazo's theme tokens:
+Copy for selected text, Open and Copy for a link or image, the edit commands in a field, Copy
+Message on a message, else Back and Reload. A message is found by `data-message-id` and its text
+by `data-testid="message-bot-bubble"` or `message-user-bubble`. The skin check notes when a release
+drops one; without them the menu still works, without Copy Message.
+
 ## The update every two weeks
 
 This section serves requirement 4.

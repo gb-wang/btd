@@ -794,3 +794,16 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-menubar-footer { display: flex; align-items: center; gap: 0; flex-shrink: 0; height: 40px; padding: 0 6px; border-top: 1px solid var(--btd-divider); }
 .btd-menubar-footer .btd-icon-button { width: 30px; height: 30px; }
 .btd-menubar-footer .btd-icon-button svg { width: 15px; height: 15px; }
+
+/* Tooltips (ui/Tooltips.tsx): Geist's tooltip material beside the element, never under the pointer. */
+.btd-tooltip { position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 16px)); padding: 4px 8px; pointer-events: none;
+  border-radius: 6px; background: var(--geist-background-100); color: var(--geist-gray-1000); box-shadow: var(--geist-shadow-menu);
+  font-size: 13px; line-height: 18px; overflow-wrap: anywhere; white-space: pre-line;
+  transition: opacity 120ms var(--btd-ease-out); }
+@starting-style { .btd-tooltip { opacity: 0; } }
+.btd-tooltip[data-side="bottom"] { transform: translateX(-50%); }
+.btd-tooltip[data-side="top"] { transform: translate(-50%, -100%); }
+.btd-tooltip[data-side="right"] { transform: translateY(-50%); }
+
+/* Context menus (ui/menu/ContextMenu.tsx) are Propel's menu; only the keys at a row's end are btd's. */
+.btd-menu-keys { margin-left: 16px; color: var(--geist-gray-900); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -16,7 +16,10 @@ import { scoreTone } from '../calendar/model';
 import { Button, EmptyState, IconButton, Metric, SegmentedControl } from '../primitives';
 import { Banner, PieGauge } from '../geist';
 import { useShortcut } from '../shortcuts';
-import { Activities } from './Activities';
+import { Activities, type RuleTarget } from './Activities';
+import { menu, usePageMenu } from '../menu/ContextMenu';
+import { groups } from '../menu/model';
+import { showError } from '../banners';
 import {
   categoryParts, daysOf, mergeDays, periodRange, shift,
   type Period, type ScreenDay, type ScreenOverviewDay, type Summary,
@@ -89,6 +92,25 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
   useShortcut('viewDay', () => setPeriod('day'));
   useShortcut('viewWeek', () => setPeriod('week'));
   useShortcut('viewMonth', () => setPeriod('month'));
+  const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+  // The page's blank space: today, paging, the period, the colouring and the report.
+  usePageMenu(() => groups(
+    [{ label: 'Go to Today', keys: 'T', disabled: from <= today && to >= today, run: () => setAnchor(today) }],
+    [{ label: `Previous ${cap(period)}`, keys: '←', run: () => setAnchor(shift(period, anchor, -1)) },
+      { label: `Next ${cap(period)}`, keys: '→', disabled: to >= today, run: () => setAnchor(shift(period, anchor, 1)) }],
+    [{ kind: 'submenu', label: 'Period', detail: cap(period), items: (['day', 'week', 'month'] as const).map((p) => ({ label: cap(p), keys: p[0]!.toUpperCase(), selected: period === p, run: () => setPeriod(p) })) },
+      { kind: 'submenu', label: 'Colour By', detail: cap(colorBy), items: (['category', 'project'] as const).map((c) => ({ label: cap(c), selected: colorBy === c, run: () => setColorBy(c) })) }],
+    [period === 'day' && { label: 'Day Report', run: () => onReport(from) }, { label: 'Refresh', run: () => setNonce((n) => n + 1) }],
+  ));
+  // "Count toward project" from an app, site, file or title: a rule from this day on.
+  const openProjects = (loaded?.projects ?? []).filter((p) => !p.archivedOn);
+  const addRule = async (target: RuleTarget, tag: string) => {
+    try { await api().projectsWrite('rules/create', { id: crypto.randomUUID(), kind: target.kind, pattern: target.pattern, project: tag, from }); setNonce((n) => n + 1); }
+    catch (e) { showError(<>The rule was not saved: {e instanceof Error ? e.message : String(e)}</>, { label: 'Open Projects & Rules', run: () => { location.hash = '#settings'; } }); }
+  };
+  const ruleMenu = openProjects.length ? { projects: openProjects.map((p) => ({ tag: p.tag, name: p.name ?? '#' + p.tag, color: p.color })), add: addRule } : null;
+  const openDay = (date: string) => menu(() => [{ label: 'Show This Day', run: () => { setPeriod('day'); setAnchor(date); } },
+    { label: 'Day Report', run: () => onReport(date) }]);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -117,9 +139,9 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
                     ...(unassigned > 0 ? [{ key: '', label: 'Unassigned', seconds: unassigned, color: UNASSIGNED }] : [])]} />}
             </section>
             {period === 'day'
-              ? loaded.day?.dayStart != null && <Activities day={loaded.day} attribution={loaded.attribution} projectColor={projectColor} projectName={projectName} AppIcon={Icon} />
+              ? loaded.day?.dayStart != null && <Activities day={loaded.day} attribution={loaded.attribution} projectColor={projectColor} projectName={projectName} AppIcon={Icon} rules={ruleMenu} />
               : <>
-                <DayChart from={from} to={to} days={loaded.days} totals={colorBy === 'project' ? loaded.totals : null} projectColor={projectColor} scores={loaded.scores} />
+                <DayChart from={from} to={to} days={loaded.days} totals={colorBy === 'project' ? loaded.totals : null} projectColor={projectColor} scores={loaded.scores} dayMenu={openDay} />
                 <Lists summary={summary} api={api} />
               </>}
             {projectTotals.length > 0 && <ProjectTable totals={projectTotals} unassigned={unassigned} name={projectName} color={projectColor} />}
@@ -177,10 +199,10 @@ function Bar({ parts }: { parts: Part[] }) {
   );
 }
 
-function Stack({ parts, max, label, caption }: { parts: Part[]; max: number; label: string; caption: string }) {
+function Stack({ parts, max, label, caption, onContextMenu }: { parts: Part[]; max: number; label: string; caption: string; onContextMenu?: (e: React.MouseEvent) => void }) {
   const total = parts.reduce((n, p) => n + p.seconds, 0);
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-center gap-1" title={`${label} · ${formatScreenDuration(total)}`}>
+    <div className="flex min-w-0 flex-1 flex-col items-center gap-1" onContextMenu={onContextMenu} title={`${label} · ${formatScreenDuration(total)}`}>
       <div className="flex h-32 w-full flex-col-reverse overflow-hidden rounded-sm">
         {parts.map((p) => <span key={p.key} style={{ height: `${(p.seconds / max) * 100}%`, background: p.color }} />)}
       </div>
@@ -189,7 +211,8 @@ function Stack({ parts, max, label, caption }: { parts: Part[]; max: number; lab
   );
 }
 
-function DayChart({ from, to, days, totals, projectColor, scores }: { from: string; to: string; days: ScreenOverviewDay[]; totals: ProjectRangeTotals | null; projectColor: (tag: string | null) => string; scores: Map<string, number> }) {
+function DayChart({ from, to, days, totals, projectColor, scores, dayMenu }: { from: string; to: string; days: ScreenOverviewDay[]; totals: ProjectRangeTotals | null; projectColor: (tag: string | null) => string; scores: Map<string, number>;
+  dayMenu: (date: string) => (e: React.MouseEvent) => void }) {
   const byDate = new Map(days.map((d) => [d.date, d.summary]));
   const projectDays = new Map((totals?.days ?? []).map((d) => [d.date, d]));
   const dates = daysOf(from, to);
@@ -208,7 +231,7 @@ function DayChart({ from, to, days, totals, projectColor, scores }: { from: stri
       <h3 className="text-caption-sm-medium text-tertiary">Day by day</h3>
       <div className="flex items-end gap-1">
         {dates.map((date, i) => (
-          <Stack key={date} parts={stacks[i]!} max={max} label={fmt(date, { weekday: 'short', month: 'short', day: 'numeric' }) + (scores.has(date) ? ` · score ${scores.get(date)}` : '')}
+          <Stack key={date} onContextMenu={dayMenu(date)} parts={stacks[i]!} max={max} label={fmt(date, { weekday: 'short', month: 'short', day: 'numeric' }) + (scores.has(date) ? ` · score ${scores.get(date)}` : '')}
             caption={dates.length <= 7 ? fmt(date, { weekday: 'short' }) : Number(date.slice(8)) % 5 === 1 ? String(Number(date.slice(8))) : ''} />
         ))}
       </div>

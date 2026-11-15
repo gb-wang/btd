@@ -15,6 +15,7 @@ import { toggledState } from '../items/model';
 import { StateIcon } from '../items/properties';
 import { worked, type TimerStore } from './store';
 import { Button, IconButton, Input } from '../primitives';
+import { menu } from '../menu/ContextMenu';
 
 export const clockText = (seconds: number) => {
   const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -53,7 +54,13 @@ export function Timer({ timer, feed, items, compact }: { timer: TimerStore; feed
   const seconds = worked(active, timer.now());
   const label = active.title || project?.name || (active.project ? '#' + active.project : 'Timer');
   return (
-    <div className={`${entering ? 'btd-timer-enter ' : ''}rounded-lg border border-subtle bg-layer-1 ${compact ? 'p-1' : 'p-2.5'}`} aria-label="Project timer">
+    <div className={`${entering ? 'btd-timer-enter ' : ''}rounded-lg border border-subtle bg-layer-1 ${compact ? 'p-1' : 'p-2.5'}`} aria-label="Project timer"
+      onContextMenu={menu(() => [
+        active.status === 'running' ? { label: 'Pause', disabled: elsewhere, run: () => timer.pause() } : { label: 'Resume', run: () => timer.resume() },
+        { label: 'Stop', run: () => timer.stop() },
+        active.itemId && { kind: 'separator' },
+        active.itemId && { label: 'Open Work Item', run: () => { location.hash = `#items/${active.itemId}`; } },
+      ])}>
       {!compact && (
         <div className="flex items-center gap-1.5">
           <span className="size-2 shrink-0 rounded-full" style={{ background: project?.color ?? 'var(--text-color-tertiary)' }} />

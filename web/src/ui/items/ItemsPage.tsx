@@ -23,6 +23,9 @@ import { CAPTURE_KINDS, CaptureMarks, SYNTAX_HINT } from './TaskInput';
 import { moveRow } from './motion';
 import { CreateDialog } from './CreateDialog';
 import { Button, EmptyState, SearchField, SegmentedControl } from '../primitives';
+import { useItemMenu } from './item-menu';
+import { menu, usePageMenu } from '../menu/ContextMenu';
+import { groups as menuGroups } from '../menu/model';
 
 export type Layout = 'list' | 'board';
 type Props = { feed: WorkItemFeed; store: ItemsStore; api: () => BtdClient; layout: Layout; onLayout: (layout: Layout) => void; open: string | null; onOpen: (id: string | null) => void;
@@ -71,6 +74,19 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
   const openProjects = feed.projects.filter((p) => !p.archived_on);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   const defaultProject = projectId ?? openProjects[0]?.id ?? null;
+  const clearable = !!filters.search.trim() || faceted;
+  // The list's blank space: add, and the Display menu's choices.
+  usePageMenu(() => menuGroups(
+    [{ label: 'New Work Item', keys: 'N', disabled: !openProjects.length, run: () => setCreating(true) }],
+    [
+      { kind: 'submenu', label: 'Layout', detail: layout === 'list' ? 'List' : 'Board', items: [
+        { label: 'List', selected: layout === 'list', run: () => onLayout('list') }, { label: 'Board', selected: layout === 'board', run: () => onLayout('board') }] },
+      { kind: 'submenu', label: 'Group By', items: (['state', 'priority', 'none'] as const).map((by) => ({ label: by === 'none' ? 'No Grouping' : by === 'state' ? 'State' : 'Priority', selected: groupBy === by, run: () => update({}, by) })) },
+      { kind: 'check', label: 'Show Completed and Cancelled', checked: filters.showClosed, run: (showClosed) => update({ showClosed }) },
+      { kind: 'check', label: 'Show Sub-work Items as Rows', checked: filters.showSubItems, run: (showSubItems) => update({ showSubItems }) },
+    ],
+    [clearable && { label: 'Clear Search and Filters', run: () => { update({ search: '' }); const next = new URLSearchParams(params); for (const k of ['state', 'priority', 'label', 'due']) next.delete(k); setParams(next); } }],
+  ));
 
   return (
     <div className="flex h-full min-h-0">
@@ -148,6 +164,15 @@ function ListLayout({ groups, feed, store, defaultProject, open, onOpen, nest }:
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const groupMenu = (group: Group) => menu(() => {
+    const shut = collapsed.has(group.id);
+    return menuGroups(
+      [defaultProject && { label: `Add to ${group.title}`, run: () => { setCollapsed((c) => { const n = new Set(c); n.delete(group.id); return n; }); setAdding(group.id); } }],
+      [{ label: shut ? 'Expand Group' : 'Collapse Group', run: () => setCollapsed((c) => { const n = new Set(c); if (shut) n.delete(group.id); else n.add(group.id); return n; }) },
+        { label: 'Collapse Other Groups', disabled: groups.length < 2, run: () => setCollapsed(new Set(groups.filter((g) => g.id !== group.id).map((g) => g.id))) },
+        { label: 'Expand All Groups', disabled: !collapsed.size, run: () => setCollapsed(new Set()) }],
+    );
+  });
   const children = useMemo(() => {
     const map = new Map<string, WorkItem[]>();
     for (const i of feed.items) if (i.parent_id) map.set(i.parent_id, [...map.get(i.parent_id) ?? [], i]);
@@ -170,7 +195,7 @@ function ListLayout({ groups, feed, store, defaultProject, open, onOpen, nest }:
         return (
           <section key={group.id} aria-label={group.title}>
             {/* Plane's group header: icon, title, count, then +. */}
-            <div className="btd-item-group-header sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-subtle bg-surface-1 py-2 pl-3 pr-3 md:pl-5">
+            <div onContextMenu={groupMenu(group)} className="btd-item-group-header sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-subtle bg-surface-1 py-2 pl-3 pr-3 md:pl-5">
               <GroupIcon group={group} />
               <button type="button" aria-expanded={!shut} onClick={() => setCollapsed((c) => { const n = new Set(c); if (shut) n.delete(group.id); else n.add(group.id); return n; })}
                 className="flex min-w-0 flex-1 items-center gap-1 text-left outline-none">
@@ -215,8 +240,9 @@ function Properties({ item, feed, store }: { item: WorkItem; feed: WorkItemFeed;
 
 function ListRow({ item, feed, store, active, onOpen, depth, expand }: { item: WorkItem; feed: WorkItemFeed; store: ItemsStore; active: boolean; onOpen: (id: string) => void;
   depth: number; expand: { open: boolean; toggle: () => void } | null }) {
+  const itemMenu = useItemMenu(feed, store, onOpen);
   return (
-    <div role="button" tabIndex={0} data-item-id={item.id} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
+    <div role="button" tabIndex={0} data-item-id={item.id} onContextMenu={itemMenu(item)} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
       className={`btd-item-list-row group relative flex min-h-11 cursor-pointer flex-col gap-2 border-b py-2.5 pl-3 pr-3 outline-none transition-colors md:flex-row md:items-center md:gap-3 md:pl-5 ${active ? 'border-accent-strong bg-layer-transparent-hover' : 'border-subtle hover:bg-layer-transparent-hover focus-visible:bg-layer-transparent-hover'}`}>
       <div className="flex min-w-0 flex-1 items-center gap-1" style={{ paddingLeft: depth * 20 }}>
         <span className="min-w-16 shrink-0 whitespace-nowrap font-code text-caption-md-medium text-tertiary">{item.key}</span>
@@ -225,7 +251,7 @@ function ListRow({ item, feed, store, active, onOpen, depth, expand }: { item: W
             onClick={(e) => { e.stopPropagation(); expand.toggle(); }} className="grid size-4 place-items-center rounded-sm text-placeholder hover:text-tertiary">
             <ChevronRightOutline className={`size-4 transition-transform ${expand.open ? 'rotate-90' : ''}`} /></button>}
         </span>
-        <span className="min-w-0 truncate text-body-xs-medium text-primary" title={item.name}>{item.name}</span>
+        <span className="min-w-0 truncate text-body-xs-medium text-primary">{item.name}</span>
       </div>
       <Properties item={item} feed={feed} store={store} />
     </div>
@@ -291,6 +317,7 @@ function BoardLayout({ groups, feed, store, defaultProject, open, onOpen }: Layo
   const dragged = useRef<string | null>(null);
   const setDragging = (id: string | null) => { dragged.current = id; setDraggingState(id); };
   const [over, setOver] = useState<{ group: string; index: number } | null>(null);
+  const itemMenu = useItemMenu(feed, store, onOpen);
   const drop = (group: Group, index: number) => {
     const item = feed.items.find((i) => i.id === dragged.current);
     setDragging(null); setOver(null);
@@ -317,7 +344,7 @@ function BoardLayout({ groups, feed, store, defaultProject, open, onOpen }: Layo
             {group.items.map((item, index) => (
               <div key={item.id} {...target(group, index)}>
                 {over?.group === group.id && over.index === index && dragging !== item.id && <div className="mb-2 h-0.5 rounded bg-accent-primary" />}
-                <article draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.key); setDragging(item.id); }} onDragEnd={() => { setDragging(null); setOver(null); }}
+                <article onContextMenu={itemMenu(item)} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.key); setDragging(item.id); }} onDragEnd={() => { setDragging(null); setOver(null); }}
                   role="button" tabIndex={0} data-item-id={item.id} data-fresh={store.isFresh(item.id) || undefined} onClick={() => onOpen(item.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(item.id); }}
                   className={`btd-item-card cursor-pointer space-y-3 border outline-none ${open === item.id ? 'border-accent-strong' : 'border-subtle hover:border-strong'} ${dragging === item.id ? 'opacity-50' : ''}`}>
                   <div className="text-caption-md-medium text-tertiary">{item.key}</div>

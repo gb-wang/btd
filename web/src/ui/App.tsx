@@ -29,6 +29,8 @@ import { showError, useBanner } from './banners';
 import { useShortcut, shortcutKeys } from './shortcuts';
 import { comboParts } from './geist';
 import { SIDEBAR_DEFAULT, SIDEBAR_FOLD, setSidebar, toggleSidebar, useSidebar } from './sidebar';
+import { menu, useMenuTail, useSelectionMenu } from './menu/ContextMenu';
+import { copyText, groups, linkMenu, metaKeys, type MenuEntries } from './menu/model';
 
 export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings' | 'menubar' | 'agents'; item: string | null;
   /** A project picked in the sidebar: `#project/<id>`. */
@@ -92,6 +94,22 @@ export function App({ store }: { store: Store }) {
   const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${sidebar.width}|${state.feed?.projects.length ?? 0}`);
   // Opening an item is attention; the dashboard's ranking restores faded overdue work.
   useEffect(() => { if (route.item) markOpened(route.item); }, [route.item]);
+  // Every menu on a page ends with the sidebar and a reload; selected text can become a work item.
+  const sidebarEntries = (): MenuEntries => [{ label: rail ? 'Expand Sidebar' : 'Collapse Sidebar', keys: comboParts(shortcutKeys('toggleSidebar')!).join(''), run: toggleSidebar },
+    !rail && sidebar.width !== SIDEBAR_DEFAULT && { label: 'Reset Sidebar Width', run: () => setSidebar({ collapsed: false, width: SIDEBAR_DEFAULT }) }];
+  useMenuTail(() => groups(sidebarEntries(), [{ label: 'Reload btd', keys: metaKeys('R'), run: () => location.reload() }]));
+  useSelectionMenu((text) => {
+    const projects = state.feed?.projects.filter((p) => !p.archived_on) ?? [];
+    const saved = (() => { try { return localStorage.getItem('btd.add.project'); } catch { return null; } })();
+    const project = projects.find((p) => p.id === saved) ?? projects[0];
+    const name = text.replace(/\s+/g, ' ').trim().slice(0, 255);
+    return project ? [{ label: 'Add as Work Item', detail: project.identifier, run: async () => { const item = await items.create({ project_id: project.id, name }); if (item) go({ page: 'items', item: item.id }); } }] : [];
+  });
+  /** A page link in the sidebar: open it here or in a new tab, or copy its link. */
+  const pageMenu = (label: string) => menu((e) => groups(
+    linkMenu(e.currentTarget as HTMLAnchorElement).map((entry) => entry && entry.kind !== 'separator' && 'label' in entry && entry.label === 'Open' ? { ...entry, label: `Open ${label}` } : entry),
+    sidebarEntries(),
+  ));
 
   useEffect(() => {
     items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
@@ -130,7 +148,7 @@ export function App({ store }: { store: Store }) {
             // The current page's icon is filled, as in Plane's and the Mac's own sidebars.
             const current = route.page === page && !route.project;
             const Icon = current ? Active : Glyph;
-            return <a key={page} href={`#${page}`} aria-current={current ? 'page' : undefined} title={label}
+            return <a key={page} href={`#${page}`} aria-current={current ? 'page' : undefined} title={rail ? label : undefined} onContextMenu={pageMenu(label)}
               className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-sm-medium ${current ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
               <Icon className="size-4 shrink-0" aria-hidden /><span className={wide('')}>{label}</span>
             </a>;
@@ -146,6 +164,12 @@ export function App({ store }: { store: Store }) {
                 const done = own.length ? Math.round((closed / own.length) * 100) : 0;
                 return (
                   <a key={p.id} href={`#project/${p.id}`} aria-current={route.project === p.id ? 'page' : undefined} title={rail ? `${p.name} · ${open} open` : undefined}
+                    onContextMenu={menu(() => groups(
+                      [{ label: `Open ${p.name}`, run: () => go({ page: 'items', item: null, project: p.id }) }],
+                      [timer && { label: 'Start Timer', detail: p.identifier, disabled: !!timer.snapshot().state?.active, run: () => timer.start(p.identifier, null, '') }],
+                      [{ label: 'Copy Key', detail: p.identifier, run: () => copyText(p.identifier) }, { label: 'Project Settings', run: () => { location.hash = '#settings'; } }],
+                      sidebarEntries(),
+                    ))}
                     className={`btd-nav-link flex items-center gap-2.5 rounded-md px-2.5 text-body-xs-medium ${route.project === p.id ? 'text-primary' : 'text-secondary hover:bg-layer-transparent-hover'}`}>
                     <span className="grid size-4 place-items-center"><span className="size-2 rounded-full" style={{ background: p.color }} /></span>
                     <span className={rail ? 'sr-only' : 'truncate'}>{p.name}</span>

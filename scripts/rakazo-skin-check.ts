@@ -66,7 +66,14 @@ if (!settings.includes('data-testid={`settings-nav-${item.id}`}')) problems.push
 if (!settings.includes('<DialogClose')) notes.push('The settings dialog no longer uses DialogClose; check that embed.css still hides its close button.');
 if (!dialog.includes('data-slot="dialog-close"')) problems.push('The dialog close button lost data-slot="dialog-close"; embed.css could not hide it.');
 if (!/params\.get\("settings"\)/.test(overlay)) problems.push('Settings no longer open from ?settings=<section>; btd\'s settings frame and the Agents tab redirect rely on it.');
-// 4. The instance, when named: it serves the app shell the front skins, and which build.
+// 4. The hooks skin.js's right-click menu uses to copy a message (docs/RAKAZO.md, "Right-click in the frame").
+const transcript = await upstreamFile('apps/web/src/pages/shell/transcript.tsx');
+const messageView = await upstreamFile('apps/web/src/pages/shell/message-view.tsx');
+if (!transcript.includes('data-message-id={message.id}')) notes.push('Messages no longer carry data-message-id; the frame\'s right-click menu loses Copy Message.');
+for (const id of ['message-bot-bubble', 'message-user-bubble']) {
+  if (!messageView.includes(`data-testid="${id}"`)) notes.push(`message-view.tsx no longer marks data-testid="${id}"; Copy Message would copy the whole row, actions included.`);
+}
+// 5. The instance, when named: it serves the app shell the front skins, and which build.
 let build: string | null = null;
 if (values.instance) {
   const page = await fetch(new URL('/', values.instance), { headers: { accept: 'text/html' } });

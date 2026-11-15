@@ -72,8 +72,9 @@ export function EmptyState({ title, children, action, loading = false }: { title
 }
 
 /** A figure; with `onClick` it is a button, and `selected` makes it a toggle (aria-pressed). */
-export function Metric({ label, value, detail, tone, onClick, selected }: { label: string; value: ReactNode; detail?: ReactNode; tone?: string; onClick?: () => void; selected?: boolean }) {
+export function Metric({ label, value, detail, tone, onClick, selected, onContextMenu }: { label: string; value: ReactNode; detail?: ReactNode; tone?: string; onClick?: () => void; selected?: boolean;
+  onContextMenu?: React.MouseEventHandler }) {
   const content = <><span className="btd-metric-label">{label}</span><span className={`btd-metric-value ${tone ?? 'text-primary'}`}>{value}</span>
     {detail && <span className="btd-metric-detail">{detail}</span>}</>;
-  return onClick ? <button type="button" className="btd-metric" aria-pressed={selected} onClick={onClick}>{content}</button> : <div className="btd-metric">{content}</div>;
+  return onClick ? <button type="button" className="btd-metric" aria-pressed={selected} onClick={onClick} onContextMenu={onContextMenu}>{content}</button> : <div className="btd-metric" onContextMenu={onContextMenu}>{content}</div>;
 }

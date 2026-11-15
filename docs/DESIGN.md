@@ -645,6 +645,43 @@ is rakazo's settings inside Settings › Agents, where `embed.css` hides rakazo'
 close button through the hooks listed in RAKAZO.md. When a Geist value changes in
 `web/src/foundations.css`, change it in the skin too.
 
+### Tooltips
+
+Every `title` in btd shows as Geist's tooltip (`web/src/ui/Tooltips.tsx`), never the browser's.
+It appears 450ms after the pointer settles and at once for the next one within 600ms, and at once
+on keyboard focus. In the folded sidebar it sits to the right of the icon; elsewhere below the
+element, or above it when there is no room. Text cut off by `truncate` or a line clamp shows in
+full, so a truncated title needs no `title` of its own. In the open sidebar the page names are
+visible, so their links carry no tooltip.
+
+### Context menus
+
+A right-click never shows the browser's menu (`web/src/ui/menu/`). It shows btd's menu for what
+was clicked, in Propel's menu material, or nothing when nothing applies. Shift+F10 and the menu
+key open it at the focused element. Rows are title case, with keys at the end; a destructive row
+is red and asks first, as its button does. Submenus hold a property's choices, with the current
+value at the end of the parent row.
+
+| What is right-clicked | Menu |
+| --- | --- |
+| A work item: dashboard row, list row, board card, calendar entry, agenda line | Open · Mark Done or Reopen, Move to Today (overdue), Start or Stop Timer · State ›, Priority ›, Due Date › (Today, Tomorrow, Next Week, No Due Date), Labels › (ticks stay open) · Copy Link, Copy Key, Copy Title · Archive (when done), Delete |
+| A calendar event | Join Meeting, Open in Google Calendar · Add as Work Item (due that day, then opened) · Copy Title, Copy Time, Copy Location, Copy Link |
+| A calendar day: month cell, week column, all-day cell, agenda day | Add Work Item on that day · Show Day, Show Week, Show Month · Go to Today |
+| A work item group header | Add to the group · Collapse or Expand Group, Collapse Other Groups, Expand All Groups |
+| A dashboard figure | Show those items or Back to Focus · Open in Work Items |
+| A screen-time activity block | Show This Range or the Whole Day · Count App Toward › project · Copy Summary, Copy Time |
+| A screen-time hour | Show This Hour, or the Whole Day |
+| An activity row: app, site, folder, title | Count it Toward › project (a rule from the shown day) · Copy Name, Address or Path, Copy Time |
+| A day in the week or month chart | Show This Day · Day Report |
+| A sidebar page | Open, Open in New Tab, Copy Link · Collapse or Expand Sidebar |
+| A sidebar project | Open · Start Timer · Copy Key, Project Settings · the sidebar |
+| The running timer | Pause or Resume, Stop · Open Work Item |
+| A text field | Undo, Redo · Cut, Copy, Paste · Select All, each enabled only when it can act |
+| A link to another site | Open Link · Copy Link Address |
+| Selected text | Copy · Add as Work Item (in the dashboard's add project) · then the page's menu |
+| Blank space | The page's own: Dashboard adds, picks what the feed shows and refreshes; Work items adds and holds the Display choices; Calendar goes to today, pages and switches view; Screen time goes to today, pages, switches period and colouring, opens the report and refreshes. Every page ends with Collapse or Expand Sidebar, Reset Sidebar Width and Reload btd |
+| Inside Agents | Rakazo's own menus for chats and bots. Elsewhere btd's skin adds a small menu: Copy Message, Copy for selected text, Open and Copy for links and images, the edit commands in fields, else Back and Reload ([RAKAZO.md](RAKAZO.md#right-click-in-the-frame)) |
+
 ### Feedback
 
 - **Banner** for anything that needs resolving: failed operations, confirmations,

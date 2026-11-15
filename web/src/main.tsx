@@ -6,12 +6,15 @@ import { createRoot } from 'react-dom/client';
 import { Store } from './store';
 import { startUpdates } from './updates';
 import { App } from './ui/App';
+import { ContextMenuHost } from './ui/menu/ContextMenu';
+import { Tooltips } from './ui/Tooltips';
 import { updates } from './ui/updateState';
 
 const store = new Store();
 const root = document.getElementById('app');
 if (!root) throw new Error('The app root is missing.');
-createRoot(root).render(<App store={store} />);
+// One context menu and one tooltip layer serve every page, the sign-in included.
+createRoot(root).render(<><App store={store} /><ContextMenuHost /><Tooltips /></>);
 
 // Installed on the iPhone, btd stays readable offline (public/sw.js). Builds only.
 if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
