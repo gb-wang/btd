@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { HttpError } from './contract';
 import type { TaskDatabase } from './store';
-import type { Fetch } from './brief/sources';
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * Google Calendar. The server holds the OAuth client (server.env) and

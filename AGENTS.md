@@ -19,6 +19,9 @@ rakazo's settings in btd › Settings, uses the hooks RAKAZO.md lists), and run
 scripts/rakazo-skin-check.ts after the instance updates (about every two weeks; btd must stay
 compatible without rework). The Hermes connection was removed on November 14, 2026; do not
 bring it back without the owner asking.
+Since November 16, 2026 btd runs no AI: the rakazo bot redar writes the screen time report and the
+Daily Brief as pages and posts their addresses and the weather (server/src/pages.ts, docs/REDAR.md).
+Do not bring back a writer, an AI key or `claude -p` without the owner asking.
 BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.
 The earlier apple/ paths were unused duplicates and have been removed.

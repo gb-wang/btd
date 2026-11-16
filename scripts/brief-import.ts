@@ -7,7 +7,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { TaskDatabase } from '../server/src/store';
 import { Briefs } from '../server/src/brief/brief';
-import { briefConfig } from '../server/src/brief/sources';
 
 const args = process.argv.slice(2);
 const flag = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
@@ -19,7 +18,7 @@ if (!database || !directory) {
   process.exit(2);
 }
 const store = new TaskDatabase(resolve(database));
-const briefs = new Briefs(store, briefConfig({}), null);
+const briefs = new Briefs(store);
 let imported = 0, skipped = 0, failed = 0;
 for (const name of readdirSync(directory).filter((n) => /^\d{4}-\d{2}-\d{2}\.html$/.test(n)).sort()) {
   if (!replace && briefs.get(name.slice(0, 10))) { skipped++; continue; }

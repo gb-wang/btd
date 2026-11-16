@@ -1,5 +1,11 @@
 # AI day report plan
 
+> **Superseded on November 16, 2026.** btd no longer writes report prose: the API key, the
+> Haiku and OpenRouter writers, the spending cap, Rewrite and past-report backfill were
+> removed, and the owner's rakazo bot redar publishes the written report as a page
+> ([REDAR.md](REDAR.md)). The computed report, the shared engine and the rendering of
+> reports stored earlier, described below, remain. The rest is kept as history.
+
 Status: implemented and tested with a fake writer, November 2, 2026. The owner
 picks Anthropic or OpenRouter in web Settings → Security & API and pastes that
 provider's key; both run Claude Haiku 5.5 (`claude-haiku-5-5` on Anthropic,

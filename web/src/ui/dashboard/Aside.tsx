@@ -63,7 +63,7 @@ function Today({ day }: { day: CalendarDay | null | undefined }) {
     <Section title="Today" link={{ label: 'Calendar', href: '#calendar' }}>
       {day === undefined ? <p className="btd-aside-quiet"><LoadingDots>Loading events</LoadingDots></p>
         : !events.length ? <p className="btd-aside-quiet">No events today.</p>
-        : <ul className="space-y-1">
+        : <ul className="btd-arrive space-y-1">
           {events.map((e) => {
             const past = !e.allDay && Date.parse(e.end) < now;
             return (
@@ -89,7 +89,7 @@ function ScreenToday({ day, today, onReport }: { day: CalendarDay | null | undef
   return (
     <Section title="Screen time">
       {day === undefined ? <p className="btd-aside-quiet"><LoadingDots>Loading screen time</LoadingDots></p>
-        : total > 0 ? <ScreenTimeSummary total={total} categories={categories} score={day?.score ?? null} />
+        : total > 0 ? <div className="btd-arrive"><ScreenTimeSummary total={total} categories={categories} score={day?.score ?? null} /></div>
         : <p className="btd-aside-quiet">Nothing recorded yet today. The Mac records screen time.</p>}
       <div className="mt-3 flex gap-2">
         <Button onClick={() => onReport(today)}>Day report</Button>

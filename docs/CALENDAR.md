@@ -36,7 +36,7 @@ Beside the grid, always visible:
   items wait under Today**, showing the date they were due.
 - **The selected day's extras:** the brief's weather and mood line, screen time (the
   total and score, a gapped category bar, and the three largest categories by name with
-  the rest as Other, linking to Screen time), the report headline and links to the full report and brief.
+  the rest as Other, linking to Screen time), and links to the day's Daily Brief and report pages once redar has published them.
 
 The search field in the header opens its results on a sheet over the lower half of the
 grid, in three groups: exact matches from any date (those in view first), then loose
@@ -165,46 +165,20 @@ with the editing scope. Demo mode never contacts Google.
 
 ## Morning brief
 
-The former daily service (`~/services/daily`, daily.gbwang.me) now runs inside
-the btd server. From the build hour each day the server gathers weather (NWS),
-Hacker News, GitHub trending, FreshRSS unread items and a Spotify track, hands
-the bundle to `claude -p` with WebSearch and WebFetch to research news and
-indie products and write the prose, validates the result against
-`server/src/brief/schema.json`, and stores one brief per local day. A failed
-build is retried twice, 30 minutes apart, and sends an ntfy alert when
-`NTFY_URL` is set. The daily accent palette, the public page, the archive index
-and the morning push were dropped.
+btd no longer writes the brief. The owner's rakazo bot redar publishes the Daily Brief as a
+page on p.hax429.me each morning and then posts that day's weather and a one-line summary to
+btd, with the page's address ([REDAR.md](REDAR.md)). The calendar shows the weather beside
+each day, and the selected day links to the brief and to the day's screen report page; in
+btd's apps both open in the viewer. Briefs stored before November 16, 2026, written by
+`claude -p` on this server or imported from the earlier daily service, keep their sections.
 
-Every setting is in btd on the web, Settings › Morning brief: the schedule,
-the Claude token, model and binary, the reader description, weather location,
-FreshRSS, Spotify and ntfy. Secrets are write only. A value saved there wins;
-the environment variables below remain a fallback and show as "from
-server.env":
+The only setting left is the time zone (Settings › Reports & brief › Daily Brief, or
+`BRIEF_TZ`, default `America/New_York`), which decides which day is today.
 
-```sh
-BRIEF_ENABLED=1                     # off unless set; demo mode never runs it
-CLAUDE_CODE_OAUTH_TOKEN=…           # the subscription token from `claude setup-token`
-BRIEF_CLAUDE_BIN=/home/ubuntu/.local/bin/claude
-BRIEF_MODEL=sonnet
-BRIEF_TZ=America/New_York
-BRIEF_BUILD_HOUR=8
-BRIEF_LAT=…                         # weather is skipped without a location
-BRIEF_LON=…
-NWS_USER_AGENT=(btd, owner@example.com)
-BRIEF_READER=One or two sentences about who reads the brief and what they care about.
-FRESHRSS_URL= FRESHRSS_USER= FRESHRSS_API_PASS=      # optional
-SPOTIFY_CLIENT_ID= SPOTIFY_CLIENT_SECRET=            # optional
-NTFY_URL= NTFY_TOKEN=                                # optional, failure alerts only
-```
-
-The curator removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
-`OPENROUTER_API_KEY` from its environment so `claude -p` bills the
-subscription, never the API key used for day reports.
-
-`GET /api/brief/health` is public and keeps the daily service's contract for a
-status tracker: always HTTP 200, a rolled-up `status` of `ok`, `degraded` or
-`down`, and per-component status (nws, hackernews, github, freshrss, spotify,
-ntfy, claude_cli, today, disk). Probes run at most every five minutes.
+`GET /api/brief/health` is public, for a status tracker: always HTTP 200, a rolled-up
+`status` of `ok`, `degraded` or `down`, and two components. `today` is `ok` once today's
+brief has arrived, `pending` before 11:00 in the brief's time zone and `down` after; `disk`
+reports the data volume. It is cached for five minutes.
 
 ### Importing the old archive
 
@@ -217,13 +191,6 @@ bun scripts/brief-import.ts --database /home/ubuntu/services/btd/data/server.sql
 
 Days already in btd are skipped unless `--replace` is given.
 
-### Retiring the daily service
-
-After the first successful btd build: stop and disable `daily-brief.timer` and
-`daily-health.timer`, remove the `daily.gbwang.me` nginx site and DNS record,
-and point any status tracker at `https://btd.gbwang.me/api/brief/health`. Keep
-`~/services/daily` until the import has been checked.
-
 ## API
 
 All under `/api/v1`, with a bearer token from Settings › Security & API. The
@@ -233,16 +200,16 @@ were given `calendar:read` and `brief:read` where they held `tasks:read`, and
 
 | Route | Scope | |
 | --- | --- | --- |
-| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `weather` and `mood` (brief:read), `screenTime` and `score` (screentime:read). `included` lists them. |
+| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `weather`, `mood` and `briefPage` (brief:read), `screenTime`, `score` and `reportPage` (screentime:read). `included` lists them. |
 | `GET calendar/events?from&to` | calendar:read | Events from enabled calendars overlapping those days (UTC instants) |
 | `POST calendar/events` | calendar:write | `{calendarId, title, allDay, start, end, location?, description?}`: create an event. All day: `start` and `end` are days, `end` the day after the last; else ISO instants |
 | `PATCH calendar/events/{calendarId}/{eventId}` | calendar:write | Change only the fields sent; `allDay`, `start` and `end` go together; a new `calendarId` moves the event |
 | `DELETE calendar/events/{calendarId}/{eventId}` | calendar:write | Delete the event in Google |
 | `POST calendar/calendars` | calendar:write | `{name, timeZone?, color?}`: a new calendar the owner owns, shown at once |
-| `GET brief?date` | brief:read | One brief, or null, with build status |
+| `GET brief?date` | brief:read | One brief, or null, with `page` (its published page) and `latest` (the newest day that has one) |
 | `GET brief/days?from&to` | brief:read | Weather and mood line per day, forecasts marked |
-| `POST brief` | brief:write | Save a brief for `date`, replacing that day's (same fields as the schema) |
-| `POST brief/build` | brief:write | Build today's brief now, in the background |
+| `POST brief` | brief:write | Save a brief for `date`, replacing that day's: `mood_line` and `weather.today` are required, `page` links the published brief ([REDAR.md](REDAR.md#api)) |
+| `POST pages` | pages:write | `{date, kind, url}`: link a day to its `brief` or `screen-report` page |
 | `GET google/status` | settings:read | Connected, account, `canWrite`, calendars (each `writable` or not); never the token |
 | `POST google/connect` | settings:write | A consent URL to open in a browser |
 | `POST google/calendars` | settings:write | `{id, enabled?, color?}`: show or hide a calendar, or set the colour btd shows it in (`null` goes back to Google's; btd's colour is not written to Google) |

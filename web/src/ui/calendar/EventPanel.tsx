@@ -76,9 +76,11 @@ export function changes(before: EventDraft, after: EventDraft): Partial<EventDra
 }
 
 type Props = { target: PanelTarget; calendars: Calendars; canWrite: boolean; api: () => BtdClient; color: (calendarId: string) => string;
-  onClose: () => void; onChanged: (event: CalendarEvent | null) => void; onAddWorkItem?: (event: CalendarEvent) => void };
+  onClose: () => void; onChanged: (event: CalendarEvent | null) => void; onAddWorkItem?: (event: CalendarEvent) => void
+  /** Closed and on its way out (usePresence). */
+  leaving?: boolean };
 
-export function EventPanel({ target, calendars, canWrite, api, color, onClose, onChanged, onAddWorkItem }: Props) {
+export function EventPanel({ target, calendars, canWrite, api, color, onClose, onChanged, onAddWorkItem, leaving }: Props) {
   const existing = 'event' in target ? target.event : null;
   const initial = useMemo(() => formFor(target, calendars), [existing?.id, existing?.calendarId, 'day' in target ? JSON.stringify(target) : null, calendars.length]);
   const [form, setForm] = useState(initial);
@@ -136,7 +138,7 @@ export function EventPanel({ target, calendars, canWrite, api, color, onClose, o
   const heading = existing ? (editable ? 'Event' : 'Event · read only') : 'New event';
 
   return (
-    <aside aria-label={existing ? `Event: ${existing.title}` : 'New event'} className="btd-calendar-detail btd-dashboard-aside" onKeyDown={onKeyDown}>
+    <aside aria-label={existing ? `Event: ${existing.title}` : 'New event'} className="btd-calendar-detail btd-dashboard-aside" data-leaving={leaving || undefined} onKeyDown={onKeyDown}>
       <section className="btd-aside-section">
         <h2 className="btd-aside-heading"><span>{heading}</span>
           <IconButton label="Close event" onClick={onClose} className="btd-calendar-detail-close"><CloseOutline /></IconButton></h2>

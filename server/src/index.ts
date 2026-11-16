@@ -4,9 +4,8 @@ import { application } from './app';
 import { TaskDatabase } from './store';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports } from './screenReport';
-import { AiKeys } from './aiKey';
-import { Briefs, claudeCurator } from './brief/brief';
-import { briefConfig } from './brief/sources';
+import { Briefs, briefConfig } from './brief/brief';
+import { Pages } from './pages';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
 import { RakazoHost, rakazoAddresses } from './rakazo/front';
@@ -37,29 +36,25 @@ if (demo) {
   catch { store.mint(account, 'sk-demo-phase2', undefined, undefined, { name: 'Synthetic demo token', kind: 'token' }); }
 }
 if (!store.accountCount()) console.log('No account yet: register the owner in the browser.');
-// Daily AI reports run only with a key in config/server.env; demo mode never calls the API.
-// The AI key comes from Settings (or ANTHROPIC_API_KEY / OPENROUTER_API_KEY); demo mode never calls an API.
-const aiKeys = new AiKeys(store, demo ? null : process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || null);
-const reports = new ScreenReports(new ScreenTimeDatabase(store), demo ? null : (id) => aiKeys.writer(id));
-const writeReports = async () => {
+// btd writes no reports or briefs itself: redar (rakazo) publishes them as pages and posts the brief's
+// weather here. The hourly run only keeps each finished day's score for the calendar.
+const reports = new ScreenReports(new ScreenTimeDatabase(store));
+const keepScores = () => {
   for (const { id } of store.db.query('SELECT id FROM accounts').all() as { id: number }[]) {
-    await reports.tick(id).catch(() => console.error('btd daily report run failed'));
+    try { reports.tick(id); } catch { console.error('btd day score run failed'); }
   }
 };
 // Google and brief settings come from Settings in the browser, with server.env as the fallback.
-// The morning brief runs `claude -p` only once it is turned on; demo mode never does.
 const serverConfig = new ServerConfig(store);
-const brief = () => briefConfig(serverConfig.environment('brief'));
-const briefs = new Briefs(store, brief, { resolve: () => { const config = brief(); return !demo && config.enabled ? claudeCurator(config) : null; } }, fetch, path);
+const briefs = new Briefs(store, () => briefConfig(serverConfig.environment('brief')), path);
+// Pages must be on the gated site when P_GATE_SITE is set (rakazo/pass.ts).
+const pages = new Pages(store, () => process.env.P_GATE_SITE?.trim() || null);
 const publicUrl = process.env.BTD_PUBLIC_URL ?? (process.env.NODE_ENV === 'production' ? 'https://btd.gbwang.me' : `http://127.0.0.1:${process.env.PORT ?? 3000}`);
 const google = new GoogleCalendar(store, () => demo ? null : googleConfig(publicUrl, serverConfig.environment('google')), fetch,
   publicUrl.replace(/\/$/, '') + '/api/google/callback');
-const minutely = setInterval(() => {
-  void briefs.tick().catch(() => console.error('btd morning brief run failed'));
-  void google.tick();
-}, 60 * 1000);
-const timer = setInterval(() => void writeReports(), 60 * 60 * 1000);
-const firstReports = setTimeout(() => void writeReports(), 60 * 1000);
+const minutely = setInterval(() => void google.tick(), 60 * 1000);
+const timer = setInterval(keepScores, 60 * 60 * 1000);
+const firstReports = setTimeout(keepScores, 60 * 1000);
 const timerExpiry = setInterval(() => {
   try { store.timer.sweep(); }
   catch { console.error('btd timer expiry sweep failed'); }
@@ -75,7 +70,7 @@ const rakazoSite = { btdPublicUrl: publicUrl, production, frontPort };
 const addresses = () => rakazoAddresses({ url: serverConfig.get('rakazo', 'url'), publicUrl: serverConfig.get('rakazo', 'publicUrl') }, rakazoSite);
 const webRoot = resolve(import.meta.dir, '../../web/dist');
 const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, aiKeys, briefs, google, serverConfig,
+  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, briefs, pages, google, serverConfig,
     rakazo: new RakazoStatusSource(addresses, publicUrl) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 // P_GATE_SITE and P_GATE_TICKET_KEY let p.hax429.me's gate trust btd (rakazo/pass.ts); unset leaves it off.

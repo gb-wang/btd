@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { join, resolve } from 'node:path';
 import { HttpError } from './contract';
 import { ScreenTimeDatabase } from './screenTime';
-import { ScreenReports, type ReportWriter } from './screenReport';
+import { ScreenReports } from './screenReport';
 import { ProjectsDatabase } from './projects';
 import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
 
@@ -12,10 +12,9 @@ import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
  */
 export const RECORDER_ROUTES = new Set(['POST /api/v1/screen-time/days', 'POST /api/v1/screen-time/icons',
   'GET /api/v1/screen-time/icons/known', 'GET /api/v1/screen-time/settings']);
-import { AiKeys } from './aiKey';
 import { openApiDocument } from './openapi';
 import { Briefs } from './brief/brief';
-import { briefConfig } from './brief/sources';
+import { Pages } from './pages';
 import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
@@ -28,22 +27,24 @@ const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 /** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
 const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
 
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; writer?: ReportWriter | null; aiKeys?: AiKeys; briefs?: Briefs; google?: GoogleCalendar; serverConfig?: ServerConfig
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; briefs?: Briefs; pages?: Pages; google?: GoogleCalendar; serverConfig?: ServerConfig
   /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
   rakazo?: RakazoStatusSource } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   // Without one from index.ts, read the saved address the same way (tests).
   const rakazo = options.rakazo ?? new RakazoStatusSource(() => rakazoAddresses({ url: serverConfig.get('rakazo', 'url'), publicUrl: serverConfig.get('rakazo', 'publicUrl') }, { btdPublicUrl: 'http://127.0.0.1:3000', production: false, frontPort: 3001 }), 'http://127.0.0.1:3000', async () => new Response(null, { status: 503 }));
-  const briefs = options.briefs ?? new Briefs(store, briefConfig({}), null);
+  const briefs = options.briefs ?? new Briefs(store);
+  // Pages redar publishes for a day: the Daily Brief and the screen time report (pages.ts).
+  const pages = options.pages ?? new Pages(store);
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;
   const build = options.build ?? DEVELOPMENT_BUILD;
-  const aiKeys = options.aiKeys ?? new AiKeys(store, null);
-  const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store), options.writer !== undefined ? options.writer : (account) => aiKeys.writer(account));
+  const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store));
   const screen = reports.screen;
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
+  reports.pageFor = (date) => pages.get(date, 'screen-report');
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -121,6 +122,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
+      else if (path === '/api/v1/pages') scope = 'pages:write';
       else if (path.startsWith('/api/v1/agents/')) scope = 'agents:read';
       else if (path.startsWith('/api/v1/calendar/')) scope = request.method === 'GET' ? 'calendar:read' : 'calendar:write';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
@@ -148,11 +150,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         if (scopes.some((s) => !account.scopes.includes(s))) throw new HttpError(403,'Cannot grant a scope this token does not hold');
         return json(store.createToken(owner, scopes, { name: input.name, days: input.expiresInDays }));
       }
-      if (path === '/api/v1/settings/ai-key' && request.method === 'GET') return json(aiKeys.status(owner));
-      if (path === '/api/v1/settings/ai-key' && request.method === 'POST') return json(aiKeys.set(owner, await body(request)));
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
-      if (path === '/api/v1/settings/ai-key/clear' && request.method === 'POST') return json(aiKeys.clear(owner));
       if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
@@ -212,24 +211,19 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/screen-time/devices' && request.method === 'GET') return json(screen.devices(owner));
       if (path === '/api/v1/screen-time/day' && request.method === 'GET') return json(screen.day(owner, url.searchParams.get('date') ?? ''));
-      if (path === '/api/v1/screen-time/settings' && request.method === 'GET') return json({ ...screen.settings(owner), ...reports.status(owner) });
-      if (path === '/api/v1/screen-time/settings' && request.method === 'POST') { screen.updateSettings(owner, await body(request)); return json({ ...screen.settings(owner), ...reports.status(owner) }); }
+      if (path === '/api/v1/screen-time/settings' && request.method === 'GET') return json(screen.settings(owner));
+      if (path === '/api/v1/screen-time/settings' && request.method === 'POST') { screen.updateSettings(owner, await body(request)); return json(screen.settings(owner)); }
       if (path === '/api/v1/screen-time/report' && request.method === 'GET') {
         const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
         return json(reports.report(owner, date));
       }
-      if (path === '/api/v1/screen-time/report/rewrite' && request.method === 'POST') {
-        const { date } = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict().parse(await body(request));
-        return json(await reports.generate(owner, date, 'rewrite'));
+      // What redar reads to write a finished day's report page.
+      if (path === '/api/v1/screen-time/report/facts' && request.method === 'GET') {
+        const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
+        return json(reports.facts(owner, date));
       }
       if (path === '/api/v1/screen-time/days' && request.method === 'POST') return json(screen.upload(owner, await body(request)));
       if (path === '/api/v1/screen-time/overview' && request.method === 'GET') return json(screen.overview(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
-      if (path === '/api/v1/screen-time/report/backfill' && request.method === 'GET') return json({ job: reports.backfillStatus(owner) });
-      if (path === '/api/v1/screen-time/report/backfill' && request.method === 'POST') {
-        const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-        const input = z.object({ from: day, to: day }).strict().parse(await body(request));
-        return json({ job: reports.startBackfill(owner, input.from, input.to) });
-      }
       if (path === '/api/v1/screen-time/reports' && request.method === 'GET') return json(screen.reports(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/screen-time/icons/known' && request.method === 'GET') return json(screen.knownIcons(owner));
       if (path === '/api/v1/screen-time/icons' && request.method === 'POST') return json(screen.putIcons(owner, await body(request)));
@@ -239,19 +233,23 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/brief' && request.method === 'GET') {
         const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
-        return json({ brief: briefs.get(date), ...briefs.status() });
+        return json({ brief: briefs.get(date), page: pages.get(date, 'brief'), ...briefs.status() });
       }
-      if (path === '/api/v1/brief' && request.method === 'POST') return json({ brief: briefs.put(await body(request)) });
+      // redar posts the day's weather and summary after it publishes the Daily Brief; `page` is that page.
+      if (path === '/api/v1/brief' && request.method === 'POST') {
+        const { page, ...rest } = await body(request) as Record<string, unknown>;
+        if (page != null && typeof page !== 'string') throw new HttpError(400, 'page is the address of the published brief');
+        const address = typeof page === 'string' ? pages.check(page) : null;
+        const brief = briefs.put(rest);
+        if (address) pages.set({ date: brief.date, kind: 'brief', url: address });
+        return json({ brief, page: pages.get(brief.date, 'brief') });
+      }
+      if (path === '/api/v1/pages' && request.method === 'POST') return json(pages.set(await body(request)));
       if (path === '/api/v1/brief/days' && request.method === 'GET') {
         const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
         return json({ days: briefs.days(day.parse(url.searchParams.get('from') ?? ''), day.parse(url.searchParams.get('to') ?? '')) });
       }
-      if (path === '/api/v1/brief/build' && request.method === 'POST') {
-        if (!briefs.enabled) throw new HttpError(409, 'Morning briefs are off on this server');
-        void briefs.build();
-        return json(briefs.status());
-      }
-      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen }, owner, account.scopes, url.searchParams));
+      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen, pages }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);
       if (path === '/api/v1/calendar/calendars' && request.method === 'POST') return json(await google.createCalendar(owner, await body(request)), 201);

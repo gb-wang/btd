@@ -22,7 +22,7 @@ import { capturedItem, parseCapture } from './capture';
 import { CAPTURE_KINDS, CaptureMarks, SYNTAX_HINT } from './TaskInput';
 import { moveRow } from './motion';
 import { CreateDialog } from './CreateDialog';
-import { Button, EmptyState, SearchField, SegmentedControl } from '../primitives';
+import { Button, EmptyState, SearchField, SegmentedControl, usePresence } from '../primitives';
 import { useItemMenu } from './item-menu';
 import { menu, usePageMenu } from '../menu/ContextMenu';
 import { groups as menuGroups } from '../menu/model';
@@ -47,6 +47,8 @@ export function showProject(projectId: string | null) {
 
 export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, project: pinned }: Props) {
   const [{ filters, groupBy }, setView] = useState(savedFilters);
+  // The open work item stays a moment after it closes, so the inspector can leave.
+  const peek = usePresence(open && feed.items.some((i) => i.id === open) ? open : null);
   const [creating, setCreating] = useState(false);
   const update = (patch: Partial<Filters>, by = groupBy) => {
     const next = { filters: { ...filters, ...patch }, groupBy: by };
@@ -133,8 +135,8 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
           ? <ListLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} nest={!filters.showSubItems} />
           : <BoardLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} />}
       </section>
-      {open && feed.items.some((i) => i.id === open) && (
-        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent"><Peek id={open} feed={feed} store={store} api={api} onClose={() => onOpen(null)} onOpen={onOpen} /></div>
+      {peek.value && (
+        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent" data-leaving={peek.leaving || undefined}><Peek id={peek.value} feed={feed} store={store} api={api} onClose={() => onOpen(null)} onOpen={onOpen} /></div>
       )}
       {creating && <CreateDialog feed={feed} store={store} projectId={defaultProject} onClose={() => setCreating(false)} onCreated={(id) => onOpen(id)} />}
     </div>

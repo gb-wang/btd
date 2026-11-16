@@ -1,5 +1,5 @@
 /** btd's shared control families. Propel owns popovers and menus; ui-sdk owns composite widgets. */
-import { useId, useState, type ComponentPropsWithRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ComponentPropsWithRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox';
 import { TickOutline } from '@makeplane/propel/icons';
 import { SegmentedControl as UiSegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control';
@@ -14,6 +14,62 @@ export function useSwitched(key: string): boolean {
   const [switched, setSwitched] = useState(false);
   if (!switched && key !== first) setSwitched(true);
   return switched;
+}
+
+/**
+ * Which way `key` last moved: 'next' when it grew, 'prev' when it shrank. Keys compare as text,
+ * so ISO days and zero-padded numbers work.
+ */
+export function useDirection(key: string): 'next' | 'prev' {
+  const last = useRef<{ key: string; direction: 'next' | 'prev' }>({ key, direction: 'next' });
+  if (last.current.key !== key) last.current = { key, direction: key > last.current.key ? 'next' : 'prev' };
+  return last.current.direction;
+}
+
+/**
+ * Keeps something on screen a moment after it is gone, so it can leave rather than vanish:
+ * `value` is the last one given until `ms` after it became null, and `leaving` is true for
+ * that time. Reduced motion lets go at once.
+ */
+export function usePresence<T>(value: T | null, ms = 180): { value: T | null; leaving: boolean } {
+  const [held, setHeld] = useState<T | null>(value);
+  if (value !== null && held !== value) setHeld(value);
+  useEffect(() => {
+    if (value !== null || held === null) return;
+    const timer = setTimeout(() => setHeld(null), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms);
+    return () => clearTimeout(timer);
+  }, [value, held, ms]);
+  return { value: value ?? held, leaving: value === null && held !== null };
+}
+
+/** True once `active` has lasted `ms`: a wait long enough to say something about. */
+export function useSlow(active: boolean, ms = 5000): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) { setSlow(false); return; }
+    const timer = setTimeout(() => setSlow(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return active && slow;
+}
+
+const ENTER_EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
+/**
+ * Content that changes in place without remounting: each time `key` changes after the first
+ * render, `ref` fades in and slides `distance` px from the side `from` names ('next' from the
+ * right, 'prev' from the left, 'up' from below). Reduced motion keeps the fade alone.
+ */
+export function useEnter(ref: RefObject<HTMLElement | null>, key: string, from: 'next' | 'prev' | 'up' = 'up', distance = 8) {
+  const shown = useRef(key);
+  useLayoutEffect(() => {
+    if (shown.current === key) return;
+    shown.current = key;
+    const node = ref.current;
+    if (!node?.animate) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 100 }); return; }
+    const start = from === 'up' ? `0 ${distance}px` : `${from === 'next' ? distance : -distance}px 0`;
+    node.animate([{ opacity: 0, translate: start }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: ENTER_EASE });
+  }, [key]);
 }
 
 type Tone = 'primary' | 'secondary' | 'quiet' | 'danger';
@@ -64,9 +120,16 @@ export function CheckBox({ checked, onChange, disabled, className = '' }: { chec
 
 export function EmptyState({ title, children, action, loading = false }: { title: string; children?: ReactNode; action?: ReactNode; loading?: boolean }) {
   const id = useId();
+  // A long wait says so, and shows it is still under way.
+  const slow = useSlow(loading);
   return <div className="btd-empty" role={loading ? 'status' : undefined} aria-labelledby={id}>
     <p id={id} className="text-body-sm-medium text-primary">{loading ? <LoadingDots>{title.replace(/…$/, '')}</LoadingDots> : title}</p>
     {children && <p className="max-w-sm text-body-sm-regular text-secondary">{children}</p>}
+    {slow && <>
+      <span className="btd-slow-line" aria-hidden />
+      <p className="btd-arrive max-w-sm text-body-sm-regular text-secondary">{typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'This device is offline.' : 'This is taking longer than usual. Still waiting on the server.'}</p>
+    </>}
     {action && <div className="mt-2">{action}</div>}
   </div>;
 }

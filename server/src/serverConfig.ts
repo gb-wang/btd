@@ -4,7 +4,7 @@ import type { TaskDatabase } from './store';
 
 /**
  * Server settings the owner edits in the browser instead of config/server.env:
- * the Google OAuth client and everything the morning brief needs. A value saved
+ * the Google OAuth client, the brief's time zone and the rakazo address. A value saved
  * here wins; the environment variable of the same field is the fallback, so an
  * existing server.env keeps working. Secrets are write only: reads say whether
  * one is set and its last four characters.
@@ -18,25 +18,9 @@ export const CONFIG_GROUPS = {
     { key: 'clientId', env: 'GOOGLE_CLIENT_ID', label: 'Client ID', help: 'From Google Cloud › Google Auth Platform › Clients, a Web application client.', type: 'text', placeholder: '…apps.googleusercontent.com' },
     { key: 'clientSecret', env: 'GOOGLE_CLIENT_SECRET', label: 'Client secret', help: 'Shown once when the client is created. Stored on the server, never sent to apps.', type: 'secret', placeholder: 'GOCSPX-…' },
   ],
+  // redar (rakazo) writes the brief and posts its weather; btd only needs to know which day an instant belongs to.
   brief: [
-    { key: 'enabled', env: 'BRIEF_ENABLED', label: 'Write a brief every morning', help: 'Runs claude -p from the build hour, with one retry every 30 minutes, up to three tries.', type: 'toggle' },
-    { key: 'claudeToken', env: 'CLAUDE_CODE_OAUTH_TOKEN', label: 'Claude subscription token', help: 'From `claude setup-token`. Billed to the subscription; API keys are removed from the run.', type: 'secret', placeholder: 'sk-ant-oat01-…' },
-    { key: 'model', env: 'BRIEF_MODEL', label: 'Model', help: 'The claude -p model alias.', type: 'text', placeholder: 'sonnet', max: 60 },
-    { key: 'claudeBin', env: 'BRIEF_CLAUDE_BIN', label: 'Claude binary', help: 'Path to the claude CLI on the server.', type: 'text', placeholder: '/home/ubuntu/.local/bin/claude', max: 300 },
-    { key: 'buildHour', env: 'BRIEF_BUILD_HOUR', label: 'Build hour', help: 'Local hour, 0 to 23, when the day\'s brief is written.', type: 'number', placeholder: '8' },
-    { key: 'timeZone', env: 'BRIEF_TZ', label: 'Time zone', help: 'Decides which day a brief belongs to.', type: 'zone', placeholder: 'America/New_York' },
-    { key: 'reader', env: 'BRIEF_READER', label: 'About the reader', help: 'One or two sentences the brief is written for: who you are and what you follow.', type: 'textarea', max: 1000 },
-    { key: 'lat', env: 'BRIEF_LAT', label: 'Latitude', help: 'Weather comes from the US National Weather Service; leave empty to skip it.', type: 'text', placeholder: '39.33', max: 20 },
-    { key: 'lon', env: 'BRIEF_LON', label: 'Longitude', help: '', type: 'text', placeholder: '-76.62', max: 20 },
-    { key: 'userAgent', env: 'NWS_USER_AGENT', label: 'Weather contact', help: 'The National Weather Service asks for a contact in the User-Agent.', type: 'text', placeholder: '(btd, you@example.com)', max: 200 },
-    { key: 'freshRssUrl', env: 'FRESHRSS_URL', label: 'FreshRSS address', help: 'Unread items join the brief. Leave empty to skip feeds.', type: 'text', placeholder: 'https://rss.example.com', max: 300 },
-    { key: 'freshRssUser', env: 'FRESHRSS_USER', label: 'FreshRSS user', help: '', type: 'text', max: 100 },
-    { key: 'freshRssPassword', env: 'FRESHRSS_API_PASS', label: 'FreshRSS API password', help: 'The API password from FreshRSS › Profile, not the sign in password.', type: 'secret' },
-    { key: 'spotifyClientId', env: 'SPOTIFY_CLIENT_ID', label: 'Spotify client ID', help: 'A track chosen by the weather. Leave empty to skip music.', type: 'text', max: 100 },
-    { key: 'spotifyClientSecret', env: 'SPOTIFY_CLIENT_SECRET', label: 'Spotify client secret', help: '', type: 'secret' },
-    { key: 'spotifyFallbackTrack', env: 'SPOTIFY_FALLBACK_TRACK', label: 'Fallback track', help: 'A Spotify track id used when search finds nothing.', type: 'text', max: 40 },
-    { key: 'ntfyUrl', env: 'NTFY_URL', label: 'Failure alerts (ntfy topic URL)', help: 'A push when a build fails. Leave empty for no alerts.', type: 'text', placeholder: 'https://ntfy.sh/your-topic', max: 300 },
-    { key: 'ntfyToken', env: 'NTFY_TOKEN', label: 'ntfy token', help: '', type: 'secret' },
+    { key: 'timeZone', env: 'BRIEF_TZ', label: 'Time zone', help: 'Decides which day is today for the brief and the calendar.', type: 'zone', placeholder: 'America/New_York' },
   ],
   // The Agents tab (server/src/rakazo, docs/RAKAZO.md). Only the instance is needed.
   rakazo: [
@@ -98,7 +82,6 @@ export class ServerConfig {
       if (text && field.type === 'zone' && !validZone(text)) throw new HttpError(400, `${text} is not a time zone`);
       if (text && /URL|address/i.test(field.label) && !/^https?:\/\/[^\s]+$/.test(text)) throw new HttpError(400, `${field.label} must be an http(s) address`);
       if (text && input.group === 'rakazo' && (() => { try { const u = new URL(text); return !!u.username || !!u.password; } catch { return true; } })()) throw new HttpError(400, `${field.label} must be a plain address`);
-      if (text && (key === 'lat' || key === 'lon') && !/^-?\d{1,3}(\.\d+)?$/.test(text)) throw new HttpError(400, `${field.label} must be a number`);
       if (text) next[key] = text; else delete next[key];
     }
     this.store.db.query('INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('config:' + input.group, JSON.stringify(next));

@@ -8,7 +8,6 @@
     "test": "bun test ./src"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.4.0",
     "@btd/shared": "workspace:*",
     "zod": "4.1.12"
   }

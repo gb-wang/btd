@@ -26,7 +26,7 @@ import { Timer } from './timer/Timer';
 import { TimerStore } from './timer/store';
 import { TimerContext } from './timer/context';
 import { updates } from './updateState';
-import { EmptyState, useSwitched } from './primitives';
+import { EmptyState, useDirection, usePresence, useSwitched } from './primitives';
 import { Banner, PieGauge } from './geist';
 import { showError, useBanner } from './banners';
 import { useShortcut, shortcutKeys } from './shortcuts';
@@ -86,7 +86,13 @@ export function App({ store }: { store: Store }) {
   const [layout, setLayout] = useState<Layout>(() => localStorage.getItem('btd.items.layout') === 'board' ? 'board' : 'list');
   const [report, setReport] = useState<string | null>(null);
   const pageKey = route.project ? `project/${route.project}` : route.page;
-  const switched = useSwitched(pageKey);
+  // A page enters from the side its sidebar link lies on (projects sit below the pages), and so
+  // does one that takes the place of "Loading your workspace".
+  const waiting = !state.feed && (route.page === 'calendar' || route.page === 'items' || route.page === 'dashboard');
+  const shownKey = waiting ? `${pageKey}|loading` : pageKey;
+  const switched = useSwitched(shownKey);
+  const place = route.project ? NAV.length + (state.feed?.projects.findIndex((p) => p.id === route.project) ?? 0) : NAV.findIndex((n) => n.page === route.page);
+  const entering = useDirection(String(place).padStart(4, '0'));
   // Agents is a whole app in a frame. Once opened (or pointed at in the sidebar) it stays loaded,
   // hidden, so coming back is instant instead of loading rakazo again.
   // In the Mac and iOS shells it loads at once, so rakazo's messages notify before Agents is opened.
@@ -202,7 +208,7 @@ export function App({ store }: { store: Store }) {
           {/* One workspace panel for every page, beside the sidebar, as in Linear. */}
           <div className="btd-workspace min-h-0 flex-1">
           {/* Keyed by page, so a switch fades the new page in; the page on load just appears. */}
-          {route.page !== 'agents' && <div key={pageKey} className="btd-page h-full" data-enter={switched || undefined}>
+          {route.page !== 'agents' && <div key={shownKey} className="btd-page h-full" data-enter={switched ? entering : undefined}>
           {route.page === 'calendar' ? (feed ? <CalendarPage feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'calendar', item })} /> : loading)
             : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
@@ -289,8 +295,8 @@ function useNavIndicator(nav: RefObject<HTMLElement | null>, key: string) {
 
 /** The one banner: a confirmation, else an operation error, else an update that needs a reload. */
 function PageBanner({ update }: { update: string }) {
-  const banner = useBanner();
-  if (banner) return <Banner key={banner.id} variant={banner.variant} label={banner.label}
+  const { value: banner, leaving } = usePresence(useBanner());
+  if (banner) return <Banner key={banner.id} variant={banner.variant} label={banner.label} leaving={leaving}
     action={{ label: banner.action.label, onClick: () => void banner.action.run() }}
     secondary={banner.cancel && { label: banner.cancel.label, onClick: banner.cancel.run }} />;
   if (update === 'retry') return <Banner label="A new version of btd is ready. Reload this tab to use it." action={{ label: 'Reload Tab', onClick: () => location.reload() }} />;

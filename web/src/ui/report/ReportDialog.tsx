@@ -1,6 +1,7 @@
 /**
  * The day report: score, the day's shape as a landscape, period by period, notes and
- * badges. The server computes every number; AI prose, when written, only changes words.
+ * badges. The server computes every number. Redar (rakazo) writes its own report of the day
+ * as a page; when there is one the header links to it, and it opens in btd's viewer.
  * Opens on a day and steps to the days around it.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -10,8 +11,8 @@ import type { DayReportResponse } from '../../api';
 import type { Store } from '../../store';
 import { CATEGORY_COLORS } from '../screen/colors';
 import { addDays } from '../calendar/model';
-import { ChevronLeftOutline, ChevronRightOutline, CloseOutline } from '@makeplane/propel/icons';
-import { Button, EmptyState, IconButton, Metric } from '../primitives';
+import { ChevronLeftOutline, ChevronRightOutline, CloseOutline, NewTabArrowOutline } from '@makeplane/propel/icons';
+import { EmptyState, IconButton, Metric } from '../primitives';
 
 const scoreColor = (score: number) => score >= 70 ? '#45a557' : score >= 45 ? '#ffb224' : '#e5484d';
 const zoned = (t: number, timeZone: string | null) => new Date(new Date(t * 1000).toLocaleString('en-US', timeZone ? { timeZone } : {}));
@@ -23,8 +24,15 @@ export function ReportDialog({ store, date, onClose }: { store: Store; date: str
   const [day, setDay] = useState(date);
   const [response, setResponse] = useState<DayReportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
   useEffect(() => { dialog.current?.showModal(); }, []);
+  // Closing fades the dialog out first (components.css); reduced motion closes at once.
+  const close = () => {
+    const d = dialog.current;
+    if (!d || d.dataset.closing !== undefined) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
+    d.dataset.closing = '';
+    setTimeout(() => d.close(), 150);
+  };
   useEffect(() => {
     let live = true;
     setResponse(null); setError(null);
@@ -33,7 +41,7 @@ export function ReportDialog({ store, date, onClose }: { store: Store; date: str
   }, [store, day]);
   const report = response?.report;
   return (
-    <dialog ref={dialog} aria-label="Day report" onClose={onClose} onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}
+    <dialog ref={dialog} aria-label="Day report" onClose={onClose} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === dialog.current) close(); }}
       className="btd-dialog m-auto max-h-[92dvh] w-[min(920px,96vw)] overflow-hidden rounded-xl border border-subtle bg-surface-1 p-0 text-primary">
       <div className="flex max-h-[92dvh] flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-4">
@@ -41,13 +49,8 @@ export function ReportDialog({ store, date, onClose }: { store: Store; date: str
           <h2 className="text-body-sm-medium">Day report · {new Date(day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
           <IconButton label="Next day" onClick={() => setDay(addDays(day, 1))}><ChevronRightOutline /></IconButton>
           <span className="flex-1" />
-          {response && response.status !== 'off' && report && report.total >= 60 && (
-            <Button disabled={writing} busy={writing} onClick={async () => {
-              setWriting(true); setError(null);
-              try { setResponse(await store.api.rewriteScreenTimeReport(day)); } catch (e) { setError(message(e)); } finally { setWriting(false); }
-            }}>{writing ? 'Writing…' : 'Rewrite'}</Button>
-          )}
-          <IconButton label="Close report" onClick={() => dialog.current?.close()}><CloseOutline /></IconButton>
+          {response?.page && <a href={response.page} target="_blank" rel="noopener noreferrer" className="btd-button btd-button-secondary"><NewTabArrowOutline className="size-3.5" />Redar's report</a>}
+          <IconButton label="Close report" onClick={close}><CloseOutline /></IconButton>
         </header>
         <div className="space-y-8 overflow-y-auto p-5 md:p-8">
           {error && <p role="alert" className="text-body-sm-regular text-danger-primary">{error}</p>}
@@ -62,9 +65,6 @@ export function ReportDialog({ store, date, onClose }: { store: Store; date: str
 function Body({ response, report }: { response: DayReportResponse; report: ScreenDayReport }) {
   const delta = report.usualDelta;
   return (<>
-    {(response.status === 'failed' || response.status === 'capped') && (
-      <p className="rounded-md border border-danger-subtle bg-danger-subtle px-3 py-2 text-body-sm-regular text-danger-primary">{response.error ?? 'The AI report was not written'}. Showing the computed report.</p>
-    )}
     <section className="flex flex-col items-center gap-5 md:flex-row">
       <ScoreRing score={report.score} />
       <div className="space-y-1.5">
@@ -118,7 +118,7 @@ function Body({ response, report }: { response: DayReportResponse; report: Scree
     </section>
     <footer className="border-t border-subtle pt-3 text-caption-sm-regular text-tertiary">{report.writtenBy
       ? `Written by ${report.writtenBy}${report.writtenAt ? ' · ' + new Date(report.writtenAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}. Scores and badges are computed.`
-      : REPORT_AUTHOR + (response.status === 'pending' ? ' The AI report is written after 4 am the next day.' : '')}</footer>
+      : REPORT_AUTHOR + (response.page ? '' : " Redar's written report appears here as a link once it is published.")}</footer>
   </>);
 }
 

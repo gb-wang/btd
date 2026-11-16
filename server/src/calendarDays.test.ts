@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { TaskDatabase } from './store';
 import { application } from './app';
 import { Briefs } from './brief/brief';
-import { briefConfig } from './brief/sources';
+import { briefConfig } from './brief/brief';
 import { GoogleCalendar } from './google';
 import { localMidnight } from './calendarDays';
 
@@ -35,7 +35,7 @@ describe('per-day calendar', () => {
     store.workItems.update(1, { id: finished.id, state_id: group('completed') });
     store.workItems.update(1, { id: cancelled.id, state_id: group('cancelled') });
     now = new Date('2026-11-03T15:00:00Z');
-    const briefs = new Briefs(store, briefConfig({}), null), google = new GoogleCalendar(store, null);
+    const briefs = new Briefs(store), google = new GoogleCalendar(store, null);
     // A late event on the 3rd, local time, is the 4th in UTC.
     store.db.query('INSERT INTO googleEvents VALUES (?,?,?,?,?,?)').run(1, 'c', 'e1', '2026-11-04', '2026-11-04', JSON.stringify({ id: 'e1', calendarId: 'c', title: 'Synthetic late call',
       start: '2026-11-04T03:00:00.000Z', end: '2026-11-04T04:00:00.000Z', allDay: false, location: null, link: null }));

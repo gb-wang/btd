@@ -90,9 +90,9 @@ task analytics and Words.
   off by default. Idle stretches are recorded apart and count only toward project time.
 - **Categories** distinguish Utilities from unknown apps in Other; both are neutral.
   Shared rules generate the native classifier.
-- **AI.** The daily screen-time report has a spending cap and reads titles and sites,
-  not whole addresses or focused controls. The morning brief is written by `claude -p`
-  on the owner's subscription.
+- **AI.** btd runs none. The owner's rakazo bot redar writes the screen time report and the
+  Daily Brief as pages on p.hax429.me; it reads a day's titles and sites, not whole
+  addresses or focused controls, with a token that can change nothing else ([REDAR.md](REDAR.md)).
 - Single-tenant. No multi-user provisioning, public signup or marketing site.
 - Derived from Blinko under GPLv3; credit stays with upstream.
 

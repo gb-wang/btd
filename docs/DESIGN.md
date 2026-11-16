@@ -615,7 +615,7 @@ Seven destinations, grouped by what the person wants to do:
 | General | Account; Downloads; Keyboard shortcuts |
 | Projects & time | Projects; Time attribution; Mac recorder |
 | Calendar | Google connection, OAuth client and visible calendars |
-| Reports & brief | Day reports (provider, budget and history); Morning brief |
+| Reports & brief | Day reports (yesterday's page, redar's token); Daily Brief (today's status, time zone) |
 | Agents | Rakazo's own settings sections, as rakazo lists them; Instance |
 | Access & API | Access tokens; API reference |
 | About | Version, updates and health |
@@ -725,23 +725,44 @@ and transforms move, so it stays on the compositor:
   160ms.
 - Menus and popovers fade and scale from 0.96 out of their trigger over 150–200ms;
   dialogs fade and rise 4px over 200ms. The work item inspector slides in 24px over
-  300ms; the update toast rises from below over 300ms; banners fade in over 200ms.
-  Closing is instant.
+  300ms; the update toast rises from below over 300ms; banners fade in and drop 6px
+  over 200ms, and a warning's or an error's icon scales in from 0.5 once as it lands.
+- Exits leave the way they came, faster: the day report dialog and a banner over 150ms, the
+  work item inspector and the calendar's event panel over 180ms (`usePresence` keeps them
+  that long). Menus, popovers and Create work item still close at once.
 - Selection indicators (segmented control, switch, the sidebar's current-page
   highlight, the settings tab underline) slide 200ms (`--btd-ease-in-out`).
   Sidebar links press to 0.97 like buttons.
-- Choosing a page in the sidebar fades the new page in over 200ms, opacity only
-  (a transform would re-anchor the fixed inspector). A settings category or tab
-  fades and rises 4px over 200ms. The view shown on load never animates. A work item's state
+- Choosing a page in the sidebar fades the new page in over 240ms and moves it 12px the way
+  the highlight travelled: up from below for a page further down, down from above for one
+  further up. The move leaves no transform behind, so the fixed inspector keeps its anchor.
+  A settings category or tab fades and rises 4px over 200ms. The view shown on load never
+  animates. A work item's state
   icon settles from 0.6 over 200ms when its state changes, never on load.
 - A work item whose change moves it to another group glides there over 300ms
   (`--btd-ease-in-out`), as a View Transition scoped to the list or board; the rest
   of the list snaps. A work item created in this tab rises 8px into place over 200ms
   and fades a Gray 200 highlight over 600ms. The inline draft row fades in from 4px
   above over 150ms. A timer started in this tab scales in from 0.96 over 200ms.
-- Calendar paging, calendar and layout view switches, filtering, group collapse, rows already on the
-  page and keyboard actions are instant.
-- No entrance animations on page load, no scroll reveals, no pulsing indicators.
+- The calendar pushes to the next or previous page: a still copy of the old page leaves by one
+  side while the new one follows it in from the other, 360ms (`--btd-ease-drawer`). A two-finger
+  swipe drags the page with the fingers until it turns at 60px, and the push carries on from
+  there; a swipe that stops short settles back over 200ms. Turning again within 180ms (held
+  arrow keys) is instant. A change of calendar view morphs (calendar/motion.ts).
+- A date in the page header (Calendar, Screen time) slides in 10px from the side it came from
+  over 240ms. Screen time's body does the same over 16px when its period turns.
+- Content that takes the place of a loading note rises 4px and fades in over 260ms: the page
+  after "Loading your workspace" (12px, as a page switch), the dashboard's events and screen
+  time, a screen time period, and calendar events that load after their page is showing.
+  Content already here when its page opens does not animate.
+- Screen time's charts draw themselves when a period is first shown: the category bar and
+  each list bar from their start over 600ms (list rows 22ms apart), each day's column up from
+  its baseline over 500ms (14ms apart). The minute's refresh does not redraw them, and the
+  figures are there at once.
+- A loading note still waiting after five seconds adds a hairline with a light passing along
+  it and a line saying the wait is long, or that the device is offline.
+- Layout view switches, filtering, group collapse and rows already on the page are instant.
+- No scroll reveals, no pulsing indicators.
 - Reduced motion turns every transition into a 100ms opacity change.
 
 ## Accessibility

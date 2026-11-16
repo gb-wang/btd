@@ -54,6 +54,7 @@ rather than copying data into `app/` or `server/`.
 | [Reference](docs/REFERENCE.md) | bkemo source map and deliberate ports |
 | [Work items](docs/WORK-ITEMS.md) | Tasks shaped like Plane's work items: model, rules and API |
 | [Calendar](docs/CALENDAR.md) | The calendar, Google Calendar and the morning brief |
+| [Redar](docs/REDAR.md) | The screen time report and Daily Brief, written by the owner's rakazo bot |
 | [Projects](docs/PROJECTS.md) | Projects, screen-time attribution rules, recorder signals and the timer revision |
 | [Agents](docs/RAKAZO.md) | The Agents tab: the self-hosted rakazo framed in btd's Geist skin, its front, and the update every two weeks |
 | [Storage decision](docs/adr/0001-local-task-server.md) | Why the active server uses Bun and SQLite |

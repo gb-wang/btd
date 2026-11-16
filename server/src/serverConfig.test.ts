@@ -3,7 +3,7 @@ import { TaskDatabase } from './store';
 import { application } from './app';
 import { ServerConfig } from './serverConfig';
 import { Briefs } from './brief/brief';
-import { briefConfig } from './brief/sources';
+import { briefConfig } from './brief/brief';
 import { GoogleCalendar, googleConfig } from './google';
 
 let store: TaskDatabase;
@@ -18,7 +18,7 @@ describe('server settings', () => {
   test('saved values win over the environment; clearing falls back; secrets are never returned', async () => {
     const config = new ServerConfig(store, { GOOGLE_CLIENT_ID: 'env-client', BRIEF_TZ: 'America/Chicago' });
     const google = new GoogleCalendar(store, () => googleConfig('https://btd.example', config.environment('google')));
-    const briefs = new Briefs(store, () => briefConfig(config.environment('brief')), null);
+    const briefs = new Briefs(store, () => briefConfig(config.environment('brief')));
     const app = application(store, { serverConfig: config, google, briefs });
     const call = (token: string, body?: unknown, query = '') => app(new Request(`http://127.0.0.1/api/v1/settings/server${query}`, { method: body ? 'POST' : 'GET',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }));
@@ -31,14 +31,15 @@ describe('server settings', () => {
     expect(google.status(1)).toMatchObject({ configured: true, redirectUri: 'https://btd.example/api/google/callback' });
 
     expect(briefs.config.timeZone).toBe('America/Chicago');
-    await call('sk-demo-all', { group: 'brief', values: { timeZone: 'Europe/Paris', enabled: true, buildHour: 7 } });
-    expect(briefs.config).toMatchObject({ timeZone: 'Europe/Paris', enabled: true, buildHour: 7 });
+    await call('sk-demo-all', { group: 'brief', values: { timeZone: 'Europe/Paris' } });
+    expect(briefs.config).toEqual({ timeZone: 'Europe/Paris' });
     await call('sk-demo-all', { group: 'brief', values: { timeZone: null } });
     expect(briefs.config.timeZone).toBe('America/Chicago');
 
     expect((await call('sk-demo-all', { group: 'brief', values: { timeZone: 'Mars/Base' } })).status).toBe(400);
-    expect((await call('sk-demo-all', { group: 'brief', values: { buildHour: 25 } })).status).toBe(400);
-    expect((await call('sk-demo-all', { group: 'brief', values: { ntfyUrl: 'not a url' } })).status).toBe(400);
+    // Settings for btd's own brief writer are gone; redar writes it now.
+    expect((await call('sk-demo-all', { group: 'brief', values: { enabled: true } })).status).toBe(400);
+    expect((await call('sk-demo-all', { group: 'rakazo', values: { url: 'not a url' } })).status).toBe(400);
     expect((await call('sk-demo-all', { group: 'brief', values: { unknown: 'x' } })).status).toBe(400);
     expect((await call('sk-demo-reader', { group: 'google', values: { clientId: 'x' } })).status).toBe(403);
     expect((await call('sk-demo-reader', undefined, '?group=brief')).status).toBe(200);

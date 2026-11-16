@@ -243,6 +243,31 @@ visitor goes back to the password form. The `BtdAgent/` user agent plays no part
 instance answers and which build it runs. Settings › Agents shows the same, and warns if
 the shown-at address is not the same site as btd.
 
+## Pages in btd's viewer
+
+Links to p.hax429.me open in btd's viewer: on the Mac a window with no title bar and a floating
+bar (Back, title, Reload, Open in Browser) that shows near the top edge; on the iPhone a sheet
+with a loading bar, and Try Again when a page fails. A page comes into focus as it loads
+(`shell/src-tauri/src/reveal.js`): it starts blurred and dim, sharpens when the document is
+parsed and is clear once everything has loaded, or after four seconds; with reduced motion it
+only fades in. A page wider than the window is scaled to
+fit (`shell/src-tauri/src/fit.js`), down to 40%, so it never opens scrolled sideways with its
+left edge cut off. That is a fallback: a page built to fit reads at full size. The bots should
+publish pages that
+
+- start with `<meta name="viewport" content="width=device-width, initial-scale=1">`;
+- set `*, *::before, *::after { box-sizing: border-box }` and `html, body { overflow-x: clip }`;
+- give text a fluid width (`max-width: min(1100px, 100%)`, `padding-inline: clamp(16px, 4vw, 40px)`)
+  and never a fixed `width` or `min-width` above 360px;
+- build grids as `repeat(auto-fit, minmax(min(280px, 100%), 1fr))`, and give flex and grid
+  children `min-width: 0`;
+- let long words and code wrap (`overflow-wrap: anywhere`), keep `white-space: nowrap` for short
+  labels, and put code blocks and wide tables in their own `overflow-x: auto` box;
+- size media with `max-width: 100%; height: auto`;
+- scroll a step into view with `scrollIntoView({ block: "nearest", inline: "nearest" })`, never
+  `inline: "center"`, which scrolls the page sideways;
+- are checked at 390px and 1280px wide before they are published.
+
 ## Production
 
 1. In Cloudflare › DNS, add `agents.gbwang.me`, proxied, pointing where `btd.gbwang.me`

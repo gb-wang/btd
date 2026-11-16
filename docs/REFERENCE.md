@@ -62,3 +62,5 @@ healthcheck.sh became `brief.ts`, and its curation prompt and output schema were
 kept with the reader description moved to `BRIEF_READER` and the accent palette
 removed. `scripts/brief-import.ts` reads its archive pages. No `.env`, tokens,
 archived briefs or logs were copied into the repository; tests use synthetic briefs.
+On November 16, 2026 the writer, its sources, prompt and schema were removed again: redar
+(rakazo) writes the brief ([REDAR.md](REDAR.md)). `brief.ts` keeps storage, the import and health.

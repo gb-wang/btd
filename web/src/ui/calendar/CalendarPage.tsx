@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Popover, PopoverTrigger, PopoverContent } from '@makeplane/propel/components/popover';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { Calendar } from '../Calendar';
-import { ChevronLeftOutline, ChevronRightOutline, ChevronDownOutline, CloseOutline, LinkOutline, VideoOutline } from '@makeplane/propel/icons';
+import { ChevronLeftOutline, ChevronRightOutline, ChevronDownOutline, CloseOutline, LinkOutline, NewTabArrowOutline, VideoOutline } from '@makeplane/propel/icons';
 import { isClosedGroup, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient } from '../../api';
 import type { ItemsStore } from '../items/store';
@@ -20,11 +20,11 @@ import { CATEGORY_COLORS } from '../screen/colors';
 import { categoryParts } from '../screen/model';
 import { DaysStore } from './store';
 import { EventPanel, type PanelTarget } from './EventPanel';
-import { turnPage } from './motion';
+import { dragPage, releasePage, turnPage } from './motion';
 import type { GoogleStatus } from '../../api';
-import { Button, IconButton, SearchField, SegmentedControl } from '../primitives';
+import { Button, IconButton, SearchField, SegmentedControl, usePresence } from '../primitives';
 import { Banner, LoadingDots } from '../geist';
-import { PageHeader } from '../PageHeader';
+import { PageHeader, Roll } from '../PageHeader';
 import { useShortcut } from '../shortcuts';
 import { TaskInput } from '../items/TaskInput';
 import { CreateDialog } from '../items/CreateDialog';
@@ -115,7 +115,20 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   useShortcut('viewWeek', () => setMode('week'));
   useShortcut('viewDay', () => setMode('day'));
   // Two fingers left or right on the grid turn to the next or previous day, week or month.
-  useSwipe(surface, page);
+  // The page follows the fingers until it turns, and settles back if they stop short (motion.ts).
+  useSwipe(surface, page, (dx) => dragPage(surface.current, dx), () => releasePage(surface.current));
+  // Events that load after their page is showing fade in. A page whose days are already here just shows them.
+  const here = grid.every((day) => days.has(day));
+  const awaited = useRef({ first: grid[0]!, here });
+  useLayoutEffect(() => {
+    const before = awaited.current;
+    awaited.current = { first: grid[0]!, here };
+    const node = surface.current;
+    if (!node || !here || before.here || before.first !== grid[0]) return;
+    node.dataset.arriving = '';
+    const timer = setTimeout(() => { delete node.dataset.arriving; }, 300);
+    return () => { clearTimeout(timer); delete node.dataset.arriving; };
+  }, [here, grid[0]]);
 
   const eventsOn = (day: string) => days.get(day)?.events ?? [];
   const placed = useMemo(() => itemsByDay(feed, [...new Set([...grid, ...listDays])], today, ZONE), [feed, grid[0], grid.at(-1), listDays[0], today]);
@@ -146,6 +159,9 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
   const newEvent = create ? (day: string) => create({ day }) : null;
   // A work item opening takes the right side, as on the dashboard: three panels at most.
   useEffect(() => { if (open) setPanel(null); }, [open]);
+  // Both stay a moment after they close, so they can leave rather than vanish.
+  const shownPanel = usePresence(panel);
+  const peek = usePresence(open && feed.items.some((i) => i.id === open) ? open : null);
   const reload = () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); };
   const eventMenu = (event: CalendarEvent) => menu(() => eventEntries(event, calendarProject(feed) ? addEvent : null, openEvent));
   const colorOf = (calendarId: string) => calendarColor({ calendarId } as CalendarEvent);
@@ -169,7 +185,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
     <div className="btd-calendar-page flex h-full min-h-0 flex-col">
       {error && <Banner variant="error" label={<>Events and activity did not load: {error}</>}
         action={{ label: 'Retry Calendar', onClick: () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); } }} />}
-    <PageHeader title="Calendar" context={title} contextWide className="btd-calendar-toolbar">
+    <PageHeader title="Calendar" context={<Roll order={grid[0]!}>{title}</Roll>} contextWide className="btd-calendar-toolbar">
       {/* The grid's controls; below 1024px the page is the day list alone. */}
       <div className="hidden items-center gap-2 lg:flex">
         <SearchField label="Search calendar" value={search} onChange={setSearch} />
@@ -193,12 +209,12 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
         </div>
         {search.trim() && <SearchSheet ctx={ctx} api={api} query={search} from={grid[0]!} to={grid.at(-1)!} view={title} onClose={() => setSearch('')} />}
       </section>
-      {panel && <EventPanel key={'event' in panel ? `${panel.event.calendarId}/${panel.event.id}` : `new/${panel.day}`} target={panel} calendars={google?.calendars ?? []} canWrite={canWrite}
+      {shownPanel.value && <EventPanel key={'event' in shownPanel.value ? `${shownPanel.value.event.calendarId}/${shownPanel.value.event.id}` : `new/${shownPanel.value.day}`} target={shownPanel.value} leaving={shownPanel.leaving} calendars={google?.calendars ?? []} canWrite={canWrite}
         api={api} color={colorOf} onClose={() => setPanel(null)} onAddWorkItem={calendarProject(feed) ? (e) => void addEvent(e) : undefined}
         onChanged={(event) => { reload(); setPanel(event ? { event } : null); }} />}
-      {open && feed.items.some((i) => i.id === open) && (
-        <div className="btd-inspector fixed inset-0 z-30 md:left-auto md:w-[min(560px,calc(100vw-56px))]">
-          <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
+      {peek.value && (
+        <div className="btd-inspector fixed inset-0 z-30 md:left-auto md:w-[min(560px,calc(100vw-56px))]" data-leaving={peek.leaving || undefined}>
+          <Peek id={peek.value} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
         </div>
       )}
       {adding && <CreateDialog feed={feed} store={items} projectId={calendarProject(feed)} due={adding} onClose={() => setAdding(null)} onCreated={(id) => onOpen(id)} />}
@@ -423,26 +439,30 @@ function useEscape(active: boolean, cancel: () => void) {
  * mostly sideways; it fires after 60px, then waits for the run (and its momentum) to stop,
  * so one swipe turns one page. Vertical scrolling and pinching pass through.
  */
-function useSwipe(ref: { current: HTMLElement | null }, onStep: (direction: 1 | -1) => void) {
-  const latest = useRef(onStep);
-  latest.current = onStep;
+function useSwipe(ref: { current: HTMLElement | null }, onStep: (direction: 1 | -1) => void, onDrag: (dx: number) => void, onRelease: () => void) {
+  const latest = useRef({ onStep, onDrag, onRelease });
+  latest.current = { onStep, onDrag, onRelease };
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    let sum = 0, fired = false, idle: ReturnType<typeof setTimeout> | undefined;
+    let sum = 0, fired = false, idle: ReturnType<typeof setTimeout> | undefined, rest: ReturnType<typeof setTimeout> | undefined;
+    // A swipe that has not turned the page lets it go back once the fingers stop.
+    const release = () => { clearTimeout(rest); if (!fired && sum) { sum = 0; latest.current.onRelease(); } };
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey) return;
       clearTimeout(idle);
-      idle = setTimeout(() => { sum = 0; fired = false; }, 200);
+      idle = setTimeout(() => { release(); sum = 0; fired = false; }, 200);
       const dx = e.deltaX * (e.deltaMode === 1 ? 16 : 1);
-      if (Math.abs(dx) <= Math.abs(e.deltaY)) { if (!fired) sum = 0; return; }
+      if (Math.abs(dx) <= Math.abs(e.deltaY)) { release(); return; }
       e.preventDefault();
       if (fired) return;
       sum += dx;
-      if (Math.abs(sum) >= 60) { fired = true; latest.current(sum > 0 ? 1 : -1); }
+      clearTimeout(rest);
+      if (Math.abs(sum) >= 60) { fired = true; latest.current.onStep(sum > 0 ? 1 : -1); }
+      else { latest.current.onDrag(sum); rest = setTimeout(release, 110); }
     };
     node.addEventListener('wheel', onWheel, { passive: false });
-    return () => { node.removeEventListener('wheel', onWheel); clearTimeout(idle); };
+    return () => { node.removeEventListener('wheel', onWheel); clearTimeout(idle); clearTimeout(rest); };
   }, [ref]);
 }
 
@@ -820,12 +840,19 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
             </MenuContent>
           </Menu>
         ) : undefined} />
-      {(selectedData?.weather || total > 0 || selectedData?.score != null) && (
+      {(selectedData?.weather || total > 0 || selectedData?.score != null || selectedData?.briefPage || selectedData?.reportPage) && (
         <section aria-label="The selected day" className="btd-day-summary border-b border-subtle px-4 py-3">
-          {/* The brief's weather line; its longer summary of the day stays a tooltip. */}
+          {/* The weather redar posts with the Daily Brief; its one-line summary of the day stays a tooltip. */}
           {selectedData?.weather && <p className="btd-day-brief text-caption-sm-regular text-secondary" title={selectedData.mood ? `${selectedData.weather.headline}. ${selectedData.mood}` : selectedData.weather.headline}>
             <Weather day={selectedData} /> · {selectedData.weather.headline}</p>}
           {total > 0 && <ScreenTimeSummary total={total} categories={categories} score={selectedData?.score ?? null} />}
+          {/* Pages redar (rakazo) published for the day; in btd's apps they open in the viewer. */}
+          {(selectedData?.briefPage || selectedData?.reportPage) && (
+            <p className="btd-day-pages mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption-sm-medium">
+              {selectedData.briefPage && <a href={selectedData.briefPage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><NewTabArrowOutline className="size-3.5" />Daily Brief</a>}
+              {selectedData.reportPage && <a href={selectedData.reportPage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><NewTabArrowOutline className="size-3.5" />Day report</a>}
+            </p>
+          )}
         </section>
       )}
       <ol className="flex-1 space-y-4 px-4 py-3">

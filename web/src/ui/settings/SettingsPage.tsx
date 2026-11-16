@@ -17,7 +17,7 @@ import { PageHeader } from '../PageHeader';
 import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
-import { AiReports, BriefSettings, CalendarSettings } from './Server';
+import { BriefSettings, CalendarSettings, DayReports } from './Server';
 import { RakazoSettingsFrame, rakazoTab, useRakazoReady, useRakazoSections } from './RakazoSettings';
 
 type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'agents' | 'access' | 'about';
@@ -25,7 +25,7 @@ const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'ar
   { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, downloads and keyboard preferences.', keywords: 'account sign out session downloads folder save files shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'downloads', label: 'Downloads' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
   { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
-  { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Set up screen-time reports and the morning briefing in your calendar.', keywords: 'ai key anthropic openrouter budget cap daily reports backfill weather morning brief news feeds', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Morning brief' }] },
+  { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Redar writes the day report and the Daily Brief; see their status and give redar access.', keywords: 'redar rakazo token daily reports day report weather morning brief daily brief pages', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Daily Brief' }] },
   { id: 'agents', Glyph: AgentOutline, label: 'Agents', detail: 'Rakazo\'s own settings, and the instance btd shows.', keywords: 'rakazo agents bots chat instance build skin models approvals vault memory voice usage organization', tabs: [] },
   { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
@@ -79,7 +79,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : <Account store={store} items={items} />)
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
     : item.id === 'calendar' ? <CalendarSettings store={store} />
-    : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <AiReports store={store} />)
+    : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <DayReports store={store} />)
     : item.id === 'agents' ? (framed ? <RakazoSettingsFrame front={framed.url!} section={section === 'space' ? 'space' : tab} space={params.get('space')}
         onSection={(next, space) => { if (next !== section || (space ?? null) !== params.get('space')) select('agents', next, space); }} /> : <AgentsSettingsPage store={store} />)
     : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)

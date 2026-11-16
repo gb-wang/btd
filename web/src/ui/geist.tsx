@@ -127,12 +127,14 @@ const BANNER_ICONS: Record<BannerVariant, ReactNode> = {
  * if a message can be ignored, it is a Note or toast instead. `secondary` is for a
  * confirmation's Cancel.
  */
-export function Banner({ variant = 'gray', icon, label, action, secondary }: { variant?: BannerVariant; icon?: ReactNode; label: ReactNode; action: BannerAction; secondary?: BannerAction }) {
+export function Banner({ variant = 'gray', icon, label, action, secondary, leaving }: { variant?: BannerVariant; icon?: ReactNode; label: ReactNode; action: BannerAction; secondary?: BannerAction
+  /** On its way out (usePresence): it fades and lifts away. */
+  leaving?: boolean }) {
   const button = (a: BannerAction, primary: boolean) => a.href
     ? <a href={a.href} className={`btd-banner-action${primary ? '' : ' btd-banner-secondary'}`}>{a.label}</a>
     : <button type="button" disabled={a.busy} onClick={a.onClick} className={`btd-banner-action${primary ? '' : ' btd-banner-secondary'}`}>{a.busy ? <LoadingDots>{a.label}</LoadingDots> : a.label}</button>;
   return (
-    <div className="btd-banner" data-variant={variant} role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}>
+    <div className="btd-banner" data-variant={variant} data-leaving={leaving || undefined} role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}>
       <span className="btd-banner-icon" aria-hidden>{icon ?? BANNER_ICONS[variant]}</span>
       <p className="btd-banner-label">{label}</p>
       <span className="btd-banner-actions">{secondary && button(secondary, false)}{button(action, true)}</span>

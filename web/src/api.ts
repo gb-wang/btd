@@ -17,13 +17,11 @@ export const isAccessToken = (value: string) => /^btd_[0-9a-f-]{32,}$/i.test(val
 
 export type PlaneItemPatch = Partial<{ title: string; due: string | null; start: string | null; priority: PlanePriority; stateId: string; done: boolean }>;
 
-export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'failed' | 'capped' | 'pending' | 'off'; error: string | null };
+/** `page` is the report redar published for the day on the owner's pages site, once there is one. */
+export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'off'; error: string | null; page?: string | null };
 
 export type AccessToken = { id: string; preview: string; name: string; kind: 'session' | 'token'; scopes: string[]; createdAt: string | null
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
-export type BackfillJob = { running: boolean; from: string; to: string; total: number; written: number; failed: number; skipped: number
-  stopped: 'cap' | null; current: string | null; failedDates: string[]; startedAt: string; finishedAt: string | null };
-export type AiProvider = 'anthropic' | 'openrouter';
 export type ServerField = { key: string; label: string; help: string; type: 'text' | 'secret' | 'number' | 'toggle' | 'textarea' | 'zone'
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
 export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: ServerField[] };
@@ -35,10 +33,9 @@ export type GoogleStatus = { configured: boolean; redirectUri: string | null; co
   calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean }[] };
 /** An event as btd sends it to Google: days for all day (end is the day after the last), else ISO times. */
 export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null };
-export type BriefStatus = { enabled: boolean; timeZone: string; buildHour: number
-  lastBuild: { date: string; status: 'running' | 'ok' | 'failed'; stage: string; detail: string; startedAt: string; finishedAt: string | null; attempts: number } | null
+/** `GET /api/v1/brief`: the day's brief as redar posted it, the address of its page, and the newest day that has one. */
+export type BriefStatus = { timeZone: string; page: string | null; latest: { date: string; receivedAt: string } | null
   brief?: { date: string; mood_line: string } | null };
-export type AiKeyStatus = { configured: boolean; provider: AiProvider | null; source: 'settings' | 'server' | null; preview: string | null };
 export type OpenApiOperation = { tags: string[]; summary: string; description: string; 'x-btd-scope': string | null
   parameters: { name: string; in: string; required: boolean; description?: string; example?: string }[]
   requestBody?: { content: Record<string, { schema: unknown }> } };
@@ -193,12 +190,6 @@ export class BtdClient {
     return this.post('/api/v1/btd/tokens/create', input);
   }
   revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
-  aiKey(): Promise<AiKeyStatus> { return this.request<AiKeyStatus>('/api/v1/settings/ai-key'); }
-  setAiKey(apiKey: string, provider: AiProvider): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key', { apiKey, provider }); }
-  clearAiKey(): Promise<AiKeyStatus> { return this.post<AiKeyStatus>('/api/v1/settings/ai-key/clear', {}); }
-  /** Starts writing AI reports for past days in a range; the server works through them in the background. */
-  startBackfill(from: string, to: string): Promise<{ job: BackfillJob }> { return this.post('/api/v1/screen-time/report/backfill', { from, to }); }
-  backfill(): Promise<{ job: BackfillJob | null }> { return this.request('/api/v1/screen-time/report/backfill'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
   serverSettings(group: 'google' | 'brief' | 'rakazo'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
   /** null clears a saved value, so the server environment applies again. */
@@ -215,7 +206,6 @@ export class BtdClient {
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
   disconnectGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/disconnect', {}); }
   briefStatus(date: string): Promise<BriefStatus> { return this.request('/api/v1/brief', { query: { date } }); }
-  buildBrief(): Promise<BriefStatus> { return this.post('/api/v1/brief/build', {}); }
   /** The server's OpenAPI document; public, so it also loads before sign-in. */
   openApi(): Promise<OpenApiDocument> { return this.request<OpenApiDocument>('/api/openapi.json'); }
 
@@ -370,16 +360,11 @@ export class BtdClient {
     }
   }
 
-  /** The day report: computed on the server, with AI prose when it has been written. */
+  /** The day report: computed on the server, with the address of the page redar published for the day. */
   async screenTimeReport(date: string): Promise<DayReportResponse> {
     const value = await this.request<DayReportResponse>('/api/v1/screen-time/report', { query: { date } });
     if (!value?.report || !Array.isArray(value.report.periods) || !Array.isArray(value.report.curve)) throw new BtdApiError(502, 'The report response is invalid.');
     return value;
-  }
-
-  /** Asks the server to write the day's prose again (three times a day at most). */
-  async rewriteScreenTimeReport(date: string): Promise<DayReportResponse> {
-    return this.request<DayReportResponse>('/api/v1/screen-time/report/rewrite', { method: 'POST', body: JSON.stringify({ date }) });
   }
 
   /** The Macs that record screen time and when they last uploaded. */

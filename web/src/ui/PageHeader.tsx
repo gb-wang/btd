@@ -4,7 +4,18 @@
  * workspace has no other title. On a phone the actions move to a second row of their own
  * when they do not fit beside the name, and scroll sideways rather than wrap.
  */
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { useDirection, useEnter } from './primitives';
+
+/**
+ * A header context that pages through time (a month, a week, a day): when it changes, the new
+ * text slides in from the side the page came from. `order` sorts the values, as an ISO day does.
+ */
+export function Roll({ order, children }: { order: string; children: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEnter(ref, children, useDirection(order), 10);
+  return <span ref={ref} className="btd-roll">{children}</span>;
+}
 
 export function PageHeader({ title, context, contextWide, children, className = '' }: { title: string
   /** What is open: plain text, or a control such as the project menu. */

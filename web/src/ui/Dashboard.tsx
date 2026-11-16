@@ -21,7 +21,7 @@ import { PriorityIcon, StateIcon } from './items/properties';
 import { Peek } from './items/Peek';
 import { showProject } from './items/ItemsPage';
 import { TimerContext } from './timer/context';
-import { Button, IconButton, Metric, Select } from './primitives';
+import { Button, IconButton, Metric, Select, usePresence } from './primitives';
 import { LoadingDots, PieGauge } from './geist';
 import { TaskInput } from './items/TaskInput';
 import { FEED_TITLES, makeFeed, rank, readOpened, reason, sections, type Entry } from './dashboard/feed';
@@ -50,6 +50,8 @@ type Props = { store: Store; feed: WorkItemFeed; items: ItemsStore; api: () => B
 
 export function Dashboard({ store, feed, items, api, open, onOpen, go, onReport }: Props) {
   const today = localDay();
+  // The open work item stays a moment after it closes, so the inspector can leave.
+  const peek = usePresence(open && feed.items.some((i) => i.id === open) ? open : null);
   const [view, setView] = useState<View>('focus');
   const [more, setMore] = useState(false);
   // Opening an item is attention: the ranking reads the openings again when one opens.
@@ -132,11 +134,11 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go, onReport 
         </div>
       </div>
       {/* The day at a glance, until a work item takes the third panel. */}
-      {!(open && feed.items.some((i) => i.id === open)) && <DashboardAside store={store} feed={feed} api={api} today={today} onReport={onReport} inItems={inItems} />}
-      {open && feed.items.some((i) => i.id === open) && (
-        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent"
+      {!peek.value && <DashboardAside store={store} feed={feed} api={api} today={today} onReport={onReport} inItems={inItems} />}
+      {peek.value && (
+        <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent" data-leaving={peek.leaving || undefined}
           onClick={(e) => { if (e.target === e.currentTarget) onOpen(null); }}>
-          <Peek id={open} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
+          <Peek id={peek.value} feed={feed} store={items} api={api} onClose={() => onOpen(null)} onOpen={onOpen} />
         </div>
       )}
       </div>

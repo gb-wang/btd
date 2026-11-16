@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "viewer",
+  "description": "The Mac viewer (src/browser.rs) has no title bar; its floating bar (src/chrome.js) moves and zooms the window. Pages on the owner's in-app sites may do that and nothing else.",
+  "platforms": ["macOS"],
+  "windows": ["web"],
+  "remote": { "urls": ["https://p.hax429.me/*"] },
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
+}

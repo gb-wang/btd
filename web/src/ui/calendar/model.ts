@@ -11,7 +11,9 @@ export type CalendarEvent = { id: string; calendarId: string; title: string; sta
 export type DayWeather = { glyph: string; high: number; low: number; headline: string; forecast: boolean; alerts: number };
 /** One day from `GET /api/v1/calendar/days`; each part is present only when the token may read it. */
 export type CalendarDay = { date: string; events?: CalendarEvent[]; weather?: DayWeather | null; mood?: string | null;
-  screenTime?: { total: number; categories: Record<string, number> } | null; score?: number | null };
+  screenTime?: { total: number; categories: Record<string, number> } | null; score?: number | null;
+  /** Pages redar published for the day: the Daily Brief and the screen time report. */
+  briefPage?: string | null; reportPage?: string | null };
 
 const DAY = 86_400_000;
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);

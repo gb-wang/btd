@@ -89,6 +89,7 @@
 .btd-page-header { position: sticky; top: 0; z-index: 10; }
 .btd-page-header .btd-crumbs { flex: 0 1 auto; overflow: hidden; }
 .btd-page-header .btd-crumbs h1 { flex-shrink: 0; white-space: nowrap; }
+.btd-roll { display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .btd-crumb-slash { color: var(--geist-gray-500); }
 .btd-crumb-context { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--txt-secondary); }
 .btd-toolbar > span.text-secondary { font-size: 14px; line-height: 20px; font-weight: 500; }
@@ -200,20 +201,16 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-time-column { cursor: default; }
 
 /*
- * The grid changing what it shows (calendar/motion.ts), scoped to the grid where the browser
- * can, else to the document. Next and previous slide both pages; a change of view morphs the
- * shared part into place (ease-in-out: it moves on screen) while the rest crossfades.
+ * The grid changing what it shows (calendar/motion.ts). Next and previous push the pages in
+ * script. A change of view is a View Transition: it morphs the shared part into place
+ * (ease-in-out: it moves on screen) while the rest crossfades.
  */
 :is(html, .btd-calendar-grid)[data-btd-page]::view-transition-old(root),
 :is(html, .btd-calendar-grid)[data-btd-page]::view-transition-new(root) { animation: none; }
 :is(html, .btd-calendar-grid)[data-btd-page]::view-transition-group(btd-calendar-page) { animation: none; overflow: clip; }
 :is(html, .btd-calendar-grid)[data-btd-page]::view-transition-image-pair(btd-calendar-page) { isolation: isolate; }
-:is(html, .btd-calendar-grid):is([data-btd-page="next"], [data-btd-page="prev"])::view-transition-old(btd-calendar-page) { animation: 220ms var(--btd-ease-out) both btd-page-old; }
-:is(html, .btd-calendar-grid):is([data-btd-page="next"], [data-btd-page="prev"])::view-transition-new(btd-calendar-page) { animation: 280ms var(--btd-ease-out) both btd-page-new; }
-:is(html, .btd-calendar-grid)[data-btd-page="next"] { --btd-page-from: 48px; --btd-page-to: -48px; }
-:is(html, .btd-calendar-grid)[data-btd-page="prev"] { --btd-page-from: -48px; --btd-page-to: 48px; }
-@keyframes btd-page-old { to { opacity: 0; translate: var(--btd-page-to) 0; } }
-@keyframes btd-page-new { from { opacity: 0; translate: var(--btd-page-from) 0; } }
+/* Events that load after their page is already showing fade in, rather than pop (CalendarPage.tsx). */
+.btd-calendar-surface[data-arriving] :is(.btd-event-trigger, .btd-timed-event) { animation: btd-arrive 260ms var(--btd-ease-out) both; }
 /* The morph: the shared part's box travels and resizes; inside it each view stays at its own size, pinned top left and clipped, so nothing stretches. */
 :is(html, .btd-calendar-grid):is([data-btd-page="in"], [data-btd-page="out"])::view-transition-old(btd-calendar-page) { animation: 160ms var(--btd-ease-out) both btd-morph-out; }
 :is(html, .btd-calendar-grid):is([data-btd-page="in"], [data-btd-page="out"])::view-transition-new(btd-calendar-page) { animation: 240ms 60ms var(--btd-ease-out) both btd-morph-in; }
@@ -392,21 +389,61 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 }
 .btd-toast { transition: opacity 300ms var(--btd-ease-out), translate 300ms var(--btd-ease-out); }
 @starting-style { .btd-toast { opacity: 0; translate: 0 calc(100% + 16px); } }
-.btd-banner { transition: opacity 200ms var(--btd-ease-out); }
-@starting-style { .btd-banner { opacity: 0; } }
+.btd-banner { transition: opacity 200ms var(--btd-ease-out), translate 200ms var(--btd-ease-out); }
+/* A warning or an error draws the eye to its icon once, as it lands. */
+.btd-banner:is([data-variant="warning"], [data-variant="error"]) .btd-banner-icon { animation: btd-banner-icon 320ms 80ms var(--btd-ease-out) both; }
+@keyframes btd-banner-icon { from { opacity: 0; scale: .5; } }
+/*
+ * Exits. A dialog, the inspector, the event panel and a banner leave the way they came, faster
+ * (150–180ms): the element is kept for that long by usePresence, or by ReportDialog's close.
+ */
+.btd-banner[data-leaving] { opacity: 0; translate: 0 -6px; transition-duration: 150ms; pointer-events: none; }
+.btd-dialog[open][data-closing] { opacity: 0; translate: 0 4px; transition-duration: 150ms; }
+.btd-dialog[open][data-closing]::backdrop { opacity: 0; transition-duration: 150ms; }
+.btd-inspector-scrim[data-leaving] { background-color: transparent; pointer-events: none; }
+[data-leaving] > aside.btd-inspector { opacity: 0; translate: 24px 0; transition-duration: 180ms; transition-timing-function: var(--btd-ease-out); pointer-events: none; }
+.btd-calendar-detail { transition: opacity 240ms var(--btd-ease-drawer), translate 240ms var(--btd-ease-drawer); }
+.btd-calendar-detail[data-leaving] { opacity: 0; translate: 16px 0; transition-duration: 180ms; transition-timing-function: var(--btd-ease-out); pointer-events: none; }
+@starting-style { .btd-calendar-detail { opacity: 0; translate: 16px 0; } }
+@starting-style { .btd-banner { opacity: 0; translate: 0 -6px; } }
 .btd-state-change { display: inline-flex; flex-shrink: 0; }
 
 /*
- * Switching pages in the sidebar fades the new page in; it stays opacity only, because a
- * transform here would re-anchor the inspector, which is fixed inside the page. A settings
- * category or tab fades and rises 4px. The view on load just appears (useSwitched).
+ * Switching pages in the sidebar fades the new page in and moves it 12px the way the sidebar's
+ * highlight travelled: up from below for a page further down, down from above for one further up.
+ * A page that replaces "Loading your workspace" arrives the same way. The move lasts 240ms and
+ * leaves no transform behind, so the inspector, fixed inside the page, keeps its anchor.
+ * A settings category or tab fades and rises 4px. The view on load just appears (useSwitched).
  */
-.btd-page[data-enter] { transition: opacity 200ms var(--btd-ease-out); }
+.btd-page[data-enter] { transition: opacity 240ms var(--btd-ease-out), translate 240ms var(--btd-ease-out); }
 .btd-section[data-enter] { transition: opacity 200ms var(--btd-ease-out), translate 200ms var(--btd-ease-out); }
 @starting-style {
   .btd-page[data-enter] { opacity: 0; }
+  .btd-page[data-enter="next"] { translate: 0 12px; }
+  .btd-page[data-enter="prev"] { translate: 0 -12px; }
   .btd-section[data-enter] { opacity: 0; translate: 0 4px; }
 }
+
+/*
+ * Charts draw themselves when their period is first shown (ScreenPage.tsx): a bar from its
+ * start, a column up from its baseline, a little after the one before. The numbers beside
+ * them are there at once. Reduced motion shows the chart drawn.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .btd-draw-x { animation: btd-draw-x 600ms var(--btd-ease-out) both; }
+  .btd-draw-y { animation: btd-draw-y 500ms var(--btd-ease-out) both; }
+  .btd-slow-line::after { animation: btd-slow-line 1.4s linear infinite; }
+}
+@keyframes btd-draw-x { from { clip-path: inset(0 100% 0 0 round 999px); } to { clip-path: inset(0 round 999px); } }
+@keyframes btd-draw-y { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+/* A wait past five seconds (EmptyState): a hairline with a light passing along it. */
+.btd-slow-line { position: relative; width: 120px; height: 2px; margin: 4px 0; overflow: hidden; border-radius: 1px; background: var(--geist-gray-300); animation: btd-fade-in 300ms var(--btd-ease-out) both; }
+.btd-slow-line::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 1px; background: var(--geist-gray-700); translate: 75% 0; }
+@keyframes btd-slow-line { from { translate: -100% 0; } to { translate: 250% 0; } }
+
+/* Content that takes the place of a loading note rises in as it arrives. */
+.btd-arrive { animation: btd-arrive 260ms var(--btd-ease-out) both; }
+@keyframes btd-arrive { from { opacity: 0; translate: 0 4px; } }
 
 /* A work item changing group glides there (ui/items/motion.ts); the rest of the list snaps. */
 .btd-motion-scope::view-transition-old(root), .btd-motion-scope::view-transition-new(root) { animation: none; }
@@ -456,6 +493,7 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   .btd-button, .btd-field, .btd-segments [data-slot], button.btd-metric, .btd-toggle, .btd-toggle [data-slot="switch-thumb"], .btd-nav-link, .btd-feed-row, .btd-feed-actions, .btd-nav-indicator[data-ready], .btd-tabs-indicator { transition: none; }
   .btd-nav-link:active { scale: none; }
   .btd-page[data-enter], .btd-section[data-enter] { transition: opacity 100ms linear; translate: none; }
+  .btd-arrive, .btd-calendar-surface[data-arriving] :is(.btd-event-trigger, .btd-timed-event) { animation: btd-fade-in 100ms linear both; }
 }
 
 /* ───────── Geist components (web/src/ui/geist.tsx) ───────── */
@@ -607,7 +645,8 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 
 @media (prefers-reduced-motion: reduce) {
   .btd-dots i { animation: none; opacity: .6; }
-  .btd-popover, .btd-dialog[open], aside.btd-inspector, .btd-toast, .btd-banner { transition: opacity 100ms linear; }
+  .btd-popover, .btd-dialog[open], aside.btd-inspector, .btd-toast, .btd-banner, .btd-calendar-detail { transition: opacity 100ms linear; translate: none; }
+  .btd-banner .btd-banner-icon { animation: none; }
   .btd-popover:is([data-starting-style], [data-ending-style]) { scale: none; }
   .btd-button:enabled:active, .btd-filter-pill-main:active, .btd-filter-add:active, .btd-filter-suggestion:active { scale: none; }
   @starting-style {

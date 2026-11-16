@@ -179,6 +179,5 @@ Acceptance that builds and synthetic tests cannot give:
 Last recorded as not done on the production server; check before relying on them:
 
 - [ ] Google Calendar OAuth client and connection.
-- [ ] An AI key for day reports. Without one the server serves computed reports.
-- [ ] Morning brief on the server, and retiring the old daily service
-  ([calendar](CALENDAR.md#retiring-the-daily-service)).
+- [ ] Redar's token and routines for the screen report and the Daily Brief ([REDAR.md](REDAR.md#setting-it-up)).
+  btd runs no AI itself since November 16, 2026.

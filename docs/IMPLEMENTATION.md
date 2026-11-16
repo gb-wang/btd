@@ -660,3 +660,23 @@ and does not use the three rewrites a day. A server restart ends a running job;
 starting it again resumes, since written days are skipped. Tests cover skipping,
 the cap stop, failures, one job at a time and range limits with a fake writer;
 the browser check covered the control and the no-key error only.
+
+## Reports and the brief handed to redar, November 16, 2026
+
+btd stopped writing prose. `server/src/aiKey.ts`, both report writers, the cap, the `aiUsage`
+writes, Rewrite, backfill, `claude -p` and the brief's sources and settings were removed, with
+the `@anthropic-ai/sdk` dependency. New: `server/src/pages.ts` (a day's `brief` and
+`screen-report` page addresses, `POST /api/v1/pages`, scope `pages:write`),
+`GET /api/v1/screen-time/report/facts` for a writer, a brief post that needs only the summary
+line and today's weather and may carry its page, and an hourly `ScreenReports.tick` that keeps
+each finished day's score for the calendar. The report dialog links to redar's page, the
+calendar's selected day links to both pages, and Settings › Reports & brief shows status and
+makes redar's token (`screentime:read`, `brief:write`, `pages:write`). The viewer brings a page
+into focus from a blur as it loads (`shell/src-tauri/src/reveal.js`, Mac and iOS). See
+[REDAR.md](REDAR.md).
+
+Checked: `bun run test` (server, shared and web) and `bun run typecheck` pass with synthetic
+data; `cargo check` of the shell passes; the reveal script's stages and cleanup were run in
+headless Chrome on a synthetic slow page. Not checked: the web pages in a running browser, the
+shell rebuilt and opened on the Mac or iPhone, redar's routines against a deployed btd, and the
+retired SwiftUI apps, which still call the removed Rewrite route and were not changed.

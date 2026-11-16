@@ -4,8 +4,8 @@
  * apps, windows and sites, and time by project, coloured by category or by project.
  * The browser only reads; the Mac records.
  */
-import { PageHeader } from '../PageHeader';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PageHeader, Roll } from '../PageHeader';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeftOutline, ChevronRightOutline, RefreshOutline } from '@makeplane/propel/icons';
 import { formatScreenDuration, type ScreenTimeTotal } from '@btd/shared/screen-time';
 import { projectKey, type DayAttribution, type Project } from '@btd/shared/projects';
@@ -13,7 +13,7 @@ import type { BtdClient, ProjectRangeTotals } from '../../api';
 import { CATEGORY_COLORS } from './colors';
 import { localDay } from '../items/model';
 import { scoreTone } from '../calendar/model';
-import { Button, EmptyState, IconButton, Metric, SegmentedControl } from '../primitives';
+import { Button, EmptyState, IconButton, Metric, SegmentedControl, useDirection, useEnter } from '../primitives';
 import { Banner, PieGauge } from '../geist';
 import { useShortcut } from '../shortcuts';
 import { Activities, type RuleTarget } from './Activities';
@@ -38,6 +38,11 @@ const icons = new Map<string, Promise<string | null>>();
 
 type ColorBy = 'category' | 'project';
 type Loaded = { day: ScreenDay | null; days: ScreenOverviewDay[]; attribution: DayAttribution | null; totals: ProjectRangeTotals | null; projects: Project[]; scores: Map<string, number> };
+/** What each period showed last, so coming back draws it at once while it refreshes behind. */
+const shown = new Map<string, Loaded>();
+const EMPTY: Loaded = { day: null, days: [], attribution: null, totals: null, projects: [], scores: new Map() };
+/** How often an open Screen time page fetches again: the Mac recorder uploads every few minutes. */
+const REFRESH_MS = 60_000;
 
 export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: (date: string) => void }) {
   const [period, setPeriod] = useState<Period>(() => (localStorage.getItem('btd.screen.period') as Period) || 'day');
@@ -48,30 +53,56 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
   const [nonce, setNonce] = useState(0);
   const { from, to } = periodRange(period, anchor, FIRST_DAY);
   const today = localDay();
+  // The charts draw themselves again for each period shown, not for the minute's refresh.
+  const drawn = `${period}|${from}|${colorBy}`;
+  // Another day, week or month slides in from the side it lies on; a period that had to load rises in.
+  const body = useRef<HTMLDivElement>(null);
+  const turned = useDirection(from);
+  const range = useRef(from);
+  const moved = range.current !== from;
+  useEnter(body, `${period}|${from}|${loaded ? 'here' : 'loading'}`, moved ? turned : 'up', moved ? 16 : 8);
+  useEffect(() => { range.current = from; }, [from]);
 
   useEffect(() => { localStorage.setItem('btd.screen.period', period); localStorage.setItem('btd.screen.color', colorBy); }, [period, colorBy]);
+  // The last copy of this period at once; each part replaces it as it arrives, so the timeline and
+  // lists draw as soon as the day is in, without waiting for projects or the score. It fetches
+  // again every minute while shown, and when the window comes back.
+  const key = `${period}|${from}|${to}`;
   useEffect(() => {
     let live = true;
     setError(null);
-    setLoaded(null);
-    (async () => {
+    setLoaded(shown.get(key) ?? null);
+    const load = () => {
       const client = api();
       // Project time is optional: a token without its scopes still sees screen time.
       const optional = <T,>(promise: Promise<T>) => promise.catch(() => null);
-      const [day, overview, attribution, totals, projects, calendar] = await Promise.all([
-        period === 'day' ? client.screenDay(from) : Promise.resolve(null),
-        period === 'day' ? Promise.resolve({ days: [] }) : client.screenOverview(from, to),
-        period === 'day' ? optional(client.projectDayPieces(from, ZONE)) : Promise.resolve(null),
-        period === 'day' ? Promise.resolve(null) : optional(client.projectTotals(from, to, ZONE)),
-        optional(client.projects()),
-        optional(client.calendarDays(from, to, ZONE)),
-      ]);
-      if (!live) return;
-      const scores = new Map((calendar?.days ?? []).filter((d) => d.score != null).map((d) => [d.date, d.score!]));
-      setLoaded({ day, days: overview.days, attribution, totals, projects: projects?.projects ?? [], scores });
-    })().catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
-    return () => { live = false; };
-  }, [api, period, from, to, nonce]);
+      const merge = (part: Partial<Loaded>) => {
+        if (!live) return;
+        const next = { ...(shown.get(key) ?? EMPTY), ...part };
+        shown.set(key, next);
+        setLoaded(next);
+      };
+      // The day (or the overview) decides what the page draws; until it is in, the last copy stays.
+      const main = (period === 'day'
+        ? client.screenDay(from).then((day): Partial<Loaded> => ({ day, days: [] }))
+        : client.screenOverview(from, to).then((overview): Partial<Loaded> => ({ day: null, days: overview.days })))
+        .then((part) => { if (live) setError(null); merge(part); });
+      main.catch((e) => { if (live && !shown.has(key)) setError(e instanceof Error ? e.message : String(e)); });
+      // The rest fills in when the page has something to put it on.
+      const after = <T,>(promise: Promise<T | null>, part: (value: T) => Partial<Loaded>) =>
+        void Promise.all([promise, main.catch(() => {})]).then(([value]) => { if (value != null && shown.has(key)) merge(part(value)); });
+      if (period === 'day') after(optional(client.projectDayPieces(from, ZONE)), (attribution) => ({ attribution }));
+      else after(optional(client.projectTotals(from, to, ZONE)), (totals) => ({ totals }));
+      after(optional(client.projects()), (projects) => ({ projects: projects.projects }));
+      after(optional(client.calendarDays(from, to, ZONE)), (calendar) => ({ scores: new Map(calendar.days.filter((d) => d.score != null).map((d) => [d.date, d.score!])) }));
+    };
+    load();
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, REFRESH_MS);
+    const back = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { live = false; clearInterval(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, [api, period, from, to, nonce, key]);
 
   const summary: Summary | null = loaded ? (period === 'day' ? loaded.day?.summary ?? null : mergeDays(loaded.days)) : null;
   const projectColor = useMemo(() => {
@@ -114,7 +145,7 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
 
   return (
     <div className="h-full overflow-y-auto">
-      <PageHeader title="Screen time" context={title}>
+      <PageHeader title="Screen time" context={<Roll order={from}>{title}</Roll>}>
         <SegmentedControl label="Period" value={period} onChange={setPeriod} options={[{ value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' }]} />
         <div className="flex">
           <IconButton label="Previous" onClick={() => setAnchor(shift(period, anchor, -1))}><ChevronLeftOutline /></IconButton>
@@ -126,7 +157,7 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
         <IconButton label="Refresh" onClick={() => setNonce((n) => n + 1)}><RefreshOutline /></IconButton>
       </PageHeader>
 
-      <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
+      <div ref={body} className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
         {error ? <Banner variant="error" label={<>Screen time did not load: {error}</>} action={{ label: 'Retry Screen Time', onClick: () => setNonce((n) => n + 1) }} />
           : !loaded ? <EmptyState title="Loading screen time…" loading />
           : !summary || summary.total < 1 ? <EmptyState title="No screen time recorded">The Mac recorded nothing {period === 'day' ? 'this day' : `this ${period}`}. Choose another period to explore your activity.</EmptyState>
@@ -134,15 +165,15 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
             <Figures summary={summary} period={period} days={loaded.days.length} score={score} />
             <section aria-label={colorBy === 'category' ? 'By category' : 'By project'}>
               {colorBy === 'category'
-                ? <Bar parts={categoryParts(summary.categories).map((c) => ({ key: c.id, label: c.label, seconds: c.seconds, color: CATEGORY_COLORS[c.id] ?? CATEGORY_COLORS.other! }))} />
-                : <Bar parts={[...projectTotals.map((p) => ({ key: p.project, label: projectName(p.project), seconds: p.seconds, color: projectColor(p.project) })),
+                ? <Bar key={drawn} parts={categoryParts(summary.categories).map((c) => ({ key: c.id, label: c.label, seconds: c.seconds, color: CATEGORY_COLORS[c.id] ?? CATEGORY_COLORS.other! }))} />
+                : <Bar key={drawn} parts={[...projectTotals.map((p) => ({ key: p.project, label: projectName(p.project), seconds: p.seconds, color: projectColor(p.project) })),
                     ...(unassigned > 0 ? [{ key: '', label: 'Unassigned', seconds: unassigned, color: UNASSIGNED }] : [])]} />}
             </section>
             {period === 'day'
               ? loaded.day?.dayStart != null && <Activities day={loaded.day} attribution={loaded.attribution} projectColor={projectColor} projectName={projectName} AppIcon={Icon} rules={ruleMenu} />
               : <>
-                <DayChart from={from} to={to} days={loaded.days} totals={colorBy === 'project' ? loaded.totals : null} projectColor={projectColor} scores={loaded.scores} dayMenu={openDay} />
-                <Lists summary={summary} api={api} />
+                <DayChart key={drawn} from={from} to={to} days={loaded.days} totals={colorBy === 'project' ? loaded.totals : null} projectColor={projectColor} scores={loaded.scores} dayMenu={openDay} />
+                <Lists summary={summary} api={api} drawn={drawn} />
               </>}
             {projectTotals.length > 0 && <ProjectTable totals={projectTotals} unassigned={unassigned} name={projectName} color={projectColor} />}
             {period === 'day' && (loaded.day?.insights.length ?? 0) > 0 && (
@@ -189,7 +220,7 @@ function Bar({ parts }: { parts: Part[] }) {
   const total = parts.reduce((n, p) => n + p.seconds, 0) || 1;
   return (
     <div className="space-y-2">
-      <div className="flex h-2.5 overflow-hidden rounded-full bg-layer-2" role="img" aria-label={parts.map((p) => `${p.label} ${formatScreenDuration(p.seconds)}`).join(', ')}>
+      <div className="btd-draw-x flex h-2.5 overflow-hidden rounded-full bg-layer-2" role="img" aria-label={parts.map((p) => `${p.label} ${formatScreenDuration(p.seconds)}`).join(', ')}>
         {parts.map((p) => <span key={p.key} title={`${p.label} · ${formatScreenDuration(p.seconds)}`} style={{ width: `${(p.seconds / total) * 100}%`, background: p.color }} />)}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-caption-sm-regular text-secondary">
@@ -199,11 +230,11 @@ function Bar({ parts }: { parts: Part[] }) {
   );
 }
 
-function Stack({ parts, max, label, caption, onContextMenu }: { parts: Part[]; max: number; label: string; caption: string; onContextMenu?: (e: React.MouseEvent) => void }) {
+function Stack({ parts, max, label, caption, index, onContextMenu }: { parts: Part[]; max: number; label: string; caption: string; index: number; onContextMenu?: (e: React.MouseEvent) => void }) {
   const total = parts.reduce((n, p) => n + p.seconds, 0);
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center gap-1" onContextMenu={onContextMenu} title={`${label} · ${formatScreenDuration(total)}`}>
-      <div className="flex h-32 w-full flex-col-reverse overflow-hidden rounded-sm">
+      <div className="btd-draw-y flex h-32 w-full flex-col-reverse overflow-hidden rounded-sm" style={{ animationDelay: `${Math.min(index, 30) * 14}ms` }}>
         {parts.map((p) => <span key={p.key} style={{ height: `${(p.seconds / max) * 100}%`, background: p.color }} />)}
       </div>
       <span className="text-caption-sm-regular text-tertiary">{caption}</span>
@@ -231,7 +262,7 @@ function DayChart({ from, to, days, totals, projectColor, scores, dayMenu }: { f
       <h3 className="text-caption-sm-medium text-tertiary">Day by day</h3>
       <div className="flex items-end gap-1">
         {dates.map((date, i) => (
-          <Stack key={date} onContextMenu={dayMenu(date)} parts={stacks[i]!} max={max} label={fmt(date, { weekday: 'short', month: 'short', day: 'numeric' }) + (scores.has(date) ? ` · score ${scores.get(date)}` : '')}
+          <Stack key={date} index={i} onContextMenu={dayMenu(date)} parts={stacks[i]!} max={max} label={fmt(date, { weekday: 'short', month: 'short', day: 'numeric' }) + (scores.has(date) ? ` · score ${scores.get(date)}` : '')}
             caption={dates.length <= 7 ? fmt(date, { weekday: 'short' }) : Number(date.slice(8)) % 5 === 1 ? String(Number(date.slice(8))) : ''} />
         ))}
       </div>
@@ -250,7 +281,7 @@ function AppIcon({ api, bundleId }: { api: () => BtdClient; bundleId: string }) 
   return src ? <img src={src} alt="" className="size-4 shrink-0 rounded" /> : <span className="size-4 shrink-0 rounded bg-layer-2" />;
 }
 
-function Lists({ summary, api }: { summary: Summary; api: () => BtdClient }) {
+function Lists({ summary, api, drawn }: { summary: Summary; api: () => BtdClient; drawn: string }) {
   const [tab, setTab] = useState<'apps' | 'windows' | 'sites'>('apps');
   const rows: ScreenTimeTotal[] = (tab === 'apps' ? summary.apps : tab === 'windows' ? summary.windows ?? [] : summary.domains).slice(0, 15);
   const max = rows[0]?.seconds || 1;
@@ -258,13 +289,13 @@ function Lists({ summary, api }: { summary: Summary; api: () => BtdClient }) {
     <section aria-label="Apps, windows and sites" className="btd-chart-panel space-y-4">
       <SegmentedControl label="List" value={tab} onChange={setTab} options={[{ value: 'apps', label: 'Apps' }, { value: 'windows', label: 'Windows' }, { value: 'sites', label: 'Sites' }]} />
       {rows.length === 0 ? <p className="text-body-sm-regular text-tertiary">{tab === 'sites' ? 'No websites recorded. Website recording is a Mac setting.' : 'Nothing recorded.'}</p> : (
-        <ol className="space-y-1.5">
-          {rows.map((row) => (
+        <ol key={`${tab}|${drawn}`} className="space-y-1.5">
+          {rows.map((row, i) => (
             <li key={row.key} className="flex items-center gap-3 py-1.5 text-body-sm-regular">
               {tab !== 'sites' && <AppIcon api={api} bundleId={row.bundleId} />}
               <span className="w-28 min-w-0 shrink-0 truncate text-primary sm:w-48 md:w-72" title={row.label}>{row.label}</span>
               <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-layer-2">
-                <span className="block h-full rounded-full" style={{ width: `${(row.seconds / max) * 100}%`, background: CATEGORY_COLORS[row.category] ?? CATEGORY_COLORS.other }} />
+                <span className="btd-draw-x block h-full rounded-full" style={{ animationDelay: `${i * 22}ms`, width: `${(row.seconds / max) * 100}%`, background: CATEGORY_COLORS[row.category] ?? CATEGORY_COLORS.other }} />
               </span>
               <span className="w-16 shrink-0 text-right text-caption-sm-regular text-secondary">{formatScreenDuration(row.seconds)}</span>
             </li>
