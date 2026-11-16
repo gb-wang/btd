@@ -4,7 +4,7 @@ import type { TaskDatabase } from './store';
 
 /**
  * Server settings the owner edits in the browser instead of config/server.env:
- * the Google OAuth client, the brief's time zone and the rakazo address. A value saved
+ * the Google OAuth client, the brief's time zone, redar's webhook and the rakazo address. A value saved
  * here wins; the environment variable of the same field is the fallback, so an
  * existing server.env keeps working. Secrets are write only: reads say whether
  * one is set and its last four characters.
@@ -21,6 +21,11 @@ export const CONFIG_GROUPS = {
   // redar (rakazo) writes the brief and posts its weather; btd only needs to know which day an instant belongs to.
   brief: [
     { key: 'timeZone', env: 'BRIEF_TZ', label: 'Time zone', help: 'Decides which day is today for the brief and the calendar.', type: 'zone', placeholder: 'America/New_York' },
+  ],
+  // Asking redar to write now (redar.ts): the webhook rakazo gives the bot, from a routine's Webhook trigger.
+  redar: [
+    { key: 'webhook', env: 'REDAR_WEBHOOK_URL', label: 'Webhook address', help: 'From a Webhook trigger on redar\'s routines in rakazo. btd posts here when you choose Generate both.', type: 'text', placeholder: 'https://a.hax429.me/api/v1/bots/…/webhook', max: 300 },
+    { key: 'webhookKey', env: 'REDAR_WEBHOOK_KEY', label: 'Webhook key', help: 'Shown beside the address in rakazo. Stored on the server, never sent to apps.', type: 'secret' },
   ],
   // The Agents tab (server/src/rakazo, docs/RAKAZO.md). Only the instance is needed.
   rakazo: [

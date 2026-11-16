@@ -24,7 +24,7 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
 export type ServerField = { key: string; label: string; help: string; type: 'text' | 'secret' | 'number' | 'toggle' | 'textarea' | 'zone'
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
-export type ServerSettings = { group: 'google' | 'brief' | 'rakazo'; fields: ServerField[] };
+export type ServerSettings = { group: 'google' | 'brief' | 'redar' | 'rakazo'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
@@ -33,6 +33,8 @@ export type GoogleStatus = { configured: boolean; redirectUri: string | null; co
   calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean }[] };
 /** An event as btd sends it to Google: days for all day (end is the day after the last), else ISO times. */
 export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null };
+/** `GET /api/v1/settings/redar`: `asked` is the last time btd asked redar to write, and for which days. */
+export type RedarStatus = { configured: boolean; briefDate: string; reportDate: string; asked: { at: string; briefDate: string; reportDate: string } | null };
 /** `GET /api/v1/brief`: the day's brief as redar posted it, the address of its page, and the newest day that has one. */
 export type BriefStatus = { timeZone: string; page: string | null; latest: { date: string; receivedAt: string } | null
   brief?: { date: string; mood_line: string } | null };
@@ -191,11 +193,15 @@ export class BtdClient {
   }
   revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
-  serverSettings(group: 'google' | 'brief' | 'rakazo'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
+  serverSettings(group: 'google' | 'brief' | 'redar' | 'rakazo'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
   /** null clears a saved value, so the server environment applies again. */
-  setServerSettings(group: 'google' | 'brief' | 'rakazo', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
+  setServerSettings(group: 'google' | 'brief' | 'redar' | 'rakazo', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
     return this.post('/api/v1/settings/server', { group, values });
   }
+  /** Whether btd can ask redar to write now, and when it last did. */
+  redarStatus(): Promise<RedarStatus> { return this.request('/api/v1/settings/redar'); }
+  /** Asks redar to write yesterday's report and today's brief; the pages arrive on their own when redar publishes them. */
+  askRedar(): Promise<RedarStatus> { return this.post('/api/v1/settings/redar/ask', {}); }
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }
   googleConnect(): Promise<{ url: string }> { return this.post('/api/v1/google/connect', {}); }
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }

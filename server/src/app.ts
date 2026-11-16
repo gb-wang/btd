@@ -15,6 +15,7 @@ export const RECORDER_ROUTES = new Set(['POST /api/v1/screen-time/days', 'POST /
 import { openApiDocument } from './openapi';
 import { Briefs } from './brief/brief';
 import { Pages } from './pages';
+import { Redar } from './redar';
 import { GoogleCalendar } from './google';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
@@ -27,7 +28,7 @@ const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 /** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
 const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
 
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; briefs?: Briefs; pages?: Pages; google?: GoogleCalendar; serverConfig?: ServerConfig
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; briefs?: Briefs; pages?: Pages; redar?: Redar; google?: GoogleCalendar; serverConfig?: ServerConfig
   /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
   rakazo?: RakazoStatusSource } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
@@ -36,6 +37,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const briefs = options.briefs ?? new Briefs(store);
   // Pages redar publishes for a day: the Daily Brief and the screen time report (pages.ts).
   const pages = options.pages ?? new Pages(store);
+  // Asks redar to write now, through the webhook rakazo gives the bot (redar.ts).
+  const redar = options.redar ?? new Redar(store, () => ({ url: serverConfig.get('redar', 'webhook'), key: serverConfig.get('redar', 'webhookKey'), timeZone: briefs.status().timeZone }));
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;
   const build = options.build ?? DEVELOPMENT_BUILD;
@@ -152,6 +155,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
+      if (path === '/api/v1/settings/redar' && request.method === 'GET') return json(redar.status());
+      if (path === '/api/v1/settings/redar/ask' && request.method === 'POST') return json(await redar.ask());
       if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));

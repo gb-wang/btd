@@ -9,7 +9,7 @@ and tells btd where the pages are. btd shows the links and opens them in its vie
 | --- | --- | --- |
 | Morning brief | btd ran `claude -p` each morning and showed its own sections | redar publishes `p.hax429.me/artifact/redar/YYYY/MM/DD/`, then posts the day's weather and a one-line summary to btd |
 | Screen time report | btd computed the report and Claude Haiku (the owner's API key) wrote its words | btd computes the report; redar reads the day's facts and publishes `…/redar/YYYY/MM/DD/screen-report/` |
-| Settings | Claude token, API key, monthly cap, Rewrite, past reports | Settings › Reports & brief shows whether today's pages arrived and makes redar's token |
+| Settings | Claude token, API key, monthly cap, Rewrite, past reports | Settings › Reports & brief opens yesterday's report and today's brief, asks redar to write both now, and makes redar's token |
 
 What btd still does on its own:
 
@@ -58,6 +58,50 @@ All under `https://btd.gbwang.me/api/v1`, with `Authorization: Bearer <token>`.
 
 `GET /api/brief/health` (public) says whether today's brief has arrived: `pending` before
 11:00 in the brief's time zone, `down` after.
+
+## Opening the pages, and writing them now
+
+Settings › Reports & brief (both tabs) lists yesterday's report and today's brief. **Open report**
+and **Open brief** open the pages in btd's viewer once redar has linked them. The calendar's
+selected day links to both too, and any day's report in btd has **Redar's report** in its header.
+
+**Generate both** asks redar to write the two pages now instead of at 08:00 and 09:00. btd still
+writes nothing: `server/src/redar.ts` sends one POST to the webhook rakazo gives the bot,
+
+```json
+{ "event": "btd.generate", "brief_date": "2026-11-16", "report_date": "2026-11-15" }
+```
+
+and rakazo starts redar's routines that have a Webhook trigger. Redar then publishes and links the
+pages through its token as on a schedule, and the settings page looks for them every 20 seconds
+for 20 minutes. A second request within a minute is refused.
+
+| Route | Scope | |
+| --- | --- | --- |
+| `GET settings/redar` | settings:read | `{ configured, asked, briefDate, reportDate }`; `asked` is the last request and its days |
+| `POST settings/redar/ask` | settings:write | Sends the request. 409 without a webhook, or when no active routine of the bot has a Webhook trigger; 429 within a minute of the last; 502 when rakazo refuses the key or cannot be reached |
+
+Redar's own token holds neither scope, so a page or a title cannot make redar ask itself.
+
+To turn it on:
+
+1. In rakazo, open redar's **Screen time report** routine, **Add trigger › Webhook**, and save. Do
+   the same on the **Daily Brief** routine. The schedules stay. Rakazo shows one address and key
+   for the bot.
+2. In btd, Settings › Reports & brief › Day reports › Redar's access, paste them into **Webhook
+   address** and **Webhook key** (fallbacks: `REDAR_WEBHOOK_URL`, `REDAR_WEBHOOK_KEY` in
+   `config/server.env`). The key is stored on the server and never read back.
+
+Two things to know about rakazo's webhook runs (rakazo `docs/routines.md`):
+
+- One delivery starts one run carrying every active routine of the bot that has a Webhook
+  trigger, up to five. Keep the trigger on these two routines only, or the button runs more.
+- A run started by a webhook follows the owner's approval mode, and tools that change something
+  are checked even where they never ask in chat. If the run stops to ask before uploading, approve
+  it in the Agents tab, or put that tool on Always allow.
+
+The request body reaches redar fenced as untrusted data, so the routines keep taking their dates
+from the live clock; the report routine still stops when the day already has a page.
 
 ## Setting it up
 
@@ -121,6 +165,8 @@ mood_line is one sentence under 200 characters for my calendar: today's weather 
 `server/src/screenReport.test.ts` covers the facts a writer reads, the kept score and its
 late-upload refresh, words stored before the handoff, and the routes with a token that holds
 only redar's scopes (it can link pages and cannot upload screen time).
+`server/src/redar.test.ts` covers asking redar to write: what is posted to a synthetic webhook, the
+one-minute pause, a refused key, a bot with no listening routine, and that redar's token cannot ask.
 `server/src/brief/brief.test.ts` covers a brief with only a summary and today's weather, the
 page that comes with it, a page on another site refusing the whole post, and health. All data
 is synthetic; no test reaches rakazo or p.hax429.me.

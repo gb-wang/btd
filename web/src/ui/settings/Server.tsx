@@ -8,10 +8,9 @@ import { useEffect, useState } from 'react';
 import { confirmAction } from '../banners';
 import { CopyButton } from '../geist';
 import { ColorPicker } from '../ColorPicker';
-import type { BriefStatus, GoogleStatus, ServerField, ServerSettings } from '../../api';
+import type { BriefStatus, GoogleStatus, RedarStatus, ServerField, ServerSettings } from '../../api';
+import { NewTabArrowOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
-import { addDays } from '../calendar/model';
-import { localDay } from '../items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 import { Select } from '../primitives';
 import { askBrowserPermission, nativeNotifications } from '../../notifications';
@@ -19,7 +18,7 @@ import { askBrowserPermission, nativeNotifications } from '../../notifications';
 // ── One server setting ───────────────────────────────────────────────────
 
 type Save = (values: Record<string, string | boolean | number | null>) => Promise<boolean>;
-export function useFields(store: Store, group: 'google' | 'brief' | 'rakazo', changed: () => void = () => {}) {
+export function useFields(store: Store, group: 'google' | 'brief' | 'redar' | 'rakazo', changed: () => void = () => {}) {
   const [fields, setFields] = useState<Map<string, ServerField> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = (settings: ServerSettings) => setFields(new Map(settings.fields.map((f) => [f.key, f])));
@@ -77,23 +76,71 @@ export function Field({ field, save }: { field: ServerField | undefined; save: S
 /** What redar's token may do: read a day's facts, post the brief's weather and link its pages. Nothing else. */
 const REDAR_SCOPES = ['screentime:read', 'brief:write', 'pages:write'];
 
+const longDay = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+const pageLink = 'btd-button btd-button-secondary';
+/** How long after a request the page keeps looking for redar's pages. */
+const WRITING_MS = 20 * 60_000;
+
+/**
+ * Yesterday's report and today's brief in one place: open each in btd's viewer, or ask redar to
+ * write both now. btd only sends the request (server/src/redar.ts); the pages show up here when
+ * redar has published and linked them. `version` changes when the webhook settings do.
+ */
+export function RedarPages({ store, version = 0 }: { store: Store; version?: number }) {
+  const [redar, setRedar] = useState<RedarStatus | null>(null);
+  const [report, setReport] = useState<string | null | undefined>(undefined);
+  const [brief, setBrief] = useState<BriefStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pages = (status: RedarStatus) => Promise.all([
+    // A day with nothing recorded has no report and no page.
+    store.api.screenTimeReport(status.reportDate).then((r) => r.page ?? null, () => null).then(setReport),
+    store.api.briefStatus(status.briefDate).then(setBrief),
+  ]);
+  const load = () => store.api.redarStatus().then((status) => { setRedar(status); return pages(status); }).catch((e) => setError(message(e)));
+  useEffect(() => { void load(); }, [store, version]);
+  const askedAt = redar?.asked ? Date.parse(redar.asked.at) : 0;
+  const writing = !!redar?.asked && Date.now() - askedAt < WRITING_MS && !(report && brief?.page);
+  // While redar writes, look again every 20 seconds; the pages arrive on their own.
+  useEffect(() => {
+    if (!writing) return;
+    const timer = setInterval(() => void load(), 20_000);
+    return () => clearInterval(timer);
+  }, [writing, store]);
+  const ask = async () => {
+    setBusy(true); setError(null);
+    try { setRedar(await store.api.askRedar()); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  };
+  const noBrief = brief?.latest ? `Not here yet. The last brief was for ${longDay(brief.latest.date)}.` : 'Not here yet.';
+  return (<>
+    <Group title="Written by redar">
+      <Row label="Day report" help={!redar || report === undefined ? 'Checking…' : `${longDay(redar.reportDate)}. ${report ? 'Published.' : 'Not published yet.'}`}>
+        {report && <a href={report} target="_blank" rel="noopener noreferrer" className={pageLink}><NewTabArrowOutline className="size-3.5" />Open report</a>}
+      </Row>
+      <Row label="Daily Brief" help={!redar || !brief ? 'Checking…' : `${longDay(redar.briefDate)}. ${brief.brief?.mood_line ?? noBrief}`}>
+        {brief?.page && <a href={brief.page} target="_blank" rel="noopener noreferrer" className={pageLink}><NewTabArrowOutline className="size-3.5" />Open brief</a>}
+      </Row>
+      <Row label="Write them now" help={!redar ? 'Checking…'
+        : !redar.configured ? 'Add redar\'s webhook under Day reports › Redar\'s access, and btd can ask redar to write both.'
+        : writing ? `Asked at ${new Date(askedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. Redar is writing; each page appears here once it is published, usually within a few minutes.`
+        : 'Asks redar to write yesterday\'s report and today\'s brief now. btd writes nothing itself.'}>
+        <Button tone="primary" busy={busy} disabled={!redar?.configured} onClick={() => void ask()}>Generate both</Button>
+      </Row>
+    </Group>
+    <Note text={error} tone="error" />
+  </>);
+}
+
 export function DayReports({ store }: { store: Store }) {
-  const yesterday = addDays(localDay(), -1);
-  const [page, setPage] = useState<string | null | undefined>(undefined);
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    store.api.screenTimeReport(yesterday).then((r) => setPage(r.page ?? null)).catch((e) => setError(message(e)));
-  }, [store]);
+  const [version, setVersion] = useState(0);
+  const { fields, save, error: fieldError } = useFields(store, 'redar', () => setVersion((v) => v + 1));
   return (<>
-    <Group title="Written by redar">
-      <Row label="Yesterday's report" help={page === undefined ? 'Checking…' : page
-        ? 'Published. Open any day\'s report in btd and follow the link in its header.'
-        : 'Not published yet. Redar writes each finished day the next morning and links the page here.'}>
-        {page && <a href={page} target="_blank" rel="noopener noreferrer" className="btd-button btd-button-secondary">Open the page</a>}
-      </Row>
-      <Row label="What btd computes" help="The score, periods, badges and notes in btd's own report come from the recorded day. No AI runs on this server; redar's page is its own reading of the same facts." />
+    <RedarPages store={store} version={version} />
+    <Group title="What btd computes">
+      <Row label="The numbers" help="The score, periods, badges and notes in btd's own report come from the recorded day. No AI runs on this server; redar's page is its own reading of the same facts. Any day's report in btd links to redar's page in its header." />
     </Group>
     <Group title="Redar's access">
       <Row wide label="Access token" help="Redar reads a finished day's facts, posts the Daily Brief's weather and links its pages with this token. It cannot change tasks, settings or recorded time. The token is shown once; give it to redar in rakazo, and revoke it under Access & API.">
@@ -105,8 +152,10 @@ export function DayReports({ store }: { store: Store }) {
               catch (e) { setError(message(e)); } finally { setBusy(false); }
             }}>{busy ? 'Creating…' : 'Create a token for redar'}</Button>}
       </Row>
+      <Field field={fields?.get('webhook')} save={save} />
+      <Field field={fields?.get('webhookKey')} save={save} />
     </Group>
-    <Note text={error} tone="error" />
+    <Note text={error ?? fieldError} tone="error" />
   </>);
 }
 
@@ -215,24 +264,16 @@ export function CalendarSettings({ store }: { store: Store }) {
 // ── Daily Brief ──────────────────────────────────────────────────────────
 
 export function BriefSettings({ store }: { store: Store }) {
-  const today = localDay();
-  const [status, setStatus] = useState<BriefStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const loadStatus = () => store.api.briefStatus(today).then(setStatus).catch((e) => setError(message(e)));
-  const { fields, save, error: fieldError } = useFields(store, 'brief', () => void loadStatus());
-  useEffect(() => { void loadStatus(); }, [store]);
-  const describe = !status ? 'Checking…' : status.brief ? status.brief.mood_line
-    : status.latest ? `Not here yet. The last brief was for ${new Date(status.latest.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}.`
-    : 'No brief has arrived yet. Redar posts the day\'s weather and summary after it publishes the page.';
+  const [version, setVersion] = useState(0);
+  const { fields, save, error } = useFields(store, 'brief', () => setVersion((v) => v + 1));
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } })();
   return (<>
-    <Group title="Written by redar">
-      <Row label="Today" help={describe}>
-        {status?.page && <a href={status.page} target="_blank" rel="noopener noreferrer" className="btd-button btd-button-secondary">Open the brief</a>}
-      </Row>
-      <Row label="In the calendar" help="Each day shows the brief's weather, and the selected day links to its page. Redar uses the token under Day reports." />
+    {/* The time zone decides which day is today, so the pages are read again when it changes. */}
+    <RedarPages store={store} version={version} />
+    <Group title="In the calendar">
+      <Row label="Weather and pages" help="Each day shows the brief's weather, and the selected day links to its brief and its report. Redar uses the token under Day reports." />
     </Group>
-    <Note text={error ?? fieldError} tone="error" />
+    <Note text={error} tone="error" />
     <datalist id="btd-time-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
     {fields && <Group title="Days"><Field field={fields.get('timeZone')} save={save} /></Group>}
   </>);

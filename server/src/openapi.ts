@@ -54,10 +54,12 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/btd/tokens/revoke', tag: 'Access tokens', summary: 'Revoke a session or access token by id', scope: 'settings:write',
     body: obj({ id: str('Token id from the list (64 hex characters)') }, ['id']) },
   // Settings
-  { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar, brief or rakazo settings: values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
-    query: [{ name: 'group', description: 'google, brief or rakazo', required: true }] },
-  { method: 'POST', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Change Google Calendar, brief or rakazo settings; null clears a saved value back to the server environment', scope: 'settings:write',
-    body: obj({ group: { enum: ['google', 'brief', 'rakazo'] }, values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number', 'null'] } } }, ['group', 'values']) },
+  { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar, brief, redar or rakazo settings: values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
+    query: [{ name: 'group', description: 'google, brief, redar or rakazo', required: true }] },
+  { method: 'POST', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Change Google Calendar, brief, redar or rakazo settings; null clears a saved value back to the server environment', scope: 'settings:write',
+    body: obj({ group: { enum: ['google', 'brief', 'redar', 'rakazo'] }, values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number', 'null'] } } }, ['group', 'values']) },
+  { method: 'GET', path: '/api/v1/settings/redar', tag: 'Settings', summary: 'Whether redar\'s webhook is set, when redar was last asked to write, and the days a request covers: today\'s brief and yesterday\'s report', scope: 'settings:read' },
+  { method: 'POST', path: '/api/v1/settings/redar/ask', tag: 'Settings', summary: 'Ask redar to write yesterday\'s screen time report and today\'s Daily Brief now, through its rakazo webhook; btd writes nothing itself. 409 without a webhook or a routine that listens, 429 within a minute of the last request, 502 when rakazo refuses', scope: 'settings:write' },
   // Work items
   { method: 'GET', path: '/api/v1/work-items', tag: 'Work items', summary: 'Work items that are not archived, with the projects, states and labels to draw them', scope: 'tasks:read',
     query: [{ name: 'project_id', description: 'Only this project' }, { name: 'archived', description: '1 lists archived items instead' },
