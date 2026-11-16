@@ -19,13 +19,14 @@ describe('Screen time loading', () => {
     } as unknown as BtdClient;
     const api = () => client;
     const first = render(<ScreenPage api={api} onReport={() => {}} />);
-    expect(first.getByRole('status')).toBeTruthy();
+    // The loading note itself: other suites can leave a live region with the same role on the page.
+    expect(first.container.querySelector('.btd-empty[role="status"]')).toBeTruthy();
     await settle();
     // Projects and the score never answer, yet the day is drawn.
     expect(first.getByText('No screen time recorded')).toBeTruthy();
     first.unmount();
     const again = render(<ScreenPage api={api} onReport={() => {}} />);
-    expect(again.queryByRole('status')).toBeNull();
+    expect(again.container.querySelector('.btd-empty[role="status"]')).toBeNull();
     expect(again.getByText('No screen time recorded')).toBeTruthy();
     await settle();
     expect(days).toBe(2);
