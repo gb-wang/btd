@@ -3,25 +3,21 @@
  * holds the pages and the project timer; the store keeps the session, health and
  * projects; work items, the calendar and screen time load their own data.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
 import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, AgentOutline, AgentFilled, LeftSidePaneOutline } from '@makeplane/propel/icons';
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
-import { AgentsPage } from './agents/AgentsPage';
 import { loadRakazoStatus } from './agents/RakazoTab';
-import { useEventReminders } from './calendar/reminders';
+import { useReminders } from './calendar/reminders';
 import { nativeNotifications } from '../notifications';
 import { ItemsPage, type Layout } from './items/ItemsPage';
 import { CalendarPage } from './calendar/CalendarPage';
-import { ScreenPage } from './screen/ScreenPage';
 import { Dashboard } from './Dashboard';
 import { markOpened } from './dashboard/feed';
 import { Login } from './Login';
 import { MenuBarPanel } from './MenuBarPanel';
 import { TabBar } from './TabBar';
 import { InstallHint } from './install';
-import { SettingsPage } from './settings/SettingsPage';
-import { ReportDialog } from './report/ReportDialog';
 import { Timer } from './timer/Timer';
 import { TimerStore } from './timer/store';
 import { TimerContext } from './timer/context';
@@ -66,6 +62,12 @@ function useHashRoute(): [Route, (route: Route) => void] {
   return [route, go];
 }
 
+// Pages opened less often than the day's three load on first use, as their own chunks.
+const AgentsPage = lazy(() => import('./agents/AgentsPage').then((m) => ({ default: m.AgentsPage })));
+const ScreenPage = lazy(() => import('./screen/ScreenPage').then((m) => ({ default: m.ScreenPage })));
+const SettingsPage = lazy(() => import('./settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ReportDialog = lazy(() => import('./report/ReportDialog').then((m) => ({ default: m.ReportDialog })));
+
 const NAV = [
   { page: 'dashboard', label: 'Dashboard', Glyph: DashboardsOutline, Active: DashboardsFilled },
   { page: 'calendar', label: 'Calendar', Glyph: CalendarLayoutOutline, Active: CalendarLayoutFilled },
@@ -76,7 +78,8 @@ const NAV = [
 ] as const;
 
 export function App({ store }: { store: Store }) {
-  const session = useSyncExternalStore(store.subscribe.bind(store), () => store.current).session;
+  const subscribe = useMemo(() => store.subscribe.bind(store), [store]);
+  const session = useSyncExternalStore(subscribe, () => store.current).session;
   const api = useCallback(() => store.api, [store]);
   const items = useMemo(() => new ItemsStore(api), [api]);
   const timer = useMemo(() => new TimerStore(api), [api]);
@@ -98,6 +101,29 @@ export function App({ store }: { store: Store }) {
   // In the Mac and iOS shells it loads at once, so rakazo's messages notify before Agents is opened.
   const [agentsKept, setAgentsKept] = useState(route.page === 'agents' || (nativeNotifications() && route.page !== 'menubar'));
   useEffect(() => { if (route.page === 'agents') setAgentsKept(true); }, [route.page]);
+  // Fetch the other pages' chunks once the app is idle, so opening one never waits.
+  useEffect(() => {
+    if (!session) return;
+    const warm = () => { void import('./agents/AgentsPage'); void import('./screen/ScreenPage'); void import('./settings/SettingsPage'); void import('./report/ReportDialog'); };
+    if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(warm, { timeout: 4000 }); return () => cancelIdleCallback(id); }
+    const id = setTimeout(warm, 1500); return () => clearTimeout(id);
+  }, [!!session]);
+  // The sidebar's open count and done share per project, counted once per feed rather than on every render.
+  const projectStats = useMemo(() => {
+    const stats = new Map<string, { open: number; done: number }>();
+    const feed = state.feed;
+    if (!feed) return stats;
+    const closedStates = new Set(feed.states.filter((s) => s.group === 'completed' || s.group === 'cancelled').map((s) => s.id));
+    const counts = new Map<string, { all: number; closed: number }>();
+    for (const i of feed.items) {
+      if (i.parent_id) continue;
+      const c = counts.get(i.project_id) ?? { all: 0, closed: 0 };
+      c.all++; if (closedStates.has(i.state_id)) c.closed++;
+      counts.set(i.project_id, c);
+    }
+    for (const [id, c] of counts) stats.set(id, { open: c.all - c.closed, done: Math.round((c.closed / c.all) * 100) });
+    return stats;
+  }, [state.feed]);
   const nav = useRef<HTMLElement>(null);
   // One frame on every page: the sidebar keeps the width the owner dragged it to, or the icon
   // rail they folded it to, whichever page is open (Agents included).
@@ -125,8 +151,8 @@ export function App({ store }: { store: Store }) {
     sidebarEntries(),
   ));
 
-  // Event reminders are scheduled from the main window only, not the menu bar panel.
-  useEventReminders(api, !!session && route.page !== 'menubar');
+  // Event and due reminders are scheduled from the main window only, not the menu bar panel.
+  useReminders(api, !!session && route.page !== 'menubar', state.feed);
   useEffect(() => {
     items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
   }, [items]);
@@ -140,10 +166,13 @@ export function App({ store }: { store: Store }) {
     void items.follow(stop.signal);
     let seen = items.snapshot().feed;
     const off = items.subscribe(() => { const next = items.snapshot().feed; if (next !== seen) { seen = next; void timer.refresh(); } });
-    const poll = setInterval(() => void timer.refresh(), 30_000);
+    // A hidden window skips the poll and catches up when it is shown again.
+    const poll = setInterval(() => { if (document.visibilityState !== 'hidden') void timer.refresh(); }, 30_000);
     const focus = () => { void timer.refresh(); void items.refresh(); };
+    const shown = () => { if (document.visibilityState === 'visible') void timer.refresh(); };
     window.addEventListener('focus', focus);
-    return () => { stop.abort(); off(); clearInterval(poll); window.removeEventListener('focus', focus); };
+    document.addEventListener('visibilitychange', shown);
+    return () => { stop.abort(); off(); clearInterval(poll); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', shown); };
   }, [session?.token, items, timer, store]);
 
   if (!session) return <Login store={store} />;
@@ -177,10 +206,7 @@ export function App({ store }: { store: Store }) {
             <div className={`mt-5 flex flex-col gap-1 pt-4 ${rail ? 'items-center' : ''}`} aria-label="Projects">
               <span className={rail ? 'sr-only' : 'px-2 pb-1 text-caption-sm-medium text-tertiary'}>Projects</span>
               {feed.projects.filter((p) => !p.archived_on).map((p) => {
-                const own = feed.items.filter((i) => i.project_id === p.id && !i.parent_id);
-                const closed = own.filter((i) => ['completed', 'cancelled'].includes(feed.states.find((s) => s.id === i.state_id)?.group ?? '')).length;
-                const open = own.length - closed;
-                const done = own.length ? Math.round((closed / own.length) * 100) : 0;
+                const { open, done } = projectStats.get(p.id) ?? { open: 0, done: 0 };
                 return (
                   <a key={p.id} href={`#project/${p.id}`} aria-current={route.project === p.id ? 'page' : undefined} title={rail ? `${p.name} · ${open} open` : undefined}
                     onContextMenu={menu(() => groups(
@@ -213,16 +239,16 @@ export function App({ store }: { store: Store }) {
             : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
             : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'dashboard', item })} go={(hash) => { location.hash = hash; }} onReport={setReport} /> : loading)
-            : route.page === 'screentime' ? <ScreenPage api={api} onReport={setReport} />
-            : <SettingsPage store={store} items={items} />}
+            : route.page === 'screentime' ? <Suspense fallback={null}><ScreenPage api={api} onReport={setReport} /></Suspense>
+            : <Suspense fallback={null}><SettingsPage store={store} items={items} /></Suspense>}
           </div>}
           {agentsKept && <div className="btd-page h-full" style={route.page === 'agents' ? undefined : { display: 'none' }} aria-hidden={route.page !== 'agents' || undefined}>
-            <AgentsPage api={api} /></div>}
+            <Suspense fallback={null}><AgentsPage api={api} /></Suspense></div>}
           </div>
         </main>
         <InstallHint banner />
         <TabBar page={route.page} project={route.project} feed={feed} items={items} timer={timer} />
-        {report && <ReportDialog store={store} date={report} onClose={() => setReport(null)} />}
+        {report && <Suspense fallback={null}><ReportDialog store={store} date={report} onClose={() => setReport(null)} /></Suspense>}
         {update.status === 'available' && (
           <div role="status" className="btd-toast fixed bottom-4 right-4 z-40 px-4 py-2 text-body-sm-regular text-primary">
             Update ready. Finish or clear your draft; this page will refresh when idle.

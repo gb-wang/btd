@@ -18,7 +18,7 @@
     "web:dev": "bun run --cwd web dev",
     "web:build": "bun scripts/build-web.ts",
     "shell:dev": "bun run --cwd shell dev",
-    "shell:build": "bun run --cwd shell build",
+    "shell:build": "bun run --cwd shell build && sh scripts/sign-shell.sh",
     "build:recorder": "sh scripts/build-recorder.sh --production",
     "build:recorder:local": "sh scripts/build-recorder.sh --local",
     "web:test": "bun run --cwd web test",

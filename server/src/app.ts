@@ -17,6 +17,8 @@ import { Briefs } from './brief/brief';
 import { Pages } from './pages';
 import { Redar } from './redar';
 import { GoogleCalendar } from './google';
+import { Notifications } from './notifications';
+import { McpServer } from './mcp';
 import { calendarDays } from './calendarDays';
 import { ServerConfig } from './serverConfig';
 import { RakazoStatusSource } from './rakazo/status';
@@ -41,6 +43,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const redar = options.redar ?? new Redar(store, () => ({ url: serverConfig.get('redar', 'webhook'), key: serverConfig.get('redar', 'webhookKey'), timeZone: briefs.status().timeZone }));
   const google = options.google ?? new GoogleCalendar(store, null);
   const work = store.workItems;
+  const notifications = new Notifications(store);
+  const mcp = new McpServer(work, options.build ?? DEVELOPMENT_BUILD);
   const build = options.build ?? DEVELOPMENT_BUILD;
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store));
   const screen = reports.screen;
@@ -111,7 +115,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
           const file = Bun.file(filename);
           if (relative.split('/').some((part) => part.startsWith('.'))) throw new HttpError(404, 'Not found');
           // A file named for its content (name-<hash>.ext, as the build writes them) never changes.
-          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': HASHED.test(relative) ? 'public, max-age=31536000, immutable' : 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+          // The fonts keep fixed names and change only with the geist package, so a week is safe.
+          const cache = HASHED.test(relative) ? 'public, max-age=31536000, immutable' : relative.startsWith('fonts/') ? 'public, max-age=604800' : 'no-store';
+          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } });
           if (!path.includes('.')) return new Response(Bun.file(join(options.webRoot, 'index.html')), { headers: { 'Cache-Control': 'no-store' } });
         }
         throw new HttpError(404, 'Not found');
@@ -122,6 +128,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/btd/tokens/scopes') scope = null;
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
+      // MCP (mcp.ts): connecting needs tasks:read; each write tool also checks tasks:write.
+      else if (path === '/api/mcp') scope = 'tasks:read';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
@@ -141,6 +149,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         throw new HttpError(403, 'This token lacks screentime:read');
       }
 
+      if (path === '/api/mcp') return await mcp.handle(request, { id: owner, scopes: account.scopes }, () => body(request));
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
       if (path === '/api/v1/user/detail' && request.method === 'GET') return json({ id: owner, name: account.name });
@@ -155,6 +164,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
+      if (path === '/api/v1/settings/notifications' && request.method === 'GET') return json(notifications.get(owner));
+      if (path === '/api/v1/settings/notifications' && request.method === 'POST') return json(notifications.set(owner, await body(request)));
       if (path === '/api/v1/settings/redar' && request.method === 'GET') return json(redar.status());
       if (path === '/api/v1/settings/redar/ask' && request.method === 'POST') return json(await redar.ask());
       if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());

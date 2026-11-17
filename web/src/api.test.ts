@@ -124,3 +124,14 @@ describe('signing in with an access token', () => {
     } finally { db.close(); }
   });
 });
+
+test('the change stream calls fetch unbound, as the browser requires', async () => {
+  // Like window.fetch: called as a method of another object, it throws.
+  const transport = function (this: unknown) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+    return Promise.resolve(new Response('event: ready\ndata: {}\n\nevent: dirty\ndata: {}\n\nevent: dirty\ndata: {}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }));
+  } as unknown as typeof fetch;
+  let dirty = 0;
+  await new BtdClient('http://localhost:3000', 'sk-demo-token', transport).listen(() => { dirty++; }, new AbortController().signal);
+  expect(dirty).toBe(2);
+});

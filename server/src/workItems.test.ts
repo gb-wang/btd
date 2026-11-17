@@ -101,6 +101,8 @@ describe('work items, shaped like Plane', () => {
     const moved = work.update(A, { id: item.id, project_id: oth }).item;
     expect(moved).toMatchObject({ project_id: oth, key: 'OTH-2', state_id: stateIn(oth, 'started'), parent_id: null, label_ids: [there.id] });
     expect(work.detail(A, child.id).item.parent_id).toBeNull();
+    // SYN-1 into OTH, which already holds OTH-1: the old number never collides there.
+    expect(work.update(A, { id: parent.id, project_id: oth }).item.key).toBe('OTH-3');
     expect(work.detail(A, item.id).activity.some((a) => a.field === 'project' && a.new_value === oth)).toBe(true);
     expect(add(syn, 'next').key).toBe('SYN-4');
   });
@@ -235,5 +237,74 @@ describe('work item routes', () => {
     const legacy = await (await call('sk-demo-read', '/api/v1/plane/items')).json() as { connected: boolean; items: { identifier: string; priority: string }[] };
     expect(legacy).toMatchObject({ connected: true, items: [{ identifier: 'SYN-1', priority: 'urgent' }] });
     expect((await call('sk-demo-all', '/api/v1/plane/connect', {})).status).toBe(404);
+  });
+});
+
+describe('changes since a cursor', () => {
+  type Answer = ReturnType<WorkItems['feed']>;
+  const whole = () => work.feed(A, new URLSearchParams());
+  const since = (cursor: string) => work.feed(A, new URLSearchParams({ since: cursor }));
+  /** What a client holds after applying a delta, as web/src/ui/items/store.ts merges it. */
+  const apply = (held: Answer, delta: Answer) => {
+    const gone = new Set([...delta.removed, ...delta.items.map((i) => i.id)]);
+    return [...held.items.filter((i) => !gone.has(i.id)), ...delta.items]
+      .sort((a, b) => a.project_id < b.project_id ? -1 : a.project_id > b.project_id ? 1 : a.sort_order - b.sort_order || a.sequence_id - b.sequence_id);
+  };
+  /** Runs a change, then checks the delta brings the old copy to exactly the new whole feed. */
+  const step = (change: () => void) => {
+    const held = whole();
+    change();
+    const delta = since(held.cursor);
+    expect(delta.full).toBe(false);
+    const fresh = whole();
+    expect(apply(held, delta)).toEqual(fresh.items);
+    expect([delta.projects, delta.states, delta.labels]).toEqual([fresh.projects, fresh.states, fresh.labels]);
+    expect(delta.cursor).toBe(fresh.cursor);
+    return delta;
+  };
+
+  test('an untouched feed answers with nothing, and the whole feed carries a cursor', () => {
+    const syn = project('SYN');
+    add(syn, 'Synthetic item');
+    const held = whole();
+    expect(held).toMatchObject({ full: true, removed: [] });
+    expect(since(held.cursor)).toMatchObject({ full: false, items: [], removed: [], cursor: held.cursor });
+  });
+
+  test('every kind of change reaches the copy, and only the changed items travel', () => {
+    const syn = project('SYN'), other = project('OTH');
+    const parent = add(syn, 'Synthetic parent'), other1 = add(other, 'Synthetic other');
+    add(syn, 'Synthetic bystander');
+    expect(step(() => add(syn, 'Synthetic new')).items.map((i) => i.name)).toEqual(['Synthetic new']);
+    // A child changes its parent's sub-item count.
+    let child!: { id: string };
+    expect(step(() => { child = add(syn, 'Synthetic child', { parent_id: parent.id }); }).items.map((i) => i.name).sort()).toEqual(['Synthetic child', 'Synthetic parent']);
+    step(() => work.update(A, { id: other1.id, name: 'Synthetic renamed', priority: 'high' }));
+    const label = work.createLabel(A, { project_id: syn, name: 'synthetic-label' }).label;
+    step(() => work.update(A, { id: parent.id, label_ids: [label.id] }));
+    step(() => work.deleteLabel(A, { id: label.id }));
+    step(() => work.update(A, { id: parent.id, sort_order: 1 }));
+    // Moving to another project changes the key and drops the child's parent.
+    step(() => work.update(A, { id: parent.id, project_id: other }));
+    step(() => work.update(A, { id: child.id, state_id: stateIn(syn, 'completed') }));
+    expect(step(() => work.archive(A, { id: child.id })).removed).toEqual([child.id]);
+    step(() => work.restore(A, { id: child.id }));
+    expect(step(() => work.delete(A, { id: other1.id })).removed).toEqual([other1.id]);
+    // Renaming the project's tag changes every one of its items' keys.
+    step(() => store.db.query('UPDATE projects SET key=?,tag=? WHERE account=? AND key=?').run('new', 'NEW', A, 'syn'));
+    expect(whole().items.filter((i) => i.project_id === syn).every((i) => i.key.startsWith('NEW-'))).toBe(true);
+  });
+
+  test('a cursor from another database, another account or ahead of this one gets the whole feed', () => {
+    const syn = project('SYN');
+    add(syn, 'Synthetic item');
+    const { cursor } = whole();
+    const [epoch, account, rev] = cursor.split('.');
+    for (const bad of [`other.${account}.${rev}`, `${epoch}.2.${rev}`, `${epoch}.${account}.${Number(rev) + 1}`, `${epoch}.${account}.x`, 'nonsense', `${cursor}.1`]) {
+      expect(since(bad)).toMatchObject({ full: true, removed: [] });
+      expect(since(bad).items).toHaveLength(1);
+    }
+    // A narrowed feed ignores since.
+    expect(work.feed(A, new URLSearchParams({ since: cursor, project_id: syn })).full).toBe(true);
   });
 });

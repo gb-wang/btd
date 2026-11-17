@@ -28,6 +28,8 @@ async function build(): Promise<Built> {
     define: { 'process.env.NODE_ENV': JSON.stringify('development') },
     minify: false,
     sourcemap: 'inline',
+    splitting: true,
+    external: ['/fonts/*'],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
@@ -62,6 +64,9 @@ const server = serve({
     // The manifest and icons are served as they are; the service worker only runs in builds.
     const asset = Bun.file(join(root, 'public', path.slice(1)));
     if (!path.includes('..') && path !== '/sw.js' && await asset.exists()) return new Response(asset);
+    // The fonts, which a build copies to /fonts/ (scripts/build-web.ts).
+    const font = { '/fonts/Geist-Variable.woff2': 'geist-sans/Geist-Variable.woff2', '/fonts/GeistMono-Variable.woff2': 'geist-mono/GeistMono-Variable.woff2' }[path];
+    if (font) return new Response(Bun.file(join(root, 'node_modules/geist/dist/fonts', font)));
     const file = built.files.get(path.slice(1)) ?? built.files.get(built.entry);
     if (!file) return new Response('Not found', { status: 404 });
     return new Response(file);

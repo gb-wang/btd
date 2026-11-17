@@ -291,12 +291,14 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
 }
 
 /// A click on a notification: btd comes forward at the notification's route, and the page hears
-/// `btd:notification-click` with its id (rakazo's own click handler opens the chat).
+/// `btd:notification-click` with its id (rakazo's own click handler opens the chat). What the
+/// system allows reaches the page as `btd:notification-status`.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
-    let app = app.clone();
+    let clicks = app.clone();
+    let statuses = app.clone();
     notify::install(move |hash, id| {
-        let app = app.clone();
+        let app = clicks.clone();
         let _ = app.clone().run_on_main_thread(move || {
             #[cfg(desktop)]
             {
@@ -312,6 +314,16 @@ fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
             let id = serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into());
             let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('btd:notification-click', {{ detail: {{ id: {id} }} }}))"));
         });
+    }, {
+        // What the system allows, for Settings › General › Notifications. The JSON is built by notify.rs.
+        move |status| {
+            let app = statuses.clone();
+            let _ = app.clone().run_on_main_thread(move || {
+                if let Some(main) = window(&app, "main") {
+                    let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('btd:notification-status', {{ detail: {status} }}))"));
+                }
+            });
+        }
     });
 }
 

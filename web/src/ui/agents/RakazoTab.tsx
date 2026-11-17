@@ -9,7 +9,7 @@ import { rakazoFrameUrl, rakazoRoute, rakazoSettingsRoute, withoutRakazoSettings
 import type { BtdClient } from '../../api';
 import { Button, EmptyState } from '../primitives';
 import { Banner } from '../geist';
-import { showNotification } from '../../notifications';
+import { rakazoNotificationsOn, showNotification } from '../../notifications';
 
 export const RAKAZO_ROUTE_KEY = 'btd.rakazo.route';
 const ROUTE_KEY = RAKAZO_ROUTE_KEY;
@@ -94,7 +94,7 @@ export function RakazoTab({ status, onRetry, onTitle }: { status: RakazoStatus; 
       const own = frame.current?.contentWindow;
       if (event.origin !== origin || !own || event.source !== own) return;
       const note = rakazoNotification(event.data);
-      if (note) { showNotification({ id: `rakazo:${note.id}`, title: note.title, body: note.body, hash: '#agents' }); return; }
+      if (note) { if (rakazoNotificationsOn()) showNotification({ id: `rakazo:${note.id}`, title: note.title, body: note.body, hash: '#agents' }); return; }
       const route = rakazoRoute(event.data);
       if (!route) return;
       onTitle?.(route.title);

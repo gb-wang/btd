@@ -75,6 +75,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (NEVER.some((path) => url.pathname.startsWith(path))) return;
+  // Only what changed since a cursor: right once, never worth keeping or answering from cache.
+  if (url.searchParams.has('since')) return;
   if (url.pathname.startsWith('/api/')) { event.respondWith(data(request)); return; }
   // Every page address is the one app shell.
   const key = request.mode === 'navigate' ? '/' : url.pathname;

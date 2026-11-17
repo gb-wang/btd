@@ -9,6 +9,26 @@ https://btd.gbwang.me; see [PRODUCTION.md](PRODUCTION.md). Run instructions are 
 Checked means implemented and verified at the stated scope. Source inspection, unit
 checks, localhost HTTP tests, UI acceptance and production verification are separate.
 
+## Notifications (November 17)
+
+System notifications on the Mac and the iPhone, through the shell (`shell/src-tauri/src/notify.rs`).
+Choices in Settings › General › Notifications, kept on the server for every device.
+
+- [x] Work items close to due: at a chosen hour on the due day, the day before, or both (9:00 on
+  the due day by default), scheduled with event reminders as one schedule
+  ([work items](WORK-ITEMS.md#due-reminders)). Unit and route tests on synthetic data.
+- [x] Rakazo's messages (since November 15, [RAKAZO.md](RAKAZO.md#notifications)), now with a
+  switch to turn them off.
+- [x] Why the Mac never notified: the shell was signed ad hoc as `btd_shell`, not as its bundle id,
+  and macOS refuses such an app (`UNErrorDomain 1`) without asking. Reproduced with a probe app;
+  `scripts/sign-shell.sh` now signs it as `me.gbwang.btd`, and the installer checks it. btd had
+  never registered with the notification centre, so event reminders never showed either.
+- [x] Settings › General › Notifications shows what the device allows, including a refusal.
+- [ ] The re-signed shell installed, the system's prompt answered, then a rakazo message and a due
+  reminder seen on the Mac, and each click opening its place.
+- [ ] The same on the iPhone (signed by Xcode under its bundle id, so not affected by the above).
+- [ ] Rakazo's messages while the iPhone app is suspended need push from the server.
+
 ## Agents: rakazo (November 14)
 
 The Agents tab is the owner's self-hosted rakazo (`https://a.hax429.me`), framed through

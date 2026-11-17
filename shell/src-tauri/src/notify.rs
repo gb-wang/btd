@@ -1,5 +1,5 @@
 //! System notifications for the page (web/src/notifications.ts): rakazo's messages, shown at
-//! once, and event reminders, scheduled ahead with the system so they arrive while the page
+//! once, and event and due-date reminders, scheduled ahead with the system so they arrive while the page
 //! sleeps or the iPhone app is in the background. The same code runs on macOS and iOS, through
 //! UNUserNotificationCenter.
 //!
@@ -8,6 +8,12 @@
 //! replaces every reminder still pending. Only reminders are ever pending, so replacing them
 //! clears all pending requests. A notification's identifier carries its route and id, so a
 //! click still opens the right place after the shell restarts.
+//!
+//! Every request asks the system once for permission, and `btd-shell://notify?status` asks what
+//! it allows. The answer goes back to the page (Settings › General › Notifications) as
+//! `allowed`, `denied`, `undecided` or `refused`, the last with the system's error. "Refused"
+//! means the system would not even ask: it does that to a build signed under another identifier
+//! than its bundle id (scripts/sign-shell.sh), so no notification can show.
 
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -15,8 +21,8 @@ use objc2::{define_class, msg_send, AllocAnyThread};
 use objc2_foundation::{NSBundle, NSError, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSound, UNNotificationTrigger, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNAuthorizationStatus, UNNotificationResponse, UNNotificationSettings, UNNotificationSound, UNNotificationTrigger,
+    UNTimeIntervalNotificationTrigger, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use serde::Deserialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +32,9 @@ use tauri::Url;
 /// What a click hands back: the page's route and the notification's id.
 type OnClick = Box<dyn Fn(String, String) + Send + Sync>;
 static ON_CLICK: OnceLock<OnClick> = OnceLock::new();
+/// What the system allows, as JSON for the page.
+type OnStatus = Box<dyn Fn(String) + Send + Sync>;
+static ON_STATUS: OnceLock<OnStatus> = OnceLock::new();
 static ASKED: AtomicBool = AtomicBool::new(false);
 const PREFIX: &str = "btd";
 /// iOS keeps 64 pending requests.
@@ -97,12 +106,14 @@ pub fn plain_route(hash: &str) -> bool {
     hash.starts_with('#') && hash.len() < 100 && hash.chars().all(|c| c.is_ascii_alphanumeric() || "#/-_".contains(c))
 }
 
-/// Sets the delegate that shows notifications while btd is in front and routes their clicks.
-pub fn install(on_click: impl Fn(String, String) + Send + Sync + 'static) {
+/// Sets the delegate that shows notifications while btd is in front and routes their clicks, and
+/// where the system's permission goes.
+pub fn install(on_click: impl Fn(String, String) + Send + Sync + 'static, on_status: impl Fn(String) + Send + Sync + 'static) {
     if !available() {
         return;
     }
     let _ = ON_CLICK.set(Box::new(on_click));
+    let _ = ON_STATUS.set(Box::new(on_status));
     let center = UNUserNotificationCenter::currentNotificationCenter();
     let delegate = Delegate::new();
     center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -115,8 +126,44 @@ fn ask(center: &UNUserNotificationCenter) {
     if ASKED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let done = block2::RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
+    let done = block2::RcBlock::new(|granted: Bool, error: *mut NSError| {
+        // SAFETY: the system hands a valid NSError or null.
+        let error = unsafe { error.as_ref() }.map(|e| format!("{} {}: {}", e.domain(), e.code(), e.localizedDescription()));
+        match error {
+            // Asked before and still undecided or denied is not an error; a refusal comes with one.
+            Some(error) if !granted.as_bool() => report("refused", Some(&error)),
+            _ => report(if granted.as_bool() { "allowed" } else { "denied" }, None),
+        }
+    });
     center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+}
+
+fn report(status: &str, error: Option<&str>) {
+    if let Some(on_status) = ON_STATUS.get() {
+        on_status(status_json(status, error));
+    }
+}
+fn status_json(status: &str, error: Option<&str>) -> String {
+    serde_json::json!({ "status": status, "error": error }).to_string()
+}
+
+/// What the system allows now. An answer to `ask` that arrives later replaces it.
+fn report_settings(center: &UNUserNotificationCenter) {
+    let done = block2::RcBlock::new(|settings: std::ptr::NonNull<UNNotificationSettings>| {
+        // SAFETY: the system hands valid settings for the length of the call.
+        let status = unsafe { settings.as_ref() }.authorizationStatus();
+        report(
+            if status == UNAuthorizationStatus::Denied {
+                "denied"
+            } else if status == UNAuthorizationStatus::NotDetermined {
+                "undecided"
+            } else {
+                "allowed"
+            },
+            None,
+        );
+    });
+    center.getNotificationSettingsWithCompletionHandler(&done);
 }
 
 fn add(center: &UNUserNotificationCenter, note: &Note, trigger: Option<&UNNotificationTrigger>) {
@@ -141,6 +188,7 @@ pub fn handle(url: &Url) {
     ask(&center);
     for (key, value) in url.query_pairs() {
         match key.as_ref() {
+            "status" => report_settings(&center),
             "show" => {
                 if let Ok(note) = serde_json::from_str::<Note>(&value) {
                     add(&center, &note, None);
@@ -173,5 +221,12 @@ mod tests {
         let hostile = Note { hash: "#x';alert(1)//".into(), ..note };
         assert_eq!(identifier(&hostile), "btd||event:a-b");
         assert_eq!(parse_identifier("other|#a|b"), None);
+    }
+
+    #[test]
+    fn status_is_json_with_an_optional_error() {
+        assert_eq!(status_json("allowed", None), r#"{"error":null,"status":"allowed"}"#);
+        let refused: serde_json::Value = serde_json::from_str(&status_json("refused", Some("UNErrorDomain 1: \"no\""))).unwrap();
+        assert_eq!(refused["error"], "UNErrorDomain 1: \"no\"");
     }
 }

@@ -8,6 +8,8 @@
 import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/shared/projects';
 import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/shared/plane';
 import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
+/** `due.days` are days before the due date (0 is the day itself), `due.hour` the local hour; null is off. */
+export type NotificationSettings = { due: { days: number[]; hour: number } | null; rakazo: boolean };
 import type { ScreenDayReport } from '@btd/shared/screen-report';
 import type { RakazoStatus } from '@btd/shared/rakazo';
 
@@ -207,6 +209,10 @@ export class BtdClient {
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
   /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
   setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
+  /** What the apps notify about besides event reminders: work items close to due, and rakazo's messages. */
+  notificationSettings(): Promise<NotificationSettings> { return this.request('/api/v1/settings/notifications'); }
+  /** Only the fields given change; `due: null` turns due reminders off. */
+  setNotificationSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> { return this.post('/api/v1/settings/notifications', patch); }
   /** Minutes before each timed event to notify; null turns reminders off. */
   setCalendarReminder(minutes: number | null): Promise<GoogleStatus> { return this.post('/api/v1/google/reminders', { minutes }); }
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
@@ -234,6 +240,10 @@ export class BtdClient {
 
   /** Work items with the projects, states and labels to draw them. */
   workItems(query: Record<string, string> = {}): Promise<WorkItemFeed> { return this.request('/api/v1/work-items', { query }); }
+  /** The whole feed, or with `since` only the items changed after that cursor (`full` false). */
+  workItemChanges(since: string | null): Promise<WorkItemFeed & { cursor?: string; full?: boolean; removed?: string[] }> {
+    return this.request('/api/v1/work-items', { query: since ? { since } : {} });
+  }
   workItem(id: string): Promise<{ item: WorkItem; sub_items: WorkItem[]; activity: WorkItemActivity[] }> { return this.request('/api/v1/work-items/item', { query: { id } }); }
   /** create, update, archive, restore or delete. */
   workItemWrite(action: 'create' | 'update' | 'archive' | 'restore', body: unknown): Promise<{ item: WorkItem }> { return this.post(`/api/v1/work-items/${action}`, body); }
@@ -249,7 +259,9 @@ export class BtdClient {
   async listen(onDirty: () => void, signal: AbortSignal): Promise<void> {
     const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM, Accept: 'text/event-stream' });
     if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
-    const response = await this.transport(new URL(this.url('/api/v1/events')), { headers, signal });
+    // Called unbound, as in request(): the browser's fetch throws "Illegal invocation" as a method of another object.
+    const transport = this.transport;
+    const response = await transport(new URL(this.url('/api/v1/events')), { headers, signal });
     if (!response.ok || !response.body) throw new BtdApiError(response.status, 'The change stream is not available');
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';

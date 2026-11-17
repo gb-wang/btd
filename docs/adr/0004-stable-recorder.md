@@ -56,4 +56,7 @@ change, and local builds signed without a certificate lost them on every rebuild
   Installing the recorder retires the full native app on the Mac.
 - The native capture window and Liquid Glass are given up on the Mac, as planned.
 - Still untested: grant carry-over on the installed production app, and the shell signed
-  for distribution. The shell is signed without a certificate (it needs no grants).
+  for distribution. The shell needs no grants, but it must be signed under its bundle id: Tauri signs it ad hoc as
+  `btd_shell`, and macOS refuses notifications to such an app without asking (found November 17,
+  2026). `scripts/sign-shell.sh` signs it again as `me.gbwang.btd` with the recorder's certificate
+  after every `shell:build`, and `install-mac-apps.sh` refuses a shell signed otherwise.

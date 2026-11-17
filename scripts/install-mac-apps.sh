@@ -41,6 +41,8 @@ test "$(plist "$recorder_built" BTDGitRevision)" = "$(git rev-parse HEAD)"
 if [ "$candidate" -eq 0 ]; then test "$(plist "$recorder_built" BTDSourceDirty)" = NO; fi
 codesign -d --entitlements - "$recorder_built" 2>/dev/null | grep -q com.apple.security.automation.apple-events
 test "$(plist "$shell_built" CFBundleIdentifier)" = me.gbwang.btd
+# Signed under its bundle id (scripts/sign-shell.sh), or macOS refuses it notifications without asking.
+test "$(codesign -dv "$shell_built" 2>&1 | sed -n 's/^Identifier=//p')" = me.gbwang.btd || { echo 'The shell is not signed as me.gbwang.btd; run scripts/sign-shell.sh.' >&2; exit 1; }
 grep -aq 'https://btd.gbwang.me' "$shell_built/Contents/MacOS/btd-shell"
 
 quit() {

@@ -174,6 +174,14 @@ opens btd at Agents and runs rakazo's own `onclick`, which opens the chat. In th
 the stand-in stays quiet, so a notification never shows twice. In a plain browser btd shows it
 with the browser's own API, if allowed.
 
+Until November 17, 2026 none of this reached the Mac: the shell was signed as `btd_shell`, not
+`me.gbwang.btd`, and macOS refuses notifications to such an app without asking, so btd never
+appeared in System Settings › Notifications. See `scripts/sign-shell.sh`. Settings › General ›
+Notifications now shows what the device allows.
+
+Settings › General › Notifications can turn rakazo's notifications off on every device (`rakazo` in
+`/api/v1/settings/notifications`); rakazo itself still decides what it raises.
+
 In the shells the Agents frame loads when btd starts, not when the tab is first opened, so
 messages notify from the start. On the iPhone a message notifies only while btd is open or just
 backgrounded: iOS suspends the page soon after, and a notification while it is suspended would

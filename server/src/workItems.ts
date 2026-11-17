@@ -99,7 +99,48 @@ export class WorkItems {
       CREATE TABLE IF NOT EXISTS workActivity(account INTEGER NOT NULL,id TEXT NOT NULL,item TEXT NOT NULL,verb TEXT NOT NULL,field TEXT,
         old TEXT,new TEXT,at TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE INDEX IF NOT EXISTS workActivity_item ON workActivity(account,item,at);`);
+    this.revisions();
     this.dueToTodo();
+  }
+  /**
+   * A revision per account, and on each item the revision of its last change, so a client
+   * can ask for only what changed since its copy (`feed` with `since`). Triggers keep them,
+   * so no write path can forget to: an item's own row, its labels, its parent's sub-item count
+   * (a child added, moved or deleted) and its key (the project's tag renamed) all count as a
+   * change to it. Items are only ever deleted softly, so a deletion is a change too.
+   */
+  private revisions() {
+    const db = this.db;
+    if (!(db.query('PRAGMA table_info(workItems)').all() as { name: string }[]).some((c) => c.name === 'rev')) {
+      db.exec('ALTER TABLE workItems ADD COLUMN rev INTEGER NOT NULL DEFAULT 0');
+    }
+    // Each trigger bumps the account's revision, then stamps the rows it touched with it.
+    // The stamping updates do not fire the item trigger again: it runs only when rev is untouched.
+    const bump = (account: string) => `INSERT OR IGNORE INTO workRevisions VALUES (${account},0);
+        UPDATE workRevisions SET rev=rev+1 WHERE account=${account};`;
+    const rev = (account: string) => `(SELECT rev FROM workRevisions WHERE account=${account})`;
+    db.exec(`CREATE TABLE IF NOT EXISTS workRevisions(account INTEGER PRIMARY KEY,rev INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS workItems_rev ON workItems(account,rev);
+      CREATE TRIGGER IF NOT EXISTS workItems_rev_insert AFTER INSERT ON workItems BEGIN ${bump('NEW.account')}
+        UPDATE workItems SET rev=${rev('NEW.account')} WHERE account=NEW.account AND (id=NEW.id OR id=NEW.parent);
+      END;
+      CREATE TRIGGER IF NOT EXISTS workItems_rev_update AFTER UPDATE ON workItems WHEN NEW.rev IS OLD.rev BEGIN ${bump('NEW.account')}
+        UPDATE workItems SET rev=${rev('NEW.account')} WHERE account=NEW.account AND (id=NEW.id
+          OR ((OLD.parent IS NOT NEW.parent OR OLD.deletedAt IS NOT NEW.deletedAt) AND (id=OLD.parent OR id=NEW.parent)));
+      END;
+      CREATE TRIGGER IF NOT EXISTS workItemLabels_rev_insert AFTER INSERT ON workItemLabels BEGIN ${bump('NEW.account')}
+        UPDATE workItems SET rev=${rev('NEW.account')} WHERE account=NEW.account AND id=NEW.item;
+      END;
+      CREATE TRIGGER IF NOT EXISTS workItemLabels_rev_delete AFTER DELETE ON workItemLabels BEGIN ${bump('OLD.account')}
+        UPDATE workItems SET rev=${rev('OLD.account')} WHERE account=OLD.account AND id=OLD.item;
+      END;
+      CREATE TRIGGER IF NOT EXISTS projects_rev_tag AFTER UPDATE OF tag ON projects WHEN NEW.tag IS NOT OLD.tag AND NEW.id IS NOT NULL BEGIN ${bump('NEW.account')}
+        UPDATE workItems SET rev=${rev('NEW.account')} WHERE account=NEW.account AND project=NEW.id;
+      END;`);
+  }
+  /** The account's revision, as a cursor that also names this database and the account. */
+  private revision(account: number): number {
+    return (this.db.query('SELECT rev FROM workRevisions WHERE account=?').get(account) as { rev: number } | null)?.rev ?? 0;
   }
   /** Once per database: open backlog items that already have a due date move to Todo. */
   private dueToTodo() {
@@ -220,8 +261,24 @@ export class WorkItems {
    * `to` keep items due, starting or completed in those local days (a day of slack each side,
    * since clients place completed_at in their own time zone).
    */
-  feed(account: number, query: URLSearchParams): WorkItemFeed {
+  feed(account: number, query: URLSearchParams): WorkItemFeed & { cursor: string; full: boolean; removed: string[] } {
     this.prepare(account);
+    const now = this.revision(account);
+    const cursor = `${this.store.epoch}.${account}.${now}`;
+    // `since`, a cursor from an earlier answer of this whole feed: only the items changed after it,
+    // with `removed` the ones archived or deleted since. A cursor from another database or account,
+    // or from ahead of this one (a restored backup), gets the whole feed with `full: true`.
+    const since = query.get('since');
+    if (since !== null && !['project_id', 'archived', 'from', 'to'].some((key) => query.has(key))) {
+      const [epoch, owner, rev, extra] = since.split('.');
+      const from = Number(rev);
+      if (extra === undefined && epoch === this.store.epoch && owner === String(account) && Number.isSafeInteger(from) && from >= 0 && from <= now) {
+        const changed = this.db.query('SELECT * FROM workItems WHERE account=? AND rev>? ORDER BY project,sortOrder,sequence').all(account, from) as (ItemRow & { deletedAt: string | null })[];
+        const live = changed.filter((r) => r.deletedAt === null && r.archivedAt === null);
+        return { projects: this.projectRows(account).map((p) => this.projectOut(p)), states: this.states(account), labels: this.labels(account),
+          items: this.out(account, live), cursor, full: false, removed: changed.filter((r) => !live.includes(r)).map((r) => r.id) };
+      }
+    }
     const where = ['account=?', 'deletedAt IS NULL', query.get('archived') === '1' ? 'archivedAt IS NOT NULL' : 'archivedAt IS NULL'];
     const args: (string | number)[] = [account];
     const project = query.get('project_id');
@@ -233,7 +290,7 @@ export class WorkItems {
       args.push(a, b, a, b, shift(a, -1) + 'T00:00:00.000Z', shift(b, 2) + 'T00:00:00.000Z');
     }
     const rows = this.db.query(`SELECT * FROM workItems WHERE ${where.join(' AND ')} ORDER BY project,sortOrder,sequence`).all(...args) as ItemRow[];
-    return { projects: this.projectRows(account).map((p) => this.projectOut(p)), states: this.states(account), labels: this.labels(account), items: this.out(account, rows) };
+    return { projects: this.projectRows(account).map((p) => this.projectOut(p)), states: this.states(account), labels: this.labels(account), items: this.out(account, rows), cursor, full: true, removed: [] };
   }
   /** One item with its sub-items and history. */
   detail(account: number, id: unknown) {
@@ -244,6 +301,18 @@ export class WorkItems {
       { id: string; item: string; verb: WorkItemActivity['verb']; field: string | null; old: string | null; new: string | null; at: string }[])
       .map((r): WorkItemActivity => ({ id: r.id, issue_id: r.item, verb: r.verb, field: r.field, old_value: r.old, new_value: r.new, created_at: r.at }));
     return { item, sub_items: this.out(account, subs), activity };
+  }
+  /** An item's id from its id or its key (`BTD-12`, any case), archived items included; for the MCP tools. */
+  resolve(account: number, ref: string): string {
+    this.prepare(account);
+    const text = ref.trim();
+    if (uuid.safeParse(text).success) return this.row(account, text).id;
+    const match = /^(.+)-(\d+)$/.exec(text);
+    if (!match) throw new HttpError(400, 'Name a work item by its key, like BTD-12, or by its id');
+    const row = this.db.query(`SELECT i.id FROM workItems i JOIN projects p ON p.account=i.account AND p.id=i.project
+      WHERE i.account=? AND lower(p.tag)=lower(?) AND i.sequence=? AND i.deletedAt IS NULL`).get(account, match[1]!, Number(match[2])) as { id: string } | null;
+    if (!row) throw new HttpError(404, `No work item ${text}`);
+    return row.id;
   }
   /** How many items entered a completed state between two Unix seconds and are still there. */
   finishedBetween(account: number, from: number, to: number): number {
@@ -375,11 +444,14 @@ export class WorkItems {
 
     const now = this.now();
     this.db.transaction(() => {
-      for (const [column, , , next] of changes) this.db.query(`UPDATE workItems SET ${column}=? WHERE account=? AND id=?`).run(next as string | number | null, account, before.id);
+      // A new key in the new project; the old sequence stays used, as after a delete. It is set
+      // with the project in one statement, so the old sequence never meets one already used there.
+      const sequence = moving ? (this.db.query('UPDATE projects SET lastSequence=lastSequence+1 WHERE account=? AND id=? RETURNING lastSequence').get(account, project) as { lastSequence: number }).lastSequence : null;
+      for (const [column, , , next] of changes) {
+        if (column === 'project' && sequence !== null) this.db.query('UPDATE workItems SET project=?,sequence=? WHERE account=? AND id=?').run(next as string, sequence, account, before.id);
+        else this.db.query(`UPDATE workItems SET ${column}=? WHERE account=? AND id=?`).run(next as string | number | null, account, before.id);
+      }
       if (moving) {
-        // A new key in the new project; the old sequence stays used, as after a delete.
-        const { lastSequence } = this.db.query('UPDATE projects SET lastSequence=lastSequence+1 WHERE account=? AND id=? RETURNING lastSequence').get(account, project) as { lastSequence: number };
-        this.db.query('UPDATE workItems SET sequence=? WHERE account=? AND id=?').run(lastSequence, account, before.id);
         for (const child of this.db.query('SELECT id FROM workItems WHERE account=? AND parent=? AND deletedAt IS NULL').all(account, before.id) as { id: string }[]) {
           this.db.query('UPDATE workItems SET parent=NULL,updatedAt=? WHERE account=? AND id=?').run(now, account, child.id);
           this.record(account, child.id, 'updated', 'parent', before.id, null);

@@ -31,11 +31,19 @@ const build = { version: pkg.version, buildNumber, buildId: hash.digest('hex').s
 if (process.env.NODE_ENV === 'production' && (dirty || !revision)) throw new Error('Production builds require a clean Git revision.');
 await Bun.write(resolve(root, 'build-info.json'), JSON.stringify(build, null, 2) + '\n');
 await rm(resolve(root, 'web/dist'), { recursive: true, force: true });
-const result = await Bun.build({ entrypoints: [resolve(root, 'web/index.html')], outdir: resolve(root, 'web/dist'), target: 'browser', minify: true, plugins: [tailwind], define: { __BTD_BUILD__: JSON.stringify(build), 'process.env.NODE_ENV': JSON.stringify('production') } });
+const result = await Bun.build({ entrypoints: [resolve(root, 'web/index.html')], outdir: resolve(root, 'web/dist'), target: 'browser', minify: true, plugins: [tailwind],
+  // Pages opened less often load as their own chunks, and the fonts as their own files rather
+  // than base64 in the stylesheet, so the first paint parses less. The service worker still
+  // fetches every file of a build (precache.json below).
+  splitting: true, external: ['/fonts/*'], define: { __BTD_BUILD__: JSON.stringify(build), 'process.env.NODE_ENV': JSON.stringify('production') } });
 if (!result.success) throw new AggregateError(result.logs, 'Browser build failed');
 await Bun.write(resolve(root, 'web/dist/build-info.json'), JSON.stringify(build) + '\n');
 // The manifest, icons and service worker are served as they are, from the site root.
 await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: true });
+// The UI's own fonts, which web/src/foundations.css loads from /fonts/.
+for (const font of ['geist-sans/Geist-Variable.woff2', 'geist-mono/GeistMono-Variable.woff2']) {
+  await cp(resolve(root, 'web/node_modules/geist/dist/fonts', font), resolve(root, 'web/dist/fonts', font.split('/')[1]!));
+}
 // The rakazo front serves the Geist fonts to the framed rakazo app (server/src/rakazo/front.ts).
 await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-sans/Geist-Variable.woff2'));
 await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-mono/GeistMono-Variable.woff2'));

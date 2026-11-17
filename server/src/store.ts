@@ -40,7 +40,9 @@ export class TaskDatabase {
   readonly listeners = new Map<number, Set<() => void>>();
   constructor(path = ':memory:', readonly now: () => Date = () => new Date()) {
     this.db = new Database(path, { create: true, strict: true });
-    this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+    // synchronous=NORMAL: with WAL, a commit waits for the disk only at checkpoints. The database
+    // never corrupts; an OS crash or power loss may drop the last commits, a crash of btd drops none.
+    this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE NOT NULL,password TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,account INTEGER NOT NULL REFERENCES accounts(id),expires TEXT NOT NULL);

@@ -67,7 +67,7 @@ All under `/api/v1`, with a bearer token. Reads need `tasks:read`, writes `tasks
 
 | Route | |
 | --- | --- |
-| `GET work-items` | Items not archived, with projects, states and labels. `project_id`, `archived=1`, `from` and `to` narrow it |
+| `GET work-items` | Items not archived, with projects, states and labels, and a `cursor`. `project_id`, `archived=1`, `from` and `to` narrow it. `since=<cursor>` answers with only the items changed after it and `removed`, the ids archived or deleted since (`full: false`); a cursor it cannot use gets the whole feed (`full: true`) |
 | `GET work-items/item?id` | One item, its sub-items and its history |
 | `POST work-items/create` · `update` | `project_id` and `name` to create; any field to update; null clears a date or the parent |
 | `POST work-items/archive` · `restore` · `delete` | `{id}` |
@@ -75,9 +75,28 @@ All under `/api/v1`, with a bearer token. Reads need `tasks:read`, writes `tasks
 | `POST work-items/labels/create` · `update` · `delete` | Per project |
 | `GET events` | Server-sent `dirty` when anything changes |
 
+`POST /api/mcp` serves the same work items as MCP tools for Claude and other clients; see
+[MCP.md](MCP.md).
+
 `GET plane/items` and `POST plane/item/create` · `update` still answer in the older
 shape the SwiftUI apps and the current web client use. They read and write the same
 store and go when those clients are retired.
+
+## Due reminders
+
+btd's Mac and iOS apps notify about open work items close to their due date (November 17, 2026).
+Due dates are whole days, so the notification comes at a chosen hour: 9:00 on the due day until
+the owner chooses otherwise in Settings › General › Notifications (off, on the due day, the day
+before, or both). The server keeps the choice (`GET` and `POST /api/v1/settings/notifications`,
+`settings:` scopes); the page works out the reminders from its feed and hands them to the shell
+together with event reminders, in one schedule the system holds
+(`web/src/ui/calendar/reminders.ts`, `shell/src-tauri/src/notify.rs`). Done, cancelled and
+archived items get none. A click opens the item. The schedule is redone when the items change, so
+a new due date or a finished item takes effect at once on the device that changed it, and on the
+others when they next sync or come back to the front.
+
+iOS holds at most 64 pending notifications, so btd hands over the soonest 60 of the event and due
+reminders together. An iPhone that does not open btd for days keeps only what it was last given.
 
 ## Not yet
 

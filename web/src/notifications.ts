@@ -1,5 +1,5 @@
 /**
- * System notifications: event reminders and rakazo's messages.
+ * System notifications: event reminders, work items close to due, and rakazo's messages.
  *
  * In btd's Mac and iOS shells the page asks the shell with btd-shell://notify links
  * (shell/src-tauri/src/notify.rs), which posts them through the system's notification centre.
@@ -16,7 +16,7 @@ export const nativeNotifications = () => typeof window !== 'undefined' && !!wind
 // One link at a time: a second navigation in the same moment can replace the first.
 const queue: string[] = [];
 let sending = false;
-function send(kind: 'show' | 'schedule', value: unknown) {
+function send(kind: 'show' | 'schedule' | 'status', value: unknown) {
   const url = `btd-shell://notify?${kind}=${encodeURIComponent(JSON.stringify(value))}`;
   // Only the newest schedule matters.
   if (kind === 'schedule') { const i = queue.findIndex((u) => u.startsWith('btd-shell://notify?schedule=')); if (i >= 0) queue.splice(i, 1); }
@@ -58,6 +58,33 @@ export function scheduleReminders(reminders: Reminder[]) {
   // A browser timer only fires while the tab is open; a day ahead is plenty.
   for (const r of reminders) if (r.at > now && r.at - now < 86_400_000) timers.push(setTimeout(() => browserShow(r), r.at - now));
 }
+
+/**
+ * Whether this device may notify, as `listener` hears it: now, and again when the owner answers
+ * the system's prompt. The shells answer `btd:notification-status`; "refused" means the system
+ * would not even ask, as it does for a build signed under the wrong identifier. A shell from
+ * before November 17, 2026 never answers, which shows as "silent" after a few seconds.
+ */
+export type SystemPermission = { status: 'allowed' | 'denied' | 'undecided' | 'refused' | 'unsupported' | 'silent'; error: string | null };
+export function watchSystemPermission(listener: (permission: SystemPermission) => void): () => void {
+  if (!nativeNotifications()) {
+    const status = typeof Notification === 'undefined' ? 'unsupported'
+      : Notification.permission === 'granted' ? 'allowed' : Notification.permission === 'denied' ? 'denied' : 'undecided';
+    listener({ status, error: null });
+    return () => {};
+  }
+  let answered = false;
+  const heard = (event: Event) => { answered = true; listener((event as CustomEvent<SystemPermission>).detail); };
+  addEventListener('btd:notification-status', heard);
+  const silent = setTimeout(() => { if (!answered) listener({ status: 'silent', error: null }); }, 4000);
+  send('status', 1);
+  return () => { clearTimeout(silent); removeEventListener('btd:notification-status', heard); };
+}
+
+// Settings › General › Notifications can mute rakazo's messages; on until the setting is known.
+let rakazoOn = true;
+export function setRakazoNotifications(on: boolean) { rakazoOn = on; }
+export const rakazoNotificationsOn = () => rakazoOn;
 
 /** Asks the browser once, from a click; the shells ask the system themselves. */
 export function askBrowserPermission() {
