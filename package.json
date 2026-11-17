@@ -40,6 +40,8 @@
     "install:macos": "sh scripts/install-macos.sh",
     "install:mac-apps": "sh scripts/install-mac-apps.sh",
     "deploy": "sh scripts/deploy.sh",
+    "mcp:install": "bun scripts/install-mcp.ts",
+    "mcp:stdio": "bun scripts/mcp-stdio.ts",
     "test:macos-production": "sh scripts/test-macos-production.sh"
   },
   "devDependencies": {

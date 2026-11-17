@@ -44,12 +44,31 @@ claude mcp add --transport http --scope user btd https://btd.gbwang.me/api/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Claude Desktop and other clients that speak only stdio can go through `mcp-remote`:
+Claude Desktop and other clients that start a local command go through btd's own stdio bridge,
+`scripts/mcp-stdio.ts` (no dependencies, nothing downloaded at launch). It reads JSON-RPC lines
+on stdin, posts each to `/api/mcp` with `BTD_TOKEN`, and writes the answers to stdout in order. A
+refused token or an unreachable server comes back as a JSON-RPC error the client shows.
+
+To add it to Claude Desktop, run this from the checkout and restart the app:
+
+```sh
+bun run mcp:install                 # asks for the token, checks it, then writes the config
+bun run mcp:install -- --remove     # takes it out again
+```
+
+The installer writes `mcpServers.btd` into
+`~/Library/Application Support/Claude/claude_desktop_config.json` with this Bun's absolute path
+(the app does not see the shell's PATH), keeps every other key, saves the old file as `.bak`
+and leaves the file readable only by you, since it holds the token. `--url` points it at a
+local server (`http://127.0.0.1:3000`), `--config` at another client's config file of the same
+shape. Any other stdio client can use the same entry:
 
 ```json
-{ "mcpServers": { "btd": { "command": "npx", "args": ["-y", "mcp-remote", "https://btd.gbwang.me/api/mcp",
-  "--header", "Authorization: Bearer ${BTD_TOKEN}"], "env": { "BTD_TOKEN": "<token>" } } } }
+{ "mcpServers": { "btd": { "command": "/Users/<you>/.bun/bin/bun", "args": ["<checkout>/scripts/mcp-stdio.ts"],
+  "env": { "BTD_URL": "https://btd.gbwang.me", "BTD_TOKEN": "<token>" } } } }
 ```
+
+The bridge moves with the checkout: run the installer again if the repository moves.
 
 claude.ai's custom connectors sign in with OAuth, which btd does not offer, so they cannot use
 this endpoint yet.
