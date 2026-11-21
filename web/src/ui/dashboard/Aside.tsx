@@ -72,8 +72,8 @@ function Today({ day }: { day: CalendarDay | null | undefined }) {
                   e.link && { label: 'Open in Google Calendar', run: () => { window.open(e.link!, '_blank', 'noopener'); } },
                   { label: 'Copy Title', run: () => copyText(e.title) }])}>
                 <span className="btd-event-dot" style={{ background: calendarColor(e) }} />
-                <span className="w-16 shrink-0 tabular-nums text-secondary">{e.allDay ? 'All day' : time(e.start)}</span>
-                <span className="min-w-0 truncate text-primary">{e.title}</span>
+                <span className="w-16 shrink-0 tabular-nums text-secondary">{e.kind === 'workingLocation' ? 'Working' : e.allDay ? 'All day' : time(e.start)}</span>
+                <span className="min-w-0 truncate text-primary">{e.kind === 'workingLocation' ? `from ${e.title}` : e.title}</span>
                 {e.meeting && !past && <a href={e.meeting} target="_blank" rel="noopener noreferrer" className="btd-aside-link ml-auto shrink-0">Join</a>}
               </li>
             );

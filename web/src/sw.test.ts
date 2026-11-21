@@ -72,6 +72,10 @@ describe('the UI from the device', () => {
     expect(await get('/chunk-bbbbbbbb.js')).toBe('js two');
     expect([...stores.keys()].filter((k) => k.startsWith('btd-ui-b'))).toEqual(['btd-ui-b2']);
   });
+  test("pages the server serves on its own, such as a booking link's, are left to the network", async () => {
+    await wait('install');
+    for (const path of ['/book/synthetic-intro', '/privacy', '/api/public/book/synthetic-intro']) await expect(get(path, true)).rejects.toThrow('not handled');
+  });
   test('a download that fails keeps the working build', async () => {
     await wait('install');
     build('b2', 'page two', { '/chunk-bbbbbbbb.js': 'js two' });

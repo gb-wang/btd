@@ -30,11 +30,36 @@ export type ServerSettings = { group: 'google' | 'brief' | 'redar' | 'rakazo'; f
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
+  /** Whether Google granted Google Tasks, and the Workspace room directory. */
+  canTasks?: boolean; canRooms?: boolean;
   /** Minutes before a timed event that btd's apps notify; null is off. */
   reminderMinutes?: number | null;
+  /** `google`: each event's own Google reminders instead of `reminderMinutes`. */
+  reminderSource?: 'google' | 'btd';
   calendars: { id: string; name: string; color: string; googleColor?: string; custom?: boolean; primary: boolean; enabled: boolean; writable?: boolean }[] };
 /** An event as btd sends it to Google: days for all day (end is the day after the last), else ISO times. */
-export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null };
+export type EventDraft = { calendarId: string; title: string; allDay: boolean; start: string; end: string; location?: string | null; description?: string | null
+  /** Focus time, out of office or working location; on create only. */
+  kind?: 'event' | 'focusTime' | 'outOfOffice' | 'workingLocation';
+  /** The whole list of guests and rooms. */
+  attendees?: { email: string; optional?: boolean; resource?: boolean }[];
+  addMeet?: boolean; timeZone?: string; notify?: boolean;
+  autoDecline?: { mode: 'all' | 'new' | 'none'; message?: string | null };
+  workingLocation?: { type: 'home' | 'office' | 'custom'; label?: string | null }
+  /** Minutes before to remind, up to five; null goes back to the calendar's own. */
+  reminders?: number[] | null;
+  /** The work item this event is a block of time for; on create only. */
+  item?: string };
+/** A booking link (server/src/booking.ts): hours are seven lists of [start, end] windows, Sunday first. */
+export type BookingLink = { id: string; slug: string; title: string; description: string | null; host: string | null; durations: number[]; timeZone: string;
+  hours: [string, string][][]; buffer: number; notice: number; horizon: number; dailyLimit: number | null; calendarId: string; addMeet: boolean; enabled: boolean; createdAt: string
+  /** Requests wait for the owner's approval. */
+  approve?: boolean };
+export type BookingRecord = { id: string; linkId: string; linkTitle: string; eventId: string; calendarId: string; start: string; end: string; name: string; email: string; note: string | null; createdAt: string
+  status: 'confirmed' | 'pending' | 'declined' | 'cancelled'; changedAt?: string };
+export type Room = { email: string; name: string; building: string | null; floor: string | null; capacity: number | null; features: string[] };
+export type FreeBusy = { from: string; to: string; people: { email: string; busy: { start: string; end: string }[]; unknown?: string }[] };
+export type TaskDraft = { listId?: string; title?: string; notes?: string | null; due?: string | null; done?: boolean };
 /** `GET /api/v1/settings/redar`: `asked` is the last time btd asked redar to write, and for which days. */
 export type RedarStatus = { configured: boolean; briefDate: string; reportDate: string; asked: { at: string; briefDate: string; reportDate: string } | null };
 /** `GET /api/v1/brief`: the day's brief as redar posted it, the address of its page, and the newest day that has one. */
@@ -205,7 +230,8 @@ export class BtdClient {
   /** Asks redar to write yesterday's report and today's brief; the pages arrive on their own when redar publishes them. */
   askRedar(): Promise<RedarStatus> { return this.post('/api/v1/settings/redar/ask', {}); }
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }
-  googleConnect(): Promise<{ url: string }> { return this.post('/api/v1/google/connect', {}); }
+  /** `rooms` also asks for the Workspace room directory. */
+  googleConnect(options: { rooms?: boolean } = {}): Promise<{ url: string }> { return this.post('/api/v1/google/connect', options); }
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
   /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
   setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
@@ -214,7 +240,7 @@ export class BtdClient {
   /** Only the fields given change; `due: null` turns due reminders off. */
   setNotificationSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> { return this.post('/api/v1/settings/notifications', patch); }
   /** Minutes before each timed event to notify; null turns reminders off. */
-  setCalendarReminder(minutes: number | null): Promise<GoogleStatus> { return this.post('/api/v1/google/reminders', { minutes }); }
+  setCalendarReminder(minutes: number | null | 'google'): Promise<GoogleStatus> { return this.post('/api/v1/google/reminders', minutes === 'google' ? { google: true } : { minutes }); }
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
   disconnectGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/disconnect', {}); }
   briefStatus(date: string): Promise<BriefStatus> { return this.request('/api/v1/brief', { query: { date } }); }
@@ -281,7 +307,7 @@ export class BtdClient {
   }
 
   /** Google Calendar events overlapping a range of local days, with no length limit: the server's whole copy when the range is wide. */
-  calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[]; reminderMinutes?: number | null }> {
+  calendarEvents(from: string, to: string): Promise<{ events: import('./ui/calendar/model').CalendarEvent[]; reminderMinutes?: number | null; reminderSource?: 'google' | 'btd' }> {
     return this.request('/api/v1/calendar/events', { query: { from, to } });
   }
 
@@ -293,6 +319,33 @@ export class BtdClient {
   /** `scope`, for an occurrence of a repeating event: it alone, it and the later ones, or the whole series. */
   deleteCalendarEvent(calendarId: string, id: string, scope: 'one' | 'following' | 'all' = 'one'): Promise<{ deleted: boolean }> {
     return this.request(`/api/v1/calendar/events/${encodeURIComponent(calendarId)}/${encodeURIComponent(id)}`, { method: 'DELETE', ...(scope === 'one' ? {} : { query: { scope } }) });
+  }
+  /** Google's own search, two years either side of today, across the enabled calendars. */
+  calendarSearch(q: string): Promise<{ connected: boolean; events: import('./ui/calendar/model').CalendarEvent[]; failed: string[] }> {
+    return this.request('/api/v1/calendar/search', { query: { q } });
+  }
+  freeBusy(from: string, to: string, emails: string[]): Promise<FreeBusy> {
+    return this.request('/api/v1/calendar/freebusy', { query: { from, to, emails: emails.join(',') } });
+  }
+  bookingLinks(): Promise<{ links: BookingLink[]; bookings: BookingRecord[] }> { return this.request('/api/v1/calendar/booking-links'); }
+  createBookingLink(link: Partial<BookingLink> & { title: string; timeZone: string; calendarId: string }): Promise<BookingLink> { return this.post('/api/v1/calendar/booking-links', link); }
+  updateBookingLink(id: string, patch: Partial<BookingLink>): Promise<BookingLink> {
+    return this.request(`/api/v1/calendar/booking-links/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  deleteBookingLink(id: string): Promise<{ ok: true }> { return this.request(`/api/v1/calendar/booking-links/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
+  /** A request on a link that asks for approval: approve adds the event and invites the guest; decline frees the time. */
+  answerBooking(id: string, answer: 'approve' | 'decline'): Promise<BookingRecord> { return this.post(`/api/v1/calendar/bookings/${encodeURIComponent(id)}/${answer}`, {}); }
+  openings(query: { link?: string; minutes?: number; from?: string; to?: string; timeZone?: string }): Promise<{ timeZone: string; minutes: number; from: string; to: string; slots: string[] }> {
+    return this.request('/api/v1/calendar/openings', { query: Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])) });
+  }
+  calendarRooms(): Promise<{ available: boolean; reason: string | null; rooms: Room[] }> { return this.request('/api/v1/calendar/rooms'); }
+  googleTasks(): Promise<{ available: boolean; lists: { id: string; title: string }[]; tasks: import('./ui/calendar/model').GoogleTask[] }> { return this.request('/api/v1/calendar/tasks'); }
+  createGoogleTask(draft: TaskDraft & { title: string }): Promise<import('./ui/calendar/model').GoogleTask> { return this.post('/api/v1/calendar/tasks', draft); }
+  updateGoogleTask(listId: string, id: string, patch: TaskDraft): Promise<import('./ui/calendar/model').GoogleTask> {
+    return this.request(`/api/v1/calendar/tasks/${encodeURIComponent(listId)}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  deleteGoogleTask(listId: string, id: string): Promise<{ deleted: boolean }> {
+    return this.request(`/api/v1/calendar/tasks/${encodeURIComponent(listId)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
   createGoogleCalendar(name: string, color?: string): Promise<{ id: string; status: GoogleStatus }> {
     return this.post('/api/v1/calendar/calendars', { name, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(color ? { color } : {}) });

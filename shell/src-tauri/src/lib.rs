@@ -16,6 +16,8 @@ mod downloads;
 mod notify;
 #[cfg(desktop)]
 mod session;
+#[cfg(target_os = "macos")]
+mod status;
 
 #[cfg(desktop)]
 use tauri::image::Image;
@@ -173,6 +175,9 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
             open_recorder(true);
         }
         Some("downloads") => downloads_request(app, url),
+        // The timer and the next meeting beside the menu bar icon (status.rs).
+        #[cfg(target_os = "macos")]
+        Some("status") => status::handle(url),
         Some("hide") => {
             if let Some(panel) = window(app, "panel") {
                 let _ = panel.hide();
@@ -215,8 +220,10 @@ fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> Web
     let requests = app.clone();
     let popups = app.clone();
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url)).disable_drag_drop_handler();
-    // What the page may ask for: downloads on the Mac, system notifications on both (notify.rs).
-    let builder = builder.initialization_script(if cfg!(desktop) {
+    // What the page may ask for: downloads and the menu bar title on the Mac (status.rs), system notifications on both (notify.rs).
+    let builder = builder.initialization_script(if cfg!(target_os = "macos") {
+        "Object.defineProperty(window, 'btdShell', { value: Object.freeze({ downloads: true, notifications: true, menuBar: true }) });"
+    } else if cfg!(desktop) {
         "Object.defineProperty(window, 'btdShell', { value: Object.freeze({ downloads: true, notifications: true }) });"
     } else {
         "Object.defineProperty(window, 'btdShell', { value: Object.freeze({ notifications: true }) });"
@@ -297,6 +304,7 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
 fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
     let clicks = app.clone();
     let statuses = app.clone();
+    let snoozes = app.clone();
     notify::install(move |hash, id| {
         let app = clicks.clone();
         let _ = app.clone().run_on_main_thread(move || {
@@ -321,6 +329,16 @@ fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
             let _ = app.clone().run_on_main_thread(move || {
                 if let Some(main) = window(&app, "main") {
                     let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('btd:notification-status', {{ detail: {status} }}))"));
+                }
+            });
+        }
+    }, {
+        // A reminder snoozed from its notification, so the page keeps it (calendar/snoozes.ts). The JSON is built by notify.rs.
+        move |snoozed| {
+            let app = snoozes.clone();
+            let _ = app.clone().run_on_main_thread(move || {
+                if let Some(main) = window(&app, "main") {
+                    let _ = main.eval(&format!("window.dispatchEvent(new CustomEvent('btd:reminder-snoozed', {{ detail: {snoozed} }}))"));
                 }
             });
         }
@@ -417,6 +435,8 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            #[cfg(target_os = "macos")]
+            status::watch(&handle);
 
             app.global_shortcut().register(toggle_shortcut)?;
 

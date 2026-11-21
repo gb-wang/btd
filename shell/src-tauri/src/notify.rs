@@ -14,13 +14,18 @@
 //! `allowed`, `denied`, `undecided` or `refused`, the last with the system's error. "Refused"
 //! means the system would not even ask: it does that to a build signed under another identifier
 //! than its bundle id (scripts/sign-shell.sh), so no notification can show.
+//!
+//! A reminder offers Snooze 5 and 10 minutes. Snoozing schedules it again as `snooze:<id>` at
+//! once, so it comes back while the page sleeps, and tells the page (`btd:reminder-snoozed`),
+//! which keeps it in the next schedule it sends (web/src/ui/calendar/snoozes.ts).
 
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AllocAnyThread};
-use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction, UNNotificationActionOptions, UNNotificationCategory,
+    UNNotificationCategoryOptions, UNNotificationPresentationOptions, UNNotificationRequest,
     UNAuthorizationStatus, UNNotificationResponse, UNNotificationSettings, UNNotificationSound, UNNotificationTrigger,
     UNTimeIntervalNotificationTrigger, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
@@ -35,6 +40,11 @@ static ON_CLICK: OnceLock<OnClick> = OnceLock::new();
 /// What the system allows, as JSON for the page.
 type OnStatus = Box<dyn Fn(String) + Send + Sync>;
 static ON_STATUS: OnceLock<OnStatus> = OnceLock::new();
+/// What a snooze hands back, as JSON for the page: `{id, title, body, hash, minutes}`.
+static ON_SNOOZE: OnceLock<OnStatus> = OnceLock::new();
+/// Reminders carry this category, which holds the snooze buttons.
+const REMINDER: &str = "btd.reminder";
+const SNOOZES: [u32; 2] = [5, 10];
 static ASKED: AtomicBool = AtomicBool::new(false);
 const PREFIX: &str = "btd";
 /// iOS keeps 64 pending requests.
@@ -68,9 +78,19 @@ define_class!(
         }
 
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
-        fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, handler: &block2::DynBlock<dyn Fn()>) {
-            let identifier = response.notification().request().identifier().to_string();
-            if let (Some((hash, id)), Some(on_click)) = (parse_identifier(&identifier), ON_CLICK.get()) {
+        fn did_receive(&self, center: &UNUserNotificationCenter, response: &UNNotificationResponse, handler: &block2::DynBlock<dyn Fn()>) {
+            let request = response.notification().request();
+            let identifier = request.identifier().to_string();
+            let action = response.actionIdentifier().to_string();
+            if let (Some(minutes), Some((hash, id))) = (snooze_minutes(&action), parse_identifier(&identifier)) {
+                let content = request.content();
+                let note = Note { id: snoozed_id(&id), title: content.title().to_string(), body: content.body().to_string(), hash: hash.clone(), at: None };
+                let trigger = UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(f64::from(minutes) * 60.0, false);
+                add(center, &note, Some(&trigger));
+                if let Some(on_snooze) = ON_SNOOZE.get() {
+                    on_snooze(serde_json::json!({ "id": id, "title": note.title, "body": note.body, "hash": hash, "minutes": minutes }).to_string());
+                }
+            } else if let (Some((hash, id)), Some(on_click)) = (parse_identifier(&identifier), ON_CLICK.get()) {
                 on_click(hash, id);
             }
             handler.call(());
@@ -102,19 +122,33 @@ fn parse_identifier(identifier: &str) -> Option<(String, String)> {
     }
     Some((parts.next()?.to_string(), parts.next()?.to_string()))
 }
+/// "snooze5" → 5, for the buttons this file offers.
+fn snooze_minutes(action: &str) -> Option<u32> {
+    action.strip_prefix("snooze").and_then(|m| m.parse().ok()).filter(|m| SNOOZES.contains(m))
+}
+/// The id a snoozed reminder comes back under: one `snooze:` however often it is snoozed.
+fn snoozed_id(id: &str) -> String {
+    format!("snooze:{}", id.trim_start_matches("snooze:"))
+}
 pub fn plain_route(hash: &str) -> bool {
     hash.starts_with('#') && hash.len() < 100 && hash.chars().all(|c| c.is_ascii_alphanumeric() || "#/-_".contains(c))
 }
 
 /// Sets the delegate that shows notifications while btd is in front and routes their clicks, and
 /// where the system's permission goes.
-pub fn install(on_click: impl Fn(String, String) + Send + Sync + 'static, on_status: impl Fn(String) + Send + Sync + 'static) {
+pub fn install(on_click: impl Fn(String, String) + Send + Sync + 'static, on_status: impl Fn(String) + Send + Sync + 'static, on_snooze: impl Fn(String) + Send + Sync + 'static) {
     if !available() {
         return;
     }
     let _ = ON_CLICK.set(Box::new(on_click));
     let _ = ON_STATUS.set(Box::new(on_status));
+    let _ = ON_SNOOZE.set(Box::new(on_snooze));
     let center = UNUserNotificationCenter::currentNotificationCenter();
+    let actions: Vec<Retained<UNNotificationAction>> = SNOOZES.iter().map(|m| UNNotificationAction::actionWithIdentifier_title_options(
+        &NSString::from_str(&format!("snooze{m}")), &NSString::from_str(&format!("Snooze {m} min")), UNNotificationActionOptions::empty())).collect();
+    let category = UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
+        &NSString::from_str(REMINDER), &NSArray::from_retained_slice(&actions), &NSArray::new(), UNNotificationCategoryOptions::empty());
+    center.setNotificationCategories(&NSSet::from_retained_slice(&[category]));
     let delegate = Delegate::new();
     center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     // The centre holds its delegate weakly; this one lives as long as the app.
@@ -171,6 +205,10 @@ fn add(center: &UNUserNotificationCenter, note: &Note, trigger: Option<&UNNotifi
     content.setTitle(&NSString::from_str(&note.title.chars().take(200).collect::<String>()));
     content.setBody(&NSString::from_str(&note.body.chars().take(1000).collect::<String>()));
     content.setSound(Some(&UNNotificationSound::defaultSound()));
+    // Reminders, those that wait for their time, can be snoozed.
+    if trigger.is_some() {
+        content.setCategoryIdentifier(&NSString::from_str(REMINDER));
+    }
     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(&identifier(note)), &content, trigger);
     center.addNotificationRequest_withCompletionHandler(&request, None);
 }
@@ -221,6 +259,15 @@ mod tests {
         let hostile = Note { hash: "#x';alert(1)//".into(), ..note };
         assert_eq!(identifier(&hostile), "btd||event:a-b");
         assert_eq!(parse_identifier("other|#a|b"), None);
+    }
+
+    #[test]
+    fn snoozes_come_back_under_one_id() {
+        assert_eq!(snooze_minutes("snooze5"), Some(5));
+        assert_eq!(snooze_minutes("snooze7"), None);
+        assert_eq!(snooze_minutes("com.apple.UNNotificationDefaultActionIdentifier"), None);
+        assert_eq!(snoozed_id("event:a"), "snooze:event:a");
+        assert_eq!(snoozed_id("snooze:snooze:event:a"), "snooze:event:a");
     }
 
     #[test]

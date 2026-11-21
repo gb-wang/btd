@@ -1,6 +1,6 @@
 [package]
 name = "btd-shell"
-version = "1.1.9"
+version = "1.2.0"
 description = "btd's shell: the web UI in a window; on the Mac also a menu bar item and launch at login"
 license = "GPL-3.0-only"
 edition = "2021"
@@ -26,8 +26,8 @@ core-foundation = "0.10"
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSBundle", "NSString", "NSError"] }
-objc2-user-notifications = { version = "0.3", features = ["block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger"] }
+objc2-foundation = { version = "0.3", features = ["NSBundle", "NSString", "NSError", "NSArray", "NSSet"] }
+objc2-user-notifications = { version = "0.3", features = ["block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNNotificationAction", "UNNotificationCategory"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

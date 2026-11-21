@@ -644,6 +644,7 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-shortcut-record[aria-pressed="true"] { border-color: var(--btd-focus); }
 
 @media (prefers-reduced-motion: reduce) {
+  .btd-up-next { animation: none; }
   .btd-dots i { animation: none; opacity: .6; }
   .btd-popover, .btd-dialog[open], aside.btd-inspector, .btd-toast, .btd-banner, .btd-calendar-detail { transition: opacity 100ms linear; translate: none; }
   .btd-banner .btd-banner-icon { animation: none; }
@@ -848,6 +849,37 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-menubar-header { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--btd-divider); }
 .btd-menubar-header .text-body-sm-medium { font-size: 13px; }
 .btd-menubar-header .btd-button { height: 26px; padding: 0 8px; font-size: 12px; }
+.btd-menubar-header .btd-search-field, .btd-menubar-header > :first-child { flex: 1; min-width: 0; }
+.btd-menubar-header input { height: 28px; font-size: 13px; }
+/* Up next: the coming event as a card, Join filled once it is on or ten minutes away (hora's menu bar). */
+.btd-up-next { display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin: 8px 8px 0; padding: 8px 10px; border-radius: 10px; background: var(--geist-background-200);
+  border: 1px solid var(--btd-divider); animation: btd-fade-up 220ms var(--btd-ease-out, cubic-bezier(.2,.8,.2,1)) both; }
+.btd-up-next[data-live] { border-color: var(--geist-blue-400); background: var(--geist-blue-100); }
+.btd-up-next-when { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--geist-gray-900); white-space: nowrap; overflow: hidden; }
+.btd-up-next-title { margin-top: 2px; font-size: 14px; line-height: 19px; font-weight: 600; color: var(--geist-gray-1000); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-up-next-join { display: inline-flex; flex-shrink: 0; align-items: center; height: 28px; padding: 0 14px; border-radius: 14px; font-weight: 600; font-size: 13px;
+  color: var(--geist-blue-900); background: var(--geist-blue-200); transition: background-color 150ms, color 150ms, transform 100ms; }
+.btd-up-next-join[data-live] { background: var(--geist-blue-700); color: #fff; }
+.btd-up-next-join:hover { filter: brightness(1.08); }
+.btd-up-next-join:active { transform: scale(0.97); }
+@keyframes btd-fade-up { from { opacity: 0; transform: translateY(4px); } }
+/* The project timer in one tap: Start on the last project, or a project's chip. */
+.btd-quick-timer { display: grid; gap: 6px; }
+.btd-quick-timer-start { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13px;
+  background: var(--geist-gray-1000); color: var(--geist-background-100); transition: transform 100ms, opacity 150ms; }
+.btd-quick-timer-start:active { transform: scale(0.98); }
+.btd-quick-timer-start:disabled { opacity: .6; }
+.btd-quick-timer-projects { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.btd-quick-timer-projects > button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--btd-divider);
+  font-size: 12px; font-weight: 500; color: var(--geist-gray-900); }
+.btd-quick-timer-projects > button:hover { background: var(--geist-background-200); color: var(--geist-gray-1000); }
+.btd-quick-timer-more { margin-left: auto; }
+.btd-quick-timer-more .btd-button { height: 24px !important; width: 24px; padding: 0; }
+.btd-menubar-results { display: grid; gap: 2px; }
+.btd-menubar-event { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 30px; padding: 4px 6px; border-radius: 6px; text-align: left; font-size: 13px; color: var(--geist-gray-1000); }
+.btd-menubar-event:hover { background: var(--geist-background-200); }
+.btd-menubar-event-time { display: grid; flex-shrink: 0; width: 76px; font-size: 11px; line-height: 14px; color: var(--geist-gray-900); }
+.btd-menubar-event-time > :first-child:not(:last-child) { color: var(--geist-gray-1000); font-weight: 500; }
 .btd-menubar-timer { flex-shrink: 0; padding: 8px 10px; border-bottom: 1px solid var(--btd-divider); }
 .btd-menubar-timer .btd-button { height: 28px; font-size: 13px; }
 .btd-menubar-calendar { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--geist-gray-500) transparent; }
@@ -874,6 +906,26 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-menubar-footer { display: flex; align-items: center; gap: 0; flex-shrink: 0; height: 40px; padding: 0 6px; border-top: 1px solid var(--btd-divider); }
 .btd-menubar-footer .btd-icon-button { width: 30px; height: 30px; }
 .btd-menubar-footer .btd-icon-button svg { width: 15px; height: 15px; }
+
+/* Share availability (calendar/ShareMenu.tsx). */
+.btd-share-menu { display: grid; gap: 8px; width: 320px; padding: 12px; }
+.btd-share-menu ul { display: grid; gap: 2px; }
+.btd-share-menu li { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 13px; }
+.btd-share-menu hr { border: 0; border-top: 1px solid var(--btd-divider); margin: 4px 0; }
+.btd-share-preview { margin: 0; max-height: 160px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--geist-background-200); font: 12px/1.6 var(--font-geist-sans, inherit);
+  color: var(--geist-gray-1000); white-space: pre-wrap; }
+/* Booking link lengths (settings/BookingLinks.tsx). */
+.btd-book-lengths { display: flex; flex-wrap: wrap; gap: 4px; }
+.btd-book-lengths > button { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--btd-divider); font-size: 12px; font-weight: 500; color: var(--geist-gray-900); }
+.btd-book-lengths > button[aria-pressed="true"] { background: var(--geist-gray-1000); border-color: var(--geist-gray-1000); color: var(--geist-background-100); }
+.btd-book-lengths > button:disabled { opacity: .4; }
+.btd-book-hours { display: inline-flex; align-items: center; gap: 6px; }
+.btd-book-hours input { width: 108px; }
+/* Keyboard shortcuts at a glance (ShortcutHelp.tsx). */
+.btd-shortcut-help { display: grid; gap: 16px; padding: 24px; max-height: min(80dvh, 720px); overflow-y: auto; }
+.btd-shortcut-help-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px 32px; }
+.btd-shortcut-help ul { display: grid; gap: 2px; margin-top: 6px; }
+.btd-shortcut-help li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-size: 13px; color: var(--geist-gray-1000); }
 
 /* Tooltips (ui/Tooltips.tsx): Geist's tooltip material beside the element, never under the pointer. */
 .btd-tooltip { position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 16px)); padding: 4px 8px; pointer-events: none;
@@ -918,3 +970,146 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-aside-tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--geist-gray-400); border-radius: 6px;
   font-size: 12px; line-height: 16px; color: var(--geist-gray-1000); transition: background-color 150ms var(--btd-ease-out), border-color 150ms var(--btd-ease-out); }
 .btd-aside-tag:hover { background: var(--geist-gray-100); border-color: var(--geist-gray-500); }
+
+/*
+ * The calendar's newer parts (November 20, 2026; docs/CALENDAR.md): focus time, out of office
+ * and working location, Join, Google Tasks, extra time zones, Find a Time, rooms, natural-language
+ * entry and the offline outbox.
+ */
+.btd-time-head-date.is-today { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding-inline: 5px; border-radius: 11px;
+  background: var(--geist-blue-700); color: #fff; font-weight: 600; }
+.btd-time-head { align-items: stretch; }
+.btd-now-line { position: absolute; inset-inline: -1px 0; z-index: 10; height: 2px; margin-top: -1px; pointer-events: none; background: var(--geist-red-800, #e5484d); }
+.btd-now-line::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: inherit; box-shadow: 0 0 0 2px var(--geist-background-100); }
+.btd-now-label { position: absolute; right: 4px; z-index: 11; translate: 0 -50%; padding: 0 3px; border-radius: 4px; background: var(--geist-red-800, #e5484d); color: #fff;
+  font-size: 10px; line-height: 15px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.btd-time-column[data-today] { background-color: color-mix(in srgb, var(--geist-blue-700) 3%, transparent); }
+.btd-timed-event { transition: box-shadow 120ms var(--btd-ease-out); }
+.btd-event-trigger:hover .btd-timed-event { box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); }
+.btd-timed-event[data-past] { opacity: 0.62; }
+/* Focus time: a quiet stripe in the calendar's colour. Out of office: hatched grey. Waiting to sync: a dashed edge. */
+.btd-timed-event[data-kind="focusTime"] { background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--event-color) 14%, transparent) 6px 12px) !important; }
+.btd-timed-event[data-kind="outOfOffice"] { border-color: var(--geist-gray-700) !important; color: var(--geist-gray-900);
+  background: repeating-linear-gradient(135deg, var(--geist-gray-100) 0 6px, var(--geist-gray-200) 6px 12px) !important; }
+.btd-calendar-entry[data-kind="outOfOffice"], .btd-agenda-event[data-kind="outOfOffice"] { color: var(--geist-gray-900); }
+.btd-kind-icon { color: var(--geist-gray-900); }
+[data-pending] { outline: 1px dashed var(--geist-gray-700); outline-offset: -1px; }
+.btd-timed-event[data-pending], .btd-calendar-entry[data-pending] { opacity: 0.8; }
+
+/* Join: a small link on an event that is on or about to start, and a pill in the header for the next one. */
+.btd-join { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--geist-blue-700); color: #fff;
+  font-size: 12px; line-height: 16px; font-weight: 600; text-decoration: none; }
+.btd-join:hover { background: var(--geist-blue-700); filter: brightness(1.12); }
+.btd-time-column .btd-join { position: absolute; top: 3px; right: 6px; z-index: 2; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+.btd-join-small { width: 20px; height: 18px; padding: 0; justify-content: center; }
+.btd-join-pill { display: inline-flex; max-width: 220px; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 16px; background: var(--geist-blue-700); color: #fff;
+  font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; animation: btd-fade-in 200ms var(--btd-ease-out) both; }
+.btd-join-pill:hover { background: var(--geist-blue-700); filter: brightness(1.12); }
+.btd-join-when { flex-shrink: 0; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.btd-join-wide { width: 100%; justify-content: center; }
+.btd-sync-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--geist-gray-400);
+  color: var(--geist-gray-900); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+
+/* Working location: a chip under the date in Week and Day, an icon in Month, a line in the day list. */
+.btd-working-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 10px; align-self: flex-start;
+  background: var(--geist-gray-100); color: var(--geist-gray-900); font-size: 11px; line-height: 14px; font-weight: 500; }
+.btd-working-chip:hover { background: var(--geist-gray-200); color: var(--geist-gray-1000); }
+.btd-month-where { display: inline-flex; color: var(--geist-gray-900); }
+
+/* Google Tasks: a square box, so they read apart from work items' round state icons. */
+.btd-gtask { display: flex; min-width: 0; align-items: center; gap: 8px; min-height: 24px; padding: 2px 6px; border-radius: var(--btd-radius-control); font-size: 13px; line-height: 18px; color: var(--txt-primary); }
+.btd-gtask.btd-calendar-entry { gap: 6px; padding-inline: 4px; }
+.btd-gtask:hover, .btd-gtask[data-shown] { background: var(--geist-gray-100); }
+.btd-gtask-box { flex-shrink: 0; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--geist-blue-700); background: transparent; transition: background 120ms var(--btd-ease-out); }
+.btd-gtask-box:hover { background: color-mix(in srgb, var(--geist-blue-700) 16%, transparent); }
+.btd-gtask[data-done] .btd-gtask-box { background: var(--geist-blue-700) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; }
+.btd-gtask[data-done] .btd-gtask-title { color: var(--txt-tertiary); text-decoration: line-through; }
+.btd-gtask-title:hover { text-decoration: underline; }
+
+/* Extra time zones: an hour column each, labelled with the zone's short name. */
+.btd-zone-head { display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 6px 6px; font-size: 10px; line-height: 12px; font-weight: 600; color: var(--txt-tertiary); letter-spacing: 0.02em; }
+.btd-zone-gutter { border-right: 1px dashed var(--btd-divider); }
+.btd-zone-menu { display: grid; gap: 8px; width: 280px; padding: 12px; }
+.btd-zone-menu ul { display: grid; gap: 2px; }
+.btd-zone-menu li { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; line-height: 18px; }
+.btd-zone-menu li > span:first-child { flex: 1; }
+.btd-zone-link { display: inline-flex; align-items: center; gap: 6px; justify-self: start; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-zone-link:hover { color: var(--txt-primary); text-decoration: underline; }
+.btd-elsewhere { display: grid; gap: 2px; font-size: 12px; line-height: 16px; color: var(--txt-secondary); font-variant-numeric: tabular-nums; }
+.btd-elsewhere li { display: flex; justify-content: space-between; gap: 8px; }
+
+/* Typing an event as a sentence: what the panel read, as small chips under the title. */
+.btd-nlp-preview { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; padding-left: 16px; }
+.btd-nlp-preview > span { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; background: color-mix(in srgb, var(--geist-blue-700) 12%, transparent);
+  color: var(--geist-blue-900); font-size: 12px; line-height: 16px; font-weight: 500; animation: btd-fade-in 160ms var(--btd-ease-out) both; }
+.btd-nlp-preview > .btd-nlp-title { background: var(--geist-gray-100); color: var(--txt-primary); }
+.btd-kind-picker .btd-segments { width: 100%; }
+.btd-kind-picker .btd-segments > * { flex: 1; }
+
+/* Guests and rooms, with who answered marked on each initial. */
+.btd-guests { display: grid; gap: 4px; }
+.btd-guests li { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.btd-guest-avatar { display: grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--geist-gray-200); color: var(--geist-gray-1000);
+  font-size: 12px; font-weight: 600; box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-gray-400); }
+.btd-guest-avatar[data-response="accepted"] { box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-green-700, #45a557); }
+.btd-guest-avatar[data-response="declined"] { box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-red-700, #e5484d); opacity: 0.7; }
+.btd-guest-avatar[data-response="tentative"] { box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-amber-700, #ffb224); }
+
+/* Find a Time: everyone's busy times on the event's day, the event outlined across them. */
+.btd-findtime { display: grid; gap: 6px; }
+.btd-findtime-scale { position: relative; height: 14px; margin-left: 76px; font-size: 10px; line-height: 14px; color: var(--txt-tertiary); }
+.btd-findtime-scale > span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.btd-findtime-row { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 6px; }
+.btd-findtime-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-findtime-track { position: relative; height: 18px; border-radius: 4px; background: var(--geist-gray-100); overflow: hidden; }
+.btd-findtime-track[data-unknown] { background: repeating-linear-gradient(135deg, var(--geist-gray-100) 0 4px, var(--geist-gray-200) 4px 8px); }
+.btd-findtime-busy { position: absolute; inset-block: 0; background: var(--geist-gray-700); opacity: 0.55; }
+.btd-findtime-event { position: absolute; inset-block: 0; border: 1.5px solid var(--geist-blue-700); border-radius: 3px; background: color-mix(in srgb, var(--geist-blue-700) 22%, transparent); }
+.btd-room-list { display: grid; max-height: 220px; overflow-y: auto; gap: 1px; }
+.btd-room-list button { display: flex; width: 100%; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: var(--btd-radius-control); font-size: 13px; line-height: 18px; }
+.btd-room-list button:hover:not(:disabled) { background: var(--geist-gray-100); }
+.btd-room-list button:disabled { opacity: 0.55; cursor: not-allowed; }
+.btd-room-state { width: 32px; text-align: right; font-size: 12px; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .btd-join-pill, .btd-nlp-preview > span { animation: none; } }
+.btd-spin { animation: btd-spin 900ms linear infinite; } @keyframes btd-spin { to { rotate: 360deg; } }
+
+/* Time blocks for work items, and changing an event's length (calendar/CalendarPage.tsx, blocks.ts). */
+.btd-drop-block { border-left-color: var(--geist-green-700); background: color-mix(in srgb, var(--geist-green-700) 20%, var(--geist-background-100)); }
+.btd-time-column .btd-block-start { background: var(--geist-gray-1000); color: var(--geist-background-100); cursor: pointer; }
+.btd-agenda-event .btd-block-start { background: var(--geist-gray-1000); color: var(--geist-background-100); cursor: pointer; }
+.btd-timed-event[data-block] { border-left-style: dashed; }
+.btd-timed-event[data-resizing] { box-shadow: 0 0 0 1px var(--event-color), 0 4px 12px rgb(0 0 0 / 0.12); }
+.btd-resize-handle { position: absolute; left: 8px; right: 8px; bottom: -2px; height: 8px; z-index: 3; cursor: ns-resize; touch-action: none; }
+.btd-resize-handle::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 18px; height: 3px; margin-left: -9px; border-radius: 2px; background: var(--event-color, var(--geist-gray-700)); opacity: 0; transition: opacity 120ms ease; }
+.btd-time-column > div:hover > .btd-resize-handle::after, .btd-resize-handle:active::after { opacity: .7; }
+.btd-resize-label { position: absolute; left: 4px; bottom: -22px; z-index: 6; padding: 1px 6px; border-radius: 4px; background: var(--geist-gray-1000); color: var(--geist-background-100);
+  font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.btd-agenda-row[draggable="true"], .btd-calendar-entry[draggable="true"] { cursor: grab; }
+/* Night before sunrise and after sunset (sun.ts). */
+.btd-night { position: absolute; inset-inline: 0; background: var(--geist-background-200); opacity: .7; pointer-events: none; }
+/* Holidays and birthdays, as quiet text (sets.ts). */
+.btd-quiet-event { font-style: italic; color: var(--geist-gray-900); background: none; }
+.btd-agenda-event[data-quiet] .btd-agenda-event-title { font-style: italic; color: var(--geist-gray-900); }
+
+/* Calendar sets and reminders (CalendarsMenu.tsx, RemindersMenu.tsx). */
+.btd-reminder-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--geist-blue-700); box-shadow: 0 0 0 2px var(--geist-background-100); }
+.btd-sets-menu, .btd-reminders-menu { display: grid; gap: 8px; width: 300px; padding: 12px; }
+.btd-reminders-menu { width: 340px; }
+.btd-sets-menu hr, .btd-reminders-menu hr { border: 0; border-top: 1px solid var(--btd-divider); margin: 4px 0; }
+.btd-sets-menu ul, .btd-reminders-menu ul { display: grid; gap: 2px; max-height: 260px; overflow-y: auto; }
+.btd-sets-menu label { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; cursor: pointer; }
+.btd-reminders-menu li { display: flex; align-items: center; gap: 4px; min-height: 36px; }
+.btd-set-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.btd-set-chips button[aria-pressed] { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--btd-divider); font-size: 12px; font-weight: 500; color: var(--geist-gray-900); }
+.btd-set-chips button[aria-pressed="true"] { background: var(--geist-gray-1000); border-color: var(--geist-gray-1000); color: var(--geist-background-100); }
+.btd-set-chip { display: inline-flex; align-items: center; }
+.btd-set-chip .btd-icon-button { width: 22px; height: 22px; }
+/* An event's reminders (EventPanel.tsx). */
+.btd-reminder-list { display: grid; gap: 2px; }
+.btd-reminder-list li { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: var(--txt-primary); }
+/* Past events offered while a new title is typed (EventPanel.tsx, suggest.ts). */
+.btd-suggestions { position: absolute; left: -4px; right: -4px; top: calc(100% + 6px); z-index: 20; display: grid; padding: 4px; border-radius: 10px; border: 1px solid var(--btd-divider);
+  background: var(--geist-background-100); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); }
+.btd-suggestions li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--txt-primary); cursor: pointer; }
+.btd-suggestions li[aria-selected="true"], .btd-suggestions li:hover { background: var(--geist-gray-100); }
+.btd-calendar-detail-title:is(input) { width: 100%; }

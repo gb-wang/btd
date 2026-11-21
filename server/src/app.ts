@@ -17,6 +17,7 @@ import { Briefs } from './brief/brief';
 import { Pages } from './pages';
 import { Redar } from './redar';
 import { GoogleCalendar } from './google';
+import { Bookings } from './booking';
 import { Notifications } from './notifications';
 import { McpServer } from './mcp';
 import { calendarDays } from './calendarDays';
@@ -42,6 +43,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   // Asks redar to write now, through the webhook rakazo gives the bot (redar.ts).
   const redar = options.redar ?? new Redar(store, () => ({ url: serverConfig.get('redar', 'webhook'), key: serverConfig.get('redar', 'webhookKey'), timeZone: briefs.status().timeZone }));
   const google = options.google ?? new GoogleCalendar(store, null);
+  // Booking links: open times anyone with the link can book (booking.ts).
+  // The guest's own address is under btd's public one, which Google's redirect address carries.
+  const bookings = new Bookings(store, google, (account) => { try { const uri = google.status(account).redirectUri; return uri ? new URL(uri).origin : null; } catch { return null; } });
   const work = store.workItems;
   const notifications = new Notifications(store);
   const mcp = new McpServer(work, options.build ?? DEVELOPMENT_BUILD);
@@ -93,6 +97,27 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
           'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
       }
       if (path === '/api/google/callback' && request.method === 'GET') return await google.callback(url);
+      // A booking link's page and its API need no sign-in: they show open times only (booking.ts).
+      const bookPage = path.match(/^\/book\/([a-z0-9-]{3,60})\/?$/i);
+      if (bookPage && request.method === 'GET') {
+        const nonce = crypto.randomUUID().replace(/-/g, '');
+        const html = (await Bun.file(new URL('./pages/book.html', import.meta.url)).text()).replaceAll('{{nonce}}', nonce);
+        return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+          'X-Robots-Tag': 'noindex', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` } });
+      }
+      const bookApi = path.match(/^\/api\/public\/book\/([a-z0-9-]{3,60})$/i);
+      if (bookApi) {
+        const client = (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0] ?? 'direct').trim();
+        if (request.method === 'GET') return json(bookings.publicLink(bookApi[1]!, url.searchParams, client));
+        if (request.method === 'POST') return json(await bookings.book(bookApi[1]!, await body(request), client), 201);
+      }
+      // A guest's own booking, by its secret: see it, move it or cancel it.
+      const bookingApi = path.match(/^\/api\/public\/booking\/([A-Za-z0-9_-]{24,64})$/);
+      if (bookingApi) {
+        const client = (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0] ?? 'direct').trim();
+        if (request.method === 'GET') return json(bookings.publicBooking(bookingApi[1]!, client));
+        if (request.method === 'POST') return json(await bookings.changeBooking(bookingApi[1]!, await body(request), client));
+      }
       if (path === '/api/auth/status' && request.method === 'GET') return json({ registrationOpen: store.accountCount() === 0, passwordSignIn: 'web' });
       // Passwords are for the browser only: apps and scripts sign in with an access token created on the web.
       const fromWeb = (request.headers.get('x-btd-platform') ?? '').toLowerCase() === 'web';
@@ -269,6 +294,26 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);
       if (path === '/api/v1/calendar/calendars' && request.method === 'POST') return json(await google.createCalendar(owner, await body(request)), 201);
+      if (path === '/api/v1/calendar/search' && request.method === 'GET') return json(await google.search(owner, url.searchParams.get('q') ?? ''));
+      if (path === '/api/v1/calendar/freebusy' && request.method === 'GET') return json(await google.freeBusy(owner, url.searchParams));
+      if (path === '/api/v1/calendar/rooms' && request.method === 'GET') return json(await google.rooms(owner));
+      if (path === '/api/v1/calendar/booking-links' && request.method === 'GET') return json({ links: bookings.links(owner), bookings: bookings.bookings(owner) });
+      if (path === '/api/v1/calendar/booking-links' && request.method === 'POST') return json(bookings.createLink(owner, await body(request)), 201);
+      const linkPath = path.match(/^\/api\/v1\/calendar\/booking-links\/([^/]+)$/);
+      if (linkPath && request.method === 'PATCH') return json(bookings.updateLink(owner, decodeURIComponent(linkPath[1]!), await body(request)));
+      if (linkPath && request.method === 'DELETE') return json(bookings.deleteLink(owner, decodeURIComponent(linkPath[1]!)));
+      // A request waiting on a link that asks for approval: approve adds the event, decline frees the time.
+      const bookingPath = path.match(/^\/api\/v1\/calendar\/bookings\/([^/]+)\/(approve|decline)$/);
+      if (bookingPath && request.method === 'POST') {
+        const id = decodeURIComponent(bookingPath[1]!);
+        return json(bookingPath[2] === 'approve' ? await bookings.approve(owner, id) : bookings.decline(owner, id));
+      }
+      if (path === '/api/v1/calendar/openings' && request.method === 'GET') return json(bookings.ownerOpenings(owner, url.searchParams));
+      if (path === '/api/v1/calendar/tasks' && request.method === 'GET') return json(google.tasks(owner));
+      if (path === '/api/v1/calendar/tasks' && request.method === 'POST') return json(await google.createTask(owner, await body(request)), 201);
+      const taskPath = path.match(/^\/api\/v1\/calendar\/tasks\/([^/]+)\/([^/]+)$/);
+      if (taskPath && request.method === 'PATCH') return json(await google.updateTask(owner, decodeURIComponent(taskPath[1]!), decodeURIComponent(taskPath[2]!), await body(request)));
+      if (taskPath && request.method === 'DELETE') return json(await google.deleteTask(owner, decodeURIComponent(taskPath[1]!), decodeURIComponent(taskPath[2]!)));
       const eventPath = path.match(/^\/api\/v1\/calendar\/events\/([^/]+)\/([^/]+)$/);
       if (eventPath && request.method === 'PATCH') return json(await google.updateEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!), await body(request)));
       if (eventPath && request.method === 'DELETE') {
@@ -277,7 +322,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json(await google.deleteEvent(owner, decodeURIComponent(eventPath[1]!), decodeURIComponent(eventPath[2]!), scope));
       }
       if (path === '/api/v1/google/status' && request.method === 'GET') return json(google.status(owner));
-      if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner));
+      if (path === '/api/v1/google/connect' && request.method === 'POST') return json(google.connect(owner, await body(request)));
       if (path === '/api/v1/google/calendars' && request.method === 'POST') return json(google.setCalendar(owner, await body(request)));
       if (path === '/api/v1/google/reminders' && request.method === 'POST') return json(google.setReminder(owner, await body(request)));
       if (path === '/api/v1/google/sync' && request.method === 'POST') {

@@ -14,6 +14,7 @@ import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 import { Select } from '../primitives';
 import { askBrowserPermission, nativeNotifications } from '../../notifications';
+import { CalendarFiles, SunPlace } from './CalendarFiles';
 
 // ── One server setting ───────────────────────────────────────────────────
 
@@ -226,13 +227,14 @@ export function CalendarSettings({ store }: { store: Store }) {
     {status?.connected && (
       <Group title="Reminders">
         <Row label="Notify before events" htmlFor="btd-reminder"
-          help={`A notification on your Mac and iPhone before each timed event${nativeNotifications() ? '' : ', and in this browser while btd is open'}. All-day events get none.`}>
-          <Select id="btd-reminder" value={status.reminderMinutes == null ? 'off' : String(status.reminderMinutes)}
+          help={`A notification on your Mac and iPhone before each timed event${nativeNotifications() ? '' : ', and in this browser while btd is open'}. All-day events get none. With Google's reminders, each event reminds as Google has it set, as many times as it has; change them in the event. Snooze or dismiss them from the calendar's Reminders menu.`}>
+          <Select id="btd-reminder" value={status.reminderSource === 'google' ? 'google' : status.reminderMinutes == null ? 'off' : String(status.reminderMinutes)}
             onChange={(e) => {
-              const minutes = e.target.value === 'off' ? null : Number(e.target.value);
+              const minutes = e.target.value === 'off' ? null : e.target.value === 'google' ? 'google' as const : Number(e.target.value);
               askBrowserPermission();
               void act(async () => { const next = await store.api.setCalendarReminder(minutes); dispatchEvent(new Event('btd:reminders-changed')); return next; });
             }}>
+            <option value="google">Each event's Google reminders</option>
             {REMINDER_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
         </Row>
@@ -255,6 +257,8 @@ export function CalendarSettings({ store }: { store: Store }) {
         </Row>}
       </Group>
     )}
+    {status?.connected && <CalendarFiles store={store} status={status} />}
+    <SunPlace />
     <Note text={error ?? fieldError} tone="error" />
     <p className="text-caption-sm-regular text-secondary">Set up the client in Google Cloud: enable the Google Calendar API, add the <code>calendar</code> scope on the consent screen (btd reads and edits your calendars),
       publish the app so access does not expire after 7 days, then create a Web application client.</p>

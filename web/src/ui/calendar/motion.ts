@@ -20,7 +20,7 @@ export type PageMotion = 'next' | 'prev' | 'in' | 'out';
 export type ViewState = { mode: CalendarMode; day: string; first: string };
 type Scope = { startViewTransition?: (update: () => void) => ViewTransition };
 
-const ZOOM: Record<CalendarMode, number> = { day: 0, week: 1, month: 2 };
+const ZOOM: Record<CalendarMode, number> = { day: 0, fiveDay: 1, week: 2, month: 3 };
 /** How the grid moves from one view to another, or null when it shows the same days. */
 export function pageMotion(from: { mode: CalendarMode; first: string }, to: { mode: CalendarMode; first: string }): PageMotion | null {
   if (from.mode !== to.mode) return ZOOM[to.mode] > ZOOM[from.mode] ? 'out' : 'in';
@@ -34,7 +34,7 @@ export function morphParts(root: ParentNode, mode: CalendarMode, other: Calendar
   const at = (selector: string) => root.querySelector<HTMLElement>(selector);
   if (mode === 'month') {
     const cell = at(`[data-grid-day="${day}"]`);
-    return [other === 'week' ? cell?.closest<HTMLElement>('.btd-month-row') ?? null : cell];
+    return [other === 'week' || other === 'fiveDay' ? cell?.closest<HTMLElement>('.btd-month-row') ?? null : cell];
   }
   if (other === 'month') return [at('.btd-time-grid')];
   return [at(`[data-head-day="${day}"]`), at(`[data-allday-day="${day}"]`)];

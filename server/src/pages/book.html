@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Book a time</title>
+<!-- A booking link's page (server/src/booking.ts): open times only, in the visitor's own zone.
+     With ?booking=<secret> it is the guest's own page for that booking: move it or cancel it. -->
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --card: #fff; --fg: #171717; --muted: #666; --faint: #8f8f8f; --line: #ebebeb; --hover: #f2f2f2;
+    --accent: #0a72ef; --accent-bg: #e9f2fe; --accent-fg: #fff; --danger: #d93036; --radius: 12px; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --card: #111; --fg: #ededed; --muted: #a1a1a1; --faint: #7c7c7c; --line: #262626; --hover: #1c1c1c;
+    --accent: #3b8df5; --accent-bg: #0f2540; --accent-fg: #fff; --danger: #ff6166; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Geist", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    display: grid; place-items: start center; padding: 48px 16px; }
+  main { width: min(980px, 100%); border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); display: grid; grid-template-columns: 280px 1fr 240px; min-height: 480px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px rgb(0 0 0 / 4%); }
+  main.single { grid-template-columns: 280px 1fr; }
+  body > div { width: min(980px, 100%); }
+  main.message { grid-template-columns: 1fr; width: min(560px, 100%); min-height: 0; margin: 0 auto; }
+  section { padding: 24px; min-width: 0; }
+  section + section { border-left: 1px solid var(--line); }
+  h1 { margin: 4px 0 12px; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+  h2 { margin: 0 0 16px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .host { color: var(--muted); font-weight: 500; }
+  .desc { color: var(--muted); white-space: pre-wrap; margin: 0 0 16px; }
+  .meta { display: grid; gap: 10px; color: var(--muted); margin-top: 16px; }
+  .meta > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .meta select { flex: 1; min-width: 0; margin-left: -6px; text-overflow: ellipsis; }
+  svg { flex-shrink: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip[aria-pressed="true"] { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+  select, input, textarea { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  select { padding: 4px 6px; background: transparent; border-color: transparent; color: var(--muted); width: auto; max-width: 100%; }
+  select:hover { border-color: var(--line); }
+  input:focus, textarea:focus, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .month { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .month strong { font-size: 15px; font-weight: 600; }
+  .nav { display: flex; gap: 4px; }
+  .icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); background: none; color: var(--fg); cursor: pointer; }
+  .icon:disabled { opacity: .35; cursor: default; }
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+  .grid .dow { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; padding-bottom: 4px; }
+  .day { aspect-ratio: 1; border-radius: 8px; border: 0; background: none; color: var(--faint); font: inherit; font-variant-numeric: tabular-nums; position: relative; }
+  .day.open { background: var(--accent-bg); color: var(--accent); font-weight: 600; cursor: pointer; }
+  .day.open:hover { outline: 1px solid var(--accent); }
+  .day[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+  .day.today::after { content: ""; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+  .slots { display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }
+  .slot { border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: none; color: var(--fg); font: inherit; font-weight: 500; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .slot:hover { border-color: var(--accent); color: var(--accent); }
+  .empty { color: var(--faint); }
+  form { display: grid; gap: 12px; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 500; }
+  .primary { border: 0; border-radius: 8px; padding: 10px 14px; background: var(--fg); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; }
+  .primary:disabled { opacity: .5; }
+  .link { border: 0; background: none; color: var(--muted); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .error { color: var(--danger); margin: 0; }
+  .done { text-align: center; padding: 64px 24px; grid-column: 1 / -1; }
+  .done .tick { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 16px; background: var(--accent-bg); color: var(--accent); }
+  .done p { color: var(--muted); margin: 4px 0; }
+  .done .actions { display: flex; gap: 8px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+  .secondary { border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; background: none; color: var(--fg); font: inherit; font-weight: 500; cursor: pointer; }
+  .secondary.danger { color: var(--danger); }
+  .done textarea { max-width: 360px; margin: 16px auto 0; display: block; }
+  .manage-link { display: inline-block; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  .when { font-weight: 600; color: var(--fg) !important; }
+  .loading { opacity: .5; transition: opacity .2s; }
+  footer { margin-top: 16px; color: var(--faint); font-size: 12px; text-align: center; }
+  @media (max-width: 860px) { main, main.single { grid-template-columns: 1fr; } section + section { border-left: 0; border-top: 1px solid var(--line); } .slots { max-height: none; } }
+</style>
+</head>
+<body>
+<div>
+<main id="app" aria-busy="true"><section><p class="empty">Loading…</p></section></main>
+<footer>Times shown are open; nothing else on the calendar is shared.</footer>
+</div>
+<script nonce="{{nonce}}">
+(() => {
+  const slug = location.pathname.split('/').filter(Boolean)[1];
+  const app = document.getElementById('app');
+  const visitorZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const token = new URLSearchParams(location.search).get('booking');
+  // `booking` is the guest's booking when the page was opened at its own address; `moving` while choosing its new time.
+  const state = { info: null, minutes: null, zone: visitorZone, month: null, day: null, slot: null, error: null, done: null, busy: false, booking: null, moving: false, cancelling: false };
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) node.addEventListener(k.slice(2), v); else if (k === 'html') node.innerHTML = v; else node.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c != null && c !== false) node.append(c);
+    return node;
+  };
+  const ICON = {
+    clock: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.5V8l2.5 1.5"/></svg>',
+    video: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.75" y="4" width="8.5" height="8" rx="1.5"/><path d="M10.25 7 14.25 4.75v6.5L10.25 9"/></svg>',
+    globe: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25"/><path d="M1.75 8h12.5M8 1.75c1.7 1.8 2.5 3.9 2.5 6.25S9.7 12.45 8 14.25C6.3 12.45 5.5 10.35 5.5 8S6.3 3.55 8 1.75Z"/></svg>',
+    left: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m10 3-5 5 5 5"/></svg>',
+    right: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m6 3 5 5-5 5"/></svg>',
+    tick: '<svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  };
+  const icon = (name) => el('span', { html: ICON[name], 'aria-hidden': 'true', style: 'display:inline-flex' });
+  const dayOf = (iso, zone = state.zone) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  const time = (iso) => new Date(iso).toLocaleTimeString([], { timeZone: state.zone, hour: 'numeric', minute: '2-digit' });
+  const long = (iso) => new Date(iso).toLocaleDateString([], { timeZone: state.zone, weekday: 'long', month: 'long', day: 'numeric' });
+  const length = (m) => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+  const shift = (day, n) => new Date(Date.parse(day + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const today = () => dayOf(new Date().toISOString());
+
+  async function load() {
+    const first = state.month + '-01';
+    const last = shift(new Date(Date.UTC(+state.month.slice(0, 4), +state.month.slice(5, 7), 1)).toISOString().slice(0, 10), -1);
+    // A day either side, since the visitor's days need not line up with the link's.
+    const query = new URLSearchParams({ from: shift(first, -1), to: shift(last, 1) });
+    if (state.minutes) query.set('minutes', state.minutes);
+    if (state.moving) query.set('booking', token);
+    app.classList.add('loading');
+    try {
+      const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}?${query}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || body.message || 'This booking link is not available');
+      state.info = body; state.minutes = body.minutes; state.error = null;
+      if (!state.day || !slotsOn(state.day).length) state.day = days().find((d) => d.startsWith(state.month)) ?? null;
+    } catch (e) { state.error = e.message; if (!state.info) return fail(e.message); }
+    finally { app.classList.remove('loading'); app.removeAttribute('aria-busy'); }
+    render();
+  }
+  const slotsOn = (day) => (state.info?.slots ?? []).filter((s) => dayOf(s) === day);
+  const days = () => [...new Set((state.info?.slots ?? []).map((s) => dayOf(s)))].sort();
+  function fail(message) {
+    app.className = 'message'; app.replaceChildren(el('section', { class: 'done' }, el('h1', {}, 'Not available'), el('p', {}, message)));
+  }
+
+  function aside() {
+    const info = state.info;
+    const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [visitorZone];
+    return el('section', {},
+      el('div', { class: 'host' }, info.host),
+      el('h1', {}, info.title),
+      info.description ? el('p', { class: 'desc' }, info.description) : null,
+      info.durations.length > 1 ? el('div', { class: 'chips', role: 'group', 'aria-label': 'Length' }, info.durations.map((m) =>
+        el('button', { type: 'button', class: 'chip', 'aria-pressed': String(m === state.minutes), onclick: () => { state.minutes = m; state.slot = null; load(); } }, length(m)))) : null,
+      el('div', { class: 'meta' },
+        info.durations.length === 1 ? el('div', {}, icon('clock'), length(state.minutes)) : null,
+        el('div', {}, icon('video'), 'Video call details are in the invitation'),
+        el('div', {}, icon('globe'), el('select', { 'aria-label': 'Time zone', onchange: (e) => { state.zone = e.target.value; state.day = null; render(); } },
+          (zones.includes(state.zone) ? zones : [state.zone, ...zones]).map((z) => el('option', { value: z, selected: z === state.zone }, z.replace(/_/g, ' ')))))));
+  }
+
+  function calendar() {
+    const [y, m] = state.month.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const open = new Set(days());
+    const offset = (first.getUTCDay() + 6) % 7;
+    const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const now = today(), thisMonth = now.slice(0, 7);
+    const lastMonth = (state.info.lastDay || now).slice(0, 7);
+    const move = (n) => { const d = new Date(Date.UTC(y, m - 1 + n, 1)); state.month = d.toISOString().slice(0, 7); state.day = null; state.slot = null; load(); };
+    const cells = [...'MTWTFSS'].map((d, i) => el('div', { class: 'dow', 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i].slice(0, 3)));
+    for (let i = 0; i < offset; i++) cells.push(el('span'));
+    for (let d = 1; d <= count; d++) {
+      const day = `${state.month}-${String(d).padStart(2, '0')}`;
+      const isOpen = open.has(day);
+      cells.push(el('button', { type: 'button', class: `day${isOpen ? ' open' : ''}${day === now ? ' today' : ''}`, disabled: !isOpen, 'aria-pressed': String(day === state.day),
+        'aria-label': new Date(day + 'T12:00:00Z').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) + (isOpen ? '' : ', no open times'),
+        onclick: () => { state.day = day; state.slot = null; render(); } }, String(d)));
+    }
+    return el('section', {},
+      el('div', { class: 'month' }, el('strong', {}, first.toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })),
+        el('div', { class: 'nav' },
+          el('button', { type: 'button', class: 'icon', 'aria-label': 'Previous month', disabled: state.month <= thisMonth, onclick: () => move(-1) }, icon('left')),
+          el('button', { type: 'button', class: 'icon', 'aria-label': 'Next month', disabled: state.month >= lastMonth, onclick: () => move(1) }, icon('right')))),
+      el('div', { class: 'grid' }, cells),
+      !open.size ? el('p', { class: 'empty' }, 'No open times this month.') : null,
+      state.error ? el('p', { class: 'error', role: 'alert' }, state.error) : null);
+  }
+
+  function times() {
+    if (!state.day) return el('section', {}, el('p', { class: 'empty' }, 'Choose a day.'));
+    const slots = slotsOn(state.day);
+    return el('section', {},
+      el('h2', {}, new Date(state.day + 'T12:00:00Z').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })),
+      el('div', { class: 'slots' }, slots.map((s) => el('button', { type: 'button', class: 'slot', onclick: () => { state.slot = s; render(); } }, time(s)))));
+  }
+
+  function form() {
+    const end = new Date(Date.parse(state.slot) + state.minutes * 60000).toISOString();
+    if (state.moving) return el('section', {},
+      el('h2', {}, `${long(state.slot)}`),
+      el('p', { class: 'desc' }, `${time(state.slot)} – ${time(end)} · ${length(state.minutes)}`),
+      el('p', { class: 'desc' }, `Moved from ${long(state.booking.start)}, ${time(state.booking.start)}.`),
+      state.error ? el('p', { class: 'error', role: 'alert' }, state.error) : null,
+      el('form', { onsubmit: move },
+        el('button', { class: 'primary', type: 'submit', disabled: state.busy }, state.busy ? 'Moving…' : 'Move to this time'),
+        el('button', { class: 'link', type: 'button', onclick: () => { state.slot = null; state.error = null; render(); } }, 'Back')));
+    return el('section', {},
+      el('h2', {}, `${long(state.slot)}`),
+      el('p', { class: 'desc' }, `${time(state.slot)} – ${time(end)} · ${length(state.minutes)}`),
+      el('form', { onsubmit: submit },
+        el('label', {}, 'Your name', el('input', { name: 'name', required: true, maxlength: '100', autocomplete: 'name', autofocus: true })),
+        el('label', {}, 'Email', el('input', { name: 'email', type: 'email', required: true, maxlength: '320', autocomplete: 'email' })),
+        el('label', {}, 'Anything to share beforehand?', el('textarea', { name: 'note', rows: '3', maxlength: '1000' })),
+        state.error ? el('p', { class: 'error', role: 'alert' }, state.error) : null,
+        el('button', { class: 'primary', type: 'submit', disabled: state.busy }, state.busy ? 'Booking…' : state.info.approve ? 'Send request' : 'Confirm'),
+        state.info.approve ? el('p', { class: 'desc' }, 'The host confirms each request; the time is held meanwhile.') : null,
+        el('button', { class: 'link', type: 'button', onclick: () => { state.slot = null; state.error = null; render(); } }, 'Back')));
+  }
+
+  async function change(body) {
+    state.busy = true; state.error = null; render();
+    try {
+      const response = await fetch(`/api/public/booking/${encodeURIComponent(token)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        state.error = answer.error || answer.message || 'Could not change the booking';
+        if (response.status === 409 && body.action === 'reschedule') { state.slot = null; await load(); return; }
+      } else state.done = { ...answer, changed: body.action };
+    } catch { state.error = 'Could not reach the server. Try again.'; }
+    finally { state.busy = false; render(); }
+  }
+  function move(event) { event.preventDefault(); change({ action: 'reschedule', start: state.slot }); }
+
+  /** The guest's own booking: when it is, and buttons to move or cancel it. */
+  function manage() {
+    const b = state.booking;
+    app.className = 'message';
+    const when = el('p', { class: 'when' }, `${long(b.start)}, ${time(b.start)} – ${time(b.end)}`);
+    const status = b.status === 'pending' ? 'Waiting for confirmation' : b.status === 'cancelled' ? 'Cancelled' : b.status === 'declined' ? 'Not accepted' : 'Booked';
+    if (state.cancelling) return app.replaceChildren(el('section', { class: 'done' },
+      el('h1', {}, 'Cancel this booking?'), when,
+      el('textarea', { id: 'reason', rows: '3', maxlength: '500', placeholder: 'A reason, if you like', 'aria-label': 'Reason for cancelling' }),
+      state.error ? el('p', { class: 'error', role: 'alert' }, state.error) : null,
+      el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'secondary danger', disabled: state.busy, onclick: () => change({ action: 'cancel', reason: document.getElementById('reason').value.trim() || null }) }, state.busy ? 'Cancelling…' : 'Cancel booking'),
+        el('button', { type: 'button', class: 'secondary', onclick: () => { state.cancelling = false; state.error = null; render(); } }, 'Keep it'))));
+    app.replaceChildren(el('section', { class: 'done' },
+      el('div', { class: 'host' }, b.host), el('h1', {}, b.title), when,
+      el('p', {}, `${status} · ${length(b.minutes)}`),
+      state.error ? el('p', { class: 'error', role: 'alert' }, state.error) : null,
+      b.changeable ? el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'secondary', onclick: () => { state.moving = true; state.minutes = b.minutes; state.month = dayOf(b.start).slice(0, 7); state.day = null; load(); } }, 'Reschedule'),
+        el('button', { type: 'button', class: 'secondary danger', onclick: () => { state.cancelling = true; render(); } }, 'Cancel')) : el('p', {}, 'This booking can no longer change.')));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    const data = new FormData(event.target);
+    state.busy = true; state.error = null; render();
+    try {
+      const response = await fetch(`/api/public/book/${encodeURIComponent(slug)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ start: state.slot, minutes: state.minutes, name: String(data.get('name')), email: String(data.get('email')), note: String(data.get('note') || '') || null, timeZone: state.zone }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        state.error = body.error || body.message || 'Could not book that time';
+        if (response.status === 409) { state.slot = null; await load(); return; }
+      } else state.done = body;
+    } catch { state.error = 'Could not reach the server. Try again.'; }
+    finally { state.busy = false; render(); }
+  }
+
+  function render() {
+    if (state.done) {
+      app.className = 'message';
+      const d = state.done;
+      const when = el('p', { class: 'when' }, `${long(d.start)}, ${time(d.start)} – ${time(d.end)}`);
+      if (d.changed === 'cancel') return app.replaceChildren(el('section', { class: 'done', role: 'status' }, el('h1', {}, 'Booking cancelled'), when,
+        el('p', {}, d.status === 'cancelled' ? 'If it was in a calendar, the invitation is withdrawn.' : '')));
+      const pending = d.status === 'pending';
+      // The guest's own address, to move or cancel later; it is in the invitation too.
+      const own = d.token ? `${location.origin}/book/${encodeURIComponent(slug)}?booking=${d.token}` : null;
+      return app.replaceChildren(el('section', { class: 'done', role: 'status' }, el('div', { class: 'tick' }, icon('tick')),
+        el('h1', {}, d.changed === 'reschedule' ? 'Booking moved' : pending ? 'Request sent' : 'You are booked'),
+        when,
+        el('p', {}, pending ? `${d.title} with ${d.host}. The time is held; an invitation follows once it is confirmed.`
+          : d.changed === 'reschedule' ? 'An updated invitation is on its way to your email.' : `${d.title} with ${d.host}. An invitation is on its way to your email.`),
+        own ? el('a', { class: 'manage-link', href: own }, 'Reschedule or cancel later') : null));
+    }
+    if (state.booking && !state.moving) return manage();
+    const formOpen = !!state.slot;
+    app.className = formOpen ? 'single' : '';
+    app.replaceChildren(...(formOpen ? [aside(), form()] : [aside(), calendar(), times()]));
+    app.querySelector('[autofocus]')?.focus();
+  }
+
+  state.month = today().slice(0, 7);
+  if (token) {
+    fetch(`/api/public/booking/${encodeURIComponent(token)}`).then(async (response) => {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || body.message || 'This booking cannot be changed here');
+      state.booking = body; app.removeAttribute('aria-busy'); render();
+    }).catch((e) => fail(e.message));
+  } else load();
+})();
+</script>
+</body>
+</html>

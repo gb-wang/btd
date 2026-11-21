@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { State, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
-import { fuzzyScore, itemsByDay, layoutTimed, searchCalendar, step, visibleDays, type CalendarEvent } from './model';
+import { findFreeSlot, fuzzyScore, itemsByDay, joinable, layoutTimed, searchCalendar, step, visibleDays, zonedClock, zonedInstant, type CalendarEvent } from './model';
 import { ringAction, steppedState, toggledState } from '../items/model';
 
 const state = (id: string, group: State['group'], sequence: number, isDefault = false): State => ({ id, project_id: 'p', name: id, color: '#888888', group, sequence, default: isDefault });
@@ -100,5 +100,39 @@ describe('calendar days', () => {
       ['inView', 'Revew the budget', '2026-11-09'], ['inView', 'Code reveiw', '2026-11-10'],
       ['elsewhere', 'Reviw notes', '2027-03-01'],
     ]);
+  });
+});
+
+describe('views, zones, meetings and free time', () => {
+  test('five days are Monday to Friday of the week, stepping a week at a time', () => {
+    expect(visibleDays('fiveDay', '2026-11-18', 0)).toEqual(['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20']);
+    expect(visibleDays('fiveDay', '2026-11-22', 0)[0]).toBe('2026-11-16');
+    expect(step('fiveDay', '2026-11-18', 1)).toBe('2026-11-25');
+  });
+
+  test('a wall clock in a zone is one instant, through daylight saving', () => {
+    expect(zonedInstant('2026-11-20', '09:00', 'Asia/Tokyo').toISOString()).toBe('2026-11-20T00:00:00.000Z');
+    expect(zonedInstant('2026-03-08', '12:00', 'America/New_York').toISOString()).toBe('2026-03-08T16:00:00.000Z');
+    expect(zonedInstant('2026-03-07', '12:00', 'America/New_York').toISOString()).toBe('2026-03-07T17:00:00.000Z');
+    expect(zonedClock('2026-11-20T00:00:00Z', 'Asia/Tokyo')).toEqual({ day: '2026-11-20', minutes: 540, time: '09:00' });
+  });
+
+  test('a meeting can be joined from ten minutes before until it ends', () => {
+    const call = { ...event('c', '2026-11-20T15:00:00Z', '2026-11-20T15:30:00Z'), meeting: 'https://meet.google.com/abc-defg-hij' };
+    expect(joinable(call, Date.parse('2026-11-20T14:49:00Z'))).toBe(false);
+    expect(joinable(call, Date.parse('2026-11-20T14:51:00Z'))).toBe(true);
+    expect(joinable(call, Date.parse('2026-11-20T15:30:00Z'))).toBe(false);
+    expect(joinable({ ...call, meeting: null }, Date.parse('2026-11-20T15:10:00Z'))).toBe(false);
+  });
+
+  test('the next free span skips everyone\'s busy times, evenings and weekends', () => {
+    const zone = 'America/New_York';
+    const from = zonedInstant('2026-11-20', '09:00', zone);
+    const busy = [{ start: zonedInstant('2026-11-20', '09:00', zone).toISOString(), end: zonedInstant('2026-11-20', '10:10', zone).toISOString() },
+      { start: zonedInstant('2026-11-20', '10:30', zone).toISOString(), end: zonedInstant('2026-11-20', '17:30', zone).toISOString() }];
+    // 10:15 to 10:30 is too short for 30 minutes; Friday ends at 18:00; the weekend is skipped.
+    expect(findFreeSlot(busy, from, 30, zone)!.start.toISOString()).toBe(zonedInstant('2026-11-20', '17:30', zone).toISOString());
+    expect(findFreeSlot(busy, from, 45, zone)!.start.toISOString()).toBe(zonedInstant('2026-11-23', '09:00', zone).toISOString());
+    expect(findFreeSlot(busy, from, 15, zone)!.start.toISOString()).toBe(zonedInstant('2026-11-20', '10:15', zone).toISOString());
   });
 });

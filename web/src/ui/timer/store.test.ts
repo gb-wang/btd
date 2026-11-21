@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { BtdClient, type TimerSession, type TimerState } from '../../api';
-import { TimerStore, worked } from './store';
+import { TimerStore, toggleTimer, worked } from './store';
 
 const session = (fields: Partial<TimerSession> = {}): TimerSession => ({
   id: 's1', project: 'SYN', itemId: null, title: '', deviceId: 'other', startedAt: '2026-11-10T09:00:00.000Z', endedAt: null, status: 'running',
@@ -93,5 +93,23 @@ describe('the web project timer', () => {
     refuse = true;
     await store.refresh();
     expect(store.snapshot().error).not.toBeNull();
+  });
+
+  test('one key starts on the last project, pauses a running timer and resumes a paused one', async () => {
+    let active: TimerSession | null = null;
+    const { store, calls } = setup((path) => {
+      if (path.endsWith('/start')) active = session({ deviceId: store.device, project: 'TWO' });
+      if (path.endsWith('/pause')) active = { ...active!, status: 'paused' };
+      if (path.endsWith('/resume')) active = { ...active!, status: 'running' };
+      return state(active);
+    });
+    const feed = { projects: [{ id: 'p1', identifier: 'ONE' }, { id: 'p2', identifier: 'TWO' }, { id: 'p3', identifier: 'OLD', archived_on: '2026-01-01' }] };
+    await toggleTimer(store, feed, 'p2');
+    expect(calls.at(-1)).toMatchObject({ path: '/api/v1/btd/timer/start', body: { project: 'TWO', itemId: null } });
+    await toggleTimer(store, feed);
+    expect(calls.at(-1)!.path).toBe('/api/v1/btd/timer/pause');
+    await toggleTimer(store, feed);
+    expect(calls.at(-1)!.path).toBe('/api/v1/btd/timer/resume');
+    expect(await toggleTimer(new TimerStore(() => { throw new Error('unused'); }), { projects: [] }, null)).toBe(false);
   });
 });

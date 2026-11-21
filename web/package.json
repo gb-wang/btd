@@ -1,6 +1,6 @@
 {
   "name": "@btd/web",
-  "version": "1.1.9",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "@makeplane/propel": "0.9.9",
     "@ui-sdk/core": "^0.1.0-beta.1",
     "@ui-sdk/react": "^0.1.0-beta.1",
+    "chrono-node": "^2.10.3",
     "geist": "1.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"

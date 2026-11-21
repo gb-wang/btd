@@ -12,7 +12,7 @@
     },
     "server": {
       "name": "@btd/server",
-      "version": "1.1.9",
+      "version": "1.2.0",
       "dependencies": {
         "@btd/shared": "workspace:*",
         "zod": "4.1.12",
@@ -20,26 +20,27 @@
     },
     "shared": {
       "name": "@btd/shared",
-      "version": "1.1.9",
+      "version": "1.2.0",
       "dependencies": {
         "zod": "4.1.12",
       },
     },
     "shell": {
       "name": "@btd/shell",
-      "version": "1.1.9",
+      "version": "1.2.0",
       "devDependencies": {
         "@tauri-apps/cli": "^2",
       },
     },
     "web": {
       "name": "@btd/web",
-      "version": "1.1.9",
+      "version": "1.2.0",
       "dependencies": {
         "@btd/shared": "workspace:*",
         "@makeplane/propel": "0.9.9",
         "@ui-sdk/core": "^0.1.0-beta.1",
         "@ui-sdk/react": "^0.1.0-beta.1",
+        "chrono-node": "^2.10.3",
         "geist": "1.5.1",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -230,6 +231,8 @@
     "bun-types": ["bun-types@1.3.14", "", { "dependencies": { "@types/node": "*" } }, "sha512-4N0ig0fEomHt5R0KCFWjovxow98rIoRwKolrYdCcknNwMekCXRnWEUvgu5soYV8QXtVsrUD8B95MBOZGPvr6KQ=="],
 
     "caniuse-lite": ["caniuse-lite@1.0.30001826", "", {}, "sha512-wTB+9tIbLro/BCXwLuNV1meHE4L9dS6dArMDwgYfNBPMYScqClHyGunhkCSDtHhe/69Xl0sHlKgBVZ+fNsYtWA=="],
+
+    "chrono-node": ["chrono-node@2.10.3", "", {}, "sha512-MOfrzXgSMZTH4SZ5gyRKQCVwiCrCKY+uYkSJiWoRLXS88DA6WGJm8UjgS+VVEuUQeew/UUXaxrO+SeDn/WCisg=="],
 
     "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
 

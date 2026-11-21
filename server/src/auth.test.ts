@@ -93,6 +93,11 @@ describe('OpenAPI', () => {
     for (const action of ['pause', 'resume', 'stop']) served.add('/api/v1/btd/timer/' + action);
     // Matched by pattern in app.ts (eventPath), so the scan above cannot see it.
     if (source.includes('const eventPath = path.match(')) served.add('/api/v1/calendar/events/{calendarId}/{eventId}');
+    if (source.includes('const taskPath = path.match(')) served.add('/api/v1/calendar/tasks/{listId}/{taskId}');
+    if (source.includes('const linkPath = path.match(')) served.add('/api/v1/calendar/booking-links/{linkId}');
+    if (source.includes('const bookApi = path.match(')) served.add('/api/public/book/{slug}');
+    if (source.includes('const bookingApi = path.match(')) served.add('/api/public/booking/{token}');
+    if (source.includes('const bookingPath = path.match(')) for (const action of ['approve', 'decline']) served.add(`/api/v1/calendar/bookings/{bookingId}/${action}`);
     const documented = new Set(ROUTES.map((r) => r.path));
     expect([...served].filter((p) => !documented.has(p))).toEqual([]);
     expect([...documented].filter((p) => !served.has(p))).toEqual([]);

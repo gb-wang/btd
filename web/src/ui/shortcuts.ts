@@ -6,11 +6,18 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 export type Combo = { key: string; meta?: boolean; shift?: boolean; alt?: boolean; ctrl?: boolean };
-export type ShortcutId = 'toggleSidebar' | 'search' | 'capture' | 'newItem' | 'today' | 'previous' | 'next' | 'viewMonth' | 'viewWeek' | 'viewDay';
+export type ShortcutId = 'toggleSidebar' | 'search' | 'capture' | 'newItem' | 'today' | 'previous' | 'next' | 'viewMonth' | 'viewWeek' | 'viewFiveDay' | 'viewDay' | 'newEvent' | 'joinMeeting' | 'shareAvailability' | 'shortcutHelp' | 'goCalendar' | 'goItems' | 'goDashboard' | 'goScreenTime' | 'goAgents' | 'startTimer';
 
 export const SHORTCUTS: { id: ShortcutId; label: string; group: string; combo: Combo }[] = [
   { id: 'toggleSidebar', label: 'Fold or unfold the sidebar', group: 'Everywhere', combo: { key: '\\', meta: true } },
   { id: 'search', label: 'Search this page', group: 'Everywhere', combo: { key: 'k', meta: true } },
+  { id: 'shortcutHelp', label: 'Show keyboard shortcuts', group: 'Everywhere', combo: { key: '?', shift: true } },
+  { id: 'goCalendar', label: 'Go to Calendar', group: 'Everywhere', combo: { key: '1' } },
+  { id: 'goItems', label: 'Go to Work items', group: 'Everywhere', combo: { key: '2' } },
+  { id: 'goDashboard', label: 'Go to Dashboard', group: 'Everywhere', combo: { key: '3' } },
+  { id: 'goScreenTime', label: 'Go to Screen time', group: 'Everywhere', combo: { key: '4' } },
+  { id: 'goAgents', label: 'Go to Agents', group: 'Everywhere', combo: { key: '5' } },
+  { id: 'startTimer', label: 'Start, pause or resume the project timer', group: 'Everywhere', combo: { key: 'p' } },
   { id: 'capture', label: 'Add a work item from the task input', group: 'Everywhere', combo: { key: 'c' } },
   { id: 'newItem', label: 'Open Create work item', group: 'Work items', combo: { key: 'n' } },
   { id: 'today', label: 'Go to today', group: 'Calendar and screen time', combo: { key: 't' } },
@@ -18,7 +25,11 @@ export const SHORTCUTS: { id: ShortcutId; label: string; group: string; combo: C
   { id: 'next', label: 'Next day, week or month', group: 'Calendar and screen time', combo: { key: 'ArrowRight' } },
   { id: 'viewMonth', label: 'Month view', group: 'Calendar and screen time', combo: { key: 'm' } },
   { id: 'viewWeek', label: 'Week view', group: 'Calendar and screen time', combo: { key: 'w' } },
+  { id: 'viewFiveDay', label: 'Five-day view (Monday to Friday)', group: 'Calendar and screen time', combo: { key: 'x' } },
   { id: 'viewDay', label: 'Day view', group: 'Calendar and screen time', combo: { key: 'd' } },
+  { id: 'newEvent', label: 'New event, typed as a sentence', group: 'Calendar and screen time', combo: { key: 'e' } },
+  { id: 'joinMeeting', label: 'Join the meeting that is on or about to start', group: 'Calendar and screen time', combo: { key: 'j' } },
+  { id: 'shareAvailability', label: 'Share availability: booking links and open times', group: 'Calendar and screen time', combo: { key: 's' } },
 ];
 
 const STORAGE = 'btd.shortcuts.v1';

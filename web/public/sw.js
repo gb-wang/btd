@@ -17,7 +17,7 @@
 const API = 'btd-api-v1';
 const UI = 'btd-ui-';
 const POINTER = 'btd-ui-current';
-const NEVER = ['/api/v1/events', '/api/auth/', '/api/version', '/build-info.json', '/precache.json', '/sw.js', '/api/google/', '/api/openapi.json'];
+const NEVER = ['/api/v1/events', '/api/auth/', '/api/public/', '/book/', '/privacy', '/api/version', '/build-info.json', '/precache.json', '/sw.js', '/api/google/', '/api/openapi.json'];
 
 /** The build this worker serves, or null before the first download. */
 async function current() {

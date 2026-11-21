@@ -113,4 +113,20 @@ export class TimerStore {
     if (typeof window !== 'undefined') { window.removeEventListener('btd:away', this.onAway); window.removeEventListener('btd:back', this.onBack); }
   }
 }
+/** The project the timer started on last, as the start picker saves it. */
+export function lastProject(): string | null {
+  try { return localStorage.getItem('btd.timer.project'); } catch { return null; }
+}
+/**
+ * One key or one click for the timer: pause a running session, resume a paused one, or start
+ * one on the project used last (or the first open one). False when there is no project.
+ */
+export function toggleTimer(timer: TimerStore, feed: { projects: { id: string; identifier: string; archived_on?: string | null }[] }, last = lastProject()) {
+  const active = timer.snapshot().state?.active;
+  if (active?.status === 'running') return timer.owned ? timer.pause() : Promise.resolve(false);
+  if (active?.status === 'paused') return timer.resume();
+  const projects = feed.projects.filter((p) => !p.archived_on);
+  const project = projects.find((p) => p.id === last) ?? projects[0];
+  return project ? timer.start(project.identifier, null, '') : Promise.resolve(false);
+}
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);

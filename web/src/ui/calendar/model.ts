@@ -5,9 +5,24 @@
  */
 import { isClosedGroup, type State, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
 
-export type CalendarMode = 'month' | 'week' | 'day';
+/** One day, the five working days, seven days, or a month. */
+export type CalendarMode = 'month' | 'week' | 'fiveDay' | 'day';
+export const MODES: { mode: CalendarMode; label: string; short: string }[] = [
+  { mode: 'day', label: 'Day', short: '1' }, { mode: 'fiveDay', label: '5 Days', short: '5' }, { mode: 'week', label: 'Week', short: '7' }, { mode: 'month', label: 'Month', short: 'M' }];
+export type EventKind = 'focusTime' | 'outOfOffice' | 'workingLocation';
+export type Attendee = { email: string; name: string | null; response: 'accepted' | 'declined' | 'tentative' | 'needsAction'; organizer?: boolean; self?: boolean; resource?: boolean; optional?: boolean };
 export type CalendarEvent = { id: string; calendarId: string; title: string; start: string; end: string; allDay: boolean; location: string | null; link: string | null;
-  description?: string | null; meeting?: string | null; recurring?: boolean };
+  description?: string | null; meeting?: string | null; meetingProvider?: 'meet' | 'zoom' | 'teams' | 'webex' | 'other'; recurring?: boolean;
+  kind?: EventKind; autoDecline?: { mode: 'all' | 'new' | 'none'; message: string | null }; workingLocation?: { type: 'home' | 'office' | 'custom'; label: string | null };
+  attendees?: Attendee[]; organizer?: string | null; timeZone?: string | null;
+  /** Minutes before it that Google reminds; `defaultReminders` when they are its calendar's. */
+  reminders?: number[]; defaultReminders?: boolean;
+  /** The work item it is a block of time for. */
+  item?: string;
+  /** Made or changed while offline; waits in the outbox (outbox.ts). */
+  pending?: boolean };
+/** A Google Task, as `GET /api/v1/calendar/tasks` sends it. */
+export type GoogleTask = { id: string; listId: string; title: string; notes: string | null; due: string | null; done: boolean; completedAt: string | null; link: string | null; parent: string | null; position: string; pending?: boolean };
 export type DayWeather = { glyph: string; high: number; low: number; headline: string; forecast: boolean; alerts: number };
 /** One day from `GET /api/v1/calendar/days`; each part is present only when the token may read it. */
 export type CalendarDay = { date: string; events?: CalendarEvent[]; weather?: DayWeather | null; mood?: string | null;
@@ -23,16 +38,17 @@ export const startOfWeek = (day: string, firstDay: number) => addDays(day, -((we
 export const monthOf = (day: string) => day.slice(0, 7);
 export const dayRange = (from: string, count: number) => Array.from({ length: count }, (_, i) => addDays(from, i));
 
-/** The days a view shows: six weeks for a month, seven for a week, one for a day. */
+/** The days a view shows: six weeks for a month, seven for a week, Monday to Friday for five days, one for a day. */
 export function visibleDays(mode: CalendarMode, anchor: string, firstDay: number): string[] {
   if (mode === 'day') return [anchor];
+  if (mode === 'fiveDay') return dayRange(startOfWeek(anchor, 1), 5);
   if (mode === 'week') return dayRange(startOfWeek(anchor, firstDay), 7);
   return dayRange(startOfWeek(monthOf(anchor) + '-01', firstDay), 42);
 }
 /** Where the previous or next button goes. */
 export function step(mode: CalendarMode, anchor: string, direction: 1 | -1): string {
   if (mode === 'day') return addDays(anchor, direction);
-  if (mode === 'week') return addDays(anchor, 7 * direction);
+  if (mode === 'week' || mode === 'fiveDay') return addDays(anchor, 7 * direction);
   const [y, m] = anchor.split('-').map(Number) as [number, number];
   const month = new Date(Date.UTC(y, m - 1 + direction, 1));
   return month.toISOString().slice(0, 10);
@@ -146,7 +162,9 @@ export function searchCalendar(input: { query: string; items: WorkItem[]; states
     seen.add(id);
     const start = event.allDay ? event.start : localDayOf(event.start, input.timeZone);
     const end = event.allDay ? addDays(event.end, -1) : localDayOf(event.end, input.timeZone);
-    const s = span(start, end < start ? start : end), rated = rate([event.title, event.location ?? ''].join(' '), s);
+    // People too: guests' names and addresses, and the organiser.
+    const people = (event.attendees ?? []).filter((a) => !a.self).map((a) => `${a.name ?? ''} ${a.email}`).join(' ');
+    const s = span(start, end < start ? start : end), rated = rate([event.title, event.location ?? '', people, event.organizer ?? '', event.description ?? ''].join(' '), s);
     if (rated) hits.push({ ...rated, kind: 'event', event, day: start, away: away(s) });
   }
   for (const item of input.items) {
@@ -177,7 +195,7 @@ export function layoutTimed(events: CalendarEvent[], day: string, timeZone: stri
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
     return get('hour') * 60 + get('minute');
   };
-  const spans = events.filter((e) => !e.allDay).map((event) => {
+  const spans = events.filter((e) => !e.allDay && e.kind !== 'workingLocation').map((event) => {
     const top = minutes(event.start);
     return { event, top, end: Math.max(top + 15, minutes(event.end)) };
   }).sort((a, b) => a.top - b.top || b.end - a.end);
@@ -207,3 +225,69 @@ export const hours = (seconds: number) => {
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
 };
+
+/** The hour and minute an instant shows in a zone, as minutes from that zone's midnight, and its day there. */
+export function zonedClock(instant: string | number | Date, timeZone: string) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(new Date(instant)).map((p) => [p.type, p.value]));
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute), time: `${parts.hour}:${parts.minute}` };
+}
+/** The instant a wall-clock `day` and `time` (HH:MM) mean in `timeZone`, through DST changes. */
+export function zonedInstant(day: string, time: string, timeZone: string): Date {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  const [h, min] = (time || '00:00').split(':').map(Number) as [number, number];
+  const wall = Date.UTC(y, m - 1, d, h, min);
+  const offset = (at: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(at).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
+  };
+  let at = wall - offset(wall);
+  at = wall - offset(at);
+  return new Date(at);
+}
+/** A zone's short name at an instant, such as "PST" or "GMT+9", falling back to its city. */
+export function zoneAbbreviation(timeZone: string, at: Date = new Date(), locale = 'en-US') {
+  try {
+    const name = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value;
+    return name ?? zoneCity(timeZone);
+  } catch { return zoneCity(timeZone); }
+}
+export const zoneCity = (timeZone: string) => timeZone.split('/').at(-1)!.replace(/_/g, ' ');
+/** Every zone the browser knows, for pickers. */
+export function allZones(): string[] {
+  try { return (Intl as unknown as { supportedValuesOf: (key: string) => string[] }).supportedValuesOf('timeZone'); }
+  catch { return ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Kolkata', 'Australia/Sydney']; }
+}
+
+/** Whether an event can be joined now: it has a meeting link and runs, or starts within `lead` minutes. */
+export const joinable = (event: CalendarEvent, now: number, lead = 10) =>
+  !!event.meeting && !event.allDay && Date.parse(event.start) - lead * 60_000 <= now && now < Date.parse(event.end);
+export const MEETING_NAMES: Record<NonNullable<CalendarEvent['meetingProvider']>, string> = { meet: 'Google Meet', zoom: 'Zoom', teams: 'Microsoft Teams', webex: 'Webex', other: 'meeting' };
+
+export type Busy = { start: string; end: string };
+/**
+ * The first span of `minutes` from `from` (an instant) on, inside working hours (minutes from
+ * midnight in `timeZone`), on a weekday, that no one in `busy` is busy for. Searches `days` days.
+ * Starts fall on the quarter hour.
+ */
+export function findFreeSlot(busy: Busy[], from: Date, minutes: number, timeZone: string, hours = { start: 9 * 60, end: 18 * 60 }, days = 14): { start: Date; end: Date } | null {
+  const blocks = busy.map((b) => [Date.parse(b.start), Date.parse(b.end)] as const).sort((a, b) => a[0] - b[0]);
+  const quarter = 15 * 60_000;
+  let at = Math.ceil(from.getTime() / quarter) * quarter;
+  const limit = from.getTime() + days * DAY;
+  while (at < limit) {
+    const clock = zonedClock(at, timeZone);
+    const weekdayThere = new Date(clock.day + 'T12:00:00Z').getUTCDay();
+    if (weekdayThere === 0 || weekdayThere === 6 || clock.minutes + minutes > hours.end) {
+      at = zonedInstant(addDays(clock.day, 1), `${String(Math.floor(hours.start / 60)).padStart(2, '0')}:${String(hours.start % 60).padStart(2, '0')}`, timeZone).getTime();
+      continue;
+    }
+    if (clock.minutes < hours.start) { at += (hours.start - clock.minutes) * 60_000; continue; }
+    const end = at + minutes * 60_000;
+    const clash = blocks.find(([s, e]) => s < end && e > at);
+    if (!clash) return { start: new Date(at), end: new Date(end) };
+    at = Math.ceil(clash[1] / quarter) * quarter;
+  }
+  return null;
+}

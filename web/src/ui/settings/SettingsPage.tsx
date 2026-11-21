@@ -18,6 +18,7 @@ import { PageHeader } from '../PageHeader';
 import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
+import { BookingLinks } from './BookingLinks';
 import { BriefSettings, CalendarSettings, DayReports } from './Server';
 import { RakazoSettingsFrame, rakazoTab, useRakazoReady, useRakazoSections } from './RakazoSettings';
 
@@ -25,14 +26,14 @@ type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'agents' | 'ac
 const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
   { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, notifications, downloads and keyboard preferences.', keywords: 'account sign out session notifications reminders due date work items rakazo messages alerts downloads folder save files shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'notifications', label: 'Notifications' }, { value: 'downloads', label: 'Downloads' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
-  { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar and choose which calendars appear in your day.', keywords: 'google oauth connection client secret events sync calendars', tabs: [] },
+  { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar, choose which calendars appear in your day, and share booking links.', keywords: 'google oauth connection client secret events sync calendars booking links availability schedule calendly share', tabs: [{ value: 'google', label: 'Google Calendar' }, { value: 'booking', label: 'Booking links' }] },
   { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Redar writes the day report and the Daily Brief; open them, ask redar to write both now and give redar access.', keywords: 'redar rakazo token generate webhook open daily reports day report weather morning brief daily brief pages', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Daily Brief' }] },
   { id: 'agents', Glyph: AgentOutline, label: 'Agents', detail: 'Rakazo\'s own settings, and the instance btd shows.', keywords: 'rakazo agents bots chat instance build skin models approvals vault memory voice usage organization', tabs: [] },
   { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
 const STORAGE = 'btd.settings.category';
-const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], reports: ['reports', 'reports'], calendar: ['calendar', ''], brief: ['reports', 'brief'], about: ['about', ''] };
+const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], reports: ['reports', 'reports'], calendar: ['calendar', 'google'], brief: ['reports', 'brief'], about: ['about', ''] };
 
 export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
   const [params, setParams] = useSearchParams();
@@ -79,7 +80,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
   const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
-    : item.id === 'calendar' ? <CalendarSettings store={store} />
+    : item.id === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : <CalendarSettings store={store} />)
     : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <DayReports store={store} />)
     : item.id === 'agents' ? (framed ? <RakazoSettingsFrame front={framed.url!} section={section === 'space' ? 'space' : tab} space={params.get('space')}
         onSection={(next, space) => { if (next !== section || (space ?? null) !== params.get('space')) select('agents', next, space); }} /> : <AgentsSettingsPage store={store} />)

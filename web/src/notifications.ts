@@ -13,15 +13,20 @@ export type Reminder = Note & { at: number };
 
 export const nativeNotifications = () => typeof window !== 'undefined' && !!window.btdShell?.notifications;
 
-// One link at a time: a second navigation in the same moment can replace the first.
+/**
+ * Sends a btd-shell:// link. One link at a time: a second navigation in the same moment can
+ * replace the first. A link whose `latest` prefix is already waiting replaces it, since only the
+ * newest of those matters.
+ */
 const queue: string[] = [];
 let sending = false;
-function send(kind: 'show' | 'schedule' | 'status', value: unknown) {
-  const url = `btd-shell://notify?${kind}=${encodeURIComponent(JSON.stringify(value))}`;
-  // Only the newest schedule matters.
-  if (kind === 'schedule') { const i = queue.findIndex((u) => u.startsWith('btd-shell://notify?schedule=')); if (i >= 0) queue.splice(i, 1); }
+export function shellLink(url: string, latest?: string) {
+  if (latest) { const i = queue.findIndex((u) => u.startsWith(latest)); if (i >= 0) queue.splice(i, 1); }
   queue.push(url);
   pump();
+}
+function send(kind: 'show' | 'schedule' | 'status', value: unknown) {
+  shellLink(`btd-shell://notify?${kind}=${encodeURIComponent(JSON.stringify(value))}`, kind === 'schedule' ? 'btd-shell://notify?schedule=' : undefined);
 }
 function pump() {
   if (sending) return;

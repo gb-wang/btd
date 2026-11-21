@@ -9,6 +9,8 @@ import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { loadRakazoStatus } from './agents/RakazoTab';
 import { useReminders } from './calendar/reminders';
+import { useBookingRequests } from './calendar/bookingRequests';
+import { MenuBarStatusReporter } from './menubar-status';
 import { nativeNotifications } from '../notifications';
 import { ItemsPage, type Layout } from './items/ItemsPage';
 import { CalendarPage } from './calendar/CalendarPage';
@@ -19,7 +21,8 @@ import { MenuBarPanel } from './MenuBarPanel';
 import { TabBar } from './TabBar';
 import { InstallHint } from './install';
 import { Timer } from './timer/Timer';
-import { TimerStore } from './timer/store';
+import { TimerStore, toggleTimer } from './timer/store';
+import { ShortcutHelp } from './ShortcutHelp';
 import { TimerContext } from './timer/context';
 import { updates } from './updateState';
 import { EmptyState, useDirection, usePresence, useSwitched } from './primitives';
@@ -130,6 +133,15 @@ export function App({ store }: { store: Store }) {
   const sidebar = useSidebar();
   const rail = sidebar.collapsed;
   useShortcut('toggleSidebar', toggleSidebar);
+  // Pages by number, the project timer on P and the list of shortcuts on ?.
+  const [helping, setHelping] = useState(false);
+  useShortcut('shortcutHelp', () => setHelping((h) => !h));
+  useShortcut('goCalendar', () => go({ page: 'calendar', item: null }));
+  useShortcut('goItems', () => go({ page: 'items', item: null }));
+  useShortcut('goDashboard', () => go({ page: 'dashboard', item: null }));
+  useShortcut('goScreenTime', () => go({ page: 'screentime', item: null }));
+  useShortcut('goAgents', () => go({ page: 'agents', item: null }));
+  useShortcut('startTimer', () => { if (state.feed) void toggleTimer(timer, state.feed); });
   const wide = (classes: string) => rail ? 'sr-only' : classes;
   const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${sidebar.width}|${state.feed?.projects.length ?? 0}`);
   // Opening an item is attention; the dashboard's ranking restores faded overdue work.
@@ -152,7 +164,9 @@ export function App({ store }: { store: Store }) {
   ));
 
   // Event and due reminders are scheduled from the main window only, not the menu bar panel.
-  useReminders(api, !!session && route.page !== 'menubar', state.feed);
+  const events = useReminders(api, !!session && route.page !== 'menubar', state.feed);
+  // A new booking request waiting for approval is a notification once, from the main window.
+  useBookingRequests(api, !!session && route.page !== 'menubar', true);
   useEffect(() => {
     items.onError = (message) => showError(<>A change was not saved: {message}</>, { label: 'Reload Work Items', run: () => items.refresh() });
   }, [items]);
@@ -182,6 +196,9 @@ export function App({ store }: { store: Store }) {
 
   return (
     <TimerContext.Provider value={timer}>
+      {/* The timer and the next meeting beside btd's icon in the Mac menu bar, from the main window only. */}
+      <MenuBarStatusReporter timer={timer} events={events} />
+      {helping && <ShortcutHelp onClose={() => setHelping(false)} />}
       <div className="btd-shell flex h-dvh flex-col bg-canvas text-primary md:flex-row">
         <nav ref={nav} aria-label="Main" data-rail={rail || undefined} style={{ '--btd-nav-width': `${sidebar.width}px` } as CSSProperties}
           className={`btd-main-nav relative hidden w-14 shrink-0 flex-col items-center gap-1 bg-surface-1 py-4 md:flex ${rail ? '' : 'md:items-stretch md:px-3'}`}>

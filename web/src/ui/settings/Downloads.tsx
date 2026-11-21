@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { Button, Group, Note, Row } from './parts';
 
 type State = { folder: string; defaultFolder: string; custom: boolean; error: string | null };
-declare global { interface Window { btdShell?: { downloads?: boolean; notifications?: boolean } } }
+declare global { interface Window { btdShell?: { downloads?: boolean; notifications?: boolean; menuBar?: boolean } } }
 
 export const inShell = () => typeof window !== 'undefined' && !!window.btdShell?.downloads;
 const ask = (query = '') => { location.href = `btd-shell://downloads${query}`; };
