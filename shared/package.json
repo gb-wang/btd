@@ -16,6 +16,6 @@
     "test": "bun test ./lib"
   },
   "dependencies": {
-    "zod": "4.1.12"
+    "zod": "4.6.7"
   }
 }
