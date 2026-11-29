@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@btd/shared": "workspace:*",
-    "@makeplane/propel": "0.9.9",
+    "@makeplane/propel": "0.9.11",
     "@ui-sdk/core": "^0.1.0-beta.1",
     "@ui-sdk/react": "^0.1.0-beta.1",
     "chrono-node": "^2.10.3",
@@ -22,8 +22,8 @@
     "@happy-dom/global-registrator": "^21.0.4",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@testing-library/user-event": "^14.6.10",
-    "@types/react": "19.3.0",
+    "@testing-library/user-event": "^14.6.13",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "bun-plugin-tailwind": "0.1.2",
     "tailwindcss": "4.3.5"
