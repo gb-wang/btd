@@ -37,6 +37,7 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `list_events` | calendar | Events overlapping `from` to `to` (at most 62 days), from btd's cached copy; filter by calendar name or id and text |
 | `free_busy` | calendar | Merged busy blocks in a time zone; skips all day, free (working location) and declined events. Computed locally, no Google call |
 | `get_day` | calendar | One day from `calendarDays`: events, plus tasks, weather and screen time when the token holds those scopes, and the running timer with `tasks:read` |
+| `search` | read or calendar | One query over work items and cached events (also `GET /api/v1/search`); results carry `kind`, `ref`, `title`, `snippet`, `day` and follow the token's scopes |
 
 ## Connecting Claude
 

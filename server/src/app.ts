@@ -21,6 +21,7 @@ import { Bookings } from './booking';
 import { Notifications } from './notifications';
 import { McpServer } from './mcp';
 import { calendarDays } from './calendarDays';
+import { search, searchQuery } from './search';
 import { ServerConfig } from './serverConfig';
 import { RakazoStatusSource } from './rakazo/status';
 import { rakazoAddresses } from './rakazo/front';
@@ -53,7 +54,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store));
   const screen = reports.screen;
   const mcp = new McpServer(work, build, { events: (account, from, to) => google.events(account, from, to), timer: (account) => store.timer.state(account),
-    days: (account, scopes, query) => calendarDays({ store, google, work, briefs, screen, pages }, account, scopes, query), timeZone: () => briefs.config.timeZone });
+    days: (account, scopes, query) => calendarDays({ store, google, work, briefs, screen, pages }, account, scopes, query), timeZone: () => briefs.config.timeZone,
+    search: (account, scopes, input) => search({ store, work, google }, account, scopes, input) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -157,6 +159,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
       else if (path === '/api/mcp') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
+      else if (path === '/api/v1/search') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
@@ -298,6 +301,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
         return json({ days: briefs.days(day.parse(url.searchParams.get('from') ?? ''), day.parse(url.searchParams.get('to') ?? '')) });
       }
+      if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google }, owner, account.scopes, searchQuery(url.searchParams)));
       if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen, pages }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);

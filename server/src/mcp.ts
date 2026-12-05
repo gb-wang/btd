@@ -5,6 +5,7 @@ import { HttpError } from './contract';
 import type { WorkItems } from './workItems';
 import { localMidnight } from './calendarDays';
 import type { CalendarEvent } from './google';
+import { searchInput, type SearchInput } from './search';
 
 /** What the calendar tools read: btd's cached Google events (never Google itself), the per-day view and the timer. */
 export type McpCalendar = {
@@ -12,6 +13,7 @@ export type McpCalendar = {
   days: (account: number, scopes: string[], query: URLSearchParams) => { timeZone: string; included: unknown[]; days: Record<string, unknown>[] };
   timer: (account: number) => { active: unknown };
   timeZone: () => string;
+  search: (account: number, scopes: string[], input: SearchInput) => unknown;
 };
 
 /**
@@ -29,10 +31,11 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 type Account = { id: number; scopes: string[] };
 type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read';
 type Tool<S extends z.ZodType = z.ZodType> = {
-  name: string; title: string; description: string; scope: Scope; input: S;
+  name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
   run: (account: number, input: z.output<S>, scopes: string[]) => unknown;
 };
+const may = (account: Account, t: Tool) => [t.scope].flat().some((s) => account.scopes.includes(s));
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('A day, YYYY-MM-DD');
@@ -361,10 +364,17 @@ export class McpServer {
             ...(scopes.includes('tasks:read') ? { timer: { active: calendar.timer(account).active } } : {}) };
         },
       }),
+      tool({
+        name: 'search', title: 'Search', scope: ['tasks:read', 'calendar:read'], annotations: { readOnlyHint: true },
+        description: 'One search over work items (name and description) and calendar events (title, place and description), ignoring case. Each result has a kind, a ref (item key, or calendarId/eventId), title, snippet and day. Title matches first, then nearest to today. Results follow the token\'s scopes.',
+        input: searchInput.extend({ q: searchInput.shape.q.describe('What to look for'), kinds: searchInput.shape.kinds.describe('Only these kinds; default all the token may read'),
+          limit: searchInput.shape.limit.describe('At most this many results. Default 20') }).strict(),
+        run: (account, input, scopes) => calendar.search(account, scopes, input),
+      }),
     ];
   }
 
-  private allowed(account: Account) { return this.tools.filter((t) => account.scopes.includes(t.scope)); }
+  private allowed(account: Account) { return this.tools.filter((t) => may(account, t)); }
 
   /** One JSON-RPC message in, one answer out. Notifications and client responses get 202. */
   async handle(request: Request, account: Account, read: () => Promise<unknown>): Promise<Response> {
@@ -400,7 +410,7 @@ export class McpServer {
         const found = this.tools.find((t) => t.name === name);
         if (!found) return reply(id, { error: { code: -32602, message: `Unknown tool: ${name}` } });
         const failed = (text: string) => reply(id, { result: { content: [{ type: 'text', text }], isError: true } });
-        if (!account.scopes.includes(found.scope)) return failed(`This token lacks ${found.scope}`);
+        if (!may(account, found)) return failed(`This token lacks ${[found.scope].flat().join(' or ')}`);
         try {
           const result = found.run(account.id, found.input.parse(params.arguments ?? {}), account.scopes) as Record<string, unknown>;
           return reply(id, { result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result } });

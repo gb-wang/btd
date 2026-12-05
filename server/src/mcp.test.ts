@@ -53,7 +53,7 @@ describe('MCP over HTTP', () => {
     const all = (await rpc('sk-synthetic-all', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
     expect(all).toContain('create_work_item');
     const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools;
-    expect(read.map((t: { name: string }) => t.name)).toEqual(['list_projects', 'list_work_items', 'get_work_item']);
+    expect(read.map((t: { name: string }) => t.name)).toEqual(['list_projects', 'list_work_items', 'get_work_item', 'search']);
     expect(read[1].inputSchema).toMatchObject({ type: 'object', properties: { project: { type: 'string' } } });
     expect((await call('create_work_item', { project: 'SYN', name: 'Synthetic' }, 'sk-synthetic-read')).error).toBe('This token lacks tasks:write');
   });
@@ -134,10 +134,10 @@ describe('calendar tools', () => {
 
   test('a calendar:read token sees only calendar tools; a tasks:read token none of them', async () => {
     const calendar = (await rpc('sk-synthetic-calendar', 'tools/list')).body.result.tools;
-    expect(calendar.map((t: { name: string }) => t.name)).toEqual(['list_events', 'free_busy', 'get_day']);
+    expect(calendar.map((t: { name: string }) => t.name)).toEqual(['list_events', 'free_busy', 'get_day', 'search']);
     expect(calendar.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
     const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
-    expect(read).toEqual(['list_projects', 'list_work_items', 'get_work_item']);
+    expect(read).toEqual(['list_projects', 'list_work_items', 'get_work_item', 'search']);
     expect((await call('list_events', { from: '2026-11-18', to: '2026-11-18' }, 'sk-synthetic-read')).error).toBe('This token lacks calendar:read');
     expect((await call('list_projects', {}, 'sk-synthetic-calendar')).error).toBe('This token lacks tasks:read');
   });
@@ -163,6 +163,16 @@ describe('calendar tools', () => {
     const ny = await call('free_busy', { from: '2026-11-25', to: '2026-11-25', timeZone: 'America/New_York' });
     expect(ny.busy).toEqual([{ start: '2026-11-25T09:00:00.000Z', end: '2026-11-25T10:00:00.000Z' }]);
     expect((await call('free_busy', { from: '2026-11-18', to: '2026-11-18', timeZone: 'Mars/Base' })).error).toBe('Unknown timeZone');
+  });
+
+  test('search finds events and work items, filtered by scope', async () => {
+    const project = store.workItems.feed(A, new URLSearchParams()).projects.find((p) => p.identifier === 'SYN')!.id;
+    store.workItems.create(A, { project_id: project, name: 'Synthetic standup notes' });
+    const both = await call('search', { q: 'standup' }, 'sk-synthetic-tasks-calendar');
+    expect(both.results.map((r: { kind: string; ref: string }) => `${r.kind}:${r.ref}`).sort()).toEqual(['event:cal-work/e1', 'work_item:SYN-1']);
+    expect((await call('search', { q: 'standup' }, 'sk-synthetic-calendar')).results.map((r: { kind: string }) => r.kind)).toEqual(['event']);
+    expect((await call('search', { q: 'standup' }, 'sk-synthetic-read')).results.map((r: { kind: string }) => r.kind)).toEqual(['work_item']);
+    expect((await call('search', { q: ' ' })).error).toStartWith('Invalid arguments');
   });
 
   test('get_day returns the sections the token holds, and the running timer with tasks:read', async () => {

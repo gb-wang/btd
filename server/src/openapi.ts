@@ -167,6 +167,8 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/pages', tag: 'Pages', summary: 'Link a day to a page published for it (the Daily Brief or the screen time report), replacing that day\'s page of the same kind; a null url removes it', scope: 'pages:write',
     body: obj({ date: str('YYYY-MM-DD'), kind: { enum: ['brief', 'screen-report'] }, url: { type: ['string', 'null'], description: 'An https address on the owner\'s pages site' } }, ['date', 'kind', 'url']) },
   // Calendar
+  { method: 'GET', path: '/api/v1/search', tag: 'Search', summary: 'One search over btd\'s work items (tasks:read) and cached calendar events (calendar:read): kind, ref, title, snippet and day; title matches first, then nearest to today. Needs tasks:read or calendar:read; results follow the token\'s scopes', scope: 'tasks:read',
+    query: [{ name: 'q', description: 'What to look for', required: true }, { name: 'kinds', description: 'Comma list of work_item, event', example: 'work_item,event' }, { name: 'limit', description: '1 to 100, default 20', example: '20' }] },
   { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, weather, mood, screen time, score and the addresses of the day\'s brief and report pages (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
     query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the brief time zone', example: 'America/New_York' }] },
   { method: 'GET', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Google Calendar events from enabled calendars, overlapping a range of local days', scope: 'calendar:read', query: [day('from'), day('to')] },
