@@ -9,8 +9,9 @@ adaptive
 btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared package
 (`BtdKit`), connected to the owner's server at `btd.gbwang.me`. The Mac is the main
 device and the only one that records. The thin browser client lives in `web/`. Native
-code is in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. Tasks live in the owner's
-self-hosted Plane. This document describes intended behavior; a listed capability is
+code is in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. Tasks are Plane shaped work
+items on btd's own server, and agents reach btd through its REST API and MCP
+([MCP.md](MCP.md)). This document describes intended behavior; a listed capability is
 not an implementation or deployment claim. Status is in [`BTD.md`](BTD.md).
 
 ## Users
@@ -21,13 +22,19 @@ not an implementation or deployment claim. Status is in [`BTD.md`](BTD.md).
   2. Add, reschedule or finish a task without leaving the calendar.
   3. Track intentional work against a project with a timer.
   4. See exactly where screen time went: apps, windows, whole page addresses.
+- **The owner's agents and apps.** Bots and other apps (for example gb-wang/isle) read
+  and write btd through its API and MCP with scoped tokens, and use it as context.
 
 ## Product Purpose
 
-**A calendar that holds everything about the day.** Events from Google Calendar and
-work items from Plane share one grid, as in Fantastical, with weather, the morning brief
+**The owner's work database, with a calendar that holds the day.** btd is the one place
+for the owner's work data: work items and the Google calendar cache today, notes, saved
+links and memos later (planned, not built). Agents and apps read it as context through
+the API and MCP; the calendar UI is one client among several. Events and work items
+share one grid, as in Fantastical, with weather, the morning brief
 and each day's screen time beside them. Success is that nothing due is missed, a task
-can be handled where it appears, and a day can be read in five seconds.
+can be handled where it appears, a day can be read in five seconds, and an agent gets the
+same data through a stable contract.
 
 ## Name
 
@@ -36,9 +43,11 @@ task manager. Always lowercase, in the UI, the icon and prose.
 
 ## Positioning
 
-**One calendar instead of three apps.** It connects to Plane rather than replacing it:
-planning, boards, cycles and details stay in Plane; btd is where the day is seen and
-worked through. It is not a project manager, a notes app or a journal.
+**One work database instead of scattered apps.** btd holds the data and serves it; the
+owner's agents do the thinking. Work items follow Plane's model on btd's own server, and
+events come from Google into a cached copy. The calendar is where the day is seen and
+worked through; the API and MCP are where agents and other apps connect. See
+[ADR 0005](adr/0005-btd-is-the-data-layer.md).
 
 ## Surfaces
 
@@ -49,6 +58,7 @@ worked through. It is not a project manager, a notes app or a journal.
 | **Menu bar (Mac)** | Control Q shows or hides the main window. The icon opens today's screen time, the timer, the month and the coming days' events and work items. btd keeps running there when the window closes, so recording continues. |
 | **iPhone** | A compact month with the selected day's events and work items, and screen time from the Mac. |
 | **Web** | Opens on the Dashboard: the add row, the day's figures (each filters the feed in place) and a feed of work items ranked by what needs attention, ported from btd's earlier feed (`web/src/ui/dashboard/feed.ts`). A row says why it is there; its title opens the item beside the feed. Health is a status in its header and takes page space only when a part is unhappy. Also the calendar, Work items for managing properties, screen time, Agents and settings. |
+| **API and MCP** | The REST API (`/api/v1`, described by its OpenAPI file) and the MCP server, with scoped tokens per agent or app. They are first class: other apps and bots depend on them, so routes, shapes and tools stay stable and are covered by tests. See [MCP.md](MCP.md). |
 | **Agents** | The owner's self-hosted rakazo at a.hax429.me (bots, chats, routines, memory, computers, pages) as a tab, in btd's Geist look. Rakazo stays the product and the source of truth; btd adds the skin and the frame. It must keep working as the owner updates rakazo about every two weeks. See [RAKAZO.md](RAKAZO.md). |
 
 There is no task page or task window on the Mac. Removed from btd: its own task database
@@ -59,6 +69,9 @@ task analytics and Words.
 
 - **A work item is the only kind of task.** It is shaped like Plane's: states, priority,
   labels and sub-items, kept on btd's own server. See [work items](WORK-ITEMS.md).
+- **btd is the data layer.** Its API and MCP contracts stay stable: existing routes,
+  response shapes and tools are added to, never broken. A new data kind ships with its
+  API routes, scopes, MCP tools and tests together ([ADR 0005](adr/0005-btd-is-the-data-layer.md)).
 - **Work items sit among events.** A ring row beside the day's events marks an item done.
   Clicking its title edits it in a popover, in place. Adding is one row, due on the
   selected day, in a chosen Plane project.
@@ -123,8 +136,8 @@ task analytics and Words.
 
 1. **One grid.** Events and work items belong on the same days. A task that needs its
    own screen to be seen or changed is a design failure on the Mac.
-2. **Connect, do not rebuild.** Plane owns planning and Google owns events. btd adds what
-   neither has: them together, with time beside them.
+2. **Store and serve.** btd holds the owner's work data and serves it to the UI, agents
+   and apps alike. Google owns events; btd keeps a cached copy and adds time beside them.
 3. **Glanceable first.** Any new element must earn its space with something that changes
    what the owner does next.
 4. **Server authority, cached views.** Reading cached data is instant and available

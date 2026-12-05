@@ -1,6 +1,6 @@
 # Plane-shaped tasks in btd, beside screen time
 
-Date: November 10, 2026. Status: accepted; not built. Supersedes
+Date: November 10, 2026. Status: accepted; built (see [implementation](../IMPLEMENTATION.md)). Supersedes
 [ADR 0002](0002-tasks-in-plane.md). Plan: [CONVERSION-PLAN.md](../../CONVERSION-PLAN.md).
 
 The owner wants Plane's work item UI and rules, but Plane does not record screen time,
