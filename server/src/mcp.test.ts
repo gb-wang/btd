@@ -48,7 +48,8 @@ describe('MCP over HTTP', () => {
 
   test('needs a token with tasks scopes, and lists only the tools it may call', async () => {
     expect((await rpc('sk-wrong', 'tools/list')).status).toBe(401);
-    expect((await rpc('sk-synthetic-calendar', 'tools/list')).status).toBe(403);
+    store.mint(A, 'sk-synthetic-brief', undefined, ['brief:read']);
+    expect((await rpc('sk-synthetic-brief', 'tools/list')).status).toBe(403);
     const all = (await rpc('sk-synthetic-all', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
     expect(all).toContain('create_work_item');
     const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools;
@@ -101,5 +102,81 @@ describe('MCP over HTTP', () => {
     expect((await call('create_work_item', { project: 'SYN', name: 'Synthetic', start_date: '2026-11-21', target_date: '2026-11-20' })).error).toBe('The start date is after the target date');
     expect((await call('get_work_item', { item: 'not a key' })).error).toBe('Name a work item by its key, like BTD-12, or by its id');
     expect((await rpc('sk-synthetic-all', 'tools/call', { name: 'synthetic_tool' })).body.error.code).toBe(-32602);
+  });
+});
+
+describe('calendar tools', () => {
+  const realFetch = globalThis.fetch;
+  let fetched: string[];
+  const event = (id: string, calendar: string, title: string, start: string, end: string, extra: Record<string, unknown> = {}) => {
+    const allDay = start.length === 10;
+    store.db.query('INSERT INTO googleEvents VALUES (?,?,?,?,?,?)').run(A, calendar, id, start.slice(0, 10), (allDay ? end : end).slice(0, 10),
+      JSON.stringify({ id, calendarId: calendar, title, start, end, allDay, location: null, link: null, ...extra }));
+  };
+  beforeEach(() => {
+    fetched = [];
+    globalThis.fetch = (async (input: unknown) => { fetched.push(String(input)); throw new Error('no network in tests'); }) as unknown as typeof fetch;
+    store.db.query("INSERT INTO settings VALUES (1,'google-calendars',?)").run(JSON.stringify([
+      { id: 'cal-work', name: 'Synthetic work', color: '#4f9d8f', primary: true, enabled: true },
+      { id: 'cal-home', name: 'Synthetic home', color: '#4f6bed', enabled: true }]));
+    // Times in UTC; the tools are asked for UTC days.
+    event('e1', 'cal-work', 'Synthetic standup', '2026-11-18T09:00:00.000Z', '2026-11-18T09:30:00.000Z', { location: 'Room 1' });
+    event('e2', 'cal-work', 'Synthetic review', '2026-11-18T09:15:00.000Z', '2026-11-18T10:00:00.000Z');
+    event('e3', 'cal-home', 'Synthetic lunch', '2026-11-18T12:00:00.000Z', '2026-11-18T13:00:00.000Z');
+    event('e4', 'cal-home', 'Synthetic holiday', '2026-11-18', '2026-11-19');
+    event('e5', 'cal-work', 'Synthetic declined', '2026-11-18T15:00:00.000Z', '2026-11-18T16:00:00.000Z',
+      { attendees: [{ email: 'owner@example.test', name: null, response: 'declined', self: true }] });
+    event('e6', 'cal-work', 'Synthetic office', '2026-11-18T08:00:00.000Z', '2026-11-18T17:00:00.000Z', { kind: 'workingLocation', workingLocation: { type: 'office', label: null } });
+    event('e7', 'cal-work', 'Synthetic later', '2026-11-25T09:00:00.000Z', '2026-11-25T10:00:00.000Z');
+    store.mint(A, 'sk-synthetic-tasks-calendar', undefined, ['tasks:read', 'calendar:read']);
+  });
+  afterEach(() => { globalThis.fetch = realFetch; expect(fetched).toEqual([]); });
+
+  test('a calendar:read token sees only calendar tools; a tasks:read token none of them', async () => {
+    const calendar = (await rpc('sk-synthetic-calendar', 'tools/list')).body.result.tools;
+    expect(calendar.map((t: { name: string }) => t.name)).toEqual(['list_events', 'free_busy', 'get_day']);
+    expect(calendar.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
+    const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+    expect(read).toEqual(['list_projects', 'list_work_items', 'get_work_item']);
+    expect((await call('list_events', { from: '2026-11-18', to: '2026-11-18' }, 'sk-synthetic-read')).error).toBe('This token lacks calendar:read');
+    expect((await call('list_projects', {}, 'sk-synthetic-calendar')).error).toBe('This token lacks tasks:read');
+  });
+
+  test('list_events reads the cached events, compactly, with filters', async () => {
+    const all = await call('list_events', { from: '2026-11-18', to: '2026-11-18' }, 'sk-synthetic-calendar');
+    expect(all.events.map((e: { id: string }) => e.id).sort()).toEqual(['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+    expect(all.events.find((e: { id: string }) => e.id === 'e1')).toEqual({ id: 'e1', calendar: 'Synthetic work', title: 'Synthetic standup',
+      start: '2026-11-18T09:00:00.000Z', end: '2026-11-18T09:30:00.000Z', allDay: false, location: 'Room 1', link: null });
+    expect((await call('list_events', { from: '2026-11-18', to: '2026-11-18', calendar: 'synthetic home' })).events.map((e: { id: string }) => e.id).sort()).toEqual(['e3', 'e4']);
+    expect((await call('list_events', { from: '2026-11-18', to: '2026-11-18', calendar: 'cal-home', text: 'LUNCH' })).events.map((e: { id: string }) => e.id)).toEqual(['e3']);
+    expect((await call('list_events', { from: '2026-11-24', to: '2026-11-26' })).events.map((e: { id: string }) => e.id)).toEqual(['e7']);
+    expect((await call('list_events', { from: '2026-01-01', to: '2026-12-31' })).error).toContain('62 days');
+    expect((await call('list_events', { from: '2026-11-19', to: '2026-11-18' })).error).toContain('from must not be after to');
+  });
+
+  test('free_busy merges busy blocks and skips all day, transparent and declined events', async () => {
+    const result = await call('free_busy', { from: '2026-11-18', to: '2026-11-18', timeZone: 'UTC' }, 'sk-synthetic-calendar');
+    expect(result).toEqual({ from: '2026-11-18', to: '2026-11-18', timeZone: 'UTC', busy: [
+      { start: '2026-11-18T09:00:00.000Z', end: '2026-11-18T10:00:00.000Z' },
+      { start: '2026-11-18T12:00:00.000Z', end: '2026-11-18T13:00:00.000Z' }] });
+    // A zone west of UTC moves the window: 2026-11-18 in New York starts at 05:00 UTC.
+    const ny = await call('free_busy', { from: '2026-11-25', to: '2026-11-25', timeZone: 'America/New_York' });
+    expect(ny.busy).toEqual([{ start: '2026-11-25T09:00:00.000Z', end: '2026-11-25T10:00:00.000Z' }]);
+    expect((await call('free_busy', { from: '2026-11-18', to: '2026-11-18', timeZone: 'Mars/Base' })).error).toBe('Unknown timeZone');
+  });
+
+  test('get_day returns the sections the token holds, and the running timer with tasks:read', async () => {
+    const project = store.workItems.feed(A, new URLSearchParams()).projects.find((p) => p.identifier === 'SYN')!.id;
+    store.workItems.create(A, { project_id: project, name: 'Synthetic due', target_date: '2026-11-18' });
+    const both = await call('get_day', { date: '2026-11-18', timeZone: 'UTC' }, 'sk-synthetic-tasks-calendar');
+    expect(both.date).toBe('2026-11-18');
+    expect(both.included).toEqual(['tasks', 'events']);
+    expect(both.tasks.due.map((t: { title: string }) => t.title)).toEqual(['Synthetic due']);
+    expect(both.events.map((e: { id: string }) => e.id).sort()).toEqual(['e1', 'e2', 'e3', 'e4', 'e5', 'e6']);
+    expect(both.timer).toEqual({ active: null });
+    const calendarOnly = await call('get_day', { date: '2026-11-18', timeZone: 'UTC' }, 'sk-synthetic-calendar');
+    expect(Object.keys(calendarOnly).sort()).toEqual(['date', 'events', 'included', 'timeZone']);
+    const tasksOnly = await call('get_day', { date: '2026-11-18', timeZone: 'UTC' }, 'sk-synthetic-read');
+    expect(tasksOnly.error).toBe('This token lacks calendar:read');
   });
 });

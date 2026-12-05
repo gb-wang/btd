@@ -13,8 +13,8 @@ and gets one JSON answer; notifications get `202`. `GET` answers `405` (no serve
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`.
 
 Authentication is an ordinary btd access token as `Authorization: Bearer <token>`, created in
-Settings → Security & API. Connecting needs `tasks:read`; the write tools also need
-`tasks:write`, and `tools/list` shows only the tools the token may call. A read-only token is
+Settings → Security & API. Connecting needs `tasks:read` or `calendar:read`; the work item
+tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read`, and `tools/list` shows only the tools the token may call. A read-only token is
 the safe choice for a client that should only look.
 
 ## Tools
@@ -34,6 +34,9 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `archive_work_item` · `restore_work_item` | write | Archive needs a completed or cancelled item |
 | `delete_work_item` | write | Soft delete; marked destructive |
 | `create_label` | write | A label in a project |
+| `list_events` | calendar | Events overlapping `from` to `to` (at most 62 days), from btd's cached copy; filter by calendar name or id and text |
+| `free_busy` | calendar | Merged busy blocks in a time zone; skips all day, free (working location) and declined events. Computed locally, no Google call |
+| `get_day` | calendar | One day from `calendarDays`: events, plus tasks, weather and screen time when the token holds those scopes, and the running timer with `tasks:read` |
 
 ## Connecting Claude
 
@@ -75,5 +78,5 @@ this endpoint yet.
 
 ## Not yet
 
-- States, projects, the timer and screen time are not exposed.
+- No write tools for calendar events; screen time is only inside `get_day`.
 - No OAuth, so no claude.ai web or mobile connector.

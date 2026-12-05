@@ -3,6 +3,16 @@ import { PRIORITIES, STATE_GROUPS, type Label, type State, type WorkItem, type W
 import type { BuildInfo } from '../../shared/lib/buildInfo';
 import { HttpError } from './contract';
 import type { WorkItems } from './workItems';
+import { localMidnight } from './calendarDays';
+import type { CalendarEvent } from './google';
+
+/** What the calendar tools read: btd's cached Google events (never Google itself), the per-day view and the timer. */
+export type McpCalendar = {
+  events: (account: number, from: string, to: string) => { calendars: { id: string; name: string }[]; events: CalendarEvent[] };
+  days: (account: number, scopes: string[], query: URLSearchParams) => { timeZone: string; included: unknown[]; days: Record<string, unknown>[] };
+  timer: (account: number) => { active: unknown };
+  timeZone: () => string;
+};
 
 /**
  * btd's work items as an MCP server (docs/MCP.md), so Claude and other MCP clients can read
@@ -17,11 +27,11 @@ import type { WorkItems } from './workItems';
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
 type Account = { id: number; scopes: string[] };
-type Scope = 'tasks:read' | 'tasks:write';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
-  run: (account: number, input: z.output<S>) => unknown;
+  run: (account: number, input: z.output<S>, scopes: string[]) => unknown;
 };
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
 
@@ -32,6 +42,7 @@ const stateRef = z.string().trim().min(1).describe('A state name in the project 
 const OPEN_GROUPS = ['backlog', 'unstarted', 'started'] as const;
 const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p, i]));
 const lower = (s: string) => s.trim().toLowerCase();
+const MAX_DAYS = 62;
 
 /** The feed, with lookups by what a person would type. */
 class Context {
@@ -89,7 +100,7 @@ class Context {
 
 export class McpServer {
   private readonly tools: Tool[];
-  constructor(private readonly work: WorkItems, private readonly build: BuildInfo) {
+  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar) {
     this.tools = this.define();
   }
   private context(account: number, archived = false) {
@@ -270,7 +281,7 @@ export class McpServer {
           return { deleted: key };
         },
       }),
-      tool({
+            tool({
         name: 'create_label', title: 'Create a label', scope: 'tasks:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
         description: 'Add a label to a project. Names are unique in a project, ignoring case.',
         input: z.object({ project: projectRef, name: z.string().trim().min(1).max(255), color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe('Like #4F6BED') }).strict(),
@@ -278,6 +289,76 @@ export class McpServer {
           const project = this.context(account).project(input.project);
           const { label } = work.createLabel(account, { project_id: project.id, name: input.name, ...(input.color ? { color: input.color } : {}) });
           return { label: { name: label.name, color: label.color, project: project.identifier } };
+        },
+      }),
+      ...(this.calendar ? this.calendarTools(this.calendar) : []),
+    ];
+  }
+
+  private calendarTools(calendar: McpCalendar): Tool[] {
+    const range = (from: string, to: string) => {
+      if (from > to) throw new HttpError(400, 'from must not be after to');
+      if ((Date.parse(to) - Date.parse(from)) / 86400000 + 1 > MAX_DAYS) throw new HttpError(400, `At most ${MAX_DAYS} days per request`);
+    };
+    const zoneOf = (timeZone?: string) => {
+      const zone = timeZone || calendar.timeZone();
+      try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); } catch { throw new HttpError(400, 'Unknown timeZone'); }
+      return zone;
+    };
+    const nextDay = (date: string) => new Date(Date.parse(date + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10);
+    return [
+      tool({
+        name: 'list_events', title: 'List calendar events', scope: 'calendar:read', annotations: { readOnlyHint: true },
+        description: 'Calendar events that overlap the days from to to (at most 62 days), from btd\'s copy of the owner\'s calendars. Times are UTC instants; all day events have whole days, the end day exclusive.',
+        input: z.object({
+          from: day, to: day,
+          calendar: z.string().trim().min(1).optional().describe('Only this calendar, by name or id'),
+          text: z.string().trim().min(1).optional().describe('Text the title, location or description contains, ignoring case'),
+        }).strict(),
+        run: (account, input) => {
+          range(input.from, input.to);
+          const { calendars, events } = calendar.events(account, input.from, input.to);
+          const names = new Map(calendars.map((c) => [c.id, c.name]));
+          const wanted = input.calendar ? calendars.find((c) => c.id === input.calendar!.trim() || lower(c.name) === lower(input.calendar!)) : null;
+          if (input.calendar && !wanted) throw new HttpError(404, `No calendar ${input.calendar}. Calendars: ${calendars.map((c) => c.name).join(', ') || 'none'}`);
+          const text = input.text ? lower(input.text) : null;
+          return { events: events.filter((e) => (!wanted || e.calendarId === wanted.id)
+            && (!text || [e.title, e.location, e.description].some((v) => v && lower(v).includes(text)))
+            && (e.allDay ? e.start <= input.to && e.end > input.from : e.end.slice(0, 10) >= input.from && e.start.slice(0, 10) <= input.to))
+            .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+            .map((e) => ({ id: e.id, calendar: names.get(e.calendarId) ?? e.calendarId, title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location, link: e.link })) };
+        },
+      }),
+      tool({
+        name: 'free_busy', title: 'Free and busy times', scope: 'calendar:read', annotations: { readOnlyHint: true },
+        description: 'When the owner is busy between the start of from and the end of to in a time zone (default btd\'s): merged blocks from timed events, leaving out all day, free (transparent) and declined events.',
+        input: z.object({ from: day, to: day, timeZone: z.string().trim().min(1).optional().describe('An IANA time zone, like Europe/Berlin') }).strict(),
+        run: (account, input) => {
+          range(input.from, input.to);
+          const timeZone = zoneOf(input.timeZone);
+          const start = localMidnight(input.from, timeZone), end = localMidnight(nextDay(input.to), timeZone);
+          const blocks = calendar.events(account, input.from, input.to).events
+            .filter((e) => !e.allDay && e.kind !== 'workingLocation' && !e.attendees?.some((a) => a.self && a.response === 'declined'))
+            .map((e) => [Math.max(Date.parse(e.start), start), Math.min(Date.parse(e.end), end)] as [number, number])
+            .filter(([a, b]) => a < b).sort((x, y) => x[0] - y[0]);
+          const busy: [number, number][] = [];
+          for (const block of blocks) {
+            const last = busy.at(-1);
+            if (last && block[0] <= last[1]) last[1] = Math.max(last[1], block[1]); else busy.push([...block]);
+          }
+          return { from: input.from, to: input.to, timeZone, busy: busy.map(([a, b]) => ({ start: new Date(a).toISOString(), end: new Date(b).toISOString() })) };
+        },
+      }),
+      tool({
+        name: 'get_day', title: 'Get a day', scope: 'calendar:read', annotations: { readOnlyHint: true },
+        description: 'One day of context at once: the events, and the work items due, starting and done (with tasks:read), weather and the brief (with brief:read), screen time (with screentime:read), and the running timer (with tasks:read).',
+        input: z.object({ date: day, timeZone: z.string().trim().min(1).optional().describe('An IANA time zone; default btd\'s') }).strict(),
+        run: (account, input, scopes) => {
+          const query = new URLSearchParams({ from: input.date, to: input.date, ...(input.timeZone ? { timeZone: input.timeZone } : {}) });
+          const result = calendar.days(account, scopes, query);
+          const { date: _, ...sections } = result.days[0]!;
+          return { date: input.date, timeZone: result.timeZone, included: result.included, ...sections,
+            ...(scopes.includes('tasks:read') ? { timer: { active: calendar.timer(account).active } } : {}) };
         },
       }),
     ];
@@ -321,7 +402,7 @@ export class McpServer {
         const failed = (text: string) => reply(id, { result: { content: [{ type: 'text', text }], isError: true } });
         if (!account.scopes.includes(found.scope)) return failed(`This token lacks ${found.scope}`);
         try {
-          const result = found.run(account.id, found.input.parse(params.arguments ?? {})) as Record<string, unknown>;
+          const result = found.run(account.id, found.input.parse(params.arguments ?? {}), account.scopes) as Record<string, unknown>;
           return reply(id, { result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result } });
         } catch (error) {
           if (error instanceof z.ZodError) return failed('Invalid arguments: ' + error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '));
