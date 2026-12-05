@@ -67,7 +67,7 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
     <aside aria-label={`${item.key} ${item.name}`} className="btd-inspector flex h-full shrink-0 flex-col border-l border-subtle bg-surface-1">
       <header className="btd-inspector-header flex shrink-0 items-center gap-2 px-4 py-3">
         <IconButton label="Close" onClick={onClose}><CloseOutline /></IconButton>
-        <span className="text-body-xs-medium text-secondary">{item.key}</span>
+        <span className="btd-peek-key text-body-xs-medium text-secondary">{item.key}</span>
         <span className="flex-1" />
         <IconButton label="Copy link" title={copied ? 'Copied' : 'Copy link'}
           onClick={() => { void navigator.clipboard?.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><LinkOutline /></IconButton>
@@ -96,7 +96,7 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
           className="field-sizing-content mt-2 -ml-3 w-[calc(100%+0.75rem)] resize-none rounded-md bg-transparent px-3 py-1 text-h4-semibold text-primary outline-none hover:bg-layer-transparent-hover focus:bg-layer-transparent-hover" />
 
         {/* Every property in one list, as Linear's issue sidebar: label on the left, its picker on the right. */}
-        <section aria-label="Properties" className="mt-3">
+        <section aria-label="Properties" className="btd-peek-props mt-3">
           <Property icon={<StateOutline className="size-4" />} label="State"><StateMenu look="ghost" item={item} states={feed.states} onChange={(state_id) => save({ state_id })} /></Property>
           <Property icon={<PriorityOutline className="size-4" />} label="Priority"><PriorityMenu look="ghost" item={item} onChange={(priority) => save({ priority })} /></Property>
           <Property icon={<ProjectsOutline className="size-4" />} label="Project">
@@ -167,8 +167,8 @@ export function Peek({ id, feed, store, api, onClose, onOpen }: Props) {
 /** Plane's SidebarPropertyListItem: icon and label on the left, the control on the right. */
 function Property({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2">
-      <div className="flex min-h-8 w-28 shrink-0 items-center gap-2 text-body-xs-regular text-secondary">{icon}<span>{label}</span></div>
+    <div className="btd-peek-prop flex items-start gap-2">
+      <div className="btd-peek-prop-label flex min-h-8 w-28 shrink-0 items-center gap-2 text-body-xs-regular text-secondary">{icon}<span>{label}</span></div>
       <div className="flex min-h-8 min-w-0 grow items-center">{children}</div>
     </div>
   );

@@ -25,6 +25,7 @@ import { ServerConfig } from './serverConfig';
 import { RakazoStatusSource } from './rakazo/status';
 import { rakazoAddresses } from './rakazo/front';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
+import { exportZip } from './exportData';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
@@ -165,6 +166,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
       const recorderRoute = RECORDER_ROUTES.has(request.method + ' ' + path) && account.scopes.includes('recorder');
       if (scope && !account.scopes.includes(scope) && !recorderRoute) throw new HttpError(403,'This token lacks ' + scope);
+      // The export holds everything, so it needs full access, as a web sign-in has.
+      if (path === '/api/v1/export' && !TOKEN_SCOPES.every((s) => account.scopes.includes(s))) throw new HttpError(403, 'Export needs a full access session');
       // Every timer POST (including heartbeat) returns account state, not just a write acknowledgement.
       if (path.startsWith('/api/v1/btd/timer/') && request.method === 'POST' && !account.scopes.includes('tasks:read')) {
         throw new HttpError(403, 'This token lacks tasks:read');
@@ -178,6 +181,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
       if (path === '/api/v1/user/detail' && request.method === 'GET') return json({ id: owner, name: account.name });
+      if (path === '/api/v1/export' && request.method === 'GET') {
+        const out = exportZip(store, owner, account.name);
+        return new Response(out.bytes, { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${out.filename}"`, 'Cache-Control': 'no-store' } });
+      }
       if (path === '/api/v1/btd/tokens' && request.method === 'GET') return json(store.tokens(owner,token));
       if (path === '/api/v1/btd/tokens/scopes' && request.method === 'GET') return json(TOKEN_SCOPES.map((name) => ({ name, description: TOKEN_SCOPE_INFO[name] })));
       if (path === '/api/v1/btd/tokens/create' && request.method === 'POST') {

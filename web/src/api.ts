@@ -211,6 +211,20 @@ export class BtdClient {
     return { token: data.token, name: data.user?.name ?? username, expiresAt: data.expires ? Date.parse(data.expires) : null };
   }
 
+  /** Everything this account keeps, as one zip, and the name the server gave it. Needs a full access session. */
+  async exportData(): Promise<{ blob: Blob; filename: string }> {
+    const headers = new Headers({ 'X-Btd-Platform': BTD_PLATFORM });
+    if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
+    const transport = this.transport; // Called unbound, as the browser's fetch requires.
+    const response = await transport(new URL(this.url('/api/v1/export')), { headers });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: string } | null;
+      throw new BtdApiError(response.status, body?.error ?? `${response.status} ${response.statusText}`);
+    }
+    const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'btd-export.zip';
+    return { blob: await response.blob(), filename };
+  }
+
   // ── Access tokens and keys ─────────────────────────────────────────────
 
   tokens(): Promise<AccessToken[]> { return this.request<AccessToken[]>('/api/v1/btd/tokens'); }

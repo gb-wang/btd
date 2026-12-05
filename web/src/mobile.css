@@ -1,14 +1,18 @@
 /*
  * btd on a phone, in Safari or installed to the Home Screen (docs/WEB-DESIGN.md, Phones).
- * Below 768px the sidebar gives way to a tab bar at the bottom; the page keeps clear of the
- * status bar, the Home indicator and, in landscape, the notch.
+ * Narrow first: the plain rules are the phone's, and min-width queries give wider screens back
+ * the desktop layout. Below 768px the sidebar gives way to a tab bar at the bottom; the page
+ * keeps clear of the status bar, the Home indicator and, in landscape, the notch.
+ * A wide rule that only undoes a phone rule says revert-layer when nothing unlayered sets that
+ * property, and otherwise repeats the value components.css gives it.
  */
 
 /* The page header: actions sit at the end of the row on every width. */
 .btd-page-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
 .btd-page-actions > * { flex-shrink: 0; }
 .btd-crumb-tail { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-@media (max-width: 1023px) { .btd-crumb-tail[data-wide] { display: none; } }
+.btd-crumb-tail[data-wide] { display: none; }
+@media (min-width: 1024px) { .btd-crumb-tail[data-wide] { display: inline-flex; } }
 
 /* The tab bar: Background 2 under a Gray 400 edge, as the sidebar; 49pt of tabs over the Home indicator. */
 .btd-tabbar {
@@ -68,51 +72,82 @@
 .btd-install p { flex: 1; min-width: 0; }
 .btd-install-banner { margin: 0 max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); box-shadow: var(--geist-shadow-menu); }
 
-@media (max-width: 767px) {
-  /* The status bar is translucent when installed: the page starts below it. */
-  .btd-shell > main { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* Phones. */
+/* The status bar is translucent when installed: the page starts below it. */
+.btd-shell > main { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
-  /* Header: the name truncates; actions that do not fit take the next row and scroll sideways. */
-  .btd-page-header { flex-wrap: wrap; row-gap: 8px; min-height: 52px; padding: 8px 16px; }
-  /* The name keeps its whole width when it can; the actions then take the next row. */
-  .btd-page-header .btd-crumbs { flex: 1 0 auto; max-width: 100%; }
-  .btd-page-header .btd-crumbs h1 { font-size: 20px; line-height: 28px; letter-spacing: -0.4px; }
-  .btd-page-actions { flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
-  .btd-page-actions::-webkit-scrollbar { display: none; }
-  .btd-page-actions .btd-search { width: 168px; }
+/* Header: the name truncates; actions that do not fit wrap onto the next rows, never sideways. */
+.btd-page-header { flex-wrap: wrap; row-gap: 8px; min-height: 52px; padding: 8px 16px; }
+/* The name keeps its whole width when it can; the actions then take the next row. */
+.btd-page-header .btd-crumbs { flex: 1 0 auto; max-width: 100%; }
+.btd-page-header .btd-crumbs h1 { font-size: 20px; line-height: 28px; letter-spacing: -0.4px; }
+.btd-page-actions { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; }
 
-  /* Overlays cover the page: they keep clear of the status bar and the Home indicator. */
-  .btd-inspector-scrim, .btd-inspector:not(.btd-inspector-scrim .btd-inspector, .btd-inspector .btd-inspector) { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--geist-background-100); }
-  .btd-toast { right: 16px; left: 16px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); text-align: center; }
-  /* In the iOS shell the tab bar is UIKit's, over the page: the workspace ends above it, and the
-     shell says how tall it is. The More sheet rises above it too. */
-  [data-native-tabs] .btd-workspace { padding-bottom: var(--btd-native-tabbar, 0px); }
-  [data-native-tabs] .btd-sheet { bottom: var(--btd-native-tabbar, 0px); border-radius: 16px; margin-inline: 8px; width: calc(100% - 16px); }
-  [data-native-tabs] .btd-sheet-body { padding-bottom: 16px; }
-  [data-native-tabs] .btd-toast { bottom: calc(var(--btd-native-tabbar, 0px) + 12px); }
+/* Overlays cover the page: they keep clear of the status bar and the Home indicator. */
+.btd-inspector-scrim, .btd-inspector:not(.btd-inspector-scrim .btd-inspector, .btd-inspector .btd-inspector) { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--geist-background-100); }
+.btd-toast { right: 16px; left: 16px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); text-align: center; }
+/* In the iOS shell the tab bar is UIKit's, over the page: the workspace ends above it, and the
+   shell says how tall it is. The More sheet rises above it too. */
+[data-native-tabs] .btd-workspace { padding-bottom: var(--btd-native-tabbar, 0px); }
+[data-native-tabs] .btd-sheet { bottom: var(--btd-native-tabbar, 0px); border-radius: 16px; margin-inline: 8px; width: calc(100% - 16px); }
+[data-native-tabs] .btd-sheet-body { padding-bottom: 16px; }
+[data-native-tabs] .btd-toast { bottom: calc(var(--btd-native-tabbar, 0px) + 12px); }
 
-  /* Calendar: the month fills the phone's width, its days large enough to tap, as in the menu bar panel. */
-  .btd-calendar-sidebar .btd-mini-month { padding: 8px 12px 12px; }
-  .btd-calendar-sidebar .btd-geist-calendar { width: 100%; }
-  .btd-calendar-sidebar .btd-geist-calendar > div, .btd-calendar-sidebar .btd-mini-month .w-70 { width: 100%; max-width: none; }
-  .btd-calendar-sidebar .btd-geist-calendar tr > :is(td, th) { flex: 1 1 0; width: auto; height: 40px; }
-  .btd-calendar-sidebar .btd-geist-calendar th { height: 28px; }
-  .btd-calendar-sidebar .btd-geist-calendar td > button { width: 100%; max-width: 44px; height: 36px; margin-inline: auto; font-size: 15px; }
+/* Calendar: the month fills the phone's width, its days 44px targets. */
+.btd-calendar-sidebar .btd-mini-month { padding: 8px 12px 12px; }
+.btd-calendar-sidebar .btd-geist-calendar { width: 100%; }
+.btd-calendar-sidebar .btd-geist-calendar > div, .btd-calendar-sidebar .btd-mini-month .w-70 { width: 100%; max-width: none; }
+.btd-calendar-sidebar .btd-geist-calendar tr > :is(td, th) { flex: 1 1 0; width: auto; height: 48px; }
+.btd-calendar-sidebar .btd-geist-calendar th { height: 28px; }
+.btd-calendar-sidebar .btd-geist-calendar td > button { width: 100%; max-width: 44px; height: 44px; margin-inline: auto; font-size: 15px; }
 
-  /* Settings: the two menus stand apart. */
-  .btd-settings-nav { display: grid; gap: 12px; }
+/* Settings: the two menus stand apart. */
+.btd-settings-nav { display: grid; gap: 12px; }
 
-  /* The dashboard's start-timer button stays on its row; only Move to today takes a row of its own. */
-  .btd-feed-row { flex-wrap: nowrap; }
-  .btd-feed-main { flex-basis: auto; flex: 1; min-width: 0; }
-  .btd-feed-actions { width: auto; padding-left: 0; }
-  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) { flex-wrap: wrap; }
-  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) .btd-feed-actions { width: 100%; padding-left: 26px; }
+/* The dashboard's start-timer button stays on its row; only Move to today takes a row of its own. */
+.btd-feed-row { flex-wrap: nowrap; }
+.btd-feed-main { flex-basis: auto; flex: 1; min-width: 0; }
+.btd-feed-actions { width: auto; padding-left: 0; }
+.btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) { flex-wrap: wrap; }
+.btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) .btd-feed-actions { width: 100%; padding-left: 26px; }
+
+/* 768px and up: the desktop layout again. */
+@media (min-width: 768px) {
+  .btd-shell > main { padding-top: revert-layer; padding-left: revert-layer; padding-right: revert-layer; }
+
+  .btd-page-header { min-height: 48px; padding: 12px 16px; }
+  .btd-page-header .btd-crumbs { flex: 0 1 auto; max-width: revert-layer; }
+  .btd-page-header .btd-crumbs h1 { font-size: 16px; line-height: 24px; letter-spacing: -0.32px; }
+  .btd-page-actions { max-width: revert-layer; flex-wrap: nowrap; }
+
+  .btd-inspector-scrim, .btd-inspector:not(.btd-inspector-scrim .btd-inspector, .btd-inspector .btd-inspector) { padding-top: revert-layer; padding-bottom: revert-layer; background: revert-layer; }
+  .btd-toast { right: revert-layer; left: revert-layer; bottom: revert-layer; text-align: revert-layer; }
+  [data-native-tabs] .btd-workspace { padding-bottom: revert-layer; }
+  [data-native-tabs] .btd-sheet { bottom: 0; border-radius: 16px 16px 0 0; margin-inline: 0; width: 100%; }
+  [data-native-tabs] .btd-sheet-body { padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+  [data-native-tabs] .btd-toast { bottom: revert-layer; }
+
+  .btd-calendar-sidebar .btd-mini-month { padding: 20px 16px 12px; }
+  .btd-calendar-sidebar .btd-geist-calendar { width: revert-layer; }
+  .btd-calendar-sidebar .btd-geist-calendar > div, .btd-calendar-sidebar .btd-mini-month .w-70 { width: revert-layer; max-width: revert-layer; }
+  .btd-calendar-sidebar .btd-mini-month .w-70 { width: 100%; }
+  .btd-calendar-sidebar .btd-geist-calendar tr > :is(td, th) { flex: revert-layer; width: 2rem; height: 2rem; }
+  .btd-calendar-sidebar .btd-geist-calendar td > button { width: 2rem; max-width: revert-layer; height: 2rem; margin-inline: revert-layer; font-size: 12px; }
+
+  .btd-settings-nav { display: revert-layer; gap: revert-layer; }
+
+  .btd-feed-actions { width: revert-layer; padding-left: revert-layer; }
+  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) { flex-wrap: revert-layer; }
+  .btd-feed-row:has(.btd-feed-actions .btd-button:not(.btd-icon-button)) .btd-feed-actions { width: revert-layer; padding-left: revert-layer; }
 }
+/* components.css pads the toolbar 12px up to 1100px and 8px past it. */
+@media (min-width: 1101px) { .btd-page-header { padding: 8px 16px; } }
 
-/* Touch screens: 16px fields so Safari does not zoom in on focus, no tap flash, no double-tap delay. */
+/* 16px fields so Safari does not zoom in on focus: on every phone and every touch screen. Only a wide
+   screen with a mouse keeps each field's own size. */
+@media not all and (min-width: 768px) and (pointer: fine) { input, select, textarea, .btd-field { font-size: 16px !important; } }
+/* Touch screens: no tap flash, no double-tap delay. */
 @media (pointer: coarse) {
-  input, select, textarea, .btd-field { font-size: 16px !important; }
   a, button, [role="button"], label { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   /* Keyboard hints mean nothing without a keyboard. */
   .btd-kbd { display: none; }
@@ -126,3 +161,137 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Wider screens keep the sidebar: no tab bar, no install card. (Unlayered, so Tailwind's md:hidden alone would lose.) */
 @media (min-width: 768px) { .btd-tabbar, .btd-install-banner { display: none; } }
+
+/* Touch targets: on a phone every control the audit measures is at least 44 by 44 px.
+   From 1024px the compact desktop sizes come back (revert-layer, or the components.css value). */
+.btd-button, .btd-property-button, .btd-filter-add, .btd-filter-suggestion,
+.btd-segments button, .btd-segments [data-slot="segmented-control-item"], .btd-tabs button, .btd-tabs [data-slot="tabs-tab"],
+.btd-item-group-header button, .btd-item-draft-trigger, .btd-feed-main, .btd-feed-ring, .btd-feed-actions button,
+.btd-crumb-context button, .btd-agenda-day > button, .btd-panel > header > button, .btd-page-actions button,
+.btd-geist-calendar :not(td) > button { min-width: 44px; min-height: 44px; }
+.btd-segments { height: auto; }
+.btd-geist-calendar .h-7, .btd-geist-calendar button.size-7 { height: 44px; }
+.btd-geist-calendar button.size-7 { width: 44px; }
+.btd-mini-month .absolute.inset-e-0 { width: max-content; }
+.btd-clearable input, .btd-search-input input, .btd-task-input input, .btd-field, select, .btd-inline-select { min-height: 44px; }
+@media (min-width: 1024px) {
+  .btd-button, .btd-property-button, .btd-filter-add, .btd-filter-suggestion,
+  .btd-segments button, .btd-tabs button, .btd-tabs [data-slot="tabs-tab"],
+  .btd-item-group-header button, .btd-item-draft-trigger, .btd-feed-ring, .btd-feed-actions button,
+  .btd-crumb-context button, .btd-agenda-day > button, .btd-panel > header > button, .btd-page-actions button,
+  .btd-geist-calendar :not(td) > button { min-width: revert-layer; min-height: revert-layer; }
+  .btd-segments [data-slot="segmented-control-item"] { min-width: 28px; min-height: revert-layer; }
+  .btd-feed-main { min-width: 0; min-height: revert-layer; }
+  .btd-segments { height: 32px; }
+  .btd-geist-calendar .h-7, .btd-geist-calendar button.size-7 { width: revert-layer; height: revert-layer; }
+  .btd-mini-month .absolute.inset-e-0 { width: 60px; }
+  .btd-clearable input, .btd-search-input input, .btd-task-input input, .btd-field, select, .btd-inline-select { min-height: revert-layer; }
+}
+
+/* Overlays (card 8): the item details, the new item dialog, picker search fields and the date picker get
+   44px controls on a phone; from 1024px they are compact again. */
+.btd-inspector :is(button, textarea, input) { min-height: 44px; }
+.btd-calendar-presets button { min-height: 44px; }
+[role="menu"] input { min-height: 44px; }
+.btd-date-picker { padding: 8px; }
+.btd-date-picker .btd-geist-calendar { --calendar-day: 44px; }
+[role="dialog"] form button:not(.btd-button, .btd-checkbox) { min-height: 44px; }
+@media (min-width: 1024px) {
+  .btd-inspector :is(button, textarea, input) { min-height: revert-layer; }
+  .btd-calendar-presets button { min-height: revert-layer; }
+  [role="menu"] input { min-height: revert-layer; }
+  .btd-date-picker { padding: revert-layer; }
+  .btd-date-picker .btd-geist-calendar { --calendar-day: 36px; }
+  [role="dialog"] form button:not(.btd-button, .btd-checkbox) { min-height: revert-layer; }
+}
+
+/* The board (ItemsPage) stacks its columns below 768px; wider screens lay them side by side again. */
+.btd-motion-scope:has(> section[aria-label]) { flex-direction: column; overflow-x: visible; }
+@media (min-width: 768px) { .btd-motion-scope:has(> section[aria-label]) { flex-direction: revert-layer; overflow-x: revert-layer; } }
+
+/* The checkbox (card 9): on a phone the button itself is a 44px target, its own border and fill are
+   hidden (no border, fill clipped to an empty content box) and the 16px box is drawn inside it. The
+   negative margin keeps the 16px footprint, so rows do not move. From 1024px it is the 16px button again. */
+.btd-checkbox { position: relative; min-width: 44px; min-height: 44px; margin: -14px; padding: 22px; border-width: 0; }
+/* The checked and disabled fills in components.css use the background shorthand, so the clip matches their specificity. */
+.btd-checkbox, .btd-checkbox[data-checked], .btd-checkbox[data-disabled] { background-clip: content-box; }
+.btd-choicebox .btd-checkbox { margin-top: -12px; }
+.btd-checkbox::before { content: ""; position: absolute; inset: 14px; border: 1px solid var(--geist-gray-600); border-radius: 4px;
+  background: var(--geist-background-100); transition: inherit; }
+.btd-checkbox:hover::before { border-color: var(--geist-gray-700); }
+.btd-checkbox[data-checked]::before { border-color: var(--geist-gray-1000); background: var(--geist-gray-1000); }
+.btd-checkbox[data-disabled]::before { border-color: var(--geist-gray-400); background: var(--geist-gray-100); }
+.btd-checkbox-indicator { position: absolute; inset: 0; }
+.btd-checkbox:focus-visible { outline-offset: -12px; }
+@media (min-width: 1024px) {
+  .btd-checkbox { position: revert-layer; min-width: revert-layer; min-height: revert-layer; margin: revert-layer; padding: 0; border-width: 1px; }
+  .btd-checkbox, .btd-checkbox[data-checked], .btd-checkbox[data-disabled] { background-clip: revert-layer; }
+  .btd-choicebox .btd-checkbox { margin-top: 2px; }
+  .btd-checkbox::before { content: none; }
+  .btd-checkbox-indicator { position: revert-layer; inset: revert-layer; }
+  .btd-checkbox:focus-visible { outline-offset: revert-layer; }
+}
+
+/* Card 10, Linear style phone list: only groups with rows (or an open or collapsed group), no idle add rows,
+ * no unset props, titles wrap to 2 lines. Restored exactly from 768px. */
+.btd-item-list > section:not(:has(.btd-item-list-row, .btd-item-draft, [aria-expanded="false"])) { display: none; }
+.btd-item-list .btd-item-draft-trigger { display: none; }
+:is(.btd-item-list-row, .btd-item-card) .btd-prop[data-empty] { display: none; }
+.btd-item-list-row > div:first-child > span:last-child {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere;
+}
+@media (min-width: 768px) {
+  .btd-item-list > section:not(:has(.btd-item-list-row, .btd-item-draft, [aria-expanded="false"])) { display: revert-layer; }
+  /* components.css (unlayered) sets display: flex, so revert-layer would skip it. */
+  .btd-item-list .btd-item-draft-trigger { display: flex; }
+  :is(.btd-item-list-row, .btd-item-card) .btd-prop[data-empty] { display: revert-layer; }
+  .btd-item-list-row > div:first-child > span:last-child {
+    display: revert-layer; -webkit-line-clamp: revert-layer; -webkit-box-orient: revert-layer; white-space: revert-layer; overflow-wrap: revert-layer;
+  }
+}
+
+/* Card 11, Linear style phone header: one row (breadcrumb, search icon, Display), search opens across the
+ * row, Layout moves into Display, and Add work item floats above the tab bar. Restored exactly from 768px. */
+.btd-items-pane .btd-page-header { flex-wrap: nowrap; }
+.btd-items-pane .btd-page-header .btd-crumbs { flex: 1 1 auto; }
+.btd-items-pane .btd-page-header .btd-page-actions { flex: 0 0 auto; flex-wrap: nowrap; }
+.btd-items-pane .btd-page-header :is(.btd-search-input, .btd-segments, .btd-button-primary, .btd-search-close) { display: none; }
+.btd-items-pane .btd-page-header.is-searching :is(.btd-crumbs, .btd-search-toggle, [aria-label="Display"]) { display: none; }
+.btd-items-pane .btd-page-header.is-searching .btd-page-actions { flex: 1 1 auto; }
+.btd-items-pane .btd-page-header.is-searching .btd-search-input { display: flex; flex: 1 1 auto; }
+.btd-items-pane .btd-page-header.is-searching .btd-search-close { display: inline-flex; }
+.btd-fab {
+  position: fixed; z-index: 15; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(65px + env(safe-area-inset-bottom, 0px));
+  width: 56px; height: 56px; padding: 0; border-radius: 9999px; box-shadow: var(--geist-shadow-menu);
+}
+[data-native-tabs] .btd-fab { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.btd-items-pane .btd-motion-scope { padding-bottom: 88px; }
+@media (min-width: 768px) {
+  .btd-items-pane .btd-page-header { flex-wrap: wrap; }
+  .btd-items-pane .btd-page-header .btd-crumbs { flex: 0 1 auto; }
+  .btd-items-pane .btd-page-header .btd-page-actions { flex: 0 1 auto; flex-wrap: nowrap; }
+  .btd-items-pane .btd-page-header :is(.btd-segments, .btd-button-primary) { display: inline-flex; }
+  .btd-items-pane .btd-page-header .btd-search-input, .btd-items-pane .btd-page-header.is-searching .btd-crumbs { display: flex; }
+  .btd-items-pane .btd-page-header.is-searching [aria-label="Display"] { display: inline-flex; }
+  /* Values from components.css and the earlier mobile.css rules, which revert-layer would skip. */
+  .btd-items-pane .btd-page-header.is-searching .btd-page-actions { flex: 0 1 auto; }
+  .btd-items-pane .btd-page-header.is-searching .btd-search-input { flex: 0 0 auto; }
+  .btd-items-pane .btd-page-header :is(.btd-search-toggle, .btd-search-close), .btd-items-pane .btd-page-header.is-searching .btd-search-close, .btd-fab { display: none; }
+  .btd-items-pane .btd-motion-scope { padding-bottom: revert-layer; }
+}
+
+/* Card 12: phone details. The key shows once (in the breadcrumb); properties are a wrapping row of
+   44px chips with no label column, since each picker names itself; unset dates are a quiet icon. */
+.btd-inspector-header .btd-peek-key { display: none; }
+.btd-peek-props { display: flex; flex-wrap: wrap; gap: 8px; }
+.btd-peek-prop { align-items: center; min-height: 46px; padding: 0; border: 1px solid var(--border-subtle); border-radius: 22px; }
+.btd-peek-prop-label { display: none; }
+.btd-peek-prop button { min-height: 44px; min-width: 44px; justify-content: center; }
+.btd-peek-prop :is([aria-label="Start date"], [aria-label="Due date"]) > span { display: none; }
+@media (min-width: 768px) {
+  .btd-inspector-header .btd-peek-key, .btd-peek-props, .btd-peek-prop, .btd-peek-prop-label, .btd-peek-prop button,
+  .btd-peek-prop :is([aria-label="Start date"], [aria-label="Due date"]) > span { display: revert-layer; }
+  .btd-peek-props { flex-wrap: revert-layer; gap: revert-layer; }
+  .btd-peek-prop { align-items: revert-layer; min-height: revert-layer; padding: revert-layer; border: revert-layer; border-radius: revert-layer; }
+  .btd-peek-prop button { min-height: revert-layer; min-width: revert-layer; justify-content: revert-layer; }
+}

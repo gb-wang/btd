@@ -79,9 +79,13 @@
 }
 /* With the inspector open the list narrows: buttons drop to icons before the toolbar wraps. */
 .btd-items-pane { container-type: inline-size; }
-@container (max-width: 820px) {
-  .btd-toolbar .btd-wide-label { display: none; }
-  .btd-toolbar .btd-search { width: 150px; }
+/* Narrow first: in a narrow list pane the labels hide and the search slims; a pane 821px and wider gets them back. */
+:where(.btd-items-pane) .btd-toolbar .btd-wide-label { display: none; }
+:where(.btd-items-pane) .btd-toolbar .btd-search { width: 150px; }
+@container (min-width: 821px) {
+  :where(.btd-items-pane) .btd-toolbar .btd-wide-label { display: revert-layer; }
+  :where(.btd-items-pane) .btd-toolbar .btd-search { width: 140px; }
+  @media (min-width: 1101px) { :where(.btd-items-pane) .btd-toolbar .btd-search { width: 180px; } }
 }
 .btd-toolbar h1, .btd-toolbar h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -0.32px; color: var(--txt-primary); }
 /* The page header (ui/PageHeader.tsx): the page in Gray 1000, then a slash and what is open in Gray 900. */
@@ -96,8 +100,8 @@
 
 /* The page frame: the black sidebar and margin, one bordered workspace inside (Geist medium material). */
 main { background: var(--geist-background-200); }
-.btd-workspace { margin: 8px 8px 8px 0; overflow: hidden; border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-panel); background: var(--geist-background-100); }
-@media (max-width: 767px) { .btd-workspace { margin: 0; border-width: 0; border-radius: 0; } }
+.btd-workspace { margin: 0; overflow: hidden; border: 0 solid var(--btd-panel-edge); border-radius: 0; background: var(--geist-background-100); }
+@media (min-width: 768px) { .btd-workspace { margin: 8px 8px 8px 0; border-width: 1px; border-radius: var(--btd-radius-panel); } }
 
 /* Colour picker (ui/ColorPicker.tsx): a swatch button, then Geist's marks and a hex field. */
 .btd-swatch-button { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-control); background: var(--geist-background-100); cursor: pointer; transition: border-color 150ms ease; }
@@ -150,12 +154,18 @@ button.btd-metric[aria-pressed="true"] { background: var(--geist-gray-200); box-
 .btd-feed-actions { display: flex; flex-shrink: 0; align-items: center; gap: 4px; opacity: 0; transition: opacity 120ms ease; }
 .btd-feed-row:is(:hover, :focus-within) .btd-feed-actions { opacity: 1; }
 @media (hover: none) { .btd-feed-actions { opacity: 1; } }
-@media (max-width: 640px) {
-  .btd-feed-row { flex-wrap: wrap; }
-  .btd-feed-main { flex-basis: calc(100% - 30px); }
-  .btd-feed-actions { width: 100%; padding-left: 26px; opacity: 1; }
-  .btd-feed-actions:empty { display: none; }
+/* Narrow first: actions take their own line under the text; from 641px they sit at the right again. */
+.btd-feed-row { flex-wrap: wrap; }
+.btd-feed-main { flex-basis: calc(100% - 30px); }
+.btd-feed-actions { width: 100%; padding-left: 26px; opacity: 1; }
+.btd-feed-actions:empty { display: none; }
+@media (min-width: 641px) {
+  .btd-feed-row { flex-wrap: nowrap; }
+  .btd-feed-main { flex-basis: 0%; }
+  .btd-feed-actions { width: auto; padding-left: 0; }
+  .btd-feed-actions:empty { display: flex; }
 }
+@media (min-width: 641px) and (hover: hover) { .btd-feed-actions { opacity: 0; } }
 .btd-feed-actions .btd-button { height: 28px; padding-inline: 8px; font-size: 13px; }
 .btd-feed-more { display: block; width: 100%; border-top: 1px solid var(--btd-divider); padding: 10px 16px; text-align: left; font-size: 13px; color: var(--txt-secondary); }
 .btd-feed-more:hover { background: var(--geist-gray-100); color: var(--txt-primary); }
@@ -185,7 +195,8 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-calendar-workspace { overflow: hidden; }
 /* The page's list column, as Settings' categories and rakazo's chat list: one width, one edge, one ground. */
 .btd-calendar-sidebar, .btd-settings-nav { background: var(--geist-background-100); border-right: 1px solid var(--geist-gray-400); }
-@media (min-width: 1024px) { .btd-calendar-sidebar { width: var(--btd-list-column); } }
+.btd-calendar-sidebar { border-right-width: 0; }
+@media (min-width: 1024px) { .btd-calendar-sidebar { width: var(--btd-list-column); border-right-width: 1px; } }
 .btd-calendar-workspace .border-subtle { border-color: var(--btd-divider); }
 .btd-calendar-toolbar { border-bottom-color: var(--btd-divider); }
 .btd-calendar-grid { min-width: 0; }
@@ -265,7 +276,6 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-month-more:hover { color: var(--txt-primary); background: var(--geist-gray-100); }
 .btd-month-cell:last-child { border-right-width: 0; }
 .btd-month-row:last-child .btd-month-cell { border-bottom-width: 0; }
-@media (max-width: 1023px) { .btd-calendar-sidebar { border-right-width: 0; } }
 .btd-month-cell[data-selected="true"] { background: var(--geist-gray-100); }
 .btd-month-cell[data-outside="true"]:not([data-selected="true"]) { background: var(--geist-background-200); }
 .btd-date { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; }
@@ -291,6 +301,9 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-item-group-header { top: 0; margin: 0; border-width: 0 0 1px; border-radius: 0; background: var(--geist-gray-100); min-height: 36px; padding-block: 6px; }
 .btd-item-list-row { min-height: 38px; border-color: var(--btd-divider); }
 .btd-item-list-row .text-body-xs-medium { font-size: 14px; line-height: 20px; }
+/* Narrow first: the property columns wrap under the title instead of running past a 360px screen. */
+.btd-item-list-row > :last-child { flex-wrap: wrap; }
+@media (min-width: 768px) { .btd-item-list-row > :last-child { flex-wrap: nowrap; } }
 @media (min-width: 768px) { .btd-item-list-row { padding-block: 4px; } }
 .btd-prop[data-empty] { opacity: 0; transition: opacity 120ms ease; }
 :is(.btd-item-list-row, .btd-item-card):is(:hover, :focus-within) .btd-prop[data-empty] { opacity: 1; }
@@ -336,10 +349,9 @@ body:has(.btd-nav-resize[data-dragging]) .btd-nav-indicator { transition: none; 
 .btd-item-draft input { position: relative; z-index: 1; display: block; width: 100%; min-width: 0; background: transparent; color: var(--txt-primary); font-size: 14px; line-height: 22px; font-weight: 500; }
 .btd-item-draft input::placeholder { color: var(--txt-placeholder); }
 .btd-item-draft input:focus-visible { outline: none; }
-.btd-item-draft-hint { display: inline-flex; margin-inline-start: 8px; align-items: center; gap: 4px; flex-shrink: 0; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-item-draft-hint { display: none; margin-inline-start: 8px; align-items: center; gap: 4px; flex-shrink: 0; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
 .btd-item-draft-hint .btd-kbd:not(:first-child) { margin-inline-start: 6px; }
-@media (min-width: 768px) { .btd-item-draft:not(.is-compact) { padding-inline-start: 19px; } .btd-item-draft-trigger:not(.is-compact) { padding-inline-start: 20px; } }
-@media (max-width: 767px) { .btd-item-draft-hint { display: none; } }
+@media (min-width: 768px) { .btd-item-draft:not(.is-compact) { padding-inline-start: 19px; } .btd-item-draft-trigger:not(.is-compact) { padding-inline-start: 20px; } .btd-item-draft-hint { display: inline-flex; } }
 
 .btd-item-card { border: 1px solid var(--btd-panel-edge); border-radius: var(--btd-radius-control); background: var(--geist-gray-100); padding: 12px; }
 .btd-item-card:hover { border-color: var(--geist-gray-500); }
@@ -479,15 +491,21 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   --txt-accent-primary: var(--geist-gray-1000);
 }
 
-@media (max-width: 1100px) {
-  .btd-toolbar { flex-wrap: wrap; padding: 12px 16px; }
-  .btd-search { width: 140px; }
+/* Narrow first: roomier toolbars and a slimmer search up to 1100px, tighter panels up to 767px. */
+.btd-toolbar { flex-wrap: wrap; padding: 12px 16px; }
+.btd-search { width: 140px; }
+.btd-metric { padding: 16px; }
+.btd-chart-panel { padding: 16px; }
+.btd-inspector { max-width: none; }
+.btd-login .btd-field, .btd-login .btd-button { height: 40px; }
+@media (min-width: 768px) {
+  .btd-metric { padding: 16px 20px; }
+  .btd-chart-panel { padding: 20px; }
+  .btd-inspector { max-width: 560px; }
 }
-@media (max-width: 767px) {
-  .btd-metric { padding: 16px; }
-  .btd-chart-panel { padding: 16px; }
-  .btd-inspector { max-width: none; }
-  .btd-login .btd-field, .btd-login .btd-button { height: 40px; }
+@media (min-width: 1101px) {
+  .btd-toolbar { padding: 8px 16px; }
+  .btd-search { width: 180px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .btd-button, .btd-field, .btd-segments [data-slot], button.btd-metric, .btd-toggle, .btd-toggle [data-slot="switch-thumb"], .btd-nav-link, .btd-feed-row, .btd-feed-actions, .btd-nav-indicator[data-ready], .btd-tabs-indicator { transition: none; }
@@ -543,7 +561,8 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-banner[data-variant="error"] .btd-banner-action:not(.btd-banner-secondary):hover { background: var(--btd-danger-hover); }
 .btd-banner-secondary { background: transparent; color: var(--txt-primary); border: 1px solid var(--geist-gray-500); }
 .btd-banner-secondary:hover { background: #ffffff0f; }
-@media (max-width: 767px) { .btd-banner { flex-wrap: wrap; } .btd-banner-actions { width: 100%; justify-content: flex-end; } }
+.btd-banner { flex-wrap: wrap; } .btd-banner-actions { width: 100%; justify-content: flex-end; }
+@media (min-width: 768px) { .btd-banner { flex-wrap: nowrap; } .btd-banner-actions { width: auto; justify-content: normal; } }
 
 /* Clearable input and search input. */
 .btd-field-group { display: grid; gap: 6px; }
@@ -594,7 +613,8 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-chip button svg { width: 10px; height: 10px; }
 
 /* Filter params. */
-.btd-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 24px; }
+.btd-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; }
+@media (min-width: 768px) { .btd-filter-bar { padding: 8px 24px; } }
 .btd-filter-pill, .btd-filter-add-wrap { position: relative; display: inline-flex; }
 .btd-filter-pill { align-items: stretch; height: 28px; border: 1px solid var(--geist-gray-400); border-radius: var(--btd-radius-control); background: var(--geist-gray-100); }
 .btd-filter-pill-main, .btd-filter-suggestion { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 13px; line-height: 16px; cursor: pointer; border-radius: 5px; }
@@ -611,7 +631,6 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-filter-add svg { width: 14px; height: 14px; }
 .btd-filter-clear { height: 28px; padding: 0 8px; font-size: 13px; color: var(--txt-secondary); cursor: pointer; border-radius: var(--btd-radius-control); }
 .btd-filter-clear:hover { color: var(--txt-primary); background: var(--geist-gray-100); }
-@media (max-width: 767px) { .btd-filter-bar { padding: 8px 16px; } }
 
 /* Popover: Geist menu material. */
 .btd-popover {
@@ -717,10 +736,14 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   white-space: nowrap; text-overflow: ellipsis;
 }
 .btd-lane-now { position: absolute; left: 54px; right: 12px; height: 2px; background: var(--geist-blue-700); z-index: 2; pointer-events: none; }
-@media (max-width: 1023px) {
-  .btd-activities-body { grid-template-columns: 1fr; height: auto; }
-  .btd-activity-tree { max-height: 420px; border-right: 0; border-bottom: 1px solid var(--geist-gray-400); }
-  .btd-lanes { max-height: 560px; }
+/* Narrow first: the tree stacks above the lanes; from 1024px they sit side by side. */
+.btd-activities-body { grid-template-columns: 1fr; height: auto; }
+.btd-activity-tree { max-height: 420px; border-right: 0; border-bottom: 1px solid var(--geist-gray-400); }
+.btd-lanes { max-height: 560px; }
+@media (min-width: 1024px) {
+  .btd-activities-body { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); height: min(680px, 75vh); }
+  .btd-activity-tree { max-height: none; border-right: 1px solid var(--geist-gray-400); border-bottom: 0; }
+  .btd-lanes { max-height: none; }
 }
 
 /* Geist settings families: fieldsets, tabs, notes, badges, toggles and choiceboxes. */
@@ -766,6 +789,15 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-tabs::-webkit-scrollbar { display: none; }
 .btd-tabs [data-slot="tabs-tab"] { position: relative; padding: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--txt-secondary); white-space: nowrap; cursor: pointer; border-radius: var(--btd-radius-control) var(--btd-radius-control) 0 0; }
 .btd-tabs [data-slot="tabs-tab"][data-selected] { color: var(--txt-primary); font-weight: 500; }
+/* Narrow first: settings tabs wrap instead of running past the screen, so each selected tab carries its own underline. */
+.btd-settings-tabs .btd-tabs { flex-wrap: wrap; row-gap: 8px; }
+.btd-settings-tabs .btd-tabs [data-slot="tabs-tab"][data-selected] { box-shadow: inset 0 -2px var(--geist-gray-1000); }
+.btd-settings-tabs .btd-tabs .btd-tabs-indicator { display: none; }
+@media (min-width: 768px) {
+  .btd-settings-tabs .btd-tabs { flex-wrap: nowrap; row-gap: 24px; }
+  .btd-settings-tabs .btd-tabs [data-slot="tabs-tab"][data-selected] { box-shadow: none; }
+  .btd-settings-tabs .btd-tabs .btd-tabs-indicator { display: block; }
+}
 /* The underline slides to the selected tab, as the segmented control's indicator does. */
 .btd-tabs-indicator {
   position: absolute; bottom: 0; left: 0; height: 2px; border-radius: 2px; background: var(--geist-gray-1000);
@@ -793,22 +825,38 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-settings-page-heading p { margin-top: 8px; max-width: 64ch; color: var(--txt-secondary); font-size: 14px; line-height: 22px; }
 .btd-settings-search-results { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .btd-settings-search-results p { flex-basis: 100%; font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
-@media (max-width: 1100px) { .btd-settings-content-inner { padding: 24px; } }
-@media (max-width: 767px) {
-  .btd-settings-layout { flex-direction: column; }
-  .btd-settings-toolbar { padding: 16px; flex-wrap: wrap; }
-  .btd-settings-toolbar .btd-search-input { width: 100%; }
-  .btd-settings-nav { width: 100%; padding: 12px 16px; overflow: visible; border-right: 0; }
-  .btd-settings-destinations { display: none; }
-  .btd-settings-mobile-select { display: grid; gap: 8px; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
-  .btd-settings-mobile-select select { width: 100%; }
-  .btd-settings-content-inner { padding: 16px; }
-  .btd-settings-row { padding: 16px; }
-  .btd-fieldset-heading { padding: 16px; }
-  .btd-tabs { gap: 16px; }
+/* Narrow first: one column with a category select; from 768px the side list returns, and from 1101px the wider padding. */
+.btd-settings-layout { flex-direction: column; }
+.btd-settings-toolbar { padding: 16px; flex-wrap: wrap; }
+.btd-settings-toolbar .btd-search-input { width: 100%; }
+.btd-settings-nav { width: 100%; padding: 12px 16px; overflow: visible; border-right: 0; }
+.btd-settings-destinations { display: none; }
+.btd-settings-mobile-select { display: grid; gap: 8px; font-size: 12px; line-height: 16px; color: var(--txt-secondary); }
+.btd-settings-mobile-select select { width: 100%; }
+.btd-settings-content-inner { padding: 16px; }
+.btd-settings-row { padding: 16px; }
+.btd-fieldset-heading { padding: 16px; }
+.btd-tabs { gap: 16px; }
+@media (min-width: 768px) {
+  .btd-settings-layout { flex-direction: row; }
+  .btd-settings-toolbar { padding: 12px 16px; }
+  .btd-settings-toolbar .btd-search-input { width: 220px; }
+  .btd-settings-nav { width: var(--btd-list-column); padding: 16px; overflow-x: visible; overflow-y: auto; border-right: 1px solid var(--geist-gray-400); }
+  .btd-settings-destinations { display: grid; }
+  .btd-settings-mobile-select { display: none; gap: normal; font-size: inherit; line-height: inherit; color: inherit; }
+  .btd-settings-mobile-select select { width: auto; }
+  .btd-settings-content-inner { padding: 24px; }
+  .btd-settings-row { padding: 12px 16px; }
+  .btd-fieldset-heading { padding: 12px 16px; }
+  .btd-tabs { gap: 24px; }
+}
+@media (min-width: 1101px) {
+  .btd-settings-toolbar { padding: 8px 16px; }
+  .btd-settings-content-inner { padding: 24px 32px 32px; }
 }
 
-.btd-project-setting { padding: 20px; min-width: 0; }
+.btd-project-setting { padding: 16px; min-width: 0; }
+@media (min-width: 768px) { .btd-project-setting { padding: 20px; } }
 .btd-project-overview { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .btd-project-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .btd-project-identity h4 { font-size: 14px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
@@ -820,7 +868,6 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
 .btd-project-editor input { width: 100%; max-width: 440px; }
 .btd-project-editor p { font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
 .btd-project-editor > div { display: flex; gap: 8px; }
-@media (max-width: 767px) { .btd-project-setting { padding: 16px; } }
 
 /* Geist Calendar: shared small/medium geometry and neutral rectangular selection. */
 .btd-geist-calendar { --calendar-day: 36px; min-width: 0; max-width: 100%; }
@@ -946,7 +993,8 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-aside-section { padding: 16px; border-bottom: 1px solid var(--btd-divider); }
 /* The calendar's event panel (ui/calendar/EventPanel.tsx): the dashboard's column, on the calendar's right. Below 1024px it covers the day list. */
 .btd-calendar-detail { display: flex; }
-@media (max-width: 1023px) { .btd-calendar-detail { position: fixed; inset: 0; z-index: 30; width: auto; border-left: 0; padding-bottom: env(safe-area-inset-bottom); } }
+.btd-calendar-detail { position: fixed; inset: 0; z-index: 30; width: auto; border-left: 0; padding-bottom: env(safe-area-inset-bottom); }
+@media (min-width: 1024px) { .btd-calendar-detail { position: static; inset: auto; z-index: auto; width: var(--btd-side-column); border-left: 1px solid var(--geist-gray-400); padding-bottom: 0; } }
 .btd-calendar-detail .btd-aside-heading { align-items: center; }
 .btd-calendar-detail-close { margin: -6px -6px -6px 0; }
 .btd-calendar-detail-title { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; outline: none; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--txt-primary); overflow-wrap: anywhere; }

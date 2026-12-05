@@ -3,7 +3,7 @@
  * entries)}` for what it draws; the page registers what a right-click on its blank space offers with
  * `usePageMenu`. Anything else falls back here: a text field gets Undo, Cut, Copy, Paste and Select
  * All, a link gets Open and Copy, selected text gets Copy. The browser's menu never shows.
- * Shift+F10 and the menu key open it at the focused element.
+ * Shift+F10 and the menu key open it at the focused element; on touch, holding a finger still does.
  */
 import { Fragment, useEffect, useRef, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react';
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuSubmenu, MenuSubmenuContent, MenuSubmenuTrigger } from '@makeplane/propel/components/menu';
@@ -99,6 +99,49 @@ function onContextMenu(event: MouseEvent) {
   openContextMenu(event, fallbackEntries(event.target));
 }
 
+/**
+ * Touch has no right-click, so holding a finger still opens the same menu: it dispatches a contextmenu
+ * at the finger and the surface or fallback above handles it. Text fields keep the system's own press.
+ * The native contextmenu Android sends after and the click on lifting are swallowed. The lift's
+ * touchend is cancelled too, so the browser sends no compatibility mousedown: the menu's outside
+ * press check would take that mousedown, which lands outside the menu, and close it on lift.
+ */
+const HOLD_MS = 500, SLOP_PX = 10;
+let press: { id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+let swallowMenu = false, swallowClick = false, held = false;
+const cancelPress = () => { if (press) { clearTimeout(press.timer); press = null; } };
+
+function onPointerDown(event: PointerEvent) {
+  swallowMenu = swallowClick = held = false;
+  // A second finger means a pinch, not a hold.
+  if (press) { cancelPress(); return; }
+  const target = event.target;
+  if (event.pointerType !== 'touch' || !(target instanceof Element) || textFieldOf(target)) return;
+  const { pointerId: id, clientX: x, clientY: y } = event;
+  press = { id, x, y, timer: setTimeout(() => {
+    press = null;
+    target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y }));
+    swallowMenu = swallowClick = held = true;
+  }, HOLD_MS) };
+}
+function onPointerMove(event: PointerEvent) {
+  if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP_PX) cancelPress();
+}
+function onPointerEnd(event: PointerEvent) { if (press?.id === event.pointerId) cancelPress(); }
+function onTouchContextMenu(event: MouseEvent) {
+  // The system's own long-press menu came first: let it through once, but not the click after it.
+  if (press) { cancelPress(); swallowClick = true; return; }
+  if (swallowMenu) { swallowMenu = false; event.preventDefault(); event.stopPropagation(); }
+}
+function onTouchEnd(event: TouchEvent) {
+  if (held && !event.touches.length) { held = false; if (event.cancelable) event.preventDefault(); }
+}
+function onClickAfterPress(event: MouseEvent) {
+  if (swallowClick) { swallowClick = false; event.preventDefault(); event.stopPropagation(); }
+}
+const touchListeners = [['pointerdown', onPointerDown], ['pointermove', onPointerMove], ['pointerup', onPointerEnd], ['pointercancel', onPointerEnd],
+  ['contextmenu', onTouchContextMenu], ['touchend', onTouchEnd], ['click', onClickAfterPress]] as const;
+
 const run = (action: () => void | Promise<unknown>) => {
   try { void Promise.resolve(action()).catch((e) => showError(<>That did not work: {e instanceof Error ? e.message : String(e)}</>, { label: 'Dismiss', run: () => {} })); }
   catch (e) { showError(<>That did not work: {e instanceof Error ? e.message : String(e)}</>, { label: 'Dismiss', run: () => {} }); }
@@ -143,11 +186,14 @@ export function ContextMenuHost() {
   const open = useSyncExternalStore(subscribe, () => current, () => null);
   useEffect(() => {
     document.addEventListener('contextmenu', onContextMenu);
+    for (const [type, listener] of touchListeners) document.addEventListener(type, listener as EventListener, true);
     // A page change, resize or scroll elsewhere leaves the menu pointing at nothing.
     const close = () => closeContextMenu();
     window.addEventListener('hashchange', close); window.addEventListener('resize', close); window.addEventListener('blur', close);
     return () => {
       document.removeEventListener('contextmenu', onContextMenu);
+      for (const [type, listener] of touchListeners) document.removeEventListener(type, listener as EventListener, true);
+      cancelPress(); swallowMenu = swallowClick = held = false;
       window.removeEventListener('hashchange', close); window.removeEventListener('resize', close); window.removeEventListener('blur', close);
     };
   }, []);

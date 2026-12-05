@@ -196,4 +196,3 @@
     outline-color: Highlight;
   }
 }
-@media (max-width: 1279px) { :root { --btd-list-column: 272px; --btd-side-column: 320px; } }

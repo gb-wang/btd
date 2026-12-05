@@ -50,6 +50,8 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
   // The open work item stays a moment after it closes, so the inspector can leave.
   const peek = usePresence(open && feed.items.some((i) => i.id === open) ? open : null);
   const [creating, setCreating] = useState(false);
+  // Phones: search is an icon that opens the field across the header; an active search keeps it open.
+  const [searchOpen, setSearchOpen] = useState(false);
   const update = (patch: Partial<Filters>, by = groupBy) => {
     const next = { filters: { ...filters, ...patch }, groupBy: by };
     setView(next);
@@ -77,6 +79,17 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   const defaultProject = projectId ?? openProjects[0]?.id ?? null;
   const clearable = !!filters.search.trim() || faceted;
+  const searching = searchOpen || !!filters.search;
+  const closeSearch = () => { setSearchOpen(false); update({ search: '' }); };
+  useEffect(() => { if (searchOpen) document.querySelector<HTMLInputElement>('.btd-items-pane .btd-page-header input[aria-label="Search work items"]')?.focus(); }, [searchOpen]);
+  useEffect(() => {
+    if (!searching) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !matchMedia('(min-width: 768px)').matches && (e.target as Element | null)?.closest?.('.btd-page-header')) closeSearch();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [searching, filters, groupBy]);
   // The list's blank space: add, and the Display menu's choices.
   usePageMenu(() => menuGroups(
     [{ label: 'New Work Item', keys: 'N', disabled: !openProjects.length, run: () => setCreating(true) }],
@@ -94,7 +107,7 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
     <div className="flex h-full min-h-0">
       <section className="btd-items-pane flex min-w-0 flex-1 flex-col">
         {/* Breadcrumb: the page, then the project to pick, as in Plane's header. */}
-        <PageHeader title="Work items" context={<span className="inline-flex items-center gap-2">
+        <PageHeader title="Work items" className={searching ? 'is-searching' : ''} context={<span className="inline-flex items-center gap-2">
           <Menu>
             <MenuTrigger render={<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1 text-body-sm-medium text-primary hover:bg-layer-transparent-hover">
               {project && <span className="size-2 rounded-full" style={{ background: project.color }} />}{project ? project.name : 'All projects'}<ChevronDownOutline className="size-3.5 text-tertiary" /></button>} />
@@ -112,6 +125,9 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
             <MenuTrigger render={<Button aria-label="Display">
               <DisplayOutline className="size-3.5" /><span className="btd-wide-label hidden sm:inline">Display</span></Button>} />
             <MenuContent align="end">
+              <MenuItem label="List" selected={layout === 'list'} onClick={() => onLayout('list')} />
+              <MenuItem label="Board" selected={layout === 'board'} onClick={() => onLayout('board')} />
+              <MenuSeparator />
               {(['state', 'priority', 'none'] as const).map((by) => <MenuItem key={by} label={by === 'none' ? 'No grouping' : `Group by ${by}`} selected={groupBy === by} onClick={() => update({}, by)} />)}
               <MenuSeparator />
               <MenuCheckboxItem label="Show completed and cancelled" checked={filters.showClosed} onCheckedChange={(showClosed) => update({ showClosed })} />
@@ -120,6 +136,9 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
           </Menu>
           <Button tone="primary" aria-label="Add work item" disabled={!openProjects.length} onClick={() => setCreating(true)}>
             <AddOutline className="size-3.5" /><span className="btd-wide-label hidden sm:inline">Add work item</span></Button>
+          {/* Phone only (mobile.css): the search icon, and the close button while the field is open. */}
+          <Button className="btd-search-toggle" aria-label="Search work items" onClick={() => setSearchOpen(true)}><SearchOutline className="size-4" /></Button>
+          <Button className="btd-search-close" aria-label="Close search" onClick={closeSearch}>Cancel</Button>
         </PageHeader>
 
         <FilterBar filters={filterParams} label="Work item filters" />
@@ -134,6 +153,8 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
         ) : layout === 'list'
           ? <ListLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} nest={!filters.showSubItems} />
           : <BoardLayout groups={groups} feed={feed} store={store} defaultProject={defaultProject} open={open} onOpen={onOpen} />}
+        {/* Phone only (mobile.css): Add work item floats above the tab bar. */}
+        <Button tone="primary" className="btd-fab" aria-label="Add work item" disabled={!openProjects.length} onClick={() => setCreating(true)}><AddOutline className="size-6" /></Button>
       </section>
       {peek.value && (
         <div className="btd-inspector-scrim fixed inset-0 z-20 flex justify-end bg-black/40 xl:static xl:z-auto xl:bg-transparent" data-leaving={peek.leaving || undefined}><Peek id={peek.value} feed={feed} store={store} api={api} onClose={() => onOpen(null)} onOpen={onOpen} /></div>
@@ -341,7 +362,7 @@ function BoardLayout({ groups, feed, store, defaultProject, open, onOpen }: Layo
   return (
     <div className="btd-motion-scope flex flex-1 gap-5 overflow-x-auto bg-canvas p-5">
       {groups.map((group) => (
-        <section key={group.id} aria-label={group.title} className="flex w-[340px] shrink-0 flex-col" {...target(group, group.items.length)}>
+        <section key={group.id} aria-label={group.title} className="flex w-full shrink-0 flex-col md:w-[340px]" {...target(group, group.items.length)}>
           <div className="flex items-center gap-2 px-1 py-2">
             <GroupIcon group={group} />
             <span className="truncate text-body-sm-medium text-primary">{group.title}</span>

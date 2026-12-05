@@ -9,6 +9,19 @@ function client(handler: (path: string, init?: RequestInit) => Response | Promis
 }
 
 describe('HTTP adapter', () => {
+  test('export sends the session token and returns the zip with its filename', async () => {
+    let auth = '' as string | null;
+    const api = client((path, init) => {
+      auth = new Headers(init?.headers).get('Authorization');
+      return path === '/api/v1/export' ? new Response(new Uint8Array([0x50, 0x4b, 5, 6]), { headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="btd-export-2026-12-05.zip"' } }) : json({ error: 'Not found' }, 404);
+    });
+    const out = await api.exportData();
+    expect(auth).toBe('Bearer sk-demo-token');
+    expect(out.filename).toBe('btd-export-2026-12-05.zip');
+    expect([...new Uint8Array(await out.blob.arrayBuffer())]).toEqual([0x50, 0x4b, 5, 6]);
+    await expect(client(() => json({ error: 'Export needs a full access session' }, 403)).exportData()).rejects.toThrow('Export needs a full access session');
+  });
+
   test('uses a raw device array and summary.total', async () => {
     const api = client((path) => path.endsWith('/devices')
       ? json([{ id: 1, name: 'Synthetic Mac', connected: true, lastUploadAt: null }])

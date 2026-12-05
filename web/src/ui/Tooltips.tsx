@@ -46,6 +46,8 @@ export function Tooltips() {
     let owner: Element | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let hiddenAt = 0;
+    // A tap focuses what it touches; that focus is not a reason to show a tip.
+    let tapped = false;
     const restore = () => {
       if (owner && stash.has(owner)) {
         if (!owner.hasAttribute('title')) owner.setAttribute('title', stash.get(owner)!);
@@ -70,7 +72,9 @@ export function Tooltips() {
     };
     const over = (e: PointerEvent) => { if (e.pointerType !== 'touch') show(e.target); };
     const out = (e: PointerEvent) => { if (owner && !(e.relatedTarget instanceof Node && owner.contains(e.relatedTarget))) hide(); };
-    const focus = (e: FocusEvent) => { if (e.target instanceof Element && e.target.matches(':focus-visible')) show(e.target, true); };
+    const focus = (e: FocusEvent) => { if (tapped) { tapped = false; return; } if (e.target instanceof Element && e.target.matches(':focus-visible')) show(e.target, true); };
+    const down = (e: PointerEvent) => { tapped = e.pointerType === 'touch'; };
+    const key = () => { tapped = false; };
     document.addEventListener('pointerover', over);
     document.addEventListener('pointerout', out);
     document.addEventListener('focusin', focus);
@@ -80,6 +84,8 @@ export function Tooltips() {
     document.addEventListener('contextmenu', hide, true);
     window.addEventListener('scroll', hide, true);
     window.addEventListener('blur', hide);
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key, true);
     return () => {
       hide();
       document.removeEventListener('pointerover', over);
@@ -91,6 +97,8 @@ export function Tooltips() {
       document.removeEventListener('contextmenu', hide, true);
       window.removeEventListener('scroll', hide, true);
       window.removeEventListener('blur', hide);
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('keydown', key, true);
     };
   }, []);
   if (!tip) return null;

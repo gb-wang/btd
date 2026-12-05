@@ -4,6 +4,8 @@ import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CheckBox, SegmentedControl } from './primitives';
 import { GeistToggle, Tabs } from './geist';
+import { Tooltips } from './Tooltips';
+import { fireEvent } from '@testing-library/react';
 
 
 useDom();
@@ -83,5 +85,32 @@ describe('CheckBox', () => {
     box.focus();
     await user.keyboard(' ');
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Tooltips', () => {
+  const setup = () => render(<><Tooltips /><button type="button" title="Copy link">Copy</button></>);
+  const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
+  test('a tap that focuses a titled button shows no tip', async () => {
+    const view = setup();
+    const button = view.getByRole('button');
+    fireEvent.pointerDown(button, { pointerType: 'touch' });
+    act(() => button.focus());
+    await wait(500);
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
+  });
+  test('mouse hover still shows the tip after the delay', async () => {
+    const view = setup();
+    fireEvent.pointerOver(view.getByRole('button'), { pointerType: 'mouse' });
+    expect(document.querySelector('[role=tooltip]')).toBeNull();
+    await wait(500);
+    expect(document.querySelector('[role=tooltip]')?.textContent).toBe('Copy link');
+  });
+  test('keyboard focus still shows the tip', async () => {
+    const view = setup();
+    fireEvent.pointerDown(view.getByRole('button'), { pointerType: 'touch' });
+    await userEvent.tab();
+    await wait(10);
+    expect(document.querySelector('[role=tooltip]')?.textContent).toBe('Copy link');
   });
 });

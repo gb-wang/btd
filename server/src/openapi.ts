@@ -45,6 +45,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/auth/profile', tag: 'Auth', summary: 'The signed in account and token expiry', scope: 'any' },
   { method: 'POST', path: '/api/auth/logout', tag: 'Auth', summary: 'Revoke the token used for this request', scope: 'any' },
   { method: 'GET', path: '/api/v1/user/detail', tag: 'Auth', summary: 'Account id and name', scope: 'any' },
+  { method: 'GET', path: '/api/v1/export', tag: 'Auth', summary: 'Everything this account keeps, as one zip (full access sessions only; secrets left out)', scope: 'any', response: 'application/zip' },
   // Access tokens
   { method: 'GET', path: '/api/v1/btd/tokens', tag: 'Access tokens', summary: 'List sessions and access tokens', scope: 'settings:read' },
   { method: 'GET', path: '/api/v1/btd/tokens/scopes', tag: 'Access tokens', summary: 'List token scopes and what each allows', scope: 'any' },
