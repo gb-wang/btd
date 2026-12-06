@@ -120,6 +120,46 @@ A new version refreshes only while visible and idle, without a draft or pending
 write. A per target guard prevents stale proxies from causing a reload loop.
 The browser retains its session. This mechanism does not install Mac binaries.
 
+## Agent deploy (Chief)
+
+Chief deploys the server, never the Mac apps, and only when the owner says "deploy" in the
+btd chat. Chief's key can run one command on gbwang: `scripts/deploy/agent-deploy.sh`,
+installed as `/home/ubuntu/services/btd/bin/agent-deploy`. It accepts only `status` and
+`deploy <40 hex sha>` with a git bundle on stdin whose `main` is that sha, builds and tests
+the release as `deploy-server.sh` does, activates it with `activate.sh` under `deploy.lock`
+(rollback on a failed health check), keeps older releases, and logs every call to
+`logs/agent-deploy.log`. Anything else is refused with exit 2.
+
+Install once on gbwang, from a checkout of the reviewed commit:
+
+```sh
+install -m 755 scripts/deploy/agent-deploy.sh /home/ubuntu/services/btd/bin/agent-deploy
+install -d -m 700 /home/ubuntu/services/btd/logs /home/ubuntu/services/btd/incoming
+command -v flock
+```
+
+The line in `/home/ubuntu/.ssh/authorized_keys` has this shape (public key shortened):
+
+```
+from="<openbot server address>",restrict,command="/home/ubuntu/services/btd/bin/agent-deploy" ssh-ed25519 AAAA... openbot-chief-btd-deploy
+```
+
+Limits to know. The key can deploy only code that builds on the revision served today:
+the script refuses a bundle whose `main` does not descend from `current`'s commit, and it
+refuses when `current` is missing. gbwang has no GitHub access, so it cannot check that the
+commit is on GitHub `main`; only Chief's runner checks that. Whoever holds the key can still
+deploy their own commit on top of the live one. The stronger fix, a read only GitHub deploy
+key on gbwang to check `origin/main`, is the owner's choice. Chief cannot roll back to an older commit through this key; rollback
+stays with the owner (`scripts/deploy.sh`) or with `activate.sh`'s automatic rollback after a
+failed health check. The script ignores
+`BTD_AGENT_BASE` safely only while sshd's `AcceptEnv` does not list it (Ubuntu passes
+`LANG` and `LC_*` only).
+
+To revoke, delete that line. Chief deploys from a btd checkout on the OpenBot server with
+`sh scripts/agent-deploy-remote.sh <sha>` (sha must be `origin/main`); it then checks that
+`/api/version` reports that revision, not dirty. `sh scripts/agent-deploy-remote.sh status`
+shows the current release.
+
 ## Plane cutover
 
 Not done yet; deploying needs the owner's go-ahead. The server and clients must move
