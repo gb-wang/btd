@@ -1,5 +1,5 @@
-//! System notifications for the page (web/src/notifications.ts): rakazo's messages, shown at
-//! once, and event and due-date reminders, scheduled ahead with the system so they arrive while the page
+//! System notifications for the page (web/src/notifications.ts): notes shown at once, and
+//! event and due-date reminders, scheduled ahead with the system so they arrive while the page
 //! sleeps or the iPhone app is in the background. The same code runs on macOS and iOS, through
 //! UNUserNotificationCenter.
 //!

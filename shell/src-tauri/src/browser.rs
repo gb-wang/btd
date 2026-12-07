@@ -1,5 +1,5 @@
 //! The owner's own sites open inside btd instead of the default browser: today p.hax429.me,
-//! the owner's public tools, which bots link to from the Agents tab. The viewer's browser adds
+//! the owner's public tools, behind its own password gate. The viewer's browser adds
 //! `BtdAgent/<version>` to its user agent, so those sites can tell they are shown in btd.
 //! btd's own windows keep the web view's usual user agent.
 //!
@@ -112,20 +112,9 @@ extern "C" {
     fn btd_open_in_app(url: *const std::ffi::c_char, agent: *const std::ffi::c_char, hosts: *const std::ffi::c_char, script: *const std::ffi::c_char, early: *const std::ffi::c_char);
 }
 
-/// Where p.hax429.me's gate checks the rakazo sign-in: btd's rakazo front, agents.<btd's domain>
-/// (server/src/rakazo/pass.ts). The viewer follows the gate there and back; it never opens there.
-#[cfg(target_os = "ios")]
-fn pass_host() -> Option<String> {
-    let ui = Url::parse(crate::UI_URL).ok()?;
-    let host = ui.host_str()?;
-    let site: Vec<&str> = host.rsplit('.').take(2).collect();
-    (site.len() == 2).then(|| format!("agents.{}.{}", site[1], site[0]))
-}
-
 #[cfg(target_os = "ios")]
 pub fn open<R: Runtime>(_app: &AppHandle<R>, url: Url) {
-    let mut hosts: Vec<String> = IN_APP_HOSTS.iter().map(|h| h.to_string()).collect();
-    hosts.extend(pass_host());
+    let hosts: Vec<String> = IN_APP_HOSTS.iter().map(|h| h.to_string()).collect();
     let (Ok(url), Ok(agent), Ok(hosts), Ok(script), Ok(early)) = (
         std::ffi::CString::new(url.as_str()),
         std::ffi::CString::new(AGENT_TOKEN),
@@ -151,7 +140,7 @@ mod tests {
         let url = |s: &str| Url::parse(s).unwrap();
         assert!(in_app(&url("https://p.hax429.me/chats")));
         assert!(!in_app(&url("http://p.hax429.me/chats")));
-        assert!(!in_app(&url("https://a.hax429.me/app")));
+        assert!(!in_app(&url("https://other.hax429.me/app")));
         assert!(!in_app(&url("https://p.hax429.me.example.com/")));
         assert!(AGENT_TOKEN.starts_with("BtdAgent/"));
     }

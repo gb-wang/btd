@@ -1,5 +1,5 @@
 // The owner's own sites (src/browser.rs, today p.hax429.me) open in a sheet over btd instead of
-// leaving the app. It also follows p.hax429.me's sign-in check through btd's rakazo front and back,
+// leaving the app. p.hax429.me's password gate shows its own sign-in page in the sheet. It
 // shows Markdown files as pages, scales pages wider than the phone to fit (src/fit.js) and brings each
 // page into focus from a blur as it loads (src/reveal.js). A bar under
 // the title shows loading; a page that fails to load says so with Try Again, and a page whose web

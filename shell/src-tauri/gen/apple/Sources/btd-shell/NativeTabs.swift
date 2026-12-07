@@ -23,7 +23,6 @@ private let symbols: [String: (String, String)] = [
     "calendar": ("calendar", "calendar"),
     "items": ("checklist", "checklist"),
     "screentime": ("hourglass", "hourglass"),
-    "agents": ("bubble.left.and.bubble.right", "bubble.left.and.bubble.right.fill"),
     "settings": ("gearshape", "gearshape.fill"),
 ]
 private let moreTag = 1_000

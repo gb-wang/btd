@@ -132,9 +132,8 @@ fn open_externally(url: &Url) {
 #[cfg(mobile)]
 fn open_externally(_url: &Url) {}
 
-/// Whether `url` loads in place: btd's own pages, and any page of the same site, which is how
-/// the Agents tab's rakazo front (agents.<btd's domain>, docs/RAKAZO.md) shows inside the window.
-/// The navigation handler sees frames too, so without this the frame would open in the browser.
+/// Whether `url` loads in place: btd's own pages, and any page of the same site.
+/// The navigation handler sees frames too, so without this a frame would open in the browser.
 fn same_site(url: &Url) -> bool {
     Url::parse(UI_URL).map(|ui| same_site_as(&ui, url)).unwrap_or(false)
 }
@@ -212,8 +211,8 @@ fn downloads_request<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     dispatch(app, "btd:downloads", downloads::state(app, error.as_deref()));
 }
 
-/// btd's own site loads in place (with rakazo's blob: previews); btd-shell:// links are requests; anything else opens in the browser.
-/// Files dragged in reach the page as a drop, so rakazo's chat can take them as attachments.
+/// btd's own site loads in place (with its blob: previews); btd-shell:// links are requests; anything else opens in the browser.
+/// Files dragged in reach the page as a drop.
 /// On the Mac, downloads save to the chosen folder without asking (downloads.rs), and the page
 /// learns that it runs in the shell from `window.btdShell`, which carries no way into Rust.
 fn build<'a, R: Runtime>(app: &'a AppHandle<R>, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
@@ -298,7 +297,7 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, name: &str, detail: String) {
 }
 
 /// A click on a notification: btd comes forward at the notification's route, and the page hears
-/// `btd:notification-click` with its id (rakazo's own click handler opens the chat). What the
+/// `btd:notification-click` with its id. What the
 /// system allows reaches the page as `btd:notification-status`.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn notification_clicks<R: Runtime>(app: &AppHandle<R>) {
@@ -489,12 +488,11 @@ mod tests {
     }
 
     #[test]
-    fn the_rakazo_front_loads_in_place_and_other_sites_do_not() {
-        assert!(site("https://btd.gbwang.me", "https://btd.gbwang.me/#agents"));
-        assert!(site("https://btd.gbwang.me", "https://agents.gbwang.me/app/x"));
+    fn btds_own_site_loads_in_place_and_other_sites_do_not() {
+        assert!(site("https://btd.gbwang.me", "https://btd.gbwang.me/#calendar"));
         assert!(site("https://btd.gbwang.me", "https://btd.gbwang.me:8443/"));
-        assert!(!site("https://btd.gbwang.me", "https://a.hax429.me/"));
-        assert!(!site("https://btd.gbwang.me", "http://agents.gbwang.me/"));
+        assert!(!site("https://btd.gbwang.me", "https://p.hax429.me/"));
+        assert!(!site("https://btd.gbwang.me", "http://btd.gbwang.me/"));
         assert!(!site("https://btd.gbwang.me", "https://gbwang.me.evil.test/"));
         assert!(site("http://127.0.0.1:5173", "http://127.0.0.1:3001/"));
         assert!(!site("http://127.0.0.1:5173", "http://localhost:3001/"));
