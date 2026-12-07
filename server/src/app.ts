@@ -58,7 +58,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
     search: (account, scopes, input) => search({ store, work, google }, account, scopes, input),
     calendars: (account) => google.calendars(account), createEvent: (account, value) => google.createEvent(account, value),
     updateEvent: (account, calendarId, id, value) => google.updateEvent(account, calendarId, id, value),
-    deleteEvent: (account, calendarId, id, scope, notify) => google.deleteEvent(account, calendarId, id, scope, notify) });
+    deleteEvent: (account, calendarId, id, scope, notify) => google.deleteEvent(account, calendarId, id, scope, notify) },
+    // projects is made just below; these run only on a request.
+    { list: (account) => projects.list(account), promote: (account, value) => projects.promote(account, value),
+      update: (account, value) => projects.update(account, value), rename: (account, value) => projects.rename(account, value) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);

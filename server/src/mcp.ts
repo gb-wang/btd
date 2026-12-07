@@ -21,6 +21,14 @@ export type McpCalendar = {
   deleteEvent: (account: number, calendarId: string, id: string, scope: 'one' | 'following' | 'all', notify: boolean) => Promise<unknown>;
 };
 
+/** Project writes, through ProjectsDatabase so the REST rules hold. */
+export type McpProjects = {
+  list: (account: number) => { projects: { tag: string }[] };
+  promote: (account: number, value: unknown) => unknown;
+  update: (account: number, value: unknown) => unknown;
+  rename: (account: number, value: unknown) => unknown;
+};
+
 /**
  * btd's work items as an MCP server (docs/MCP.md), so Claude and other MCP clients can read
  * and change tasks. Streamable HTTP without sessions: every POST to /api/mcp is one JSON-RPC
@@ -108,7 +116,7 @@ class Context {
 
 export class McpServer {
   private readonly tools: Tool[];
-  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar) {
+  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects) {
     this.tools = this.define();
   }
   private context(account: number, archived = false) {
@@ -128,13 +136,7 @@ export class McpServer {
         input: z.object({ include_archived: z.boolean().optional().describe('Also list archived projects') }).strict(),
         run: (account, input) => {
           const ctx = this.context(account);
-          return { projects: ctx.projects.filter((p) => input.include_archived || !p.archived_on).map((p) => ({
-            identifier: p.identifier, name: p.name, id: p.id, archived: !!p.archived_on,
-            states: ctx.states.filter((s) => s.project_id === p.id).map((s) => ({ name: s.name, group: s.group, default: s.default })),
-            labels: ctx.labels.filter((l) => l.project_id === p.id).map((l) => l.name),
-            open_items: work.feed(account, new URLSearchParams({ project_id: p.id })).items
-              .filter((i) => OPEN_GROUPS.includes(ctx.states.find((s) => s.id === i.state_id)?.group as never)).length,
-          })) };
+          return { projects: ctx.projects.filter((p) => input.include_archived || !p.archived_on).map((p) => this.projectView(account, ctx, p)) };
         },
       }),
       tool({
@@ -299,6 +301,7 @@ export class McpServer {
           return { label: { name: label.name, color: label.color, project: project.identifier } };
         },
       }),
+      ...(this.projects ? this.projectTools(this.projects) : []),
       ...(this.calendar ? this.calendarTools(this.calendar) : []),
     ];
   }
@@ -377,6 +380,58 @@ export class McpServer {
         run: (account, input, scopes) => calendar.search(account, scopes, input),
       }),
       ...this.calendarWriteTools(calendar),
+    ];
+  }
+
+  /** A project as list_projects shows it. */
+  private projectView(account: number, ctx: Context, p: WorkItemProject) {
+    return {
+      identifier: p.identifier, name: p.name, id: p.id, archived: !!p.archived_on,
+      states: ctx.states.filter((s) => s.project_id === p.id).map((s) => ({ name: s.name, group: s.group, default: s.default })),
+      labels: ctx.labels.filter((l) => l.project_id === p.id).map((l) => l.name),
+      open_items: this.work.feed(account, new URLSearchParams({ project_id: p.id })).items
+        .filter((i) => OPEN_GROUPS.includes(ctx.states.find((s) => s.id === i.state_id)?.group as never)).length,
+    };
+  }
+  private shownProject(account: number, identifier: string) {
+    const ctx = this.context(account);
+    return { project: this.projectView(account, ctx, ctx.project(identifier)) };
+  }
+
+  private projectTools(projects: McpProjects): Tool[] {
+    const identifier = z.string().trim().min(1).max(100).regex(/^#?[\p{L}\p{N}_/-]*\p{L}[\p{L}\p{N}_/-]*$/u, 'Letters, digits, _ / - and at least one letter').describe('The project identifier, the prefix of its item keys (like BTD); letters, digits, _ / -');
+    const color = z.string().regex(/^#[0-9A-Fa-f]{6}$/).describe('A colour, #RRGGBB');
+    /** Today in the owner's zone: archiving ends the project's rules on this day. */
+    const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: this.calendar?.timeZone() || 'UTC' }).format(new Date());
+    return [
+      tool({
+        name: 'create_project', title: 'Create a project', scope: 'tasks:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+        description: 'Creates a project with Plane\'s default states, as the web does. The identifier prefixes its work item keys and names its screen time.',
+        input: z.object({ identifier, name: z.string().trim().min(1).max(200).optional(), color: color.optional() }).strict(),
+        run: (account, input) => {
+          const tag = input.identifier.replace(/^#/, '');
+          const existing = projects.list(account).projects.find((p) => lower(p.tag) === lower(tag));
+          if (existing) throw new HttpError(409, `Project ${existing.tag} already exists`);
+          projects.promote(account, { tag, ...(input.name ? { name: input.name } : {}), ...(input.color ? { color: input.color } : {}) });
+          return this.shownProject(account, tag);
+        },
+      }),
+      tool({
+        name: 'update_project', title: 'Update a project', scope: 'tasks:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        description: 'Changes a project: name (null clears it), colour, archived, and its identifier (renamed everywhere it is stored; item keys follow). Only the fields sent change.',
+        input: z.object({ project: projectRef, identifier: identifier.optional(), name: z.string().trim().min(1).max(200).nullable().optional(), color: color.optional(),
+          archived: z.boolean().optional() }).strict(),
+        run: (account, input) => {
+          const tag = this.context(account, true).project(input.project).identifier;
+          if (input.name !== undefined || input.color || input.archived !== undefined) {
+            projects.update(account, { tag, ...(input.name !== undefined ? { name: input.name } : {}), ...(input.color ? { color: input.color } : {}),
+              ...(input.archived !== undefined ? { archived: input.archived, ...(input.archived ? { date: today() } : {}) } : {}) });
+          }
+          const to = input.identifier?.replace(/^#/, '');
+          if (to && to !== tag) projects.rename(account, { tag, to });
+          return this.shownProject(account, to ?? tag);
+        },
+      }),
     ];
   }
 

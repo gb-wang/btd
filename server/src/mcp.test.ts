@@ -307,3 +307,40 @@ describe('calendar write tools', () => {
     expect((await call('delete_event', { event: 'cal-holidays/h1' })).error).toBe('Synthetic holidays is read-only in Google');
   });
 });
+
+describe('project tools', () => {
+  test('create_project makes a project with default states that takes work items; a duplicate is refused', async () => {
+    const made = await call('create_project', { identifier: 'NEW', name: 'Synthetic new', color: '#2E9E6B' });
+    expect(made.project).toMatchObject({ identifier: 'NEW', name: 'Synthetic new', archived: false, labels: [], open_items: 0 });
+    expect(made.project.states.map((s: { name: string }) => s.name)).toEqual(['Backlog', 'Todo', 'In Progress', 'Done', 'Cancelled']);
+    expect((await call('list_projects')).projects.map((p: { identifier: string }) => p.identifier)).toEqual(['ALT', 'NEW', 'SYN']);
+    expect((await call('create_work_item', { project: 'NEW', name: 'Synthetic first' })).item.key).toBe('NEW-1');
+    expect((await call('create_project', { identifier: 'syn' })).error).toBe('Project SYN already exists');
+    expect((await call('create_project', { identifier: 'not a tag' })).error).toStartWith('Invalid arguments: identifier');
+  });
+
+  test('update_project renames, recolours, archives and changes the identifier', async () => {
+    const project = store.workItems.feed(A, new URLSearchParams()).projects.find((p) => p.identifier === 'SYN')!.id;
+    store.workItems.create(A, { project_id: project, name: 'Synthetic kept' });
+    const named = await call('update_project', { project: 'Synthetic', name: 'Synthetic renamed', color: '#C9A227' });
+    expect(named.project).toMatchObject({ identifier: 'SYN', name: 'Synthetic renamed', archived: false, open_items: 1 });
+    const moved = await call('update_project', { project: 'SYN', identifier: 'SYX' });
+    expect(moved.project).toMatchObject({ identifier: 'SYX', name: 'Synthetic renamed', open_items: 1 });
+    expect((await call('get_work_item', { item: 'SYX-1' })).item.name).toBe('Synthetic kept');
+    expect((await call('update_project', { project: 'SYX', identifier: 'ALT' })).error).toBe('Another project already has that tag');
+    const archived = await call('update_project', { project: 'ALT', archived: true });
+    expect(archived.project).toMatchObject({ identifier: 'ALT', archived: true });
+    expect((await call('list_projects')).projects.map((p: { identifier: string }) => p.identifier)).toEqual(['SYX']);
+    expect((await call('update_project', { project: 'ALT', archived: false })).project.archived).toBe(false);
+    expect((await call('update_project', { project: 'NOPE', name: 'x' })).error).toBe('No project NOPE. Projects: ALT, SYX');
+  });
+
+  test('a tasks:read token cannot see or call the project tools', async () => {
+    const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+    expect(read).not.toContain('create_project');
+    expect((await call('create_project', { identifier: 'NEW' }, 'sk-synthetic-read')).error).toBe('This token lacks tasks:write');
+    expect((await call('update_project', { project: 'SYN', name: 'x' }, 'sk-synthetic-read')).error).toBe('This token lacks tasks:write');
+    const all = (await rpc('sk-synthetic-all', 'tools/list')).body.result.tools;
+    expect(all.find((t: { name: string }) => t.name === 'update_project').annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true });
+  });
+});

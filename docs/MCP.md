@@ -34,6 +34,8 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `archive_work_item` · `restore_work_item` | write | Archive needs a completed or cancelled item |
 | `delete_work_item` | write | Soft delete; marked destructive |
 | `create_label` | write | A label in a project |
+| `create_project` | write | A project by identifier, optional name and colour, with Plane's default states; a taken identifier is refused |
+| `update_project` | write | Name (null clears), colour, archived, and a new identifier (renamed on rules, periods and timer sessions; item keys follow) |
 | `list_events` | calendar | Events overlapping `from` to `to` (at most 62 days), from btd's cached copy; filter by calendar name or id and text |
 | `free_busy` | calendar | Merged busy blocks in a time zone; skips all day, free (working location) and declined events. Computed locally, no Google call |
 | `get_day` | calendar | One day from `calendarDays`: events, plus tasks, weather and screen time when the token holds those scopes, and the running timer with `tasks:read` |
@@ -42,6 +44,21 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `create_event` | calendar write | Title, start and end (days for all day), optional calendar (default the primary; when it is hidden in btd or read only, the call is refused and lists the writable calendars, never another calendar), location, description, guests, reminders, Meet link. Goes through Google; a read only calendar is refused |
 | `update_event` | calendar write | Event as `calendarId/eventId` or id plus calendar; only the fields sent; start and end together; `move_to` another calendar |
 | `delete_event` | calendar write | Event as above; `scope` one, following or all for a series; guests are not emailed unless `notify`. Marked destructive |
+
+## Agents and apps without MCP
+
+A client like isle can do the same writes over REST with a token holding the same scope
+(the OpenAPI file at `/api/openapi.json` has the bodies):
+
+| Write | MCP tool | REST route | Scope |
+| --- | --- | --- | --- |
+| Create an event | `create_event` | `POST /api/v1/calendar/events` | `calendar:write` |
+| Change or move an event | `update_event` | `PATCH /api/v1/calendar/events/{calendarId}/{eventId}` | `calendar:write` |
+| Delete an event | `delete_event` | `DELETE /api/v1/calendar/events/{calendarId}/{eventId}?scope=one` | `calendar:write` |
+| Create a calendar | none | `POST /api/v1/calendar/calendars` | `calendar:write` |
+| Create a project | `create_project` | `POST /api/v1/btd/projects/promote` | `tasks:write` |
+| Rename, recolour, archive | `update_project` | `POST /api/v1/btd/projects/update` | `tasks:write` |
+| Change an identifier | `update_project` | `POST /api/v1/btd/projects/rename` | `tasks:write` |
 
 ## Connecting Claude
 
