@@ -72,7 +72,9 @@ export function RichEditor({ initial, label, barOpen, autoFocus, onChange, onFil
     try {
       const a = editor.view.coordsAtPos(from), b = editor.view.coordsAtPos(to);
       const box = editor.view.dom.closest('.btd-mail-editor')!.getBoundingClientRect();
-      bubble = { top: Math.min(a.top, b.top) - box.top - 40, left: (a.left + b.right) / 2 - box.left };
+      // Above the selection, or below it near the top; never past the editor's sides (the strip is about 180 px wide).
+      const top = Math.min(a.top, b.top) - box.top - 44;
+      bubble = { top: top >= 0 ? top : Math.max(a.bottom, b.bottom) - box.top + 6, left: Math.min(Math.max((a.left + b.right) / 2 - box.left, 92), Math.max(92, box.width - 92)) };
     } catch { bubble = null; }
   }
   const files = (list: FileList | null | undefined, e: { preventDefault(): void; stopPropagation(): void }) => {
@@ -90,7 +92,7 @@ export function RichEditor({ initial, label, barOpen, autoFocus, onChange, onFil
       <button type="button" className="btd-button btd-button-secondary" onClick={apply}>Apply</button>
     </div>}
     <div className="btd-mail-editor-scroll"><EditorContent editor={editor} /></div>
-    {bubble && <Tools editor={editor} label="Selection" className="btd-mail-bubble" at={{ top: Math.max(0, bubble.top), left: bubble.left }}
+    {bubble && <Tools editor={editor} label="Selection" className="btd-mail-bubble" at={bubble}
       groups={[[groups[0]![0]!, groups[0]![1]!, groups[0]![2]!], [groups[1]![0]!, groups[2]![2]!]]} />}
     {children}
   </div>;

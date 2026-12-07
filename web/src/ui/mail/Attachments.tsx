@@ -49,7 +49,10 @@ export function Preview({ files, index, href, onIndex, onClose }: { files: FileI
       </header>
       <div className="btd-mail-preview-body">
         {!previewable(f) ? <p className="text-secondary">No preview for this file. Download it to open it.</p>
-          : f.type.toLowerCase() === 'application/pdf' ? <iframe title={f.name} sandbox="" referrerPolicy="no-referrer" src={inlineUrl(href(f))} />
+          : f.type.toLowerCase() === 'application/pdf' ? <>
+            <iframe title={f.name} sandbox="" referrerPolicy="no-referrer" src={inlineUrl(href(f))} />
+            {/* The frame runs no scripts, so some browsers (Chrome among them) show no PDF viewer in it. */}
+            <p className="text-caption-sm-regular text-tertiary">No preview showing? Download opens the PDF.</p></>
           : <img alt={f.name} src={inlineUrl(href(f))} referrerPolicy="no-referrer" />}
       </div>
     </div>
