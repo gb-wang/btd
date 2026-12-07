@@ -29,12 +29,7 @@ The daily backup timer runs around 04:30 UTC, makes a consistent SQLite snapshot
 checks its integrity and retains fourteen days. Encrypted original recovery
 archives are retained separately under `data/recovery` without automatic expiry.
 
-## Agents (rakazo)
-
-btd also runs the rakazo front on `127.0.0.1:3031`. nginx serves it on
-`https://agents.gbwang.me` over 443 with the server block in
-`scripts/deploy/rakazo-front.conf`, using btd's certificate expanded to that name. The rakazo address is entered in Settings › Agents. It is not set
-up on the server yet. Setup and limits: [RAKAZO.md](RAKAZO.md#production).
+## Removed integrations
 
 The Hermes connection was removed on November 14. Its saved settings and bot keys (`meta`
 row `config:agents`), the `agent_files` table and `data/agent-files` remain in production

@@ -89,7 +89,6 @@ btd's own routes, using the field names of Plane's web type `TBaseIssue`
 | **btd UI** | One React app on `@makeplane/propel`, at btd.gbwang.me, installable as a PWA | Every UI change |
 | **btd Recorder** | Headless Swift Mac app, launched at login, holding Accessibility and Automation | Rarely |
 | **Tauri Mac shell** | Loads the UI and adds the menu bar panel, ⌃Q and ⌃W, the capture window and launch at login | Rarely |
-| **rakazo front** | In the server process: the owner's rakazo, framed by the Agents tab in btd's skin ([RAKAZO.md](docs/RAKAZO.md)) | When rakazo's theme surface changes |
 
 ### UI
 

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
-import { curatedSchema } from './brief/brief';
 import { actionInput, deleteInput, editInput, heartbeatInput, logInput, splitInput, startInput } from './timer';
 import { createInput, idInput, labelCreate, labelUpdate, legacyCreate, legacyUpdate, stateCreate, stateUpdate, updateInput } from './workItems';
 import type { BuildInfo } from '../../shared/lib/buildInfo';
@@ -32,7 +31,6 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/healthz', tag: 'Server', summary: 'Health check with protocol and build', scope: null },
   { method: 'GET', path: '/api/openapi.json', tag: 'Server', summary: 'This OpenAPI document', scope: null },
   { method: 'GET', path: '/privacy', tag: 'Server', summary: 'The public privacy page, linked from the Google consent screen', scope: null, response: 'text/html' },
-  { method: 'GET', path: '/api/brief/health', tag: 'Morning brief', summary: 'Whether today\'s brief has arrived, for a status tracker; always 200, `status` carries the signal', scope: null },
   { method: 'GET', path: '/api/google/callback', tag: 'Calendar', summary: 'Google OAuth redirect; shows a page to close', scope: null, response: 'text/html' },
   { method: 'GET', path: '/api/auth/status', tag: 'Auth', summary: 'Whether registration is open and where password sign-in works', scope: null },
   { method: 'POST', path: '/api/auth/register', tag: 'Auth', summary: 'Register the owner (only while the server has no account; web only)', scope: null,
@@ -55,15 +53,13 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/btd/tokens/revoke', tag: 'Access tokens', summary: 'Revoke a session or access token by id', scope: 'settings:write',
     body: obj({ id: str('Token id from the list (64 hex characters)') }, ['id']) },
   // Settings
-  { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar, brief, redar or rakazo settings: values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
-    query: [{ name: 'group', description: 'google, brief, redar or rakazo', required: true }] },
-  { method: 'POST', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Change Google Calendar, brief, redar or rakazo settings; null clears a saved value back to the server environment', scope: 'settings:write',
-    body: obj({ group: { enum: ['google', 'brief', 'redar', 'rakazo'] }, values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number', 'null'] } } }, ['group', 'values']) },
-  { method: 'GET', path: '/api/v1/settings/notifications', tag: 'Settings', summary: 'What btd\'s apps notify about besides event reminders: work items close to due (days before the due date and the local hour; null is off) and rakazo\'s messages', scope: 'settings:read' },
+  { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar or owner settings (the time zone): values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
+    query: [{ name: 'group', description: 'google or owner', required: true }] },
+  { method: 'POST', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Change Google Calendar or owner settings; null clears a saved value back to the server environment', scope: 'settings:write',
+    body: obj({ group: { enum: ['google', 'owner'] }, values: { type: 'object', additionalProperties: { type: ['string', 'boolean', 'number', 'null'] } } }, ['group', 'values']) },
+  { method: 'GET', path: '/api/v1/settings/notifications', tag: 'Settings', summary: 'What btd\'s apps notify about besides event reminders: work items close to due (days before the due date and the local hour; null is off)', scope: 'settings:read' },
   { method: 'POST', path: '/api/v1/settings/notifications', tag: 'Settings', summary: 'Change the notification settings; only the fields given change, and null turns due reminders off', scope: 'settings:write',
-    body: obj({ due: { type: ['object', 'null'], properties: { days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 7 }, minItems: 1, maxItems: 3 }, hour: { type: 'integer', minimum: 0, maximum: 23 } }, required: ['days', 'hour'] }, rakazo: { type: 'boolean' } }, []) },
-  { method: 'GET', path: '/api/v1/settings/redar', tag: 'Settings', summary: 'Whether redar\'s webhook is set, when redar was last asked to write, and the days a request covers: today\'s brief and yesterday\'s report', scope: 'settings:read' },
-  { method: 'POST', path: '/api/v1/settings/redar/ask', tag: 'Settings', summary: 'Ask redar to write yesterday\'s screen time report and today\'s Daily Brief now, through its rakazo webhook; btd writes nothing itself. 409 without a webhook or a routine that listens, 429 within a minute of the last request, 502 when rakazo refuses', scope: 'settings:write' },
+    body: obj({ due: { type: ['object', 'null'], properties: { days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 7 }, minItems: 1, maxItems: 3 }, hour: { type: 'integer', minimum: 0, maximum: 23 } }, required: ['days', 'hour'] } }, []) },
   // Work items
   { method: 'POST', path: '/api/mcp', tag: 'Work items', summary: 'The work item tools as an MCP server (Streamable HTTP, one JSON-RPC message per request, no sessions; docs/MCP.md). Write tools also need tasks:write, and tools/list shows only the tools the token may call', scope: 'tasks:read',
     body: obj({ jsonrpc: { const: '2.0' }, id: { type: ['string', 'integer'] }, method: str('initialize, ping, tools/list or tools/call'), params: { type: 'object' } }, ['jsonrpc', 'method']) },
@@ -141,8 +137,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/screen-time/devices', tag: 'Screen time', summary: 'Macs that upload screen time', scope: 'screentime:read' },
   { method: 'GET', path: '/api/v1/screen-time/day', tag: 'Screen time', summary: 'One day: summary, spans, time blocks and insights', scope: 'screentime:read', query: [day()] },
   { method: 'GET', path: '/api/v1/screen-time/overview', tag: 'Screen time', summary: 'Daily summaries for a range', scope: 'screentime:read', query: [day('from'), day('to')] },
-  { method: 'GET', path: '/api/v1/screen-time/report', tag: 'Screen time', summary: 'The day report: computed from the recorded day, with `page`, the address of the report redar published for it (null when none)', scope: 'screentime:read', query: [day()] },
-  { method: 'GET', path: '/api/v1/screen-time/report/facts', tag: 'Screen time', summary: 'What a report writer reads for one day: the computed report, and per period the top apps, sites, window titles and categories. `finished` is false until the recorded day has ended', scope: 'screentime:read', query: [day()] },
+  { method: 'GET', path: '/api/v1/screen-time/report', tag: 'Screen time', summary: 'The day report: computed from the recorded day, `page` is always null', scope: 'screentime:read', query: [day()] },
   { method: 'GET', path: '/api/v1/screen-time/reports', tag: 'Screen time', summary: 'Stored reports for a range, as saved', scope: 'screentime:read', query: [day('from'), day('to')] },
   { method: 'POST', path: '/api/v1/screen-time/days', tag: 'Screen time', summary: 'Upload one whole recorded day (replaces that device and day)', scope: 'screentime:write',
     body: obj({ deviceId: str('Stable device id'), deviceName: str('Device name'), trackerVersion: str('Recorder version'), date: str('YYYY-MM-DD'),
@@ -158,19 +153,11 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/screen-time/icons', tag: 'Screen time', summary: 'Upload app icons as base64 PNG by bundle id', scope: 'screentime:write', body: { type: 'object', additionalProperties: { type: 'string' } } },
   { method: 'POST', path: '/api/v1/screen-time/icons/get', tag: 'Screen time', summary: 'App icons as base64 PNG', scope: 'screentime:read',
     body: obj({ bundleIds: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, ['bundleIds']) },
-  // Morning brief
-  { method: 'GET', path: '/api/v1/brief', tag: 'Morning brief', summary: 'One day\'s brief (null when none), the address of its page, and the newest day that has one', scope: 'brief:read', query: [day()] },
-  { method: 'POST', path: '/api/v1/brief', tag: 'Morning brief', summary: 'Save a day\'s brief, replacing that day\'s: the one-line summary and today\'s weather are required, `page` is the published brief\'s address', scope: 'brief:write', body: schema(curatedSchema.extend({ date: z.string(), page: z.string().optional() })),
-    response: 'The stored brief' },
-  { method: 'GET', path: '/api/v1/brief/days', tag: 'Morning brief', summary: 'Weather and mood line per day; the two days after the newest brief are forecasts', scope: 'brief:read', query: [day('from'), day('to')] },
-  // Pages
-  { method: 'POST', path: '/api/v1/pages', tag: 'Pages', summary: 'Link a day to a page published for it (the Daily Brief or the screen time report), replacing that day\'s page of the same kind; a null url removes it', scope: 'pages:write',
-    body: obj({ date: str('YYYY-MM-DD'), kind: { enum: ['brief', 'screen-report'] }, url: { type: ['string', 'null'], description: 'An https address on the owner\'s pages site' } }, ['date', 'kind', 'url']) },
   // Calendar
   { method: 'GET', path: '/api/v1/search', tag: 'Search', summary: 'One search over btd\'s work items (tasks:read) and cached calendar events (calendar:read): kind, ref, title, snippet and day; title matches first, then nearest to today. Needs tasks:read or calendar:read; results follow the token\'s scopes', scope: 'tasks:read',
     query: [{ name: 'q', description: 'What to look for', required: true }, { name: 'kinds', description: 'Comma list of work_item, event', example: 'work_item,event' }, { name: 'limit', description: '1 to 100, default 20', example: '20' }] },
-  { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, weather, mood, screen time, score and the addresses of the day\'s brief and report pages (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
-    query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the brief time zone', example: 'America/New_York' }] },
+  { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, screen time and score (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
+    query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the owner time zone', example: 'America/New_York' }] },
   { method: 'GET', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Google Calendar events from enabled calendars, overlapping a range of local days', scope: 'calendar:read', query: [day('from'), day('to')] },
   { method: 'POST', path: '/api/v1/calendar/events', tag: 'Calendar', summary: 'Create a Google Calendar event. All day: start and end are days, end the day after the last; else ISO times', scope: 'calendar:write',
     body: obj({ calendarId: str('Calendar id'), title: str('Title'), allDay: { type: 'boolean' }, start: str('YYYY-MM-DD or an ISO time'), end: str('YYYY-MM-DD or an ISO time'),
@@ -231,8 +218,6 @@ export const ROUTES: RouteDoc[] = [
     body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' }, color: { type: 'string', nullable: true, description: 'A #rrggbb colour; null uses Google\'s' } }, ['id']) },
   { method: 'POST', path: '/api/v1/google/sync', tag: 'Calendar', summary: 'Refresh calendars and events now', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/disconnect', tag: 'Calendar', summary: 'Revoke Google access and remove cached events', scope: 'settings:write' },
-  // Agents: the owner's rakazo, framed by the Agents tab (server/src/rakazo). Rakazo's own API is not btd's.
-  { method: 'GET', path: '/api/v1/agents/rakazo', tag: 'Agents', summary: 'The rakazo instance the Agents tab frames: the front\'s address, whether the instance answers, its web build and the release btd\'s skin was checked against', scope: 'agents:read' },
 ];
 
 export function openApiDocument(build: BuildInfo, server = '/') {

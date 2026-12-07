@@ -13,9 +13,6 @@ import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
 export const RECORDER_ROUTES = new Set(['POST /api/v1/screen-time/days', 'POST /api/v1/screen-time/icons',
   'GET /api/v1/screen-time/icons/known', 'GET /api/v1/screen-time/settings']);
 import { openApiDocument } from './openapi';
-import { Briefs } from './brief/brief';
-import { Pages } from './pages';
-import { Redar } from './redar';
 import { GoogleCalendar } from './google';
 import { Bookings } from './booking';
 import { Notifications } from './notifications';
@@ -23,8 +20,6 @@ import { McpServer } from './mcp';
 import { calendarDays } from './calendarDays';
 import { search, searchQuery } from './search';
 import { ServerConfig } from './serverConfig';
-import { RakazoStatusSource } from './rakazo/status';
-import { rakazoAddresses } from './rakazo/front';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 import { exportZip } from './exportData';
 
@@ -33,17 +28,10 @@ const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 /** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
 const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
 
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; briefs?: Briefs; pages?: Pages; redar?: Redar; google?: GoogleCalendar; serverConfig?: ServerConfig
-  /** The rakazo front (rakazo/front.ts) the Agents tab frames; tests pass a synthetic instance. */
-  rakazo?: RakazoStatusSource } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
-  // Without one from index.ts, read the saved address the same way (tests).
-  const rakazo = options.rakazo ?? new RakazoStatusSource(() => rakazoAddresses({ url: serverConfig.get('rakazo', 'url'), publicUrl: serverConfig.get('rakazo', 'publicUrl') }, { btdPublicUrl: 'http://127.0.0.1:3000', production: false, frontPort: 3001 }), 'http://127.0.0.1:3000', async () => new Response(null, { status: 503 }));
-  const briefs = options.briefs ?? new Briefs(store);
-  // Pages redar publishes for a day: the Daily Brief and the screen time report (pages.ts).
-  const pages = options.pages ?? new Pages(store);
-  // Asks redar to write now, through the webhook rakazo gives the bot (redar.ts).
-  const redar = options.redar ?? new Redar(store, () => ({ url: serverConfig.get('redar', 'webhook'), key: serverConfig.get('redar', 'webhookKey'), timeZone: briefs.status().timeZone }));
+  // The owner's time zone: which day an instant belongs to (Settings › Server, BRIEF_TZ as the fallback).
+  const ownerTimeZone = () => serverConfig.get('owner', 'timeZone') ?? 'America/New_York';
   const google = options.google ?? new GoogleCalendar(store, null);
   // Booking links: open times anyone with the link can book (booking.ts).
   // The guest's own address is under btd's public one, which Google's redirect address carries.
@@ -54,7 +42,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const reports = options.reports ?? new ScreenReports(new ScreenTimeDatabase(store));
   const screen = reports.screen;
   const mcp = new McpServer(work, build, { events: (account, from, to) => google.events(account, from, to), timer: (account) => store.timer.state(account),
-    days: (account, scopes, query) => calendarDays({ store, google, work, briefs, screen, pages }, account, scopes, query), timeZone: () => briefs.config.timeZone,
+    days: (account, scopes, query) => calendarDays({ store, google, work, screen, timeZone: ownerTimeZone }, account, scopes, query), timeZone: ownerTimeZone,
     search: (account, scopes, input) => search({ store, work, google }, account, scopes, input),
     calendars: (account) => google.calendars(account), createEvent: (account, value) => google.createEvent(account, value),
     updateEvent: (account, calendarId, id, value) => google.updateEvent(account, calendarId, id, value),
@@ -67,7 +55,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
-  reports.pageFor = (date) => pages.get(date, 'screen-report');
   const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
   const body = async (request: Request) => {
     const path = new URL(request.url).pathname;
@@ -101,9 +88,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json({ ok: true, protocol: 1, epoch: store.epoch, build });
       }
       if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, url.origin));
-      if (path === '/api/brief/health' && request.method === 'GET') {
-        return Response.json(await briefs.health(), { headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
-      }
       if (path === '/privacy' && request.method === 'GET') {
         return new Response(Bun.file(new URL('./pages/privacy.html', import.meta.url)), { headers: { 'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
@@ -170,9 +154,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path === '/api/v1/search') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
-      else if (path.startsWith('/api/v1/brief')) scope = request.method === 'GET' ? 'brief:read' : 'brief:write';
-      else if (path === '/api/v1/pages') scope = 'pages:write';
-      else if (path.startsWith('/api/v1/agents/')) scope = 'agents:read';
       else if (path.startsWith('/api/v1/calendar/')) scope = request.method === 'GET' ? 'calendar:read' : 'calendar:write';
       else if (path.startsWith('/api/v1/screen-time/settings')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/screen-time/')) scope = request.method === 'GET' || path.endsWith('/icons/get') ? 'screentime:read' : 'screentime:write';
@@ -210,9 +191,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
       if (path === '/api/v1/settings/notifications' && request.method === 'GET') return json(notifications.get(owner));
       if (path === '/api/v1/settings/notifications' && request.method === 'POST') return json(notifications.set(owner, await body(request)));
-      if (path === '/api/v1/settings/redar' && request.method === 'GET') return json(redar.status());
-      if (path === '/api/v1/settings/redar/ask' && request.method === 'POST') return json(await redar.ask());
-      if (path === '/api/v1/agents/rakazo' && request.method === 'GET') return json(await rakazo.status());
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
         const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
       }
@@ -277,11 +255,6 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
         return json(reports.report(owner, date));
       }
-      // What redar reads to write a finished day's report page.
-      if (path === '/api/v1/screen-time/report/facts' && request.method === 'GET') {
-        const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
-        return json(reports.facts(owner, date));
-      }
       if (path === '/api/v1/screen-time/days' && request.method === 'POST') return json(screen.upload(owner, await body(request)));
       if (path === '/api/v1/screen-time/overview' && request.method === 'GET') return json(screen.overview(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/screen-time/reports' && request.method === 'GET') return json(screen.reports(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
@@ -291,26 +264,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const input = z.object({ bundleIds: z.array(z.string()).max(100) }).parse(await body(request));
         return json(Object.fromEntries(input.bundleIds.flatMap((id) => { const bytes = screen.icon(owner,id); return bytes ? [[id,Buffer.from(bytes).toString('base64')]] : []; })));
       }
-      if (path === '/api/v1/brief' && request.method === 'GET') {
-        const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(url.searchParams.get('date') ?? '');
-        return json({ brief: briefs.get(date), page: pages.get(date, 'brief'), ...briefs.status() });
-      }
-      // redar posts the day's weather and summary after it publishes the Daily Brief; `page` is that page.
-      if (path === '/api/v1/brief' && request.method === 'POST') {
-        const { page, ...rest } = await body(request) as Record<string, unknown>;
-        if (page != null && typeof page !== 'string') throw new HttpError(400, 'page is the address of the published brief');
-        const address = typeof page === 'string' ? pages.check(page) : null;
-        const brief = briefs.put(rest);
-        if (address) pages.set({ date: brief.date, kind: 'brief', url: address });
-        return json({ brief, page: pages.get(brief.date, 'brief') });
-      }
-      if (path === '/api/v1/pages' && request.method === 'POST') return json(pages.set(await body(request)));
-      if (path === '/api/v1/brief/days' && request.method === 'GET') {
-        const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-        return json({ days: briefs.days(day.parse(url.searchParams.get('from') ?? ''), day.parse(url.searchParams.get('to') ?? '')) });
-      }
       if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google }, owner, account.scopes, searchQuery(url.searchParams)));
-      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, briefs, screen, pages }, owner, account.scopes, url.searchParams));
+      if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, screen, timeZone: ownerTimeZone }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);
       if (path === '/api/v1/calendar/calendars' && request.method === 'POST') return json(await google.createCalendar(owner, await body(request)), 201);

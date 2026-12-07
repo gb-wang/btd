@@ -37,22 +37,10 @@ KaTeX, highlight.js, Mermaid and DOMPurify) was studied for
 security level, bullet conversion) and `server/src/agents/redact.ts` (the credential
 shapes its export scrubber removes). btd reads Hermes through its API server and dashboard
 instead of `state.db`. [hermes-desktop](https://github.com/fathah/hermes-desktop) (MIT)
-was studied for the dashboard's token header, kanban and memory routes;
-[rakazo](https://github.com/elie222/rakazo) for the bots-and-chats layout. No code was
-copied from either. New browser dependencies: markdown-it, DOMPurify, KaTeX, highlight.js
+was studied for the dashboard's token header, kanban and memory routes.
+No code was copied from it. New browser dependencies: markdown-it, DOMPurify, KaTeX, highlight.js
 and Mermaid (all MIT); Mermaid and KaTeX's stylesheet are copied into `web/dist/vendor`.
 No keys, `.env` files, databases or chats were copied from the Hermes host.
-
-## rakazo as the Agents tab on November 14, 2026
-
-[rakazo](https://github.com/elie222/rakazo) (Apache-2.0) is not copied into btd. The Agents
-tab frames the owner's own instance, whose app and NOTICE are served by that instance. btd
-adds a proxy (`server/src/rakazo/front.ts`) and a skin written for btd
-(`server/src/rakazo/skin`). The skin names rakazo's public theme tokens
-(`packages/ui-tokens`) and follows the instance theme format of
-`apps/web/src/instance-theme.ts`. The values are btd's Geist steps. A checkout of rakazo
-v0.10.0 was read to learn the token names, the app shell, the build handshake and the frame
-policy. No rakazo code, keys or account data were copied.
 
 ## Morning brief port on November 3, 2026
 
@@ -60,7 +48,6 @@ The owner's daily service (`~/services/daily` on the btd host) was ported into
 `server/src/brief/`: fetch-sources.sh became `sources.ts`, build-brief.sh and
 healthcheck.sh became `brief.ts`, and its curation prompt and output schema were
 kept with the reader description moved to `BRIEF_READER` and the accent palette
-removed. `scripts/brief-import.ts` reads its archive pages. No `.env`, tokens,
+removed. No `.env`, tokens,
 archived briefs or logs were copied into the repository; tests use synthetic briefs.
-On November 16, 2026 the writer, its sources, prompt and schema were removed again: redar
-(rakazo) writes the brief ([REDAR.md](REDAR.md)). `brief.ts` keeps storage, the import and health.
+The writer was removed on November 16, 2026 and the rest with ADR 0006 on December 7, 2026.

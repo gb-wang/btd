@@ -44,16 +44,13 @@ await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: tr
 for (const font of ['geist-sans/Geist-Variable.woff2', 'geist-mono/GeistMono-Variable.woff2']) {
   await cp(resolve(root, 'web/node_modules/geist/dist/fonts', font), resolve(root, 'web/dist/fonts', font.split('/')[1]!));
 }
-// The rakazo front serves the Geist fonts to the framed rakazo app (server/src/rakazo/front.ts).
-await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-sans/Geist-Variable.woff2'));
-await cp(resolve(root, 'web/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2'), resolve(root, 'web/dist/vendor/geist/geist-mono/GeistMono-Variable.woff2'));
 // Every file the UI may load, for the service worker to fetch a build whole (web/public/sw.js).
-// The worker itself, the build checks and the rakazo front's fonts are not part of the UI.
+// The worker itself and the build checks are not part of the UI.
 const files: string[] = [];
 async function listed(directory: string): Promise<void> {
   for (const entry of await readdir(resolve(root, 'web/dist', directory), { withFileTypes: true })) {
     const path = directory ? `${directory}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) { if (path !== 'vendor') await listed(path); }
+    if (entry.isDirectory()) await listed(path);
     else if (!['sw.js', 'build-info.json', 'precache.json', 'index.html'].includes(path)) files.push('/' + path);
   }
 }

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { TaskDatabase } from './store';
 import { application } from './app';
-import { Briefs } from './brief/brief';
-import { briefConfig } from './brief/brief';
 import { GoogleCalendar } from './google';
 import { localMidnight } from './calendarDays';
 
@@ -35,16 +33,16 @@ describe('per-day calendar', () => {
     store.workItems.update(1, { id: finished.id, state_id: group('completed') });
     store.workItems.update(1, { id: cancelled.id, state_id: group('cancelled') });
     now = new Date('2026-11-03T15:00:00Z');
-    const briefs = new Briefs(store), google = new GoogleCalendar(store, null);
+    const google = new GoogleCalendar(store, null);
     // A late event on the 3rd, local time, is the 4th in UTC.
     store.db.query('INSERT INTO googleEvents VALUES (?,?,?,?,?,?)').run(1, 'c', 'e1', '2026-11-04', '2026-11-04', JSON.stringify({ id: 'e1', calendarId: 'c', title: 'Synthetic late call',
       start: '2026-11-04T03:00:00.000Z', end: '2026-11-04T04:00:00.000Z', allDay: false, location: null, link: null }));
     store.db.query("INSERT INTO settings VALUES (1,'google-calendars',?)").run(JSON.stringify([{ id: 'c', name: 'Synthetic', color: '#4f9d8f', primary: true, enabled: true }]));
-    const app = application(store, { briefs, google });
+    const app = application(store, { google });
     const call = (token: string, query: string) => app(new Request(`http://127.0.0.1/api/v1/calendar/days?${query}`, { headers: { Authorization: `Bearer ${token}` } }));
 
     const all = await (await call('sk-demo-all', 'from=2026-11-03&to=2026-11-04&timeZone=America/New_York')).json();
-    expect(all.included).toEqual(['tasks', 'events', 'weather', 'screenTime']);
+    expect(all.included).toEqual(['tasks', 'events', 'screenTime']);
     expect(all.days[0].events.map((e: { id: string }) => e.id)).toEqual(['e1']);
     expect(all.days[1].events).toEqual([]);
     expect(all.days[0].tasks.done.map((t: { title: string }) => t.title)).toEqual(['Synthetic finished item']);
@@ -52,7 +50,8 @@ describe('per-day calendar', () => {
     expect(all.days[0].tasks.due).toEqual([]);
     expect(all.days[1].tasks.due.map((t: { identifier: string }) => t.identifier)).toEqual(['SYN-1']);
     expect(all.days[1].tasks.done).toEqual([]);
-    expect(all.days[0]).toMatchObject({ weather: null, mood: null, screenTime: null, score: null });
+    expect(all.days[0]).toMatchObject({ screenTime: null, score: null });
+    for (const gone of ['weather', 'mood', 'briefPage', 'reportPage']) expect(all.days[0]).not.toHaveProperty(gone);
 
     const limited = await (await call('sk-demo-calendar', 'from=2026-11-03&to=2026-11-03&timeZone=America/New_York')).json();
     expect(limited.included).toEqual(['events']);
@@ -71,7 +70,7 @@ describe('per-day calendar', () => {
     first.db.query("DELETE FROM meta WHERE key='scopes-calendar'").run();
     first.close();
     const second = new TaskDatabase(path);
-    expect(second.authenticate('sk-demo-old-reader').scopes.sort()).toEqual(['brief:read', 'brief:write', 'calendar:read', 'settings:write', 'tasks:read']);
+    expect(second.authenticate('sk-demo-old-reader').scopes.sort()).toEqual(['calendar:read', 'settings:write', 'tasks:read']);
     expect(second.authenticate('sk-demo-old-screen').scopes).toEqual(['screentime:read']);
     second.close();
     for (const suffix of ['', '-wal', '-shm']) { try { require('node:fs').rmSync(path + suffix); } catch {} }

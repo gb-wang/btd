@@ -2,7 +2,7 @@
 
 A personal calendar in the style of Fantastical: Google Calendar events, work items
 from a self-hosted [Plane](https://plane.so) and detailed Mac screen time, on one
-grid, plus an Agents tab: the owner's self-hosted rakazo in btd's skin ([docs/RAKAZO.md](docs/RAKAZO.md)). A Bun/SQLite server holds the Plane and Google connections, and native and browser
+grid. A Bun/SQLite server holds the Plane and Google connections, and native and browser
 clients talk only to it. Native Apple code lives in `app/`, with one unified
 `app/btd.xcodeproj`. Open it, select the `btd` scheme, and choose **My Mac**
 or an iOS device/simulator in the run-destination menu.
@@ -53,10 +53,8 @@ rather than copying data into `app/` or `server/`.
 | [Production](docs/PRODUCTION.md) | Deployment, build identity, backups and the Plane cutover |
 | [Reference](docs/REFERENCE.md) | bkemo source map and deliberate ports |
 | [Work items](docs/WORK-ITEMS.md) | Tasks shaped like Plane's work items: model, rules and API |
-| [Calendar](docs/CALENDAR.md) | The calendar, Google Calendar and the morning brief |
-| [Redar](docs/REDAR.md) | The screen time report and Daily Brief, written by the owner's rakazo bot |
+| [Calendar](docs/CALENDAR.md) | The calendar and Google Calendar |
 | [Projects](docs/PROJECTS.md) | Projects, screen-time attribution rules, recorder signals and the timer revision |
-| [Agents](docs/RAKAZO.md) | The Agents tab: the self-hosted rakazo framed in btd's Geist skin, its front, and the update every two weeks |
 | [Storage decision](docs/adr/0001-local-task-server.md) | Why the active server uses Bun and SQLite |
 | [Plane decision](docs/adr/0002-tasks-in-plane.md) | Why tasks moved to Plane (superseded) |
 | [Plane-shaped tasks](docs/adr/0003-plane-shaped-tasks.md) | Why tasks copy Plane's model on btd's own server |

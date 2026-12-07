@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { TaskDatabase } from './store';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports } from './screenReport';
-import { Pages } from './pages';
 import { application } from './app';
 
 // The shared synthetic day (2026-10-25, America/New_York) both report engines test against.
@@ -13,7 +12,7 @@ const upload = { deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', tracker
   dayStart: input.dayStart, dayEnd: input.dayEnd, spans: input.spans };
 const afterDay = new Date((input.dayEnd + 5 * 3600) * 1000);
 
-/** Prose as btd's own writer stored it before reports were handed to rakazo. */
+/** Prose as btd's own writer stored it before btd stopped writing reports. */
 const prose = (periods: number) => ({
   format: 'btd-ai', version: 1, model: 'claude-haiku-5-5', generatedAt: '2026-10-26T09:00:00.000Z',
   title: 'Code by day, Reddit by night', emoji: '🦉', summary: 'A synthetic summary of the day.',
@@ -21,7 +20,6 @@ const prose = (periods: number) => ({
   highlights: ['One', 'Two', 'Three'], suggestions: ['Four', 'Five', 'Six'],
   badges: [{ id: 'finisher', line: 'Three synthetic tasks closed' }, { id: 'not-earned', line: 'Ignored' }],
 });
-const PAGE = 'https://pages.example/artifact/redar/2026/10/25/screen-report/';
 
 function setup(at = afterDay) {
   let now = at;
@@ -79,23 +77,6 @@ describe('server day reports', () => {
     }
   });
 
-  test('a writer reads per-period facts, never raw spans, and only a finished day is final', () => {
-    const { store, reports, setNow } = setup(new Date((input.dayEnd - 3600) * 1000));
-    try {
-      const early = reports.facts(1, input.date);
-      expect(early.finished).toBe(false);
-      setNow(afterDay);
-      const { facts, finished, report, page, timeZone } = reports.facts(1, input.date);
-      expect([finished, page, timeZone]).toEqual([true, null, input.timeZone]);
-      expect(facts.score).toBe(report.score);
-      expect(facts.periods[0].windowTitles[0].label).toBe('Xcode: Synthetic.swift');
-      expect(facts.periods[0].sites[0].label).toBe('github.com');
-      expect(facts.earnedBadges.map((b) => b.id)).toContain('finisher');
-      expect(JSON.stringify(facts)).not.toContain('bundleId');
-      expect(() => reports.facts(2, input.date)).toThrow('No recorded activity');
-    } finally { store.close(); }
-  });
-
   test('the hourly run keeps a finished day\'s score once, follows a late upload and leaves stored reports alone', () => {
     const { store, screen, reports, setNow } = setup(new Date((input.dayEnd - 3600) * 1000));
     try {
@@ -137,37 +118,17 @@ describe('server day reports', () => {
     } finally { store.close(); }
   });
 
-  test('HTTP routes are account scoped, validate dates and link a page with pages:write only', async () => {
+  test('HTTP routes are account scoped and validate dates; the facts and pages routes are gone', async () => {
     const { store, screen } = setup();
     try {
       store.mint(1, 'sk-demo-test'); store.mint(2, 'sk-demo-other');
-      // What redar holds: it reads the facts and links its pages, and can change nothing else.
-      store.mint(1, 'sk-demo-writer', undefined, ['screentime:read', 'pages:write']);
-      store.mint(1, 'sk-demo-reader', undefined, ['screentime:read', 'screentime:write']);
-      const app = application(store, { reports: new ScreenReports(screen), pages: new Pages(store, () => 'https://pages.example') });
+      const app = application(store, { reports: new ScreenReports(screen) });
       const call = (token: string, path: string, body?: unknown) => app(new Request('http://localhost' + path, { method: body === undefined ? 'GET' : 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
       const first = await (await call('sk-demo-test', `/api/v1/screen-time/report?date=${input.date}`)).json();
       expect([first.status, first.page]).toEqual(['off', null]);
-      const facts = await (await call('sk-demo-writer', `/api/v1/screen-time/report/facts?date=${input.date}`)).json();
-      expect(facts).toMatchObject({ date: input.date, finished: true, page: null });
-      expect(facts.facts.periods.length).toBe(first.report.periods.length);
-      expect((await call('sk-demo-other', `/api/v1/screen-time/report/facts?date=${input.date}`)).status).toBe(404);
-      expect((await call('sk-demo-test', '/api/v1/screen-time/report/facts?date=bad')).status).toBe(400);
-
-      const link = { date: input.date, kind: 'screen-report', url: PAGE };
-      expect((await call('sk-demo-reader', '/api/v1/pages', link)).status).toBe(403);
-      expect(await (await call('sk-demo-writer', '/api/v1/pages', link)).json()).toEqual(link);
-      expect((await (await call('sk-demo-test', `/api/v1/screen-time/report?date=${input.date}`)).json()).page).toBe(PAGE);
-      expect((await (await call('sk-demo-writer', `/api/v1/screen-time/report/facts?date=${input.date}`)).json()).page).toBe(PAGE);
-      // Only the owner's pages site, over https, and only the known kinds.
-      for (const bad of [{ ...link, url: 'https://elsewhere.example/x' }, { ...link, url: 'http://pages.example/x' }, { ...link, url: 'https://user:pw@pages.example/x' },
-        { ...link, url: 'javascript:alert(1)' }, { ...link, kind: 'other' }, { ...link, date: '2026-13-40' }, { ...link, extra: 1 }]) {
-        expect((await call('sk-demo-writer', '/api/v1/pages', bad)).status).toBe(400);
-      }
-      expect((await call('sk-demo-writer', '/api/v1/screen-time/days', upload)).status).toBe(403);
-      expect(await (await call('sk-demo-writer', '/api/v1/pages', { ...link, url: null })).json()).toEqual({ ...link, url: null });
-      expect((await (await call('sk-demo-test', `/api/v1/screen-time/report?date=${input.date}`)).json()).page).toBeNull();
+      expect((await call('sk-demo-test', `/api/v1/screen-time/report/facts?date=${input.date}`)).status).toBe(404);
+      expect((await call('sk-demo-test', '/api/v1/pages', { date: input.date, kind: 'screen-report', url: null })).status).toBe(404);
 
       expect((await (await call('sk-demo-other', `/api/v1/screen-time/report?date=${input.date}`)).json()).report.total).toBe(0);
       expect((await call('sk-demo-test', '/api/v1/screen-time/report?date=bad')).status).toBe(400);

@@ -1,7 +1,6 @@
 # btd agent guide
 
-This is a fresh btd project. The sibling bkemo checkout is a reference, not a build dependency; so is a sibling rakazo
-checkout, if present (read only; btd frames the owner's instance and copies no rakazo code).
+This is a fresh btd project. The sibling bkemo checkout is a reference, not a build dependency.
 Read docs/BTD.md, docs/PRODUCT.md and docs/DESIGN.md before implementation.
 Tasks copy Plane's work item model but live on btd's own server: read docs/adr/0003-plane-shaped-tasks.md and CONVERSION-PLAN.md before changing anything about tasks.
 On the Mac they stay inside the calendar, edited in place.
@@ -13,15 +12,9 @@ The Mac is btd Recorder (app/Recorder, keeps the macOS grants, ships rarely) and
 Tauri shell in shell/; the UI ships with the server. Read docs/adr/0004-stable-recorder.md
 before changing either, and keep RECORDER_ROUTES in server/src/app.ts stable.
 The active Bun/SQLite server lives in server/src and binds to loopback.
-The Agents tab is the owner's rakazo (a.hax429.me) framed through server/src/rakazo in btd's skin;
-read docs/RAKAZO.md before changing it, keep theme.css to rakazo's theme tokens (only embed.css, for
-rakazo's settings in btd › Settings, uses the hooks RAKAZO.md lists), and run
-scripts/rakazo-skin-check.ts after the instance updates (about every two weeks; btd must stay
-compatible without rework). The Hermes connection was removed on November 14, 2026; do not
-bring it back without the owner asking.
-Since November 16, 2026 btd runs no AI: the rakazo bot redar writes the screen time report and the
-Daily Brief as pages and posts their addresses and the weather (server/src/pages.ts, docs/REDAR.md).
-Do not bring back a writer, an AI key or `claude -p` without the owner asking.
+btd has no Agents tab, morning brief or published pages (docs/adr/0006-no-rakazo.md), and the
+Hermes connection was removed on November 14, 2026; bring none back without the owner asking.
+btd runs no AI: do not bring back a writer, an AI key or `claude -p` without the owner asking.
 BtdKit also exports shared BtdUI controls. Read docs/LOCAL-DEVELOPMENT.md before runtime work.
 Read docs/IMPLEMENTATION.md and the checklist in docs/BTD.md for audited status.
 The earlier apple/ paths were unused duplicates and have been removed.

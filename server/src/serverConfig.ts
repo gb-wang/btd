@@ -4,7 +4,7 @@ import type { TaskDatabase } from './store';
 
 /**
  * Server settings the owner edits in the browser instead of config/server.env:
- * the Google OAuth client, the brief's time zone, redar's webhook and the rakazo address. A value saved
+ * the Google OAuth client and the owner's time zone. A value saved
  * here wins; the environment variable of the same field is the fallback, so an
  * existing server.env keeps working. Secrets are write only: reads say whether
  * one is set and its last four characters.
@@ -18,22 +18,14 @@ export const CONFIG_GROUPS = {
     { key: 'clientId', env: 'GOOGLE_CLIENT_ID', label: 'Client ID', help: 'From Google Cloud › Google Auth Platform › Clients, a Web application client.', type: 'text', placeholder: '…apps.googleusercontent.com' },
     { key: 'clientSecret', env: 'GOOGLE_CLIENT_SECRET', label: 'Client secret', help: 'Shown once when the client is created. Stored on the server, never sent to apps.', type: 'secret', placeholder: 'GOCSPX-…' },
   ],
-  // redar (rakazo) writes the brief and posts its weather; btd only needs to know which day an instant belongs to.
-  brief: [
-    { key: 'timeZone', env: 'BRIEF_TZ', label: 'Time zone', help: 'Decides which day is today for the brief and the calendar.', type: 'zone', placeholder: 'America/New_York' },
-  ],
-  // Asking redar to write now (redar.ts): the webhook rakazo gives the bot, from a routine's Webhook trigger.
-  redar: [
-    { key: 'webhook', env: 'REDAR_WEBHOOK_URL', label: 'Webhook address', help: 'From a Webhook trigger on redar\'s routines in rakazo. btd posts here when you choose Generate both.', type: 'text', placeholder: 'https://a.hax429.me/api/v1/bots/…/webhook', max: 300 },
-    { key: 'webhookKey', env: 'REDAR_WEBHOOK_KEY', label: 'Webhook key', help: 'Shown beside the address in rakazo. Stored on the server, never sent to apps.', type: 'secret' },
-  ],
-  // The Agents tab (server/src/rakazo, docs/RAKAZO.md). Only the instance is needed.
-  rakazo: [
-    { key: 'url', env: 'RAKAZO_URL', label: 'Rakazo address', help: 'Your self-hosted rakazo, the address you open it at.', type: 'text', placeholder: 'https://a.hax429.me', max: 300 },
-    { key: 'publicUrl', env: 'RAKAZO_PUBLIC_URL', label: 'Shown at address', help: 'Where btd re-serves rakazo in its skin. Leave empty: btd uses agents. under its own domain, which keeps rakazo signed in inside btd. Set it only to use another name under btd\'s domain.', type: 'text', placeholder: 'Automatic', max: 300 },
+  // The owner's time zone: which day an instant belongs to, for the calendar, MCP and archiving.
+  owner: [
+    { key: 'timeZone', env: 'BRIEF_TZ', label: 'Time zone', help: 'Decides which day is today for the calendar and agents.', type: 'zone', placeholder: 'America/New_York' },
   ],
 } satisfies Record<string, Field[]>;
 export type ConfigGroup = keyof typeof CONFIG_GROUPS;
+/** Where a group is stored: the owner's time zone keeps the key it had as the brief's (ADR 0006). */
+const STORED_AS: Partial<Record<ConfigGroup, string>> = { owner: 'brief' };
 
 const groupSchema = z.enum(Object.keys(CONFIG_GROUPS) as [ConfigGroup, ...ConfigGroup[]]);
 const validZone = (value: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; } };
@@ -41,7 +33,7 @@ const validZone = (value: string) => { try { new Intl.DateTimeFormat('en-US', { 
 export class ServerConfig {
   constructor(readonly store: TaskDatabase, readonly env: Record<string, string | undefined> = process.env) {}
   private saved(group: ConfigGroup): Record<string, string> {
-    const row = this.store.db.query('SELECT value FROM meta WHERE key=?').get('config:' + group) as { value: string } | null;
+    const row = this.store.db.query('SELECT value FROM meta WHERE key=?').get('config:' + (STORED_AS[group] ?? group)) as { value: string } | null;
     return row ? JSON.parse(row.value) : {};
   }
   private field(group: ConfigGroup, key: string): Field {
@@ -86,10 +78,9 @@ export class ServerConfig {
       if (text && field.type === 'number' && !(Number.isInteger(Number(text)) && Number(text) >= 0 && Number(text) <= 23)) throw new HttpError(400, `${field.label} must be 0 to 23`);
       if (text && field.type === 'zone' && !validZone(text)) throw new HttpError(400, `${text} is not a time zone`);
       if (text && /URL|address/i.test(field.label) && !/^https?:\/\/[^\s]+$/.test(text)) throw new HttpError(400, `${field.label} must be an http(s) address`);
-      if (text && input.group === 'rakazo' && (() => { try { const u = new URL(text); return !!u.username || !!u.password; } catch { return true; } })()) throw new HttpError(400, `${field.label} must be a plain address`);
       if (text) next[key] = text; else delete next[key];
     }
-    this.store.db.query('INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('config:' + input.group, JSON.stringify(next));
+    this.store.db.query('INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('config:' + (STORED_AS[input.group] ?? input.group), JSON.stringify(next));
     return this.status(input.group);
   }
 }

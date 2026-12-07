@@ -394,7 +394,7 @@ export class McpServer {
       }),
       tool({
         name: 'get_day', title: 'Get a day', scope: 'calendar:read', annotations: { readOnlyHint: true },
-        description: 'One day of context at once: the events, and the work items due, starting and done (with tasks:read), weather and the brief (with brief:read), screen time (with screentime:read), and the running timer (with tasks:read).',
+        description: 'One day of context at once: the events, and the work items due, starting and done (with tasks:read), screen time (with screentime:read), and the running timer (with tasks:read).',
         input: z.object({ date: day, timeZone: z.string().trim().min(1).optional().describe('An IANA time zone; default btd\'s') }).strict(),
         run: (account, input, scopes) => {
           const query = new URLSearchParams({ from: input.date, to: input.date, ...(input.timeZone ? { timeZone: input.timeZone } : {}) });

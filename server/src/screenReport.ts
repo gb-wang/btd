@@ -1,14 +1,10 @@
 import { attachCurve, screenDayReport, type ReportPeriod, type ScreenDayReport } from '@btd/shared/screen-report';
-import { categorizeSpan, cleanWindowTitle, type ScreenTimeSpan } from '@btd/shared/screen-time';
 import type { ScreenTimeDatabase } from './screenTime';
-import { HttpError } from './contract';
 
 /**
  * Day reports. Every client reads the same computed report from here: the score, periods,
  * badges and notes come from the recorded day and nothing else. btd no longer writes prose
- * itself. The owner's rakazo bot redar reads a finished day's facts (`facts`), publishes its
- * own report as a page on p.hax429.me and tells btd where it is (pages.ts); the report links
- * to that page. Days written before the handoff keep their stored words, and imported bkemo
+ * itself (ADR 0006). Days written before the handoff keep their stored words, and imported bkemo
  * reports keep their own words, score and badges.
  */
 
@@ -24,8 +20,6 @@ export class ScreenReports {
   tasksDone: (account: number, from: number, to: number) => number = () => 0;
   /** Project minutes for a day, set by the app once projects exist; the report and its facts include them. */
   projectTotals: (account: number, date: string) => { project: string; minutes: number; tasks: { title: string; minutes: number }[] }[] = () => [];
-  /** Where the day's published report page is, set by the app (pages.ts). */
-  pageFor: (date: string) => string | null = () => null;
   constructor(readonly screen: ScreenTimeDatabase) {}
   private get db() { return this.screen.store.db; }
   private now() { return this.screen.store.now(); }
@@ -74,7 +68,7 @@ export class ScreenReports {
     return screenDayReport({ date, timeZone: day.timeZone, dayStart: day.dayStart, dayEnd: day.dayEnd, spans: day.spans, history, tasksDone });
   }
 
-  /** The report every client shows: computed, with prose stored before the handoff on top, and the day's page. */
+  /** The report every client shows: computed, with prose stored before the handoff on top. */
   report(account: number, date: string) {
     const day = this.screen.day(account, date);
     const report = this.computed(account, date, day);
@@ -85,51 +79,10 @@ export class ScreenReports {
       else applyLegacy(report, stored!);
     }
     // `status` and `error` stay for clients built before the handoff: 'off' hides their Rewrite button.
-    return { report, status: ready ? 'ready' : 'off', error: null, projects: this.projectTotals(account, date), page: this.pageFor(date) };
+    return { report, status: ready ? 'ready' : 'off', error: null, projects: this.projectTotals(account, date),
+      // Published report pages ended with ADR 0006; null keeps older clients' shape.
+      page: null };
   }
-
-  /**
-   * What a report writer reads for one day: the computed report and, per period, what was on
-   * screen. `finished` is false until the recorded day has ended; a report of an unfinished
-   * day would be wrong tomorrow.
-   */
-  facts(account: number, date: string) {
-    const day = this.screen.day(account, date);
-    if (!day.spans.length) throw new HttpError(404, 'No recorded activity on this day');
-    const report = this.computed(account, date, day);
-    const finished = day.dayEnd != null && this.now().getTime() / 1000 >= day.dayEnd;
-    return { date, timeZone: day.timeZone ?? null, finished, page: this.pageFor(date),
-      facts: factsFor(report, day.spans, this.projectTotals(account, date)), report };
-  }
-}
-
-/** The facts a writer reads: the computed report in plain numbers and, per period, what was on screen. */
-function factsFor(report: ScreenDayReport, spans: ScreenTimeSpan[], projects: { project: string; minutes: number; tasks: { title: string; minutes: number }[] }[] = []) {
-  const top = (map: Map<string, number>, n: number) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n).map(([label, seconds]) => ({ label, minutes: Math.round(seconds / 60) }));
-  const clock = new Intl.DateTimeFormat('en-US', { ...(report.timeZone ? { timeZone: report.timeZone } : {}), hour: 'numeric', minute: '2-digit' });
-  const time = (t: number) => clock.format(new Date(t * 1000)).replace(/ /g, ' ');
-  const periods = report.periods.map((p) => {
-    const apps = new Map<string, number>(), titles = new Map<string, number>(), sites = new Map<string, number>(), categories = new Map<string, number>();
-    for (const s of spans) {
-      if (s.end <= p.start || s.start >= p.end) continue;
-      const seconds = s.end - s.start;
-      apps.set(s.appName, (apps.get(s.appName) ?? 0) + seconds);
-      categories.set(categorizeSpan(s), (categories.get(categorizeSpan(s)) ?? 0) + seconds);
-      const title = cleanWindowTitle(s.title, s.appName);
-      if (title) titles.set(`${s.appName}: ${title.slice(0, 120)}`, (titles.get(`${s.appName}: ${title.slice(0, 120)}`) ?? 0) + seconds);
-      if (s.domain) sites.set(s.domain, (sites.get(s.domain) ?? 0) + seconds);
-    }
-    return { from: time(p.start), to: time(p.end), activeMinutes: Math.round(p.activeSeconds / 60), score: p.score, best: p.best,
-      computedTitle: p.title, categories: top(categories, 4), apps: top(apps, 5), windowTitles: top(titles, 8), sites: top(sites, 5) };
-  });
-  return {
-    date: report.date, score: report.score, persona: report.persona.title, minutesAtTheMac: Math.round(report.total / 60),
-    focusedPercent: Math.round(report.focusShare * 100), longestFocusMinutes: Math.round(report.longestFocus / 60),
-    vsUsualMinutes: report.usualDelta == null ? null : Math.round(report.usualDelta / 60), tasksDone: report.tasksDone,
-    periods, computedNotes: { wentWell: report.wentWell, forTomorrow: report.tomorrow },
-    earnedBadges: report.badges.map((b) => ({ id: b.id, name: b.title, why: b.detail })),
-    ...(projects.length ? { projects: projects.map((p) => ({ project: '#' + p.project, minutes: p.minutes, tasks: p.tasks })) } : {}),
-  };
 }
 
 function applyAi(report: ScreenDayReport, stored: Record<string, any>) {

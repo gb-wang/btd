@@ -1,13 +1,13 @@
 # Calendar
 
-The Calendar is btd's main page. It puts four things on one grid, as Fantastical does:
-Plane work items, Google Calendar events, the morning brief and each day's screen time.
+The Calendar is btd's main page. It puts three things on one grid, as Fantastical does:
+Plane work items, Google Calendar events and each day's screen time.
 The web calendar (also the Mac's) has Day, 5 Days (Monday to Friday), Week and Month; the
 iPhone has a compact month with the selected day below it. Work items are edited where they appear; the Mac has no task page or window.
 
 ## What a day shows
 
-- **Month cell:** the date, the brief's weather glyph and high, then rows: all-day
+- **Month cell:** the date, then rows: all-day
   events, open work items due that day (ring and title), timed events (calendar colour
   dot, title, start time when the cell is wide enough), and items finished that day
   (quiet, struck through). Work items come before timed events, so what is due is not
@@ -152,11 +152,11 @@ Beside the grid, always visible:
   selected day. ⌘N and the global shortcut bring btd forward with the cursor here. A
   refused add keeps the draft.
 - **The day list:** the selected day and the days after it that hold anything, for three
-  weeks. Each has its weather, all-day events, work items and timed events. **Overdue
+  weeks. Each has its all-day events, work items and timed events. **Overdue
   items wait under Today**, showing the date they were due.
-- **The selected day's extras:** the brief's weather and mood line, screen time (the
+- **The selected day's extras:** screen time (the
   total and score, a gapped category bar, and the three largest categories by name with
-  the rest as Other, linking to Screen time), and links to the day's Daily Brief and report pages once redar has published them.
+  the rest as Other, linking to Screen time).
 
 The search field in the header opens its results on a sheet over the lower half of the
 grid, in three groups: exact matches from any date (those in view first), then loose
@@ -164,15 +164,13 @@ matches (typos, partial words, accents) in the days on screen, then loose matche
 other date. Events come from the server's whole Google copy, not only the days loaded.
 Picking a result turns the calendar to its day; a work item also opens, an event shows its
 details. Esc or the close button clears the search.
-Weather for the two days after the newest brief comes from its forecast and is drawn
-quieter.
 
 ## On the web
 
 The web app (`web/src/ui/calendar/`) is the same calendar in React on Plane's design
 system, and it is the page btd opens on. Month, Week and Day share the grid rules above;
 the left column holds the small month (a dot marks days with events or items due), the
-add row with its project, the selected day's weather, screen time with the category bar
+add row with its project, the selected day's screen time with the category bar
 and score, and the day list. A work item's ring completes or reopens it; its title opens
 the same detail panel as Work items, at `#calendar/<id>`. Keys, when not typing: T today,
 ← → move, M W D switch the view. A two-finger swipe left or right on the grid turns to
@@ -218,8 +216,7 @@ Each write goes to Google first, then into the server's copy, so the calendar sh
 once without waiting for the next sync.
 
 Not yet on the web: the hourly screen-time strip in Week and Day (the per-day answer
-has no hours), Google calendar colours (a stable hue per calendar stands in), and the
-brief beyond its weather and mood line.
+has no hours), and Google calendar colours (a stable hue per calendar stands in).
 
 ## Menu bar panel (Mac)
 
@@ -281,44 +278,22 @@ with the editing scope. An account connected before November 20, 2026 has no Goo
 until it connects again (`canTasks` in the status); `POST google/connect {rooms: true}` also
 asks for the room directory (`canRooms`). Demo mode never contacts Google.
 
-## Morning brief
+## Owner time zone
 
-btd no longer writes the brief. The owner's rakazo bot redar publishes the Daily Brief as a
-page on p.hax429.me each morning and then posts that day's weather and a one-line summary to
-btd, with the page's address ([REDAR.md](REDAR.md)). The calendar shows the weather beside
-each day, and the selected day links to the brief and to the day's screen report page; in
-btd's apps both open in the viewer. Briefs stored before November 16, 2026, written by
-`claude -p` on this server or imported from the earlier daily service, keep their sections.
-
-The only setting left is the time zone (Settings › Reports & brief › Daily Brief, or
-`BRIEF_TZ`, default `America/New_York`), which decides which day is today.
-
-`GET /api/brief/health` is public, for a status tracker: always HTTP 200, a rolled-up
-`status` of `ok`, `degraded` or `down`, and two components. `today` is `ok` once today's
-brief has arrived, `pending` before 11:00 in the brief's time zone and `down` after; `disk`
-reports the data volume. It is cached for five minutes.
-
-### Importing the old archive
-
-Each archived page embeds its brief as JSON. On the server, with btd stopped or
-running (SQLite WAL), import once:
-
-```sh
-bun scripts/brief-import.ts --database /home/ubuntu/services/btd/data/server.sqlite /home/ubuntu/services/daily/www/archive
-```
-
-Days already in btd are skipped unless `--replace` is given.
+The owner time zone (server settings group `owner`, or `BRIEF_TZ`, default `America/New_York`)
+decides which day is today. The morning brief, its weather and the published brief and
+report pages were removed with [ADR 0006](adr/0006-no-rakazo.md); stored briefs stay in the
+database and in Export everything.
 
 ## API
 
 All under `/api/v1`, with a bearer token from Settings › Security & API. The
-calendar and brief have their own scopes; tokens created before they existed
-were given `calendar:read` and `brief:read` where they held `tasks:read`, and
-`brief:write` where they held `settings:write`, so nothing lost access.
+calendar has its own scopes; tokens created before they existed were given
+`calendar:read` where they held `tasks:read`, so nothing lost access.
 
 | Route | Scope | |
 | --- | --- | --- |
-| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `weather`, `mood` and `briefPage` (brief:read), `screenTime`, `score` and `reportPage` (screentime:read). `included` lists them. |
+| `GET calendar/days?from&to[&timeZone]` | calendar:read | Up to 62 local days, each with the sections the token may see: `tasks` {due, starting, done} of Plane work items (tasks:read), `events` (calendar:read), `screenTime` and `score` (screentime:read). `included` lists them. |
 | `GET calendar/events?from&to` | calendar:read | Events from enabled calendars overlapping those days (UTC instants) |
 | `POST calendar/events` | calendar:write | `{calendarId, title, allDay, start, end, location?, description?}`: create an event. All day: `start` and `end` are days, `end` the day after the last; else ISO instants. Also `kind` (focusTime, outOfOffice, workingLocation), `autoDecline`, `workingLocation`, `attendees`, `addMeet`, `timeZone`, `notify` |
 | `PATCH calendar/events/{calendarId}/{eventId}` | calendar:write | Change only the fields sent; `allDay`, `start` and `end` go together; a new `calendarId` moves the event |
@@ -335,10 +310,6 @@ were given `calendar:read` and `brief:read` where they held `tasks:read`, and
 | `GET`/`POST /api/public/booking/{token}` | none | The guest's own booking: see it, or `{"action":"reschedule","start"}` / `{"action":"cancel"}` |
 | `GET calendar/openings?link&minutes&from&to&timeZone` | calendar:read | Open start times by a link's rules, or weekdays nine to five |
 | `GET /api/public/book/{slug}?minutes&from&to` · `POST` | none | A link's title, lengths and open times; POST `{start, minutes, name, email, note?}` books one |
-| `GET brief?date` | brief:read | One brief, or null, with `page` (its published page) and `latest` (the newest day that has one) |
-| `GET brief/days?from&to` | brief:read | Weather and mood line per day, forecasts marked |
-| `POST brief` | brief:write | Save a brief for `date`, replacing that day's: `mood_line` and `weather.today` are required, `page` links the published brief ([REDAR.md](REDAR.md#api)) |
-| `POST pages` | pages:write | `{date, kind, url}`: link a day to its `brief` or `screen-report` page |
 | `GET google/status` | settings:read | Connected, account, `canWrite`, calendars (each `writable` or not); never the token |
 | `POST google/connect` | settings:write | A consent URL to open in a browser |
 | `POST google/calendars` | settings:write | `{id, enabled?, color?}`: show or hide a calendar, or set the colour btd shows it in (`null` goes back to Google's; btd's colour is not written to Google) |

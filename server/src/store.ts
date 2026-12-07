@@ -5,21 +5,17 @@ import { HttpError } from './contract';
 import { TaskTimerDatabase } from './timer';
 import { WorkItems } from './workItems';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','brief:read','brief:write','pages:write','agents:read','recorder'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','recorder'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'Read work items, their states and labels, projects and the project timer.',
   'tasks:write': 'Create, edit, complete, archive and delete work items; change states, labels, projects and rules; drive the project timer.',
   'settings:read': 'Read settings and access tokens. Secrets stay hidden.',
   'settings:write': 'Change settings, and create and revoke access tokens.',
-  'screentime:read': 'Read Mac screen time, day reports and the facts a report writer needs, devices and app icons.',
+  'screentime:read': 'Read Mac screen time, day reports, devices and app icons.',
   'screentime:write': 'Upload screen time days and app icons.',
   'calendar:read': 'Read Google Calendar events and the per-day calendar; each day includes only what the token\'s other scopes allow.',
   'calendar:write': 'Create Google calendars, and create, edit, move and delete their events.',
-  'brief:read': 'Read morning briefs and their weather by day.',
-  'brief:write': 'Save a day\'s morning brief: its weather, one-line summary and the address of its page.',
-  'pages:write': 'Link a day to a page published for it: the Daily Brief or the screen time report.',
-  'agents:read': 'Read where the Agents tab\'s rakazo instance is, whether it answers and which build it runs. Rakazo itself signs in on its own.',
   'recorder': 'For the Mac recorder only: upload screen time days and app icons, list known icons and read recorder settings.',
 };
 /** Tokens that never expire are stored with this date. */
@@ -48,7 +44,10 @@ export class TaskDatabase {
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,account INTEGER NOT NULL REFERENCES accounts(id),expires TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS operations(account INTEGER NOT NULL,id TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE TABLE IF NOT EXISTS projects(account INTEGER NOT NULL,key TEXT NOT NULL,tag TEXT NOT NULL,color TEXT NOT NULL,archivedOn TEXT,PRIMARY KEY(account,key));
-      CREATE TABLE IF NOT EXISTS settings(account INTEGER NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(account,key));`);
+      CREATE TABLE IF NOT EXISTS settings(account INTEGER NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(account,key));
+      -- briefs and pages: nothing reads or writes them since ADR 0006; kept so stored data and Export everything stay.
+      CREATE TABLE IF NOT EXISTS briefs(date TEXT PRIMARY KEY,payload TEXT NOT NULL,builtAt TEXT NOT NULL,source TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS pages(date TEXT NOT NULL,kind TEXT NOT NULL,url TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(date,kind));`);
     const sessionColumns = this.db.query('PRAGMA table_info(sessions)').all() as { name: string }[];
     if (!sessionColumns.some((c) => c.name === 'scopes')) this.db.exec("ALTER TABLE sessions ADD COLUMN scopes TEXT NOT NULL DEFAULT 'all'");
     // Named access tokens: sessions from a web sign-in are kind 'session'.
@@ -65,7 +64,7 @@ export class TaskDatabase {
     this.timer = new TaskTimerDatabase(this);
   }
   /**
-   * Calendar and brief routes first shipped under tasks:read and settings:write. Tokens
+   * Calendar routes first shipped under tasks:read. Tokens
    * made before their own scopes existed keep exactly that access, once.
    */
   private grantCalendarScopes() {
@@ -73,8 +72,7 @@ export class TaskDatabase {
     this.db.transaction(() => {
       for (const row of this.db.query("SELECT hash,scopes FROM sessions WHERE scopes!='all'").all() as { hash: string; scopes: string }[]) {
         const scopes = new Set(JSON.parse(row.scopes) as string[]);
-        if (scopes.has('tasks:read')) { scopes.add('calendar:read'); scopes.add('brief:read'); }
-        if (scopes.has('settings:write')) scopes.add('brief:write');
+        if (scopes.has('tasks:read')) scopes.add('calendar:read');
         this.db.query('UPDATE sessions SET scopes=? WHERE hash=?').run(JSON.stringify([...scopes]), row.hash);
       }
       this.db.query('INSERT INTO meta VALUES (?,?)').run('scopes-calendar', '1');

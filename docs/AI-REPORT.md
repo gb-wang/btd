@@ -2,8 +2,7 @@
 
 > **Superseded on November 16, 2026.** btd no longer writes report prose: the API key, the
 > Haiku and OpenRouter writers, the spending cap, Rewrite and past-report backfill were
-> removed, and the owner's rakazo bot redar publishes the written report as a page
-> ([REDAR.md](REDAR.md)). The computed report, the shared engine and the rendering of
+> removed, and btd publishes no report pages ([ADR 0006](adr/0006-no-rakazo.md)). The computed report, the shared engine and the rendering of
 > reports stored earlier, described below, remain. The rest is kept as history.
 
 Status: implemented and tested with a fake writer, November 2, 2026. The owner

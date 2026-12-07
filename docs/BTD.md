@@ -17,69 +17,19 @@ Choices in Settings › General › Notifications, kept on the server for every 
 - [x] Work items close to due: at a chosen hour on the due day, the day before, or both (9:00 on
   the due day by default), scheduled with event reminders as one schedule
   ([work items](WORK-ITEMS.md#due-reminders)). Unit and route tests on synthetic data.
-- [x] Rakazo's messages (since November 15, [RAKAZO.md](RAKAZO.md#notifications)), now with a
-  switch to turn them off.
 - [x] Why the Mac never notified: the shell was signed ad hoc as `btd_shell`, not as its bundle id,
   and macOS refuses such an app (`UNErrorDomain 1`) without asking. Reproduced with a probe app;
   `scripts/sign-shell.sh` now signs it as `me.gbwang.btd`, and the installer checks it. btd had
   never registered with the notification centre, so event reminders never showed either.
 - [x] Settings › General › Notifications shows what the device allows, including a refusal.
-- [ ] The re-signed shell installed, the system's prompt answered, then a rakazo message and a due
+- [ ] The re-signed shell installed, the system's prompt answered, then a due
   reminder seen on the Mac, and each click opening its place.
 - [ ] The same on the iPhone (signed by Xcode under its bundle id, so not affected by the above).
-- [ ] Rakazo's messages while the iPhone app is suspended need push from the server.
 
-## Agents: rakazo (November 14)
+## Agents (November 13, removed December 7)
 
-The Agents tab is the owner's self-hosted rakazo (`https://a.hax429.me`), framed through
-btd's rakazo front in btd's Geist skin. It reuses rakazo's own UI, looks like btd, and must
-stay compatible as the owner updates the instance about every two weeks. Requirements,
-design, the update check and verification: [RAKAZO.md](RAKAZO.md). **The code is deployed
-(November 14); rakazo is not yet set up on the server.**
-
-- [x] Front (`server/src/rakazo/front.ts`): serves the instance's own app, links the skin
-  into the app shell only, opens `frame-ancestors` to btd, and rewrites Origin, Referer,
-  redirects and cookie domains. WebSockets are bridged. Tested against a synthetic
-  instance, including a live WebSocket.
-- [x] Skin (`server/src/rakazo/skin`): Geist on rakazo's theme tokens only, in both
-  themes, with Geist fonts and an 8px radius. `scripts/rakazo-skin-check.ts` passes at the
-  pinned v0.10.0 and at upstream main of November 14.
-- [x] Tab (`web/src/ui/agents/RakazoTab.tsx`): frames the front, reopens at the last
-  route, and notes a newer instance build. Without an address it points to Settings ›
-  Agents. Settings › Agents shows the instance, its build and the skin's last check. Tested.
-- [x] Against a.hax429.me, read-only, from a local btd: skinned shell, frame headers,
-  assets, build id and status. A btd-origin page framed the sign-in page.
-- [ ] Signing in, a chat and a computer screen through the front, against the real
-  instance.
-- [ ] The tab inside the Mac shell, whose navigation guard has not been checked with a
-  cross-origin frame.
-- [x] The rakazo address is set in Settings › Agents and applies without a restart. The
-  front defaults to `agents.` under btd's domain, so only the instance's address is needed.
-- [ ] Production: a proxied `agents.gbwang.me` DNS record, btd's certificate expanded to
-  it, `scripts/deploy/rakazo-front.conf` in nginx, deploy, the address in Settings ›
-  Agents, then a browser check. No firewall change.
-- [x] Per-bot accent colour on the owner's messages, with bot replies unchanged: rakazo does
-  this itself. Not yet checked in the skinned UI.
-- [ ] File thumbnails: images show inline; PDF, video and text cards open a preview but have
-  no thumbnail.
-- [ ] Link thumbnails: none in rakazo's web chat.
-- [ ] A filterable collection of every file and website the bots produce: rakazo's
-  Artifacts page covers files by bot, search and date; websites and a type filter are
-  missing. It needs a name other than "space", which rakazo uses for workspaces.
-- [ ] Decide how to add the missing parts without breaking updates: contribute them to
-  rakazo, or build a btd view over rakazo's API ([RAKAZO.md](RAKAZO.md#requests-from-before-the-switch-to-rakazo)).
-- [ ] Decide what deeper integration with btd should mean, beyond the tab and the skin.
-- [x] The Hermes connection removed (November 14): its proxy, settings, attachments, pages,
-  scripts, nginx location and Markdown libraries. Only rakazo remains.
-- [ ] Production data Hermes left: the saved connection and bot keys (`meta` row
-  `config:agents`), the `agent_files` table and `data/agent-files`. Nothing reads them now;
-  remove them by hand once you no longer want them, after a backup.
-
-## Agents: Hermes bots (November 13, removed November 14)
-
-The first Agents page talked to the owner's Hermes bots. The owner moved Agents to rakazo
-and the Hermes connection was removed on November 14; its record is in
-[implementation](IMPLEMENTATION.md#agents-hermes-bots-november-13).
+The Agents tab framed first the owner's Hermes bots, then a self-hosted instance; both are
+removed ([ADR 0006](adr/0006-no-rakazo.md), [implementation](IMPLEMENTATION.md#agents-hermes-bots-november-13)).
 
 ## Plane-shaped work items (November 10)
 
@@ -97,7 +47,7 @@ not checked since.**
   parent, sub-items, history); manifest, icon and offline service worker. Checked in
   headless Chrome against a synthetic server, at desktop and phone widths.
 - [x] Step 2, calendar: the default page; Month, Week and Day with items, events,
-  weather, screen time and score; small month, add row and day list; ring and detail
+  screen time and score; small month, add row and day list; ring and detail
   panel. Checked in headless Chrome against synthetic events and screen time.
 - [x] Step 2, screen time: Day, Week and Month; figures, category bar, timeline with
   blocks, hour-by-hour or day-by-day chart, apps, windows and sites, time by project,
@@ -199,5 +149,3 @@ Acceptance that builds and synthetic tests cannot give:
 Last recorded as not done on the production server; check before relying on them:
 
 - [ ] Google Calendar OAuth client and connection.
-- [ ] Redar's token and routines for the screen report and the Daily Brief ([REDAR.md](REDAR.md#setting-it-up)).
-  btd runs no AI itself since November 16, 2026.

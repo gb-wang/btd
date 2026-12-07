@@ -66,16 +66,6 @@ The web project timer runs in the tab: the tab is a device with its own id
 seconds while it owns it. Closing the tab lets the lease lapse, and the server pauses
 the session as away at the last heartbeat.
 
-## Agents and rakazo
-
-The Agents tab frames a rakazo instance through btd's rakazo front (`server/src/rakazo`),
-which listens on the port after btd's (3001 for btd on 3000). Start btd as usual, then enter
-the instance in Settings › Agents. `RAKAZO_URL=https://a.hax429.me` in the environment works
-too. Keep btd on `127.0.0.1`, so btd and the front are same-site.
-
-The tests use a synthetic instance only. After the instance updates, run
-`bun scripts/rakazo-skin-check.ts`. See [RAKAZO.md](RAKAZO.md).
-
 ## Native build
 
 `app/BtdKit/` is the shared Swift 6 package targeting macOS 26 and iOS 26. `app/Mac/`

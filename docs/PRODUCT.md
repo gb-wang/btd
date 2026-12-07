@@ -31,8 +31,7 @@ not an implementation or deployment claim. Status is in [`BTD.md`](BTD.md).
 for the owner's work data: work items and the Google calendar cache today, notes, saved
 links and memos later (planned, not built). Agents and apps read it as context through
 the API and MCP; the calendar UI is one client among several. Events and work items
-share one grid, as in Fantastical, with weather, the morning brief
-and each day's screen time beside them. Success is that nothing due is missed, a task
+share one grid, as in Fantastical, with each day's screen time beside them. Success is that nothing due is missed, a task
 can be handled where it appears, a day can be read in five seconds, and an agent gets the
 same data through a stable contract.
 
@@ -59,7 +58,6 @@ worked through; the API and MCP are where agents and other apps connect. See
 | **iPhone** | A compact month with the selected day's events and work items, and screen time from the Mac. |
 | **Web** | Opens on the Dashboard: the add row, the day's figures (each filters the feed in place) and a feed of work items ranked by what needs attention, ported from btd's earlier feed (`web/src/ui/dashboard/feed.ts`). A row says why it is there; its title opens the item beside the feed. Health is a status in its header and takes page space only when a part is unhappy. Also the calendar, Work items for managing properties, screen time, Agents and settings. |
 | **API and MCP** | The REST API (`/api/v1`, described by its OpenAPI file) and the MCP server, with scoped tokens per agent or app. They are first class: other apps and bots depend on them, so routes, shapes and tools stay stable and are covered by tests. See [MCP.md](MCP.md). |
-| **Agents** | The owner's self-hosted rakazo at a.hax429.me (bots, chats, routines, memory, computers, pages) as a tab, in btd's Geist look. Rakazo stays the product and the source of truth; btd adds the skin and the frame. It must keep working as the owner updates rakazo about every two weeks. See [RAKAZO.md](RAKAZO.md). |
 
 There is no task page or task window on the Mac. Removed from btd: its own task database
 and offline edit queue, the capture grammar, List/Matrix/Board/Archive,
@@ -103,9 +101,7 @@ task analytics and Words.
   off by default. Idle stretches are recorded apart and count only toward project time.
 - **Categories** distinguish Utilities from unknown apps in Other; both are neutral.
   Shared rules generate the native classifier.
-- **AI.** btd runs none. The owner's rakazo bot redar writes the screen time report and the
-  Daily Brief as pages on p.hax429.me; it reads a day's titles and sites, not whole
-  addresses or focused controls, with a token that can change nothing else ([REDAR.md](REDAR.md)).
+- **AI.** btd runs none, and has no Agents tab, morning brief or published pages ([ADR 0006](adr/0006-no-rakazo.md)).
 - Single-tenant. No multi-user provisioning, public signup or marketing site.
 - Derived from Blinko under GPLv3; credit stays with upstream.
 

@@ -1,10 +1,19 @@
 # Implementation evidence
 
-Updated November 14, 2026. Current progress lives in [BTD.md](BTD.md); run instructions
+Updated December 7, 2026. Current progress lives in [BTD.md](BTD.md); run instructions
 live in [LOCAL-DEVELOPMENT.md](LOCAL-DEVELOPMENT.md). The first section and Active
 architecture are current; the rest are dated records of work that still exists. A record's
 "uncommitted" or "not deployed" describes the day it was written: everything through
 November 13 is committed and pushed; BTD.md has the current state.
+
+## Rakazo, redar, brief and pages removed from the server, December 7
+
+[ADR 0006](adr/0006-no-rakazo.md). Removed `server/src/rakazo`, `brief/`, `redar.ts`, `pages.ts`,
+`shared/lib/rakazo.ts`, the skin check, the brief import and the nginx front config, with their
+routes, scopes and settings. The owner time zone is server settings group `owner`, still stored
+at `config:brief`. Tests: stale scopes keep working, removed routes and groups answer 404 or
+400, and the stored zone still drives `calendar/days`. Synthetic data only; the web app follows
+in its own change.
 
 ## Agents: rakazo, November 14
 

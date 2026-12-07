@@ -108,3 +108,19 @@ describe('OpenAPI', () => {
     expect(spec.paths['/api/auth/status'].get.security).toEqual([]);
   });
 });
+
+describe('scopes removed with rakazo, redar, brief and pages', () => {
+  test('a stored token that still lists them keeps working for its other scopes', async () => {
+    store.db.query('INSERT INTO accounts(id,name,password) VALUES (?,?,?)').run(1, 'synthetic-owner', 'x');
+    store.mint(1, 'sk-synthetic-old', undefined, ['tasks:read', 'agents:read', 'brief:read', 'brief:write', 'pages:write']);
+    expect((await call('/api/v1/work-items', { token: 'sk-synthetic-old' })).status).toBe(200);
+    expect((await call('/api/v1/btd/projects', { token: 'sk-synthetic-old' })).status).toBe(200);
+    expect((await call('/api/v1/calendar/events?from=2026-11-01&to=2026-11-02', { token: 'sk-synthetic-old' })).status).toBe(403);
+    for (const gone of ['/api/v1/brief', '/api/v1/agents/rakazo', '/api/brief/health']) expect((await call(gone, { token: 'sk-synthetic-old' })).status).toBe(404);
+    expect((await call('/api/v1/pages', { token: 'sk-synthetic-old', body: { date: '2026-11-01', kind: 'brief', url: null } })).status).toBe(404);
+    store.mint(1, 'sk-synthetic-settings', undefined, ['settings:read']);
+    expect((await call('/api/v1/settings/redar', { token: 'sk-synthetic-settings' })).status).toBe(404);
+    const { TOKEN_SCOPES } = await import('./store');
+    for (const gone of ['agents:read', 'brief:read', 'brief:write', 'pages:write']) expect(TOKEN_SCOPES as readonly string[]).not.toContain(gone);
+  });
+});

@@ -220,7 +220,7 @@ Dense in the way Linear is (owner's decision, 2026-11-12, after a design critiqu
 
 - Calendar task and event entries are 24px tall with 13px / 18px titles. A month cell
   shows every entry that fits under its date row, and keeps a "+N more" line only when
-  some do not; the day's screen time and score sit in the date row, beside the weather.
+  some do not; the day's screen time and score sit in the date row.
 - Agenda work items have a 28px minimum row and 13px / 18px titles, at most two lines;
   events use the same title with 12px / 16px time and location.
 - Work item list rows are 38px. A row shows only the properties that are set: an
@@ -292,7 +292,7 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 ### The calendar shell
 
 - **Side columns** share two widths (`--btd-list-column`, `--btd-side-column` in foundations.css),
-  rakazo's own defaults so Agents lines up: the list column on the left (Calendar's days,
+  the list column on the left (Calendar's days,
   Settings' categories) is 316px, the panel on the right (Dashboard's day, Calendar's event)
   384px; below 1280px they are 272px and 320px. Both are Background 1 with a Gray 400 edge.
 - **Sidebar**, 272px on desktop (Mac 296px including the traffic-light inset):
@@ -308,7 +308,7 @@ A 4px grid. Spacing steps are 4, 8, 12, 16, 24, 32 and 48.
 A screen holds at most three panels side by side ([PRODUCT.md](PRODUCT.md), principle 7):
 navigation, a list, and the thing being worked on. Calendar is the sidebar, the agenda column
 and the grid; Work items is the sidebar, the list and the inspector; Settings is the sidebar,
-the category rail and the section; Agents is the sidebar, rakazo's chat list and the chat; Dashboard is the sidebar,
+the category rail and the section; Dashboard is the sidebar,
 the feed and the day column, which gives way to the inspector when a work item opens. Popovers, menus and
 dialogs float and do not count.
 
@@ -615,8 +615,6 @@ Seven destinations, grouped by what the person wants to do:
 | General | Account; Downloads; Keyboard shortcuts |
 | Projects & time | Projects; Time attribution; Mac recorder |
 | Calendar | Google connection, OAuth client and visible calendars |
-| Reports & brief | Day reports (yesterday's page, redar's token); Daily Brief (today's status, time zone) |
-| Agents | Rakazo's own settings sections, as rakazo lists them; Instance |
 | Access & API | Access tokens; API reference |
 | About | Version, updates and health |
 
@@ -640,24 +638,10 @@ Task list group headers are inset 8px and rounded 6px, rather than square bands
 meeting the outer panel edge. Row hover surfaces have the same inset and radius.
 Main navigation uses spacing between sections instead of divider lines.
 
-### Agents
-
-The Agents tab is rakazo's own UI in btd's skin, not a btd component. The skin changes only
-rakazo's theme tokens, fonts and radius ([RAKAZO.md](RAKAZO.md)): Geist type, Geist dark
-surfaces and text, Blue for links and focus, Green for the working dot, Red for
-destructive actions. Your messages keep each bot's own colour, which rakazo darkens until
-white text reads clearly; bot replies stay on the neutral surface. Rakazo's sidebar takes Background 2 (`--sidebar`), so it continues btd's rail
-as one sidebar (see Three panels at most). Do not restyle rakazo's components from btd. Their
-layout follows rakazo, which keeps the skin intact across rakazo's updates. The one exception
-is rakazo's settings inside Settings › Agents, where `embed.css` hides rakazo's own nav and
-close button through the hooks listed in RAKAZO.md. When a Geist value changes in
-`web/src/foundations.css`, change it in the skin too.
-
 ### Dashboard
 
 The dashboard is the add row, the figures and the Focus feed, with the shared right column (`--btd-side-column`) on its right
-from 1024px (`web/src/ui/dashboard/Aside.tsx`). The column is drawn as Calendar's day column and
-rakazo's chat list: Background 1 with a Gray 400 edge, sections divided by single lines, each with a
+from 1024px (`web/src/ui/dashboard/Aside.tsx`). The column is drawn as Calendar's day column: Background 1 with a Gray 400 edge, sections divided by single lines, each with a
 Gray 900 heading and a link to its page. It holds today's events (past ones dimmed, Join for a
 meeting still to come), today's screen time with Day report, this week's time by project, and the
 tags on open work items: projects first as the add row's `#tag` names them (`#ip`), then labels,
@@ -699,7 +683,6 @@ value at the end of the parent row.
 | A link to another site | Open Link · Copy Link Address |
 | Selected text | Copy · Add as Work Item (in the dashboard's add project) · then the page's menu |
 | Blank space | The page's own: Dashboard adds, picks what the feed shows and refreshes; Work items adds and holds the Display choices; Calendar goes to today, pages and switches view; Screen time goes to today, pages, switches period and colouring, opens the report and refreshes. Every page ends with Collapse or Expand Sidebar, Reset Sidebar Width and Reload btd |
-| Inside Agents | Rakazo's own menus for chats and bots. Elsewhere btd's skin adds a small menu: Copy Message, Copy for selected text, Open and Copy for links and images, the edit commands in fields, else Back and Reload ([RAKAZO.md](RAKAZO.md#right-click-in-the-frame)) |
 
 ### Feedback
 

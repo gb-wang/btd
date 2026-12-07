@@ -7,13 +7,15 @@ let store: TaskDatabase;
 beforeEach(() => { store = new TaskDatabase(':memory:', () => new Date('2026-11-17T12:00:00Z')); });
 
 describe('notification settings', () => {
-  test('9:00 on the due day and rakazo on until chosen; a change keeps the other fields', () => {
+  test('9:00 on the due day until chosen; a stored rakazo switch from before is dropped', () => {
     const notifications = new Notifications(store);
     expect(notifications.get(1)).toEqual(DEFAULT_NOTIFICATIONS);
-    expect(notifications.set(1, { due: { days: [0, 1, 1], hour: 8 } })).toEqual({ due: { days: [1, 0], hour: 8 }, rakazo: true });
-    expect(notifications.set(1, { rakazo: false })).toEqual({ due: { days: [1, 0], hour: 8 }, rakazo: false });
+    expect(notifications.set(1, { due: { days: [0, 1, 1], hour: 8 } })).toEqual({ due: { days: [1, 0], hour: 8 } });
+    expect(() => notifications.set(1, { rakazo: false })).toThrow();
     expect(notifications.set(1, { due: null }).due).toBeNull();
-    expect(new Notifications(store).get(1)).toEqual({ due: null, rakazo: false });
+    expect(new Notifications(store).get(1)).toEqual({ due: null });
+    store.db.query("UPDATE settings SET value=? WHERE account=1 AND key='notifications'").run(JSON.stringify({ due: null, rakazo: true }));
+    expect(new Notifications(store).get(1)).toEqual({ due: null });
     expect(notifications.get(2)).toEqual(DEFAULT_NOTIFICATIONS);
   });
   test('refuses hours and days out of range and unknown fields', () => {
@@ -31,8 +33,8 @@ describe('notification settings', () => {
       method: body === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
     expect((await call(tasks)).status).toBe(403);
-    expect(await (await call(write, { due: { days: [1], hour: 18 } })).json()).toEqual({ due: { days: [1], hour: 18 }, rakazo: true });
-    expect(await (await call(write)).json()).toEqual({ due: { days: [1], hour: 18 }, rakazo: true });
+    expect(await (await call(write, { due: { days: [1], hour: 18 } })).json()).toEqual({ due: { days: [1], hour: 18 } });
+    expect(await (await call(write)).json()).toEqual({ due: { days: [1], hour: 18 } });
     expect((await call(write, { due: { days: [1], hour: -1 } })).status).toBe(400);
   });
 });

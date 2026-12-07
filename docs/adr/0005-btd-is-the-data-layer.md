@@ -16,6 +16,7 @@ serves; agents think. btd still runs no AI.
 
 - API and MCP contracts must stay stable. Existing routes, response shapes and tools are
   added to or versioned, never changed in place, and tests cover them.
+  A removal needs its own ADR, as [ADR 0006](0006-no-rakazo.md) removed the brief, pages and agents routes.
 - A new data kind ships with its API routes, scopes, MCP tools and tests together, not as
   UI only.
 - btd stays single tenant: one owner, scoped tokens per agent or app.
