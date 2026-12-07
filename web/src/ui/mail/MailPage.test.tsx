@@ -7,6 +7,8 @@ import { MailPage } from './MailPage';
 import type { InboxResponse, InboxRow, MailStatus } from './model';
 
 useDom();
+/** React here sees a value change on the next key event (its input event fallback), as in a browser while typing. */
+function typeInto(el: HTMLElement, value: string) { el.focus(); fireEvent.change(el, { target: { value } }); fireEvent.keyUp(el, { key: 'Shift' }); }
 const row = (id: string, kind: InboxRow['kind'], subject: string): InboxRow => ({ id, accountId: 'acc', from: { name: `Syn ${id}`, email: `${id}@example.test` },
   subject, snippet: 'synthetic snippet', time: '2026-12-01T10:00:00Z', count: 1, labels: [], unread: true, pinned: false, kind });
 const inbox = (): InboxResponse => ({ pinned: [row('p1', 'people', 'Pinned note')], people: [row('a1', 'people', 'Lunch plan'), row('a2', 'people', 'Draft review')],
@@ -95,8 +97,7 @@ describe('Mail page', () => {
     expect(within(editor).getByText('a1@example.test')).toBeTruthy();
     expect((s.getByLabelText('Subject') as HTMLInputElement).value).toBe('Re: Lunch plan');
     const body = s.getByLabelText('Message') as HTMLTextAreaElement;
-    body.focus();
-    fireEvent.change(body, { target: { value: 'Synthetic answer' } });
+    typeInto(body, 'Synthetic answer');
     fireEvent.keyDown(body, { key: 'e' });
     expect(api.mailArchive).not.toHaveBeenCalled();
     await act(async () => { fireEvent.keyDown(body, { key: 'Enter', metaKey: true }); });
@@ -118,6 +119,9 @@ describe('Mail page', () => {
     await waitFor(() => expect(api.mailFolder).toHaveBeenCalledWith('trash'));
     fireEvent.click(await s.findByRole('button', { name: 'Restore: Old receipt' }));
     await waitFor(() => expect(api.mailTrash).toHaveBeenCalledWith('z1', false));
+    const loads = api.mailInbox.mock.calls.length;
+    fireEvent.click(s.getByRole('button', { name: 'Inbox' }));
+    await waitFor(() => expect(api.mailInbox.mock.calls.length).toBeGreaterThan(loads));
     fireEvent.click(s.getByRole('button', { name: 'Scheduled' }));
     expect(await s.findByText('Later note')).toBeTruthy();
     fireEvent.click(s.getByRole('button', { name: 'Cancel: Later note' }));
@@ -137,5 +141,27 @@ describe('Mail page', () => {
     fireEvent.keyDown(window, { key: 'e' });
     expect(api.mailArchive).not.toHaveBeenCalled();
     expect(api.mailRead).not.toHaveBeenCalled();
+  });
+
+  test('a closed draft reopens from Drafts; Discard asks inside the editor, then deletes it', async () => {
+    const { api, props } = fake();
+    api.mailDrafts.mockImplementation(async () => [{ id: 'd1', to: [{ email: 'a1@example.test' }], cc: [], bcc: [], subject: 'Re: Lunch plan', body: 'Kept text', threadId: 'a1', replyTo: 'm1' }] as never);
+    const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByRole('link', { name: 'https://example.test/menu' })).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'r' });
+    const editor = await s.findByRole('dialog', { name: 'Reply' });
+    typeInto(within(editor).getByLabelText('Message'), 'Kept text');
+    await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Close and keep the draft' })); });
+    await waitFor(() => expect(api.mailSaveDraft).toHaveBeenCalled());
+    await waitFor(() => expect(s.queryByRole('dialog')).toBeNull());
+    fireEvent.click(s.getByRole('button', { name: 'Drafts' }));
+    fireEvent.click(await s.findByRole('button', { name: /Re: Lunch plan/ }));
+    const again = await s.findByRole('dialog');
+    expect((within(again).getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Kept text');
+    fireEvent.click(within(again).getByRole('button', { name: 'Discard' }));
+    expect(within(again).getByText('Discard this draft?')).toBeTruthy();
+    await act(async () => { fireEvent.click(within(again).getByRole('button', { name: 'Discard draft' })); });
+    await waitFor(() => expect(api.mailDeleteDraft).toHaveBeenCalledWith('d1'));
+    await waitFor(() => expect(s.queryByRole('dialog')).toBeNull());
   });
 });

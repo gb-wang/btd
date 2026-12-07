@@ -6,7 +6,6 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { BtdClient as Api } from '../../api';
-import { confirmAction } from '../banners';
 import { Button, Input, Textarea } from '../primitives';
 import { MODE_TITLE, parseAddresses, sendLaterPresets, toAddress, type ComposeMode, type DraftFields } from './composeModel';
 import { RECONNECT, mailAction, type DraftInput } from './model';
@@ -43,6 +42,7 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled }: {
   const [later, setLater] = useState(false);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const draftId = useRef(state.draftId);
   const dirty = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -68,7 +68,8 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled }: {
 
   const close = async () => { try { await save(); } catch (e) { setError(message(e)); return; } onClose(); };
   const discard = async () => {
-    if ((draftId.current || !empty(f)) && !await confirmAction({ label: 'Discard this draft?', confirm: 'Discard', variant: 'error' })) return;
+    // Asked inside the editor: on a phone it covers the page and its banner.
+    if ((draftId.current || !empty(f)) && !confirming) { setConfirming(true); return; }
     try { await chain.current; if (draftId.current) await api.mailDeleteDraft(draftId.current); onClose(); } catch (e) { setError(message(e)); }
   };
   const send = async (sendAt?: string) => {
@@ -127,7 +128,11 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled }: {
         </div>}
       </span>
       <span className="flex-1" />
-      <Button tone="quiet" onClick={() => void discard()}>Discard</Button>
+      {confirming ? <>
+        <span className="text-caption-sm-regular text-secondary" role="alert">Discard this draft?</span>
+        <Button tone="quiet" onClick={() => setConfirming(false)}>Keep</Button>
+        <Button tone="danger" onClick={() => void discard()}>Discard draft</Button>
+      </> : <Button tone="quiet" onClick={() => void discard()}>Discard</Button>}
     </footer>
   </section>;
 }

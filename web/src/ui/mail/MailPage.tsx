@@ -19,6 +19,8 @@ import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, linkParts, 
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
+/** The server holds a send 10 s; the countdown runs on this device's clock so clock skew never hides Undo. */
+const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
 type Menu = { kind: 'labels' | 'snooze'; row: InboxRow };
@@ -204,7 +206,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     setSyncing(true);
     try { await api.mailSync(); await load(); } catch (e) { setError(message(e)); } finally { setSyncing(false); }
   };
-  const choose = (next: MailFolder) => { setFolder(next); folderNow.current = next; setFocusId(null); onOpen(null); void loadFolder(next).catch((e) => setError(message(e))); };
+  const choose = (next: MailFolder) => { setFolder(next); folderNow.current = next; setFocusId(null); onOpen(null); void load(); };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -366,7 +368,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       </div>
     </div>}
     {compose && <Compose api={api} state={compose} blocked={blocked} onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
-      onSent={(s, reopen) => { setNow(Date.now()); setSending({ ...s, reopen }); }}
+      onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending({ outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }); }}
       onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />}
     {sending ? <div role="status" className="btd-toast btd-mail-toast">
       <span>Sending in {countdown(sending.sendAt, now).seconds} s</span>
