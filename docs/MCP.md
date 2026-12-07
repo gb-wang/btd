@@ -13,8 +13,8 @@ and gets one JSON answer; notifications get `202`. `GET` answers `405` (no serve
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`.
 
 Authentication is an ordinary btd access token as `Authorization: Bearer <token>`, created in
-Settings → Security & API. Connecting needs `tasks:read` or `calendar:read`; the work item
-tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read`, and `tools/list` shows only the tools the token may call. A read-only token is
+Settings → Security & API. Connecting needs `tasks:read`, `calendar:read` or `calendar:write`; the work item
+tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read` (event writes `calendar:write`), and `tools/list` shows only the tools the token may call. A read-only token is
 the safe choice for a client that should only look.
 
 ## Tools
@@ -38,6 +38,10 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `free_busy` | calendar | Merged busy blocks in a time zone; skips all day, free (working location) and declined events. Computed locally, no Google call |
 | `get_day` | calendar | One day from `calendarDays`: events, plus tasks, weather and screen time when the token holds those scopes, and the running timer with `tasks:read` |
 | `search` | read or calendar | One query over work items and cached events (also `GET /api/v1/search`); results carry `kind`, `ref`, `title`, `snippet`, `day` and follow the token's scopes |
+| `list_calendars` | calendar | Enabled calendars with id, name, colour, primary and whether btd can write to them |
+| `create_event` | calendar write | Title, start and end (days for all day), optional calendar (default the primary; when it is hidden in btd or read only, the call is refused and lists the writable calendars, never another calendar), location, description, guests, reminders, Meet link. Goes through Google; a read only calendar is refused |
+| `update_event` | calendar write | Event as `calendarId/eventId` or id plus calendar; only the fields sent; start and end together; `move_to` another calendar |
+| `delete_event` | calendar write | Event as above; `scope` one, following or all for a series; guests are not emailed unless `notify`. Marked destructive |
 
 ## Connecting Claude
 
@@ -79,5 +83,5 @@ this endpoint yet.
 
 ## Not yet
 
-- No write tools for calendar events; screen time is only inside `get_day`.
+- Screen time is only inside `get_day`. No series scope when editing an event (the REST route has none either).
 - No OAuth, so no claude.ai web or mobile connector.

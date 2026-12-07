@@ -14,6 +14,11 @@ export type McpCalendar = {
   timer: (account: number) => { active: unknown };
   timeZone: () => string;
   search: (account: number, scopes: string[], input: SearchInput) => unknown;
+  /** The owner's calendars and the event writes, through GoogleCalendar so the REST rules hold. */
+  calendars: (account: number) => { id: string; name: string; color: string; primary: boolean; enabled: boolean; writable?: boolean }[];
+  createEvent: (account: number, value: unknown) => Promise<CalendarEvent>;
+  updateEvent: (account: number, calendarId: string, id: string, value: unknown) => Promise<CalendarEvent>;
+  deleteEvent: (account: number, calendarId: string, id: string, scope: 'one' | 'following' | 'all', notify: boolean) => Promise<unknown>;
 };
 
 /**
@@ -29,11 +34,11 @@ export type McpCalendar = {
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
 type Account = { id: number; scopes: string[] };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
-  run: (account: number, input: z.output<S>, scopes: string[]) => unknown;
+  run: (account: number, input: z.output<S>, scopes: string[]) => unknown | Promise<unknown>;
 };
 const may = (account: Account, t: Tool) => [t.scope].flat().some((s) => account.scopes.includes(s));
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool;
@@ -371,6 +376,88 @@ export class McpServer {
           limit: searchInput.shape.limit.describe('At most this many results. Default 20') }).strict(),
         run: (account, input, scopes) => calendar.search(account, scopes, input),
       }),
+      ...this.calendarWriteTools(calendar),
+    ];
+  }
+
+  private calendarWriteTools(calendar: McpCalendar): Tool[] {
+    const enabled = (account: number) => calendar.calendars(account).filter((c) => c.enabled);
+    const find = (account: number, ref: string) => {
+      const all = enabled(account);
+      const found = all.find((c) => c.id === ref.trim()) ?? all.find((c) => lower(c.name) === lower(ref));
+      if (!found) throw new HttpError(404, `No calendar ${ref}. Calendars: ${all.map((c) => c.name).join(', ') || 'none'}`);
+      return found;
+    };
+    const named = (account: number, id: string) => calendar.calendars(account).find((c) => c.id === id)?.name ?? id;
+    const shown = (account: number, e: CalendarEvent) => ({ event: { id: e.id, calendar: named(account, e.calendarId), calendarId: e.calendarId, title: e.title,
+      start: e.start, end: e.end, allDay: e.allDay, location: e.location, link: e.link } });
+    /** "calendarId/eventId" as search returns it, or an id with the calendar named apart. */
+    const target = (account: number, input: { calendar?: string; event: string }) => {
+      const slash = input.event.indexOf('/');
+      if (slash > 0) return { calendarId: find(account, input.event.slice(0, slash)).id, id: input.event.slice(slash + 1) };
+      if (!input.calendar) throw new HttpError(400, 'Name the calendar, or pass the event as calendarId/eventId');
+      return { calendarId: find(account, input.calendar).id, id: input.event };
+    };
+    /** allDay may be left out when start and end are given: days mean all day. */
+    const times = <T extends { allDay?: boolean; start?: string; end?: string }>(v: T) =>
+      v.allDay === undefined && v.start !== undefined && v.end !== undefined ? { ...v, allDay: v.start.length === 10 } : v;
+    const calendarRef = z.string().trim().min(1).describe('A calendar by id or name, as list_calendars shows it');
+    const eventRef = z.string().trim().min(1).describe('The event id, or calendarId/eventId as list_events and search give it');
+    const fields = {
+      title: z.string().trim().min(1).max(500).optional(),
+      start: z.string().optional().describe('ISO time, or a day YYYY-MM-DD for an all day event'),
+      end: z.string().optional().describe('ISO time, or the day after the last day for an all day event'),
+      allDay: z.boolean().optional().describe('Defaults to whether start and end are days'),
+      location: z.string().max(500).nullable().optional(),
+      description: z.string().max(8000).nullable().optional(),
+      attendees: z.array(z.object({ email: z.string(), optional: z.boolean().optional() }).strict()).max(100).optional().describe('Guests, the whole list'),
+      reminders: z.array(z.number().int()).max(5).nullable().optional().describe('Minutes before; null for the calendar default'),
+      addMeet: z.boolean().optional().describe('Add a Google Meet link'),
+      timeZone: z.string().optional().describe('The zone the times were chosen in'),
+      notify: z.boolean().optional().describe('Email the guests; on when there are guests'),
+    };
+    const drop = <T extends Record<string, unknown>>(v: T) => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined));
+    return [
+      tool({
+        name: 'list_calendars', title: 'List calendars', scope: 'calendar:read', annotations: { readOnlyHint: true },
+        description: 'The owner\'s calendars shown in btd, with their ids, and whether btd can write to them (Google access owner or writer).',
+        input: z.object({}).strict(),
+        run: (account) => ({ calendars: enabled(account).map((c) => ({ id: c.id, name: c.name, color: c.color, primary: !!c.primary, writable: c.writable !== false })) }),
+      }),
+      tool({
+        name: 'create_event', title: 'Create a calendar event', scope: 'calendar:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+        description: 'Creates an event in Google Calendar through btd. Without a calendar it goes to the primary one, and is refused when that is hidden or read only. Timed events take ISO times; all day events take days, the end day exclusive.',
+        input: z.object({ calendar: calendarRef.optional(), ...fields, title: z.string().trim().min(1).max(500), start: fields.start.unwrap(), end: fields.end.unwrap() }).strict(),
+        run: async (account, input) => {
+          const { calendar: ref, ...rest } = input;
+          // Without a name, only the primary, and only when it is shown in btd and writable: never a shared calendar.
+          const writable = enabled(account).filter((c) => c.writable !== false);
+          const chosen = ref ? find(account, ref) : writable.find((c) => c.primary);
+          if (!chosen) throw new HttpError(409, `No calendar named and the primary calendar is not writable in btd. Name one of: ${writable.map((c) => c.name).join(', ') || 'none'}`);
+          return shown(account, await calendar.createEvent(account, { calendarId: chosen.id, ...drop(times(rest)) }));
+        },
+      }),
+      tool({
+        name: 'update_event', title: 'Update a calendar event', scope: 'calendar:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        description: 'Changes only the fields sent. start and end go together. move_to moves the event to another calendar.',
+        input: z.object({ calendar: calendarRef.optional(), event: eventRef, move_to: calendarRef.optional(), ...fields }).strict(),
+        run: async (account, input) => {
+          const { calendar: _c, event: _e, move_to, ...rest } = input;
+          const at = target(account, input);
+          const patch = drop({ ...times(rest), ...(move_to ? { calendarId: find(account, move_to).id } : {}) });
+          return shown(account, await calendar.updateEvent(account, at.calendarId, at.id, patch));
+        },
+      }),
+      tool({
+        name: 'delete_event', title: 'Delete a calendar event', scope: 'calendar:write', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+        description: 'Deletes an event from Google Calendar. For a repeating event, scope says one occurrence, it and the following ones, or the whole series. Guests are not emailed unless notify is true.',
+        input: z.object({ calendar: calendarRef.optional(), event: eventRef, scope: z.enum(['one', 'following', 'all']).default('one'), notify: z.boolean().default(false) }).strict(),
+        run: async (account, input) => {
+          const at = target(account, input);
+          await calendar.deleteEvent(account, at.calendarId, at.id, input.scope, input.notify);
+          return { deleted: { calendar: named(account, at.calendarId), id: at.id, scope: input.scope } };
+        },
+      }),
     ];
   }
 
@@ -412,7 +499,7 @@ export class McpServer {
         const failed = (text: string) => reply(id, { result: { content: [{ type: 'text', text }], isError: true } });
         if (!may(account, found)) return failed(`This token lacks ${[found.scope].flat().join(' or ')}`);
         try {
-          const result = found.run(account.id, found.input.parse(params.arguments ?? {}), account.scopes) as Record<string, unknown>;
+          const result = await found.run(account.id, found.input.parse(params.arguments ?? {}), account.scopes) as Record<string, unknown>;
           return reply(id, { result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result } });
         } catch (error) {
           if (error instanceof z.ZodError) return failed('Invalid arguments: ' + error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '));

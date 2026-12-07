@@ -55,7 +55,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const screen = reports.screen;
   const mcp = new McpServer(work, build, { events: (account, from, to) => google.events(account, from, to), timer: (account) => store.timer.state(account),
     days: (account, scopes, query) => calendarDays({ store, google, work, briefs, screen, pages }, account, scopes, query), timeZone: () => briefs.config.timeZone,
-    search: (account, scopes, input) => search({ store, work, google }, account, scopes, input) });
+    search: (account, scopes, input) => search({ store, work, google }, account, scopes, input),
+    calendars: (account) => google.calendars(account), createEvent: (account, value) => google.createEvent(account, value),
+    updateEvent: (account, calendarId, id, value) => google.updateEvent(account, calendarId, id, value),
+    deleteEvent: (account, calendarId, id, scope, notify) => google.deleteEvent(account, calendarId, id, scope, notify) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -158,7 +161,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
-      else if (path === '/api/mcp') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
+      else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
       else if (path === '/api/v1/search') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';

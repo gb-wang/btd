@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { TaskDatabase } from './store';
 import { application } from './app';
+import { GoogleCalendar } from './google';
 
 let store: TaskDatabase, app: ReturnType<typeof application>, now: Date;
 const A = 1;
@@ -134,7 +135,7 @@ describe('calendar tools', () => {
 
   test('a calendar:read token sees only calendar tools; a tasks:read token none of them', async () => {
     const calendar = (await rpc('sk-synthetic-calendar', 'tools/list')).body.result.tools;
-    expect(calendar.map((t: { name: string }) => t.name)).toEqual(['list_events', 'free_busy', 'get_day', 'search']);
+    expect(calendar.map((t: { name: string }) => t.name)).toEqual(['list_events', 'free_busy', 'get_day', 'search', 'list_calendars']);
     expect(calendar.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
     const read = (await rpc('sk-synthetic-read', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
     expect(read).toEqual(['list_projects', 'list_work_items', 'get_work_item', 'search']);
@@ -188,5 +189,121 @@ describe('calendar tools', () => {
     expect(Object.keys(calendarOnly).sort()).toEqual(['date', 'events', 'included', 'timeZone']);
     const tasksOnly = await call('get_day', { date: '2026-11-18', timeZone: 'UTC' }, 'sk-synthetic-read');
     expect(tasksOnly.error).toBe('This token lacks calendar:read');
+  });
+});
+
+describe('calendar write tools', () => {
+  let google: GoogleCalendar;
+  let sent: { method: string; url: string; body: any }[];
+  // Synthetic Google: only token, event and calendar writes are answered; anything else fails the test.
+  const fakeGoogle = (async (input: unknown, init?: RequestInit) => {
+    const url = String(input), method = init?.method ?? 'GET';
+    if (url.startsWith('https://oauth2.googleapis.com/token')) return Response.json({ access_token: 'synthetic-access', expires_in: 3600 });
+    if (!url.startsWith('https://www.googleapis.com/calendar/')) throw new Error('unexpected fetch ' + url);
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    sent.push({ method, url, body });
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (method === 'GET') return Response.json({ id: url.split('/events/')[1], summary: 'Synthetic one off', start: { dateTime: '2026-11-20T09:00:00Z' }, end: { dateTime: '2026-11-20T10:00:00Z' } });
+    const id = method === 'POST' ? 'made1' : url.split('/events/')[1]!.split('?')[0];
+    const merged = { id, summary: 'Synthetic standup', start: { dateTime: '2026-11-18T09:00:00Z' }, end: { dateTime: '2026-11-18T09:30:00Z' }, ...body };
+    for (const key of ['start', 'end']) merged[key] = Object.fromEntries(Object.entries(merged[key]).filter(([, v]) => v !== null));
+    return Response.json(merged);
+  }) as unknown as typeof fetch;
+  beforeEach(() => {
+    sent = [];
+    store.db.query("INSERT INTO settings VALUES (1,'google',?)").run(JSON.stringify({ refreshToken: 'synthetic-refresh', email: 'owner@example.test',
+      connectedAt: '2026-11-01T00:00:00.000Z', syncedAt: null, error: null, scopes: 'https://www.googleapis.com/auth/calendar' }));
+    store.db.query("INSERT INTO settings VALUES (1,'google-calendars',?)").run(JSON.stringify([
+      { id: 'cal-work', name: 'Synthetic work', color: '#4f9d8f', primary: true, enabled: true, writable: true },
+      { id: 'cal-home', name: 'Synthetic home', color: '#4f6bed', primary: false, enabled: true, writable: true },
+      { id: 'cal-holidays', name: 'Synthetic holidays', color: '#b8659a', primary: false, enabled: true, writable: false },
+      { id: 'cal-off', name: 'Synthetic hidden', color: '#888888', primary: false, enabled: false, writable: true }]));
+    store.db.query('INSERT INTO googleEvents VALUES (?,?,?,?,?,?)').run(A, 'cal-work', 'e1', '2026-11-18', '2026-11-18',
+      JSON.stringify({ id: 'e1', calendarId: 'cal-work', title: 'Synthetic standup', start: '2026-11-18T09:00:00.000Z', end: '2026-11-18T09:30:00.000Z', allDay: false, location: null, link: null }));
+    store.mint(A, 'sk-synthetic-calendar-write', undefined, ['calendar:write']);
+    store.mint(A, 'sk-synthetic-tasks-write', undefined, ['tasks:read', 'tasks:write']);
+    google = new GoogleCalendar(store, { clientId: 'synthetic-client', clientSecret: 'synthetic-secret', redirectUri: 'http://127.0.0.1/api/google/callback' }, fakeGoogle);
+    app = application(store, { google });
+  });
+
+  test('scopes: calendar:read lists calendars only, calendar:write alone reaches the write tools, tasks tokens neither', async () => {
+    const reader = (await rpc('sk-synthetic-calendar', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+    expect(reader).toContain('list_calendars');
+    for (const name of ['create_event', 'update_event', 'delete_event']) expect(reader).not.toContain(name);
+    const writer = (await rpc('sk-synthetic-calendar-write', 'tools/list')).body.result.tools;
+    expect(writer.map((t: { name: string }) => t.name)).toEqual(['create_event', 'update_event', 'delete_event']);
+    expect(writer.find((t: { name: string }) => t.name === 'delete_event').annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+    expect(writer.find((t: { name: string }) => t.name === 'update_event').annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true });
+    const tasks = (await rpc('sk-synthetic-tasks-write', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
+    expect(tasks.filter((n: string) => n.endsWith('_event') || n === 'list_calendars')).toEqual([]);
+    expect((await call('create_event', { title: 'Synthetic', start: '2026-11-20T09:00:00Z', end: '2026-11-20T10:00:00Z' }, 'sk-synthetic-tasks-write')).error).toBe('This token lacks calendar:write');
+    expect((await call('delete_event', { event: 'cal-work/e1' }, 'sk-synthetic-calendar')).error).toBe('This token lacks calendar:write');
+    expect(sent).toEqual([]);
+  });
+
+  test('list_calendars shows enabled calendars and which are writable', async () => {
+    expect(await call('list_calendars', {}, 'sk-synthetic-calendar')).toEqual({ calendars: [
+      { id: 'cal-work', name: 'Synthetic work', color: '#4f9d8f', primary: true, writable: true },
+      { id: 'cal-home', name: 'Synthetic home', color: '#4f6bed', primary: false, writable: true },
+      { id: 'cal-holidays', name: 'Synthetic holidays', color: '#b8659a', primary: false, writable: false }] });
+  });
+
+  test('create_event goes through Google to the primary calendar by default, or one named', async () => {
+    const made = await call('create_event', { title: 'Synthetic planning', start: '2026-11-20T09:00:00Z', end: '2026-11-20T10:00:00Z', location: 'Room 2', reminders: [10] });
+    expect(made.event).toEqual({ id: 'made1', calendar: 'Synthetic work', calendarId: 'cal-work', title: 'Synthetic planning',
+      start: '2026-11-20T09:00:00.000Z', end: '2026-11-20T10:00:00.000Z', allDay: false, location: 'Room 2', link: null });
+    expect(sent[0]).toMatchObject({ method: 'POST', url: 'https://www.googleapis.com/calendar/v3/calendars/cal-work/events',
+      body: { summary: 'Synthetic planning', location: 'Room 2', reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10 }] } } });
+    const home = await call('create_event', { calendar: 'synthetic home', title: 'Synthetic day off', allDay: true, start: '2026-11-21', end: '2026-11-22' }, 'sk-synthetic-calendar-write');
+    expect(home.event).toMatchObject({ calendar: 'Synthetic home', allDay: true, start: '2026-11-21', end: '2026-11-22' });
+    expect(sent[1]!.url).toContain('/calendars/cal-home/events');
+    expect(store.db.query("SELECT count(*) AS n FROM googleEvents WHERE id='made1'").get()).toEqual({ n: 2 });
+  });
+
+  test('create_event refuses bad input, unknown and read only calendars', async () => {
+    expect((await call('create_event', { title: 'Synthetic', start: '2026-11-20T10:00:00Z', end: '2026-11-20T09:00:00Z' })).error).toBe('Invalid arguments: input: The end must come after the start');
+    expect((await call('create_event', { title: 'Synthetic', start: 'soon', end: 'later' })).error).toStartWith('Invalid arguments');
+    expect((await call('create_event', { calendar: 'Nope', title: 'Synthetic', start: '2026-11-20T09:00:00Z', end: '2026-11-20T10:00:00Z' })).error)
+      .toBe('No calendar Nope. Calendars: Synthetic work, Synthetic home, Synthetic holidays');
+    expect((await call('create_event', { calendar: 'Synthetic holidays', title: 'Synthetic', start: '2026-11-20T09:00:00Z', end: '2026-11-20T10:00:00Z' })).error)
+      .toBe('Synthetic holidays is read-only in Google');
+    expect(sent).toEqual([]);
+  });
+
+  test('create_event without a calendar uses only an enabled, writable primary, never another', async () => {
+    const set = (primary: Record<string, unknown>) => store.db.query("UPDATE settings SET value=? WHERE account=1 AND key='google-calendars'").run(JSON.stringify([
+      { id: 'cal-work', name: 'Synthetic work', color: '#4f9d8f', primary: true, enabled: true, writable: true, ...primary },
+      { id: 'cal-family', name: 'Synthetic family', color: '#4f6bed', primary: false, enabled: true, writable: true }]));
+    const args = { title: 'Synthetic', start: '2026-11-20T09:00:00Z', end: '2026-11-20T10:00:00Z' };
+    const refusal = 'No calendar named and the primary calendar is not writable in btd. Name one of: Synthetic family';
+    set({ enabled: false });
+    expect((await call('create_event', args)).error).toBe(refusal);
+    set({ writable: false });
+    expect((await call('create_event', args)).error).toBe(refusal);
+    expect(sent).toEqual([]);
+    set({});
+    expect((await call('create_event', { ...args, calendar: 'Synthetic family' })).event.calendar).toBe('Synthetic family');
+    expect(sent.map((w) => w.url)).toEqual(['https://www.googleapis.com/calendar/v3/calendars/cal-family/events']);
+  });
+
+  test('update_event changes only the fields sent, by calendar and id or by ref, and can move it', async () => {
+    const renamed = await call('update_event', { event: 'cal-work/e1', title: 'Synthetic standup, moved' });
+    expect(renamed.event).toMatchObject({ id: 'e1', calendar: 'Synthetic work', title: 'Synthetic standup, moved' });
+    expect(sent[0]).toEqual({ method: 'PATCH', url: 'https://www.googleapis.com/calendar/v3/calendars/cal-work/events/e1', body: { summary: 'Synthetic standup, moved' } });
+    await call('update_event', { calendar: 'Synthetic work', event: 'e1', allDay: false, start: '2026-11-18T10:00:00Z', end: '2026-11-18T10:30:00Z' });
+    expect(sent[1]!.body).toEqual({ start: { dateTime: '2026-11-18T10:00:00.000Z', date: null }, end: { dateTime: '2026-11-18T10:30:00.000Z', date: null } });
+    await call('update_event', { event: 'cal-work/e1', move_to: 'Synthetic home' });
+    expect(sent[2]!.url).toContain('/calendars/cal-work/events/e1/move?destination=cal-home');
+    expect((await call('update_event', { event: 'e1', title: 'x' })).error).toBe('Name the calendar, or pass the event as calendarId/eventId');
+    expect((await call('update_event', { event: 'cal-work/e1', start: '2026-11-18T10:00:00Z' })).error).toStartWith('Invalid arguments');
+    expect((await call('update_event', { event: 'cal-holidays/h1', title: 'x' })).error).toBe('Synthetic holidays is read-only in Google');
+  });
+
+  test('delete_event deletes through Google, one by default, without emailing guests', async () => {
+    expect(await call('delete_event', { event: 'cal-work/e1' }, 'sk-synthetic-calendar-write')).toEqual({ deleted: { calendar: 'Synthetic work', id: 'e1', scope: 'one' } });
+    expect(sent).toEqual([{ method: 'DELETE', url: 'https://www.googleapis.com/calendar/v3/calendars/cal-work/events/e1', body: null }]);
+    expect(store.db.query("SELECT count(*) AS n FROM googleEvents WHERE id='e1'").get()).toEqual({ n: 0 });
+    expect((await call('delete_event', { event: 'cal-work/e1', scope: 'some' })).error).toStartWith('Invalid arguments: scope');
+    expect((await call('delete_event', { event: 'cal-holidays/h1' })).error).toBe('Synthetic holidays is read-only in Google');
   });
 });
