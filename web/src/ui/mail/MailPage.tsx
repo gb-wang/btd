@@ -5,7 +5,7 @@
  * full screen on a phone. Every change goes to Gmail through gmail.modify; a readonly grant reads
  * only and shows one Reconnect step.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkItemFeed } from '@btd/shared/work-items';
 import type { Store } from '../../store';
 import type { ItemsStore } from '../items/store';
@@ -81,7 +81,11 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   }, [api, loadFolder]);
   useEffect(() => { void load(); }, [load]);
   // Card 22: while the server syncs, the count and state refresh every 2 s.
-  useEffect(() => { if (!status?.syncing) return; const t = setTimeout(() => void load(), 2000); return () => clearTimeout(t); }, [status]);
+  // Card 23: a paused sync reloads just after Google's limit lets it continue.
+  useEffect(() => {
+    const ms = status?.syncing ? 2000 : status?.retryAt ? Math.min(Date.parse(status.retryAt) - Date.now() + 3000, 15 * 60_000) : 0;
+    if (ms <= 0) return; const t = setTimeout(() => void load(), ms); return () => clearTimeout(t);
+  }, [status]);
   useEffect(() => { if (!status?.connected) return; const t = setTimeout(() => void load(), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { if (status?.connected) api.mailLabels().then(setLabels, () => {}); }, [status?.connected]);
   useEffect(() => {
@@ -251,6 +255,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     <EmptyState title="Connect Gmail" action={<a className="btd-button btd-button-primary" href={CONNECT}>Connect Gmail</a>}>
       Connect Gmail to read, archive and send mail from btd. Nothing is ever deleted for good.
     </EmptyState></div>;
+  const quiet = [notice.progress, notice.paused, notice.problem?.quiet ? notice.problem.text : null].filter((t): t is string => !!t);
   if (notice.problem && !notice.problem.quiet && status.threads === 0) return <div className="btd-mail-page">{header}
     <EmptyState title="Gmail could not sync" action={fix}>{notice.problem.text}</EmptyState></div>;
 
@@ -267,9 +272,10 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   return <div className="btd-mail-page" data-open={open ? '' : undefined}>
     {header}
-    {notice.syncing && <p role="status" className="btd-note px-4 text-secondary"><span>{notice.syncing}</span>{notice.problem && <> · <span className="text-tertiary">{notice.problem.text}</span></>}</p>}
-    {!notice.syncing && notice.problem && <div className="px-4 pb-2"><Banner variant="error" label={notice.problem.text}
+    {quiet.length > 0 && <p role="status" className="btd-note px-4 text-secondary">{quiet.map((t, i) => <Fragment key={t}>{i ? ' · ' : ''}<span className={i ? 'text-tertiary' : undefined}>{t}</span></Fragment>)}</p>}
+    {notice.problem && !notice.problem.quiet && <div className="px-4 pb-2"><Banner variant="error" label={notice.problem.text}
       action={notice.problem.link ? { label: 'Open the Gmail API page', href: notice.problem.link } : { label: notice.problem.reconnect ? 'Reconnect Gmail' : 'Open Google', href: GOOGLE }} /></div>}
+    {notice.detail && <p className="px-4 pb-1 text-caption-sm-regular text-tertiary">{notice.detail}</p>}
     {blocked && <div className="px-4 pb-2"><Banner variant="warning" label={RECONNECT} action={{ label: 'Reconnect Gmail', href: GOOGLE }} /></div>}
     <nav className="btd-mail-folders" aria-label="Mail folders">
       {FOLDERS.map((f) => <button key={f.id} type="button" className="btd-mail-folder" aria-pressed={folder === f.id} onClick={() => choose(f.id)}>{f.label}</button>)}

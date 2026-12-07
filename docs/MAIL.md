@@ -91,10 +91,11 @@ btd keeps Google's reason and message (without addresses or tokens) and shows a 
 
 * API disabled (accessNotConfigured, SERVICE_DISABLED): turn on the Gmail API in btd's Google Cloud project at https://console.cloud.google.com/apis/library/gmail.googleapis.com, wait a few minutes, then press Sync.
 * Missing permission (insufficientPermissions, ACCESS_TOKEN_SCOPE_INSUFFICIENT): reconnect Gmail and leave the Gmail box ticked on Google's page.
-* Rate limit (429, rateLimitExceeded, userRateLimitExceeded): btd retries on its own, waiting 1, 2, 4 and 8 s (or Google's Retry-After), at most 5 tries per call. 5xx answers retry the same way; other 4xx do not. A send is not retried after a 5xx, since Gmail may have taken it.
+* Rate limit (429, rateLimitExceeded, userRateLimitExceeded, RESOURCE_EXHAUSTED): the sync stops at once and pauses. It waits 60 s, doubling on each rate limit in a row up to 15 min, or longer when Google's Retry-After or a "Retry after <time>" in its message says so. Until then neither the timer nor Sync calls Gmail; the page says "Paused by Google's per minute limit. btd continues at <time>." After a pause btd spends half its budget until a sync completes cleanly.
+* 5xx answers retry in the call, waiting 1, 2, 4 and 8 s (or Retry-After), at most 5 tries; other 4xx do not. A send or a new draft is not retried after a 5xx, since Gmail may have taken it.
 * Anything else shows as "Gmail returned <status>: <message>".
 
-While a sync runs, the old error shows only as quiet "Last try failed" text; a successful sync clears it. Real Gmail's thread downloads are paced to 8 a second. A first sync that stops partway resumes: each thread keeps Gmail's historyId, and a thread btd holds unchanged is not fetched again.
+While a sync runs, the old error shows only as quiet "Last try failed" text; a successful sync clears it. Gmail's quota is 6,000 units per user a minute, and a full thread costs 120, so btd keeps every Gmail call inside 4,800 units in any 60 s (GMAIL_UNITS_PER_MINUTE): the first sync runs about 40 threads a minute and shows "First sync: N of M threads" with the time left. Sync calls wait for room; archiving, drafts, sends and opening a thread never wait but count, so the sync slows to match. A first sync that stops partway resumes: each thread keeps Gmail's historyId, and a thread btd holds unchanged is not fetched again.
 
 ## API
 

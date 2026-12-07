@@ -114,6 +114,8 @@ export function CalendarSettings({ store }: { store: Store }) {
     finally { setCreating(false); }
   };
   const gn = status?.gmail ? gmailNotice(status.gmail) : null;
+  // Card 23: linked for Gmail only is not a calendar connection.
+  const calendarOn = !!status?.connected && (status.calendar?.granted ?? true);
   return (<>
     <Group title="Google OAuth client">
       <Row label="Redirect URI" help="Add this exactly under Authorized redirect URIs on the Web application client.">
@@ -126,7 +128,7 @@ export function CalendarSettings({ store }: { store: Store }) {
     {status && (
       <Group title="Connection">
         {!status.configured ? <Row label="Not ready" help="Save the client ID and secret above, then connect." />
-          : !status.connected ? <Row label="Not connected" help="Opens Google in a new tab. Approve access to your calendars, so btd can show and edit them, then come back here.">
+          : !calendarOn ? <Row label="Not connected" help={`${status.connected ? 'Google is linked for Gmail only. ' : ''}Opens Google in a new tab. Approve access to your calendars, so btd can show and edit them, then come back here.`}>
               <Button tone="primary" disabled={waiting} onClick={() => void connect()}>{waiting ? 'Waiting for Google…' : 'Connect Google Calendar'}</Button></Row>
           : <>
               <Row label={status.email ?? 'Connected'} help={status.syncedAt ? `Synced ${new Date(status.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}. Refreshes every 15 minutes.` : 'Syncing for the first time…'}>
@@ -141,16 +143,16 @@ export function CalendarSettings({ store }: { store: Store }) {
     )}
     {status && (
       <Group title="Gmail">
-        <Row label="Gmail" badge={status.gmail?.granted ? (gn?.syncing ? 'Syncing' : gn?.problem ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
-          help={status.gmail?.granted ? `${gn?.syncing ? `${gn.syncing}.` : `${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not synced yet'} · ${status.gmail.threads} threads.`} ${gn?.problem ? `${gn.problem.text} ` : ''}${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
+        <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.syncing ? 'Syncing' : gn?.paused ? 'Paused' : gn?.problem ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
+          help={status.gmail?.granted ? `${gn?.progress ? `${gn.progress}.` : `${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not synced yet'} · ${status.gmail.threads} threads.`} ${[gn?.paused, gn?.problem?.text, gn?.detail].filter(Boolean).map((t) => `${t} `).join('')}${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
             : 'Adds Gmail to this Google connection: btd can read, archive, label, trash and send. It never deletes mail for good.'}>
           {gn?.problem?.link && <a className="btd-button btd-button-primary" href={gn.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>}
-          {(!status.gmail?.granted || status.gmail.needsReconnect || (gn?.problem && !gn.problem.link && !gn.problem.quiet)) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.granted ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
+          {(!status.gmail?.granted || status.gmail.needsReconnect || gn?.problem?.reconnect) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.granted ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
           {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
         </Row>
       </Group>
     )}
-    {status?.connected && (
+    {calendarOn && (
       <Group title="Reminders">
         <Row label="Notify before events" htmlFor="btd-reminder"
           help={`A notification on your Mac and iPhone before each timed event${nativeNotifications() ? '' : ', and in this browser while btd is open'}. All-day events get none. With Google's reminders, each event reminds as Google has it set, as many times as it has; change them in the event. Snooze or dismiss them from the calendar's Reminders menu.`}>
@@ -166,7 +168,7 @@ export function CalendarSettings({ store }: { store: Store }) {
         </Row>
       </Group>
     )}
-    {status?.connected && status.calendars.length > 0 && (
+    {calendarOn && status.calendars.length > 0 && (
       <Group title="Calendars">
         {status.calendars.map((c) => (
           <Row key={c.id} label={<><ColorPicker label={`Colour of ${c.name}`} value={c.color} onChange={(color) => void act(() => store.api.setGoogleCalendarColor(c.id, color))}
@@ -183,7 +185,7 @@ export function CalendarSettings({ store }: { store: Store }) {
         </Row>}
       </Group>
     )}
-    {status?.connected && <CalendarFiles store={store} status={status} />}
+    {calendarOn && <CalendarFiles store={store} status={status} />}
     <SunPlace />
     <Note text={error ?? fieldError} tone="error" />
     <p className="text-caption-sm-regular text-secondary">Set up the client in Google Cloud: enable the Google Calendar API, add the <code>calendar</code> scope on the consent screen (btd reads and edits your calendars),

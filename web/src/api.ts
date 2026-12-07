@@ -35,7 +35,10 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
 export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Gmail on the same Google connection (cards/17.md A); absent on servers before mail. */
-  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify?: boolean; needsReconnect?: boolean; syncing?: boolean; lastError?: MailSyncError | null };
+  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify?: boolean; needsReconnect?: boolean; syncing?: boolean; lastError?: MailSyncError | null
+    progress?: { done: number; total: number } | null; retryAt?: string | null };
+  /** Card 23: Google granted the calendar; `connected` only says a Google account is linked. */
+  calendar?: { granted: boolean };
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
   /** Whether Google granted Google Tasks, and the Workspace room directory. */

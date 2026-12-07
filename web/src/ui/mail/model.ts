@@ -18,7 +18,9 @@ export type MailStatus = { connected: boolean; email: string | null; syncedAt: s
   /** cards/19.md A: changes need gmail.modify; a readonly grant asks to reconnect. */
   canModify?: boolean; needsReconnect?: boolean
   /** Card 22: a sync is under way; lastError says why the last try failed (kept until a sync succeeds). */
-  syncing?: boolean; lastError?: MailSyncError | null };
+  syncing?: boolean; lastError?: MailSyncError | null
+  /** Card 23: the first sync's threads stored or skipped of the INBOX window; retryAt: paused by Google's rate limit until then. */
+  progress?: { done: number; total: number } | null; retryAt?: string | null };
 export type MailSyncError = { status: number; reason: string; message: string; hint: string; kind?: 'disabled' | 'permission' | 'rateLimit' | 'other'; at: string | null };
 export const GMAIL_API_CONSOLE = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
 export type MailLabel = { id: string; name: string; system: boolean; color: string | null };
@@ -74,13 +76,19 @@ export function formatTime(iso: string, now = new Date()): string {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-/** Card 22: what the Mail page and Settings say about Gmail's sync. While syncing, an old error is only a quiet "last try failed" line. */
-export function gmailNotice(s: { syncing?: boolean; lastError?: MailSyncError | null; error: string | null; threads: number }, now = new Date()) {
+/** Card 22 and 23: what the Mail page and Settings say about Gmail's sync. progress: the first sync's count (or syncing);
+ * paused: Google's per minute limit, quiet; problem: the hint (quiet while syncing); detail: Google's own words. */
+export function gmailNotice(s: Pick<MailStatus, 'syncing' | 'lastError' | 'error' | 'threads' | 'progress' | 'retryAt'> & { syncedAt?: string | null }, now = new Date()) {
   const e = s.lastError ?? (s.error ? { hint: s.error, kind: 'other' as const, at: null } : null);
-  const syncing = s.syncing ? `Syncing, ${s.threads} threads so far` : null;
-  if (!e) return { syncing, problem: null };
+  const p = !s.syncedAt ? s.progress : null;
+  const progress = p ? `First sync: ${p.done} of ${p.total} threads${s.syncing ? ` · about ${Math.max(1, Math.ceil((p.total - p.done) / 40))} min left` : ''}`
+    : s.syncing ? `Syncing, ${s.threads} threads so far` : null;
+  const paused = s.retryAt && Date.parse(s.retryAt) > now.valueOf()
+    ? `Paused by Google's per minute limit. btd continues at ${new Date(s.retryAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : null;
+  const l = s.lastError, detail = l?.status ? `Google: ${l.status}${l.reason ? ` ${l.reason}` : ''}${l.message ? ` · ${l.message}` : ''}` : null;
+  if (!e || paused) return { progress, paused, problem: null, detail };
   const text = s.syncing ? `Last try failed${e.at ? ` at ${formatTime(e.at, now)}` : ''}: ${e.hint}` : e.hint;
-  return { syncing, problem: { quiet: !!s.syncing, text, link: e.kind === 'disabled' ? GMAIL_API_CONSOLE : undefined, reconnect: e.kind === 'permission' } };
+  return { progress, paused, problem: { quiet: !!s.syncing, text, link: e.kind === 'disabled' ? GMAIL_API_CONSOLE : undefined, reconnect: e.kind === 'permission' }, detail };
 }
 
 export const sender = (a: Address) => a.name ? `${a.name} <${a.email}>` : a.email;

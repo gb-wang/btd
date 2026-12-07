@@ -60,17 +60,27 @@ describe('links in plain text', () => {
   });
 });
 
-describe('gmailNotice (card 22)', () => {
+describe('gmailNotice (cards 22, 23)', () => {
   const lastError = { status: 403, reason: 'accessNotConfigured', message: 'Gmail API has not been used', kind: 'disabled' as const, at: '2026-12-01T09:30:00Z',
     hint: "Turn on the Gmail API in btd's Google Cloud project, wait a few minutes, then press Sync." };
   const now = new Date('2026-12-01T12:00:00Z');
-  test('while syncing the old error is a quiet last try line', () => {
-    expect(gmailNotice({ syncing: true, lastError, error: lastError.hint, threads: 51 }, now)).toEqual({ syncing: 'Syncing, 51 threads so far',
-      problem: { quiet: true, text: `Last try failed at ${new Date(lastError.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}: ${lastError.hint}`, link: GMAIL_API_CONSOLE, reconnect: false } });
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  test('while syncing the old error is a quiet last try line, with Google\'s words', () => {
+    expect(gmailNotice({ syncing: true, lastError, error: lastError.hint, threads: 51, syncedAt: '2026-11-30T10:00:00Z' }, now)).toEqual({ progress: 'Syncing, 51 threads so far', paused: null,
+      problem: { quiet: true, text: `Last try failed at ${clock(lastError.at)}: ${lastError.hint}`, link: GMAIL_API_CONSOLE, reconnect: false },
+      detail: 'Google: 403 accessNotConfigured · Gmail API has not been used' });
+  });
+  test('first sync: N of M with the time left at 40 a minute; a pause is quiet and replaces the hint', () => {
+    const limited = { ...lastError, status: 403, reason: 'userRateLimitExceeded', kind: 'rateLimit' as const, message: 'User-rate limit exceeded', hint: 'Google asked btd to slow down.' };
+    expect(gmailNotice({ syncing: true, error: null, threads: 71, syncedAt: null, progress: { done: 71, total: 230 } }, now).progress).toBe('First sync: 71 of 230 threads · about 4 min left');
+    const paused = gmailNotice({ syncing: false, lastError: limited, error: 'x', threads: 71, syncedAt: null, progress: { done: 71, total: 230 }, retryAt: '2026-12-01T15:42:00Z' }, now);
+    expect(paused).toEqual({ progress: 'First sync: 71 of 230 threads', problem: null, detail: 'Google: 403 userRateLimitExceeded · User-rate limit exceeded',
+      paused: `Paused by Google's per minute limit. btd continues at ${new Date('2026-12-01T15:42:00Z').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` });
+    expect(gmailNotice({ error: null, threads: 3, retryAt: '2026-12-01T11:00:00Z' }, now).paused).toBeNull();
   });
   test('not syncing: the hint, with Reconnect for a missing permission', () => {
     expect(gmailNotice({ syncing: false, lastError: { ...lastError, kind: 'permission', hint: 'Reconnect Gmail' }, error: 'x', threads: 0 }).problem).toEqual({ quiet: false, text: 'Reconnect Gmail', link: undefined, reconnect: true });
-    expect(gmailNotice({ error: 'Gmail returned 403', threads: 0 }).problem).toMatchObject({ quiet: false, text: 'Gmail returned 403' });
-    expect(gmailNotice({ syncing: false, lastError: null, error: null, threads: 3 })).toEqual({ syncing: null, problem: null });
+    expect(gmailNotice({ error: 'Gmail returned 403', threads: 0 })).toMatchObject({ problem: { quiet: false, text: 'Gmail returned 403' }, detail: null });
+    expect(gmailNotice({ syncing: false, lastError: null, error: null, threads: 3 })).toEqual({ progress: null, paused: null, problem: null, detail: null });
   });
 });

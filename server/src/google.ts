@@ -212,12 +212,14 @@ export function endSeriesBefore(recurrence: string[], cut: GoogleTime): string[]
 const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
 export class GoogleCalendar {
-  private states = new Map<string, { account: number; expires: number }>();
+  private states = new Map<string, { account: number; expires: number; asked: { calendar: boolean; gmail: boolean; rooms: boolean } }>();
   private access = new Map<number, { token: string; expires: number }>();
   private syncing = new Map<number, Promise<void>>();
   /** `config` may be a function, so a client saved in Settings applies without a restart. */
   /** GoogleStatus.gmail; app.ts sets it from the mail store. */
   gmailStatus: ((account: number) => GmailStatus) | null = null;
+  /** Card 23: app.ts starts the first mail sync in the background after Gmail is granted. */
+  gmailConnected: ((account: number) => void) | null = null;
   /** `secretKey` seals the refresh token at rest (index.ts loads it); without one, a key for this process only. */
   constructor(readonly store: TaskDatabase, private readonly configSource: GoogleConfig | (() => GoogleConfig), readonly fetcher: Fetch = fetch,
     readonly redirectUri: string | null = null, private readonly secretKey: Buffer = randomBytes(32)) {
@@ -276,13 +278,19 @@ export class GoogleCalendar {
   /** The refresh token is never returned. */
   status(account: number) {
     const linked = this.linked(account);
-    return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
+    // `connected`: a Google account is linked (kept for older clients); calendar.granted: the calendar permission too.
+    return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, calendar: { granted: this.calendarGranted(account) }, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
       error: linked?.error ?? null, canWrite: this.canWrite(account), canTasks: this.granted(account, TASKS_SCOPE), canRooms: this.granted(account, ROOMS_SCOPE),
       calendars: this.calendars(account), reminderMinutes: this.reminderMinutes(account), reminderSource: this.reminderSource(account),
       gmail: this.gmailStatus?.(account) ?? { granted: this.gmailGranted(account), syncedAt: null, error: null, threads: 0,
         canModify: this.gmailCanModify(account), needsReconnect: this.gmailGranted(account) && !this.gmailCanModify(account) } };
   }
   /** Whether Google granted Gmail on this connection: gmail.modify, or run 7's gmail.readonly. */
+  /** Card 23: calendar or calendar.readonly; an old row without scopes counts as granted, as before. */
+  calendarGranted(account: number) {
+    const linked = this.linked(account);
+    return !!linked && (linked.scopes === undefined || this.granted(account, GOOGLE_SCOPE) || this.granted(account, READ_ONLY_SCOPE));
+  }
   gmailGranted(account: number) { return this.granted(account, GMAIL_SCOPE) || this.granted(account, GMAIL_READONLY_SCOPE); }
   /** Whether btd may change Gmail (gmail.modify). */
   gmailCanModify(account: number) { return this.granted(account, GMAIL_SCOPE); }
@@ -298,7 +306,7 @@ export class GoogleCalendar {
     if (!this.config) throw new HttpError(409, 'Add the Google client ID and secret in Settings › Calendar first');
     const state = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('hex');
     for (const [key, value] of this.states) if (value.expires < Date.now()) this.states.delete(key);
-    this.states.set(state, { account, expires: Date.now() + 10 * 60 * 1000 });
+    this.states.set(state, { account, expires: Date.now() + 10 * 60 * 1000, asked: { calendar: !gmail, gmail: !!gmail, rooms: !!rooms } });
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     for (const [key, value] of Object.entries({ client_id: this.config.clientId, redirect_uri: this.config.redirectUri, response_type: 'code',
       scope: [GOOGLE_SCOPE, TASKS_SCOPE, ...(rooms || this.granted(account, ROOMS_SCOPE) ? [ROOMS_SCOPE] : []), ...(gmail || this.gmailGranted(account) ? [GMAIL_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state })) url.searchParams.set(key, value);
@@ -315,16 +323,25 @@ export class GoogleCalendar {
     const state = url.searchParams.get('state') ?? '', pending = this.states.get(state);
     this.states.delete(state);
     if (!this.config || !pending || pending.expires < Date.now()) return page('Link expired', 'Start again from Settings › Calendar in btd.', 400);
-    if (url.searchParams.get('error')) return page('Not connected', 'Google Calendar was not connected. You can try again from btd.', 400);
+    if (url.searchParams.get('error')) return page('Not connected', 'Google was not connected. You can try again from btd.', 400);
     const code = url.searchParams.get('code');
     if (!code) return page('Not connected', 'Google did not return a code.', 400);
     const tokens = await this.token({ code, grant_type: 'authorization_code', redirect_uri: this.config.redirectUri }).catch(() => null);
     if (!tokens?.refresh_token) return page('Not connected', 'Google did not grant offline access. Try again from btd.', 502);
+    const before = { calendar: this.calendarGranted(pending.account), gmail: this.gmailGranted(pending.account) };
     this.access.set(pending.account, { token: tokens.access_token, expires: Date.now() + (tokens.expires_in - 60) * 1000 });
     this.put(pending.account, 'google', { refreshToken: seal(this.secretKey, tokens.refresh_token), email: null, connectedAt: this.now().toISOString(), syncedAt: null, error: null,
       scopes: tokens.scope ?? READ_ONLY_SCOPE } satisfies Account);
+    // Card 23: the page says what Google granted (tokens.scope), not what btd asked for.
+    const calendar = this.calendarGranted(pending.account), gmail = this.gmailGranted(pending.account);
     try { await this.sync(pending.account, true); } catch {}
-    return page('Google Calendar connected', 'Your events will appear in the btd calendar. You can close this tab.');
+    if (gmail && pending.asked.gmail) this.gmailConnected?.(pending.account);
+    const close = ' You can close this tab.';
+    if (pending.asked.gmail && !gmail) return page('Gmail not connected', `Gmail was not allowed. Press Connect Gmail again and tick the Gmail box on Google's page.${close}`, 403);
+    if (pending.asked.gmail) return calendar && !before.calendar ? page('Google Calendar and Gmail connected', `Your events will appear in the btd calendar, and your mail in Mail.${close}`)
+      : page('Gmail connected', `Your mail will appear in Mail in btd.${close}`);
+    if (!calendar) return page('Google Calendar not connected', `Google Calendar was not allowed. Press Connect Google Calendar again and tick the calendar box on Google's page.${close}`, 403);
+    return page('Google Calendar connected', `Your events will appear in the btd calendar.${close}`);
   }
 
   private async token(body: Record<string, string>) {
@@ -711,7 +728,7 @@ export class GoogleCalendar {
   /** Refreshes the calendar list and every enabled calendar's window. Concurrent calls share one run. */
   sync(account: number, force = false): Promise<void> {
     const linked = this.linked(account);
-    if (!this.config || !linked) return Promise.resolve();
+    if (!this.config || !linked || !this.calendarGranted(account)) return Promise.resolve();
     if (!force && linked.syncedAt && this.now().valueOf() - Date.parse(linked.syncedAt) < STALE) return Promise.resolve();
     let running = this.syncing.get(account);
     if (!running) {

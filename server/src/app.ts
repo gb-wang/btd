@@ -43,6 +43,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   // Mail: btd's copy of Gmail through the Google connection (mail/mail.ts); index.ts runs its timer.
   const mail = options.mail ?? new MailService(store, googleMailSource(google));
   google.gmailStatus = (account) => mail.gmailStatus(account);
+  google.gmailConnected = (account) => { void mail.sync(account).catch(() => {}); };
   // Booking links: open times anyone with the link can book (booking.ts).
   // The guest's own address is under btd's public one, which Google's redirect address carries.
   const bookings = new Bookings(store, google, (account) => { try { const uri = google.status(account).redirectUri; return uri ? new URL(uri).origin : null; } catch { return null; } });
