@@ -612,10 +612,11 @@ Seven destinations, grouped by what the person wants to do:
 
 | Destination | Sections |
 | --- | --- |
-| General | Account; Downloads; Keyboard shortcuts |
+| Connections | Overview; Access tokens; Agents & MCP; API reference |
+| General | Account; Notifications; Downloads; Keyboard shortcuts |
 | Projects & time | Projects; Time attribution; Mac recorder |
 | Calendar | Google connection, OAuth client and visible calendars |
-| Access & API | Access tokens; API reference |
+| Data | Overview; Export |
 | About | Version, updates and health |
 
 Settings shares the calendar's 12px workspace with a quiet category rail.

@@ -209,3 +209,22 @@ describe('G and H: MCP tool list and OpenAPI', () => {
     expect(Object.keys(item.properties)).toEqual(expect.arrayContaining(['hint', 'lastUsedVia', 'preview']));
   });
 });
+
+describe('round 2: public origin and activity cap', () => {
+  const proxied = (path: string, token: string, proto?: string) => app(new Request(`http://127.0.0.1${path}`, {
+    headers: { Authorization: `Bearer ${token}`, Host: 'btd.example.test', ...(proto ? { 'X-Forwarded-Proto': proto } : {}) } }));
+  test('X-Forwarded-Proto https gives https addresses for mcp/tools and openapi', async () => {
+    expect((await (await proxied('/api/v1/mcp/tools', web, 'https')).json() as any).url).toBe('https://btd.example.test/api/mcp');
+    expect((await (await proxied('/api/openapi.json', web, 'https')).json() as any).servers[0].url).toStartWith('https://btd.example.test');
+  });
+  test('without the header the address stays the request origin', async () => {
+    expect((await (await proxied('/api/v1/mcp/tools', web)).json() as any).url).toBe('http://127.0.0.1/api/mcp');
+    expect((await (await proxied('/api/openapi.json', web, 'http')).json() as any).servers[0].url).toStartWith('http://127.0.0.1');
+  });
+  test('a REST action is capped at 200 characters', async () => {
+    const made = await create({ name: 'Synthetic writer', scopes: ['tasks:read', 'tasks:write'] });
+    await call('/api/v1/btd/' + 'x'.repeat(3000), made.token, {});
+    const items = (await data(`/api/v1/btd/tokens/activity?id=${made.id}`, web)).items;
+    expect(items[0].action.length).toBe(200);
+  });
+});

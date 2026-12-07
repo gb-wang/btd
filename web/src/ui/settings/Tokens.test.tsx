@@ -13,7 +13,7 @@ const token = (id: string, kind: 'token' | 'session', name: string, extra: Parti
 function fake() {
   const createToken = mock(async (input: { name: string; scopes: string[] }) => ({ ...token('c', 'token', input.name), token: 'btd_new_secret' }));
   const api = { tokens: mock(async () => [token('a', 'token', 'Claude'), token('b', 'session', 'Browser', { current: true }), token('d', 'session', 'Old phone')]),
-    mcpTools: mock(async () => ({ url: 'http://btd.test/api/mcp', tools: [] })), createToken, url: (p: string) => `http://btd.test/${p}` };
+    mcpTools: mock(async () => ({ url: 'http://wrong.test/api/mcp', tools: [] })), createToken, url: (p: string) => `https://btd.test/${p}` };
   return { store: { api } as unknown as Store, createToken };
 }
 
@@ -42,6 +42,6 @@ describe('access tokens', () => {
     await user.click(submit());
     await waitFor(() => expect(createToken).toHaveBeenCalled());
     expect(createToken.mock.calls[0]![0]).toMatchObject({ name: 'Agent', scopes: ['tasks:read', 'calendar:read', 'screentime:read'], expiresInDays: 90 });
-    await waitFor(() => expect(s.getByText(/claude mcp add --transport http btd http:\/\/btd.test\/api\/mcp --header "Authorization: Bearer btd_new_secret"/)).toBeTruthy());
+    await waitFor(() => expect(s.getByText(/claude mcp add --transport http btd https:\/\/btd.test\/api\/mcp --header "Authorization: Bearer btd_new_secret"/)).toBeTruthy());
   });
 });

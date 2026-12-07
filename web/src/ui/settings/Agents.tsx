@@ -14,7 +14,7 @@ export function AgentsMcp({ store, onCreate }: { store: Store; onCreate: () => v
   const [data, setData] = useState<{ url: string; tools: McpTool[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { store.api.mcpTools().then(setData).catch((e) => setError(message(e))); }, [store]);
-  const url = data?.url ?? mcpUrlOf(store);
+  const url = mcpUrlOf(store);
   const groups = new Map<string, McpTool[]>();
   for (const t of data?.tools ?? []) groups.set(t.scope, [...groups.get(t.scope) ?? [], t]);
   return <>

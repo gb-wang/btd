@@ -143,8 +143,8 @@ export function ItemsPage({ feed, store, api, layout, onLayout, open, onOpen, pr
 
         <FilterBar filters={filterParams} label="Work item filters" />
         {feed.projects.length === 0 ? (
-          <EmptyState title="No projects yet" action={<a href="#settings" className="btd-button btd-button-secondary">Open Settings</a>}>
-            Work items live in projects. Add one in Settings › Projects &amp; rules to get started.
+          <EmptyState title="No projects yet" action={<a href="?settings=projects&section=projects#settings" className="btd-button btd-button-secondary">Open Projects settings</a>}>
+            Work items live in projects. Add one in Settings › Projects &amp; time to get started.
           </EmptyState>
         ) : total === 0 && (filters.search.trim() || faceted) ? (
           <EmptyState title="No matching work items" action={<Button onClick={() => { update({ search: '' }); const next = new URLSearchParams(params); for (const k of ['state', 'priority', 'label', 'due']) next.delete(k); setParams(next); }}>Clear search and filters</Button>}>

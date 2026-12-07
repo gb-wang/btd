@@ -79,6 +79,12 @@ export function tokenSummary(token: AccessToken, now = Date.now()) {
   };
 }
 
+/** The scopes an edit sends: none when the matrix still reads the same, so a lone write scope survives a rename. */
+export function editScopes(original: readonly string[], matrix: Matrix): string[] | undefined {
+  const next = toScopes(matrix);
+  return next.join() === toScopes(fromScopes(original)).join() ? undefined : next;
+}
+
 /** Ready to paste setup lines for an MCP client; `token` may be the `<token>` placeholder. */
 export function snippets(mcpUrl: string, token: string) {
   return [

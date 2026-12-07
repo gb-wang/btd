@@ -29,6 +29,11 @@ const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 /** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
 const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
 
+/** The origin clients reach: the server binds loopback only, so X-Forwarded-Proto can come only from the local TLS proxy. */
+export function publicOrigin(request: Request, url: URL): string {
+  return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https' ? `https://${request.headers.get('host') ?? url.host}` : url.origin;
+}
+
 export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   // The owner's time zone: which day an instant belongs to (Settings › Server, BRIEF_TZ as the fallback).
@@ -92,7 +97,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         store.db.query('SELECT 1').get();
         return json({ ok: true, protocol: 1, epoch: store.epoch, build });
       }
-      if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, url.origin));
+      if (path === '/api/openapi.json' && request.method === 'GET') return json(openApiDocument(build, publicOrigin(request, url)));
       if (path === '/privacy' && request.method === 'GET') {
         return new Response(Bun.file(new URL('./pages/privacy.html', import.meta.url)), { headers: { 'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" } });
@@ -186,7 +191,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
 
       if (path === '/api/mcp') return await mcp.handle(request, { id: owner, scopes: account.scopes,
         record: (action, status) => store.recordActivity(token, 'mcp', action, status) }, () => body(request));
-      if (path === '/api/v1/mcp/tools' && request.method === 'GET') return json({ url: url.origin + '/api/mcp', tools: mcp.catalog() });
+      if (path === '/api/v1/mcp/tools' && request.method === 'GET') return json({ url: publicOrigin(request, url) + '/api/mcp', tools: mcp.catalog() });
       if (path === '/api/v1/data/summary' && request.method === 'GET') {
         let google_ = { shown: 0, syncedAt: null as string | null };
         try { const status = google.status(owner); google_ = { shown: status.calendars.filter((c) => c.enabled).length, syncedAt: status.syncedAt }; } catch {}

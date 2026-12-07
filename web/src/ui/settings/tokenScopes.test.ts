@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AccessToken } from '../../api';
-import { EMPTY, PRESETS, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
+import { EMPTY, PRESETS, editScopes, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.matrix;
 
@@ -55,5 +55,12 @@ describe('created snippets', () => {
     expect(claude!.text).toBe('claude mcp add --transport http btd https://btd.example/api/mcp --header "Authorization: Bearer btd_secret"');
     expect(JSON.parse(json!.text)).toEqual({ mcpServers: { btd: { type: 'http', url: 'https://btd.example/api/mcp', headers: { Authorization: 'Bearer btd_secret' } } } });
     expect(curl!.text).toBe('-H "Authorization: Bearer btd_secret"');
+  });
+});
+
+describe('edit keeps scopes it did not change', () => {
+  test('a lone write scope survives a rename', () => {
+    expect(editScopes(['tasks:write'], fromScopes(['tasks:write']))).toBeUndefined();
+    expect(editScopes(['tasks:read'], { ...EMPTY, tasks: 'write' })).toEqual(['tasks:read', 'tasks:write']);
   });
 });

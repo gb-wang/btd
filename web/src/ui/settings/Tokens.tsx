@@ -10,11 +10,12 @@ import type { AccessToken, TokenActivity } from '../../api';
 import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 import { EmptyState, SegmentedControl, Select } from '../primitives';
-import { AREAS, EMPTY, LEVELS, PRESETS, fromScopes, relative, snippets, toScopes, tokenSummary, type Level, type Matrix } from './tokenScopes';
+import { AREAS, EMPTY, LEVELS, PRESETS, editScopes, fromScopes, relative, snippets, toScopes, tokenSummary, type Level, type Matrix } from './tokenScopes';
 
 type Days = 30 | 90 | 365 | null;
 const EXPIRY: { label: string; value: string }[] = [{ label: '30 days', value: '30' }, { label: '90 days', value: '90' }, { label: '1 year', value: '365' }, { label: 'Never', value: 'null' }];
 const days = (v: string): Days => v === 'null' ? null : Number(v) as Days;
+/** The MCP address from the endpoint this web app already talks to, so it keeps the scheme the browser uses. */
 export const mcpUrlOf = (store: Store) => store.api.url('api/mcp');
 
 export function ScopeMatrix({ value, onChange }: { value: Matrix; onChange: (next: Matrix) => void }) {
@@ -54,13 +55,12 @@ export function Tokens({ store, preset, onPresetUsed }: { store: Store; preset?:
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<{ id: string; panel: 'edit' | 'activity' } | null>(null);
-  const [mcpUrl, setMcpUrl] = useState(() => mcpUrlOf(store));
   const createButton = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => { if (creating) nameInput.current?.focus(); }, [creating]);
   const closeCreate = () => { setCreating(false); createButton.current?.focus(); };
   const load = () => store.api.tokens().then(setTokens).catch((e) => setError(message(e)));
-  useEffect(() => { void load(); store.api.mcpTools().then((t) => setMcpUrl(t.url)).catch(() => {}); }, [store]);
+  useEffect(() => { void load(); }, [store]);
   useEffect(() => {
     const p = PRESETS.find((x) => x.id === preset);
     if (p) { setMatrix(p.matrix); setCreating(true); onPresetUsed?.(); }
@@ -107,7 +107,7 @@ export function Tokens({ store, preset, onPresetUsed }: { store: Store; preset?:
           <Input autoFocus readOnly value={created.token} aria-label="New token" className="min-w-0 flex-1 font-mono" onFocus={(e) => e.currentTarget.select()} />
           <CopyButton value={created.token} />
         </div>
-        <Snippets mcpUrl={mcpUrl} token={created.token} />
+        <Snippets mcpUrl={mcpUrlOf(store)} token={created.token} />
         <p className="text-caption-sm-regular text-secondary">On the Mac or iPhone: Settings → Sign in, enter {location.origin} and paste this token.</p>
         <Button tone="quiet" onClick={() => setCreated(null)}>Done</Button>
       </div>
@@ -176,7 +176,8 @@ function EditToken({ token, store, onDone, onCancel }: { token: AccessToken; sto
   const save = async () => {
     setBusy(true); setError(null);
     try {
-      await store.api.updateToken({ id: token.id, name: name.trim(), scopes, ...expiry === 'keep' ? {} : { expiresInDays: days(expiry) } });
+      const changed = editScopes(token.scopes, matrix);
+      await store.api.updateToken({ id: token.id, name: name.trim(), ...changed ? { scopes: changed } : {}, ...expiry === 'keep' ? {} : { expiresInDays: days(expiry) } });
       onDone();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };

@@ -176,7 +176,7 @@ export class TaskDatabase {
     const id = hash(token);
     this.db.transaction(() => {
       if (!this.db.query('INSERT INTO token_activity(token,at,via,action,status) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions WHERE hash=?)')
-        .run(id, this.now().toISOString(), via, action, status, id).changes) return;
+        .run(id, this.now().toISOString(), via, action.slice(0, 200), status, id).changes) return;
       this.db.query('DELETE FROM token_activity WHERE token=? AND id NOT IN (SELECT id FROM token_activity WHERE token=? ORDER BY id DESC LIMIT ?)').run(id, id, ACTIVITY_KEPT);
     })();
   }

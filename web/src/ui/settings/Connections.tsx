@@ -7,6 +7,7 @@ import type { AccessToken, GoogleStatus } from '../../api';
 import type { Store } from '../../store';
 import { Button, message } from './parts';
 import { relative, VIA } from './tokenScopes';
+import { mcpUrlOf } from './Tokens';
 
 type Load<T> = { data?: T; error?: string };
 function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
@@ -55,7 +56,7 @@ export function Connections({ store, open }: { store: Store; open: (category: st
           return <><p>{l.length} {l.length === 1 ? 'token' : 'tokens'}</p><p>{t ? `${t.name} used ${relative(t.lastUsedAt)}${t.lastUsedVia ? ` via ${VIA[t.lastUsedVia]}` : ''}` : 'No token has been used yet.'}</p></>; }} />
       <Card title="MCP" load={mcp} action="Open Agents & MCP" onOpen={() => open('connections', 'agents')}
         state={() => viaMcp.length ? { word: 'Connected', ok: true } : { word: 'Never used', ok: false }}
-        detail={(m) => <><p className="break-all font-mono">{m.url}</p><p>{m.tools.length} tools{viaMcp.length ? ` · ${viaMcp.length} ${viaMcp.length === 1 ? 'token' : 'tokens'} used it` : ''}</p></>} />
+        detail={(m) => <><p className="break-all font-mono">{mcpUrlOf(store)}</p><p>{m.tools.length} tools{viaMcp.length ? ` · ${viaMcp.length} ${viaMcp.length === 1 ? 'token' : 'tokens'} used it` : ''}</p></>} />
     </div>
   </div>;
 }
