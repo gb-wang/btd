@@ -1,6 +1,6 @@
 import { useDom } from '../../test/dom';
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { CSP, SANDBOX, alwaysImagesFor, fit, forceScheme, forwardKey, htmlPrefs, setAlwaysImages, setHtmlPrefs, srcdocFor, supportsDark } from './html';
+import { CSP, SANDBOX, alwaysImagesFor, darken, fit, forceScheme, forwardKey, readyToShow, setupFrame, htmlPrefs, setAlwaysImages, setHtmlPrefs, srcdocFor, supportsDark } from './html';
 
 useDom();
 beforeEach(() => localStorage.clear());
@@ -69,5 +69,43 @@ describe('HTML mail frame (card 25)', () => {
     const light = forceScheme(html, 'light');
     expect(light).toContain('@media (min-width: 100000px){body{background:#000}}');
     expect(light).toContain('@media screen and (min-width: 0px){a{color:blue}}');
+  });
+
+  test('D2: a document whose names are clobbered by the mail is still darkened through the real prototypes', () => {
+    document.body.innerHTML = '<p id="c" style="color:#000;background:#fff">clobber text</p>';
+    const fake = { tagName: 'IMG' };
+    // documentElement and querySelectorAll stay: happy-dom's own getters and getComputedStyle call them through the document, which a browser does not.
+    const names = ['defaultView', 'body', 'addEventListener', 'readyState', 'URL', 'images'];
+    for (const n of names) Object.defineProperty(document, n, { value: fake, configurable: true });
+    try {
+      darken(window as never, document);
+      let key = 0;
+      expect(setupFrame(window as never, document, 'own', { onKey: () => { key++; }, onResize: () => {} })).toBe(true);
+      for (const n of names) delete (document as unknown as Record<string, unknown>)[n];
+      const p = document.getElementById('c')!;
+      expect(p.style.getPropertyValue('color')).toBe('rgb(237, 237, 237)');
+      expect(p.style.getPropertyValue('background-color')).toBe('rgb(10, 10, 10)');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+      expect(key).toBe(1);
+    } finally {
+      for (const n of names) delete (document as unknown as Record<string, unknown>)[n];
+      document.body.innerHTML = ''; document.documentElement.removeAttribute('style');
+    }
+  });
+
+  test('D2: when the dark walk fails, setupFrame says so and the caller shows Original colors', () => {
+    document.body.innerHTML = '<p>x</p>';
+    const broken = new Proxy(window, { get: (t, k) => k === 'getComputedStyle' ? () => { throw new Error('boom'); } : Reflect.get(t, k) });
+    expect(setupFrame(broken as never, document, 'dark', { onKey: () => {}, onResize: () => {} })).toBe(false);
+    document.body.innerHTML = ''; document.documentElement.removeAttribute('style');
+  });
+
+  test('D3: the frame shows at DOMContentLoaded or after 1.5 s, never waiting on a failing image', () => {
+    expect(readyToShow({ url: 'about:blank', readyState: 'complete', hasBody: true, elapsed: 5000 })).toBe(false);
+    expect(readyToShow({ url: 'about:srcdoc', readyState: 'loading', hasBody: true, elapsed: 100 })).toBe(false);
+    // picture-source, body-background, css-remote-bg: images still pending (load not fired) once parsing is done.
+    expect(readyToShow({ url: 'about:srcdoc', readyState: 'interactive', hasBody: true, elapsed: 30 })).toBe(true);
+    expect(readyToShow({ url: 'about:srcdoc', readyState: 'loading', hasBody: true, elapsed: 1500 })).toBe(true);
+    expect(readyToShow({ url: 'about:srcdoc', readyState: 'loading', hasBody: false, elapsed: 1600 })).toBe(false);
   });
 });

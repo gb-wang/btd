@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../primitives';
-import { SANDBOX, alwaysImagesFor, darken, fit, forceScheme, forwardKey, htmlPrefs, setAlwaysImages, srcdocFor, supportsDark } from './html';
+import { SANDBOX, alwaysImagesFor, fit, forceScheme, forwardKey, frameDom, readyToShow, setupFrame, htmlPrefs, setAlwaysImages, srcdocFor, supportsDark } from './html';
 import { gmailUrl, linkParts, type MailMessage } from './model';
 
 export type HtmlAnswer = { html: string | null; tooBig: boolean; images: number };
@@ -34,6 +34,8 @@ export function MailHtml({ api, message, editorOpen }: { api: Api; message: Mail
   const [plain, setPlain] = useState(false);
   const [shown, setShown] = useState(false);
   const [answer, setAnswer] = useState<HtmlAnswer | 'error' | null>(null);
+  /** D2: darkening failed for this message, so it shows in its original colors. */
+  const [broken, setBroken] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const editor = useRef(editorOpen); editor.current = editorOpen;
@@ -48,18 +50,20 @@ export function MailHtml({ api, message, editorOpen }: { api: Api; message: Mail
 
   const ok = answer && answer !== 'error' && answer.html && !answer.tooBig ? answer : null;
   const mode = colors ?? prefs.colors;
-  const look = mode === 'original' ? 'original' : ok && supportsDark(ok.html!) ? 'own' : 'dark';
+  const look = mode === 'original' || broken ? 'original' : ok && supportsDark(ok.html!) ? 'own' : 'dark';
 
   const measure = useCallback(() => {
-    const f = frame.current, doc = f?.contentDocument, pane = box.current?.clientWidth ?? 0;
-    if (!f || !doc?.body) return;
+    const f = frame.current, doc = f?.contentDocument, win = f?.contentWindow, pane = box.current?.clientWidth ?? 0;
+    if (!f || !doc || !win) return;
+    const { root, body } = frameDom(doc);
+    if (!body) return;
     f.style.width = `${pane}px`; f.style.transform = '';
-    const width = Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth);
+    const width = Math.max(root.scrollWidth, body.scrollWidth);
     const size = fit(width, 0, pane);
     f.style.width = `${size.width}px`;
-    const s = doc.defaultView!.getComputedStyle(doc.body);
+    const s = win.getComputedStyle(body);
     // The root box also holds margins that collapse through the body (a first h1, a last p).
-    const height = Math.ceil(Math.max(doc.body.scrollHeight + (Number.parseFloat(s.marginTop) || 0) + (Number.parseFloat(s.marginBottom) || 0), doc.documentElement.getBoundingClientRect().height));
+    const height = Math.ceil(Math.max(body.scrollHeight + (Number.parseFloat(s.marginTop) || 0) + (Number.parseFloat(s.marginBottom) || 0), root.getBoundingClientRect().height));
     const done = fit(width, height, pane);
     f.style.height = `${done.height}px`;
     f.style.transform = done.scale < 1 ? `scale(${done.scale})` : '';
@@ -69,18 +73,26 @@ export function MailHtml({ api, message, editorOpen }: { api: Api; message: Mail
     if (!box.current || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => measure()); ro.observe(box.current); return () => ro.disconnect();
   }, [measure, ok]);
-  const loaded = () => {
-    const doc = frame.current?.contentDocument;
-    if (!doc?.body) return;
-    if (look === 'dark') darken(doc); else doc.documentElement.style.setProperty('color-scheme', look === 'own' ? 'dark' : 'light', 'important');
-    doc.addEventListener('keydown', (e) => forwardKey(e, editor.current));
-    for (const img of doc.querySelectorAll('img')) if (!img.complete) { img.addEventListener('load', measure); img.addEventListener('error', measure); }
-    const View = doc.defaultView as (Window & { ResizeObserver?: typeof ResizeObserver }) | null;
-    const RO = View?.ResizeObserver ?? (typeof ResizeObserver === 'undefined' ? undefined : ResizeObserver);
-    if (RO) new RO(() => measure()).observe(doc.body);
-    measure();
-    frame.current!.dataset.ready = '';
-  };
+  // D3: set up once the frame's document is parsed (DOMContentLoaded) or after 1.5 s, never on the load event, which
+  // waits for every image; late images resize the frame as they arrive.
+  const frameKey = ok && !plain ? `${message.id}:${look}:${images ? 1 : 0}` : null;
+  useEffect(() => {
+    if (!frameKey) return;
+    const start = Date.now();
+    const t = setInterval(() => {
+      const f = frame.current, doc = f?.contentDocument, win = f?.contentWindow as (Window & typeof globalThis) | null | undefined;
+      if (!f || !doc || !win) return;
+      try {
+        const dom = frameDom(doc);
+        if (!readyToShow({ url: dom.url, readyState: dom.readyState, hasBody: !!dom.body, elapsed: Date.now() - start })) return;
+        clearInterval(t);
+        if (!setupFrame(win, doc, look, { onKey: (e) => forwardKey(e, editor.current), onResize: measure })) { setBroken(true); return; }
+      } catch { clearInterval(t); if (look === 'dark') { setBroken(true); return; } }
+      try { measure(); } catch { /* sized again by the next resize */ }
+      f.dataset.ready = '';
+    }, 30);
+    return () => clearInterval(t);
+  }, [frameKey]);
 
   if (!answer) return <p className="text-caption-sm-regular text-tertiary">Loading message…</p>;
   if (!ok) return <PlainBody message={message} gmail />;
@@ -99,9 +111,10 @@ export function MailHtml({ api, message, editorOpen }: { api: Api; message: Mail
         <Button tone="quiet" onClick={() => setShown(true)}>Show images</Button><span aria-hidden> · </span>
         <Button tone="quiet" onClick={() => { setAlwaysImages(message.from.email); setShown(true); }}>{`Always for ${message.from.email}`}</Button>
       </p>}
+      {broken && <p role="status" className="text-caption-sm-regular text-tertiary">Shown in original colors</p>}
       <div ref={box} className="btd-mail-html" data-colors={look} data-no-tip="">
         <iframe key={`${look}:${images ? 1 : 0}`} ref={frame} data-colors={look} title={`Mail from ${sender}: ${message.subject || '(no subject)'}`}
-          sandbox={SANDBOX} referrerPolicy="no-referrer" srcDoc={srcdocFor(look === 'dark' ? ok.html! : forceScheme(ok.html!, look === 'own' ? 'dark' : 'light'))} onLoad={loaded} />
+          sandbox={SANDBOX} referrerPolicy="no-referrer" srcDoc={srcdocFor(look === 'dark' ? ok.html! : forceScheme(ok.html!, look === 'own' ? 'dark' : 'light'))} onLoad={measure} />
       </div>
     </>}
   </div>;
