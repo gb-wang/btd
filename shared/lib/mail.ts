@@ -28,6 +28,8 @@ export const LabelSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   system: z.boolean(),
+  /** Gmail's background colour, or null. */
+  color: z.string().nullable().optional(),
 });
 export type Label = z.infer<typeof LabelSchema>;
 
@@ -95,6 +97,10 @@ export const InboxRowSchema = z.object({
   unread: z.boolean(),
   pinned: z.boolean(),
   kind: MailKindSchema,
+  /** Card 19: Gmail's STARRED, the snooze time (or null) and every Gmail label id on the thread. */
+  starred: z.boolean(),
+  snoozedUntil: z.string().nullable(),
+  labelIds: z.array(z.string()),
 });
 export type InboxRow = z.infer<typeof InboxRowSchema>;
 
@@ -113,5 +119,41 @@ export const ThreadResponseSchema = z.object({
   kind: MailKindSchema,
   labels: z.array(z.string()),
   messages: z.array(MessageSchema).min(1),
+  starred: z.boolean(),
+  snoozedUntil: z.string().nullable(),
+  labelIds: z.array(z.string()),
 });
 export type ThreadResponse = z.infer<typeof ThreadResponseSchema>;
+
+// Card 19: drafts and the outbox. Addresses are { name?, email }; requests may also send a bare address string.
+export const DraftSchema = z.object({
+  id: z.string().min(1),
+  threadId: z.string().nullable(),
+  replyTo: z.string().nullable(),
+  to: z.array(AddressSchema),
+  cc: z.array(AddressSchema),
+  bcc: z.array(AddressSchema),
+  subject: z.string(),
+  body: z.string(),
+  updatedAt: z.string(),
+});
+export type Draft = z.infer<typeof DraftSchema>;
+
+export const OutboxItemSchema = z.object({
+  id: z.string().min(1),
+  /** scheduled waits for sendAt (10 s for undo send); failed holds the last error after 3 tries or a cut off send. */
+  status: z.enum(["scheduled", "sending", "failed"]),
+  sendAt: z.string(),
+  threadId: z.string().nullable(),
+  replyTo: z.string().nullable(),
+  draftId: z.string().nullable(),
+  to: z.array(AddressSchema),
+  cc: z.array(AddressSchema),
+  bcc: z.array(AddressSchema),
+  subject: z.string(),
+  body: z.string(),
+  attempts: z.number().int(),
+  error: z.string().nullable(),
+});
+export type OutboxItem = z.infer<typeof OutboxItemSchema>;
+export const MAIL_FOLDERS = ["trash", "archive", "starred", "sent", "drafts", "scheduled", "snoozed"] as const;

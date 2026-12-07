@@ -1,4 +1,4 @@
-// MailProvider over the Gmail REST API, read only. Ported from pigeon, same owner.
+// MailProvider over the Gmail REST API. Ported from pigeon, same owner. Card 19 adds the gmail.modify calls: labels, trash, drafts and send.
 // The base URL, fetch and token are injected; tests point it at the loopback fake.
 import type { Address, Changes, Label, MailKind, MailProvider, Message, SyncCursor, Thread, ThreadIdPage } from '../../../shared/lib/mail';
 import type { Fetch } from '../google';
@@ -85,18 +85,21 @@ export class GmailProvider implements MailProvider {
     this.base = `${opts.baseUrl ?? GMAIL_BASE_URL}/gmail/v1/users/me/`;
   }
 
-  private async call<T>(path: string, params: Record<string, string | string[] | undefined> = {}): Promise<T> {
+  private async call<T>(path: string, params: Record<string, string | string[] | undefined> = {}, method = 'GET', payload?: unknown): Promise<T> {
     const url = new URL(path, this.base);
     for (const [k, v] of Object.entries(params)) for (const one of [v].flat()) if (one !== undefined) url.searchParams.append(k, one);
-    const res = await (this.opts.fetcher ?? fetch)(url.toString(), { headers: { authorization: `Bearer ${await this.opts.getToken()}` }, signal: AbortSignal.timeout(20_000) });
+    const res = await (this.opts.fetcher ?? fetch)(url.toString(), { method, signal: AbortSignal.timeout(20_000),
+      headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+    if (res.status === 204) return {} as T;
     const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
     if (!res.ok) throw new GmailApiError(res.status, body.error?.message ?? `HTTP ${res.status}`);
     return body;
   }
 
   async listLabels(): Promise<Label[]> {
-    const { labels } = await this.call<{ labels: { id: string; name: string; type: string }[] }>('labels');
-    return labels.map((l) => ({ id: l.id, name: l.name, system: l.type === 'system' }));
+    const { labels } = await this.call<{ labels: { id: string; name: string; type: string; color?: { backgroundColor?: string } }[] }>('labels');
+    return labels.map((l) => ({ id: l.id, name: l.name, system: l.type === 'system', color: l.color?.backgroundColor ?? null }));
   }
 
   /** `query` is Gmail search (newer_than:30d); `labelIds` narrows to INBOX. */
@@ -133,17 +136,45 @@ export class GmailProvider implements MailProvider {
     let pageToken: string | undefined;
     let historyId = cursor.value;
     do {
-      let r: { history?: { messagesAdded?: { message: { threadId: string } }[] }[]; historyId: string; nextPageToken?: string };
+      type Ref = { message: { threadId: string } }[];
+      let r: { history?: { messagesAdded?: Ref; labelsAdded?: Ref; labelsRemoved?: Ref; messagesDeleted?: Ref }[]; historyId: string; nextPageToken?: string };
       try {
-        r = await this.call('history', { startHistoryId: cursor.value, historyTypes: 'messageAdded', pageToken });
+        // Gmail side changes too: read elsewhere, archived on the phone, labelled, deleted.
+        r = await this.call('history', { startHistoryId: cursor.value, historyTypes: ['messageAdded', 'labelAdded', 'labelRemoved', 'messageDeleted'], pageToken });
       } catch (e) {
         if (e instanceof GmailApiError && e.status === 404) throw new HistoryExpiredError(`history ${cursor.value} expired; full sync needed`);
         throw e;
       }
-      for (const h of r.history ?? []) for (const a of h.messagesAdded ?? []) ids.add(a.message.threadId);
+      for (const h of r.history ?? []) for (const a of [...h.messagesAdded ?? [], ...h.labelsAdded ?? [], ...h.labelsRemoved ?? [], ...h.messagesDeleted ?? []]) ids.add(a.message.threadId);
       historyId = r.historyId;
       pageToken = r.nextPageToken;
     } while (pageToken);
     return { threadIds: [...ids], cursor: { value: historyId } };
+  }
+
+  /** threads.modify changes every message of the thread; messages.modify one. */
+  async modifyThread(id: string, add: string[], remove: string[]) {
+    await this.call(`threads/${encodeURIComponent(id)}/modify`, {}, 'POST', { addLabelIds: add, removeLabelIds: remove });
+  }
+  async modifyMessage(id: string, add: string[], remove: string[]) {
+    await this.call(`messages/${encodeURIComponent(id)}/modify`, {}, 'POST', { addLabelIds: add, removeLabelIds: remove });
+  }
+  /** Trash is recoverable for 30 days; btd never deletes for good (that needs full Gmail access, which btd never asks for). */
+  async trashThread(id: string, trash: boolean) { await this.call(`threads/${encodeURIComponent(id)}/${trash ? 'trash' : 'untrash'}`, {}, 'POST', {}); }
+  /** A message's headers by lower case name, for Message-ID and References on replies. */
+  async headers(id: string) {
+    const m = await this.call<GmailMessage>(`messages/${encodeURIComponent(id)}`, { format: 'metadata' });
+    return Object.fromEntries(m.payload.headers.map((h) => [h.name.toLowerCase(), h.value])) as Record<string, string>;
+  }
+  /** `raw` is base64url RFC 2822. Returns the draft id and the thread it sits in. */
+  async saveDraft(raw: string, threadId: string | null, id?: string) {
+    const message = { raw, ...(threadId ? { threadId } : {}) };
+    const d = id ? await this.call<{ id: string; message: { threadId: string } }>(`drafts/${encodeURIComponent(id)}`, {}, 'PUT', { id, message })
+      : await this.call<{ id: string; message: { threadId: string } }>('drafts', {}, 'POST', { message });
+    return { id: d.id, threadId: d.message.threadId };
+  }
+  async deleteDraft(id: string) { await this.call(`drafts/${encodeURIComponent(id)}`, {}, 'DELETE'); }
+  async send(raw: string, threadId: string | null) {
+    return this.call<{ id: string; threadId: string }>('messages/send', {}, 'POST', { raw, ...(threadId ? { threadId } : {}) });
   }
 }

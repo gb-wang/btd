@@ -51,11 +51,17 @@ export type McpCalendar = {
 };
 
 /** Project writes, through ProjectsDatabase so the REST rules hold. */
-/** btd's copy of Gmail (mail/mail.ts): read only. */
+/** btd's copy of Gmail (mail/mail.ts): reads, and with mail:write changes and drafts. Never a send. */
 export type McpMail = {
-  list: (account: number, input: { section?: 'pinned' | 'people' | 'newsletters' | 'notifications'; q?: string; limit?: number }) => unknown[];
+  list: (account: number, input: { section?: 'pinned' | 'people' | 'newsletters' | 'notifications' | 'archive' | 'starred' | 'snoozed' | 'drafts'; q?: string; limit?: number }) => unknown[];
   thread: (account: number, id: string) => unknown;
   search: (account: number, q: string, limit: number) => unknown[];
+  archive: (account: number, value: { id: string }, archived: boolean) => Promise<unknown>;
+  read: (account: number, value: unknown) => Promise<unknown>;
+  star: (account: number, value: unknown) => Promise<unknown>;
+  label: (account: number, value: unknown) => Promise<unknown>;
+  snooze: (account: number, value: unknown) => Promise<unknown>;
+  draft: (account: number, value: unknown) => Promise<unknown>;
 };
 export type McpProjects = {
   list: (account: number) => { projects: { tag: string }[] };
@@ -80,7 +86,7 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 type Account = { id: number; scopes: string[]; record?: (action: string, status: number) => void };
 /** One tool as GET /api/v1/mcp/tools lists it. */
 export type McpCatalogEntry = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read' | 'mail:write';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
@@ -425,14 +431,15 @@ export class McpServer {
     ];
   }
 
-  /** Mail is read only here: nothing sends, deletes or changes Gmail. Bodies are plain text. */
+  /** Mail: reads with mail:read; archive, read, star, label, snooze and drafts with mail:write. There is no send tool: agents draft, the owner sends. */
   private mailTools(mail: McpMail): Tool[] {
     const limit = z.number().int().min(1).max(100);
+    const id = z.string().trim().min(1).max(200).describe('The thread id');
     return [
       tool({
         name: 'list_mail_threads', title: 'List mail threads', scope: 'mail:read', annotations: { readOnlyHint: true },
-        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (done threads are left out). Each has id, section, from, subject, snippet, time, count and unread.',
-        input: z.object({ section: z.enum(['pinned', 'people', 'newsletters', 'notifications']).optional().describe('Only this section'),
+        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (archived threads are left out). Each has id, section, from, subject, snippet, time, count, unread, starred, snoozedUntil and labelIds. section archive, starred, snoozed or drafts lists that folder instead.',
+        input: z.object({ section: z.enum(['pinned', 'people', 'newsletters', 'notifications', 'archive', 'starred', 'snoozed', 'drafts']).optional().describe('Only this section or folder'),
           q: z.string().trim().min(1).max(200).optional().describe('Words in the subject, sender or text'), limit: limit.default(25).describe('At most this many. Default 25') }).strict(),
         run: (account, input) => ({ threads: mail.list(account, input) }),
       }),
@@ -447,6 +454,45 @@ export class McpServer {
         description: 'Threads in btd\'s mail copy whose subject, sender or text holds the words, done ones included, newest first.',
         input: z.object({ q: z.string().trim().min(1).max(200).describe('What to look for'), limit: limit.default(20).describe('At most this many. Default 20') }).strict(),
         run: (account, input) => ({ threads: mail.search(account, input.q, input.limit) }),
+      }),
+      tool({
+        name: 'archive_mail', title: 'Archive mail', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Archives a thread in Gmail (takes it out of the Inbox; this is done in btd), or with archived false puts it back. Returns the thread row.',
+        input: z.object({ id, archived: z.boolean().default(true).describe('false puts it back in the Inbox') }).strict(),
+        run: (account, input) => mail.archive(account, { id: input.id }, input.archived),
+      }),
+      tool({
+        name: 'mark_mail_read', title: 'Mark mail read', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Marks a thread read in Gmail, or unread with read false.',
+        input: z.object({ id, read: z.boolean().default(true).describe('false marks it unread') }).strict(),
+        run: (account, input) => mail.read(account, input),
+      }),
+      tool({
+        name: 'star_mail', title: 'Star mail', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Stars a thread in Gmail (its newest message), or removes the star with starred false.',
+        input: z.object({ id, starred: z.boolean().default(true).describe('false removes the star') }).strict(),
+        run: (account, input) => mail.star(account, input),
+      }),
+      tool({
+        name: 'label_mail', title: 'Label mail', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Adds and removes Gmail labels on a thread, by label name or id. An unknown label is refused with the list of labels.',
+        input: z.object({ id, add: z.array(z.string().trim().min(1).max(200)).max(50).default([]).describe('Labels to add'),
+          remove: z.array(z.string().trim().min(1).max(200)).max(50).default([]).describe('Labels to remove') }).strict(),
+        run: (account, input) => mail.label(account, input),
+      }),
+      tool({
+        name: 'snooze_mail', title: 'Snooze mail', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Archives a thread now and brings it back to the Inbox, unread, at the given time.',
+        input: z.object({ id, until: z.string().trim().min(1).max(40).describe('ISO time in the future, like 2026-12-08T09:00:00-05:00') }).strict(),
+        run: (account, input) => mail.snooze(account, input),
+      }),
+      tool({
+        name: 'create_mail_draft', title: 'Create a mail draft', scope: 'mail:write', annotations: { readOnlyHint: false },
+        description: 'Writes a plain text Gmail draft for the owner to review and send; agents cannot send. replyTo (a message id from get_mail_thread) makes it a reply in that thread, with Re: on the subject. With id it updates that draft.',
+        input: z.object({ id: z.string().trim().min(1).max(200).optional().describe('A draft id to update'), replyTo: z.string().trim().min(1).max(200).optional().describe('The message id answered'),
+          to: z.array(z.string().trim()).max(100).default([]).describe('Addresses'), cc: z.array(z.string().trim()).max(100).default([]), bcc: z.array(z.string().trim()).max(100).default([]),
+          subject: z.string().max(900).optional().describe('Subject; a reply takes the thread\'s'), body: z.string().max(100_000).describe('Plain text body') }).strict(),
+        run: (account, input) => mail.draft(account, input),
       }),
     ];
   }

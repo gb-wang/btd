@@ -2,17 +2,36 @@
 
 Added December 7, 2026 (run 7), ported from pigeon (same owner). Code: `server/src/mail/`,
 `server/src/secretBox.ts`, `shared/lib/mail.ts` and `shared/lib/classify.ts`; tests:
-`server/src/mail/mail.test.ts`.
+`server/src/mail/mail.test.ts`. Gmail actions, drafts and sending came on December 7, 2026
+(run 8, card 19); tests: `server/src/mail/actions.test.ts`.
 
-btd keeps a read only copy of the owner's Gmail inbox, so the web's Mail page, the REST API and
-MCP can show and search it next to tasks and the calendar. Gmail stays the original.
+btd keeps a copy of the owner's Gmail inbox, so the web's Mail page, the REST API and MCP can
+show and search it next to tasks and the calendar, and changes made in btd go to Gmail. Gmail
+stays the original.
 
 ## What btd does and does not do
 
-* It reads Gmail with one scope, `https://www.googleapis.com/auth/gmail.readonly`. It never
-  sends, deletes, archives, labels or marks mail read in Gmail.
-* Done and pinned senders are btd's own state. Done hides a thread until someone else writes
-  in it again; a pinned sender's threads lead the inbox.
+* It uses one Gmail scope, `https://www.googleapis.com/auth/gmail.modify`. With it btd reads,
+  archives, marks read or unread, stars, labels, trashes and restores, keeps drafts and sends.
+  It never asks for full Gmail access (`https://mail.google.com/`), so nothing in btd can
+  delete mail for good: Trash keeps it for 30 days in Gmail.
+* Done is archive: the thread leaves Gmail's Inbox, and undo puts it back. A reply from
+  someone else brings it back, as in Gmail. Pinned senders are btd's own and lead the inbox.
+* Snooze archives now and brings the thread back to the Inbox, unread, at the chosen time.
+  The time is stored; a timer checks every minute, also after a restart.
+* Sending: every message waits 10 seconds in btd's outbox with Undo before it leaves, and
+  Send later holds it until the chosen time. The timer claims an item before calling Gmail
+  and marks it sent after, so it goes exactly once. A Gmail error leaves it with the error and
+  is retried up to 3 times; a send cut off by a stop is never repeated and shows as failed
+  ("check Sent in Gmail"). Mail is plain text (`text/plain; charset=UTF-8`), quoted text
+  included; no attachments yet.
+* Agents draft, the owner sends: MCP has change and draft tools but no send tool, and the send
+  route needs `mail:send`, which no token preset includes.
+* Changes made in Gmail itself (read in the Gmail app, archived on the phone, labelled,
+  deleted) come back on the next sync.
+* A connection made in run 7 holds only `gmail.readonly`. It still reads; status shows
+  `needsReconnect: true` and every changing route answers 409 "Reconnect Gmail to allow
+  changes" until the owner presses Reconnect Gmail once.
 * The inbox has four sections: Pinned, People, Newsletters and Notifications. A thread's kind
   comes from Gmail's category labels, a List-Unsubscribe header and no-reply senders
   (`shared/lib/classify.ts`).
@@ -25,7 +44,10 @@ In btd's database, in tables named `mail_*`:
 * threads (subject, kind, newest time) and messages (from, to, cc, subject, snippet, labels,
   date, unread and the body as plain text);
 * the sync point (Gmail's history id), the last sync time and its error;
-* done marks, pinned senders, and a change list for `GET /api/v1/mail/changes`.
+* run 7's done marks (still honoured), pinned senders, and a change list for
+  `GET /api/v1/mail/changes`;
+* snooze times (`mail_snooze`), the drafts btd saved (`mail_drafts`) and the outbox
+  (`mail_outbox`: the raw message, send time, status, tries and last error).
 
 HTML bodies become plain text during sync: scripts, styles, images and every tag are dropped,
 and nothing remote is fetched or kept. Attachments are not stored.
@@ -36,7 +58,8 @@ Data page counts threads and messages once Gmail is connected. Counts only, neve
 ## Sync
 
 The first sync pulls the inbox threads of the last 30 days (`MAIL_WINDOW_DAYS`). Later syncs
-ask Gmail's history for what was added since the stored history id. When Gmail no longer has
+ask Gmail's history for what was added, labelled, unlabelled or deleted since the stored
+history id. When Gmail no longer has
 that id, btd syncs in full again. The server syncs every 5 minutes while Gmail is connected,
 and on `POST /api/v1/mail/sync` (the Mail page's Sync button). Gmail push is not used.
 
@@ -54,29 +77,45 @@ No API response, log or Export holds a Google token.
 ## Turning Gmail on
 
 1. In the Google Cloud project behind btd's Google client, enable the **Gmail API**.
-2. On its OAuth consent screen, add the scope `.../auth/gmail.readonly`.
-3. In btd, open Settings › Connections › Google and press **Connect Gmail**. Google asks for
-   Gmail read access on the same account (incremental consent, `include_granted_scopes`); the
-   calendar keeps working the whole time.
+2. On its OAuth consent screen, add the scope `.../auth/gmail.modify` (remove
+   `.../auth/gmail.readonly` if it is listed).
+3. In btd, open Settings › Calendar › Google Calendar and press **Connect Gmail** (the Mail
+   card in Settings › Connections links there). Google asks for Gmail access on the same account
+   (incremental consent, `include_granted_scopes`); the calendar keeps working the whole time.
+   A run 7 connection shows **Reconnect Gmail** instead; press it once.
 4. The first sync starts at once. Mail appears under Mail in the sidebar.
 
 ## API
 
-All under `/api/v1/mail/`, with `mail:read` for reads and `mail:write` for changes. Browser
-sessions hold both; named tokens get them only when the owner adds them in the token form.
+All under `/api/v1/mail/`, with `mail:read` for reads, `mail:write` for changes and drafts, and
+`mail:send` for sending. Browser sessions hold all three; named tokens get them only when the
+owner adds them in the token form, and no preset turns on `mail:send`. Changing routes answer
+409 while `needsReconnect`, and 502 when Gmail returns an error.
 
 | Route | |
 | --- | --- |
-| `GET status` | `{ connected, email, syncedAt, error, threads, unread }` |
-| `GET inbox?q=` | `{ pinned, people, newsletters, notifications }` of rows `{ id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind }`; done threads left out |
-| `GET thread?id=` | `{ id, accountId, subject, kind, labels, messages }`, bodies as text |
-| `GET done` | Rows marked done, newest first |
+| `GET status` | `{ connected, email, syncedAt, error, threads, unread, canModify, needsReconnect }` |
+| `GET inbox?q=` | `{ pinned, people, newsletters, notifications }` of rows `{ id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind, starred, snoozedUntil, labelIds }`; archived threads left out |
+| `GET thread?id=` | `{ id, accountId, subject, kind, labels, messages, starred, snoozedUntil, labelIds }`, bodies as text, drafts left out |
+| `GET done` | Archived rows, newest first |
+| `GET folder?name=` | Rows of `trash`, `archive`, `starred`, `sent`, `drafts` or `snoozed`; `scheduled` gives the outbox items |
+| `GET labels` | `{ labels: [{ id, name, system, color }] }` |
+| `GET drafts` · `GET outbox` | Drafts `{ id, threadId, replyTo, to, cc, bcc, subject, body, updatedAt }`; outbox items `{ id, status, sendAt, …, attempts, error }` |
 | `GET changes?since=` | `{ changed, removed, cursor }` |
-| `POST done {id}` · `POST undone {id}` | Done in btd only |
+| `POST archive {id}` · `POST unarchive {id}` | Out of or back to Gmail's Inbox; return the row |
+| `POST done {id}` · `POST undone {id}` | The same as archive and unarchive, answering `{ ok, id }` as in run 7 |
+| `POST read {id, read}` · `POST star {id, starred}` | UNREAD on every message; STARRED on the newest (unstar clears all) |
+| `POST labels {id, add, remove}` | Label ids (a user label's name works too); SENT and DRAFT are refused |
+| `POST trash {id}` · `POST untrash {id}` | Gmail's Trash, kept 30 days |
+| `POST snooze {id, until}` · `POST unsnooze {id}` | Archive now, back unread at `until` |
+| `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
+| `POST drafts/delete {id}` | Delete a draft |
+| `POST send {draftId? or the draft fields, sendAt?}` | `mail:send`. Into the outbox: `{ outboxId, sendAt }`, 10 s from now or at `sendAt` |
+| `POST send/cancel {outboxId}` | `mail:send`. Undo send, or cancel a scheduled or failed item; 409 once sent |
 | `POST pin {email, pinned}` | Pin or unpin a sender |
 | `POST sync {}` | Sync now; returns the status |
 
-`GET /api/v1/google/status` carries `gmail: { granted, syncedAt, error, threads }`, and
+`GET /api/v1/google/status` carries `gmail: { granted, syncedAt, error, threads, canModify, needsReconnect }`, and
 `POST /api/v1/google/connect` takes `{ gmail: true }`. `GET /api/v1/search` and the MCP
 `search` tool return kind `mail` with `mail:read`. MCP tools: [MCP.md](MCP.md#mail).
 
@@ -87,5 +126,8 @@ A work item made from a thread keeps the reference in its description:
 
 With `BTD_LOCAL_DEMO=1` the server starts pigeon's fake Gmail on loopback with synthetic
 fixtures (every name and address is invented) and reports Gmail as connected, so the Mail
-page can be tried without Google. Tests use the same fake and a guard that fails any request
-off loopback.
+page can be tried without Google. The fake also changes labels, trashes, keeps drafts and
+records what it is asked to send; nothing leaves the machine. `POST /api/v1/mail/demo/advance
+{ minutes }` (served only in the demo) moves the demo clock forward and runs the outbox and
+snooze timers, so undo send, send later and snooze can be tried without waiting. Tests use the
+same fake and a guard that fails any request off loopback.

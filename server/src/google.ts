@@ -28,8 +28,12 @@ export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar';
 export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 /** A Workspace's meeting rooms. Asked only when the owner turns rooms on, since personal accounts have none. */
 export const ROOMS_SCOPE = 'https://www.googleapis.com/auth/admin.directory.resource.calendar.readonly';
-/** Gmail, read only: asked when the owner presses Connect Gmail (incremental consent on the same account). btd never sends or changes mail. */
-export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+/** Gmail: asked when the owner presses Connect Gmail (incremental consent on the same account). gmail.modify reads, changes labels,
+ * archives, trashes, drafts and sends, but cannot delete for good. btd never asks for https://mail.google.com/. */
+export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
+/** What run 7 asked for: such a connection still reads, and needs a reconnect for changes. */
+export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+export type GmailStatus = { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify: boolean; needsReconnect: boolean };
 const READ_ONLY_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const STALE = 15 * 60 * 1000;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -213,7 +217,7 @@ export class GoogleCalendar {
   private syncing = new Map<number, Promise<void>>();
   /** `config` may be a function, so a client saved in Settings applies without a restart. */
   /** GoogleStatus.gmail; app.ts sets it from the mail store. */
-  gmailStatus: ((account: number) => { granted: boolean; syncedAt: string | null; error: string | null; threads: number }) | null = null;
+  gmailStatus: ((account: number) => GmailStatus) | null = null;
   /** `secretKey` seals the refresh token at rest (index.ts loads it); without one, a key for this process only. */
   constructor(readonly store: TaskDatabase, private readonly configSource: GoogleConfig | (() => GoogleConfig), readonly fetcher: Fetch = fetch,
     readonly redirectUri: string | null = null, private readonly secretKey: Buffer = randomBytes(32)) {
@@ -275,10 +279,13 @@ export class GoogleCalendar {
     return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
       error: linked?.error ?? null, canWrite: this.canWrite(account), canTasks: this.granted(account, TASKS_SCOPE), canRooms: this.granted(account, ROOMS_SCOPE),
       calendars: this.calendars(account), reminderMinutes: this.reminderMinutes(account), reminderSource: this.reminderSource(account),
-      gmail: this.gmailStatus?.(account) ?? { granted: this.gmailGranted(account), syncedAt: null, error: null, threads: 0 } };
+      gmail: this.gmailStatus?.(account) ?? { granted: this.gmailGranted(account), syncedAt: null, error: null, threads: 0,
+        canModify: this.gmailCanModify(account), needsReconnect: this.gmailGranted(account) && !this.gmailCanModify(account) } };
   }
-  /** Whether Google granted gmail.readonly on this connection. */
-  gmailGranted(account: number) { return this.granted(account, GMAIL_SCOPE); }
+  /** Whether Google granted Gmail on this connection: gmail.modify, or run 7's gmail.readonly. */
+  gmailGranted(account: number) { return this.granted(account, GMAIL_SCOPE) || this.granted(account, GMAIL_READONLY_SCOPE); }
+  /** Whether btd may change Gmail (gmail.modify). */
+  gmailCanModify(account: number) { return this.granted(account, GMAIL_SCOPE); }
   /** A current access token for Google's APIs (Gmail reads use it); never returned by a route. */
   accessToken(account: number) { return this.bearer(account); }
   private granted(account: number, scope: string) { return (this.linked(account)?.scopes?.split(/\s+/) ?? []).includes(scope); }

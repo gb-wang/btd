@@ -5,7 +5,7 @@ import { HttpError } from './contract';
 import { TaskTimerDatabase } from './timer';
 import { WorkItems } from './workItems';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','recorder','mail:read','mail:write'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','recorder','mail:read','mail:write','mail:send'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'Read work items, their states and labels, projects and the project timer.',
@@ -17,8 +17,9 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'calendar:read': 'Read Google Calendar events and the per-day calendar; each day includes only what the token\'s other scopes allow.',
   'calendar:write': 'Create Google calendars, and create, edit, move and delete their events.',
   'recorder': 'For the Mac recorder only: upload screen time days and app icons, list known icons and read recorder settings.',
-  'mail:read': 'Read synced mail: threads, messages and search. Never sends or changes Gmail.',
-  'mail:write': 'Mark mail done or undone and pin senders, in btd only.',
+  'mail:read': 'Read synced mail: threads, messages, labels, drafts, the outbox and search.',
+  'mail:write': 'Change mail in Gmail: archive (done), read, star, labels, trash, snooze and drafts; pin senders in btd. Never sends.',
+  'mail:send': 'Send email as you from your Gmail. Not given to agents by default.',
 };
 export type TokenVia = 'web' | 'api' | 'mcp' | 'recorder';
 /** Activity rows kept per token; older ones go on insert. */
