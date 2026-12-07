@@ -123,7 +123,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       // Passwords are for the browser only: apps and scripts sign in with an access token created on the web.
       const fromWeb = (request.headers.get('x-btd-platform') ?? '').toLowerCase() === 'web';
       if ((path === '/api/auth/login' || path === '/api/v1/user/login' || path === '/api/auth/register') && request.method === 'POST' && !fromWeb) {
-        throw new HttpError(403, 'Sign in on the web, then create an access token in Settings → Security & API for this app');
+        throw new HttpError(403, 'Sign in on the web, then create an access token in Settings › Connections › Access tokens for this app');
       }
       if (path === '/api/auth/register' && request.method === 'POST') {
         const input = z.object({ name: z.string().trim().min(1).max(100), password: z.string().min(10).max(500) }).strict().parse(await body(request));

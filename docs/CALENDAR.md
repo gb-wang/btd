@@ -287,7 +287,7 @@ database and in Export everything.
 
 ## API
 
-All under `/api/v1`, with a bearer token from Settings › Security & API. The
+All under `/api/v1`, with a bearer token from Settings › Connections › Access tokens. The
 calendar has its own scopes; tokens created before they existed were given
 `calendar:read` where they held `tasks:read`, so nothing lost access.
 

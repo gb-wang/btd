@@ -265,10 +265,10 @@ export function openApiDocument(build: BuildInfo, server = '/') {
   }
   return {
     openapi: '3.1.0',
-    info: { title: 'btd API', version: build.version, description: 'Tasks and screen time. Authenticate with `Authorization: Bearer <token>` using an access token created in Settings → Security & API.' },
+    info: { title: 'btd API', version: build.version, description: 'Tasks and screen time. Authenticate with `Authorization: Bearer <token>` using an access token created in Settings › Connections › Access tokens.' },
     servers: [{ url: server }],
     components: {
-      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An access token from Settings → Security & API' } },
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An access token from Settings › Connections › Access tokens' } },
       'x-btd-scopes': Object.entries(TOKEN_SCOPE_INFO).map(([name, description]) => ({ name, description })),
     },
     paths,

@@ -16,7 +16,7 @@ BTD_LOCAL_DEMO=1 BTD_LOCAL_DATABASE=.btd-local/server.sqlite PORT=3000 bun run s
 Synthetic web login: `synthetic-owner` / `synthetic-password`. Passwords only
 sign in from the browser; the Mac and iPhone apps sign in with an access token.
 Locally use the fixture bearer `sk-demo-phase2`, which exists only with
-`BTD_LOCAL_DEMO=1`, or create one in the browser under Settings → Security & API.
+`BTD_LOCAL_DEMO=1`, or create one in the browser under Settings › Connections › Access tokens.
 The browser bundle is served from `web/dist`; rebuild it after browser changes.
 
 For a local instance without fixture credentials, leave out BTD_LOCAL_DEMO. With
