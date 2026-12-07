@@ -6,8 +6,8 @@ import { GmailApiError, GmailProvider } from './gmailProvider';
 import { gmailHint, MailService, type MailSource } from './mail';
 
 let fake: FakeGmail, store: TaskDatabase, mail: MailService, slept: number[];
-const provider = (threadsPerSecond?: number) => new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor('home'),
-  sleep: async (ms) => { slept.push(ms); }, threadsPerSecond });
+const provider = () => new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor('home'),
+  sleep: async (ms) => { slept.push(ms); } });
 const source: MailSource = () => ({ provider: provider(), canModify: true });
 beforeEach(() => {
   fake = startFakeGmail(); slept = [];
@@ -53,16 +53,18 @@ describe('card 22: why Gmail failed', () => {
 });
 
 describe('card 22: retries and pacing', () => {
-  test('a rate limited getThread succeeds after retries, honouring Retry-After', async () => {
+  test('card 23: a rate limit throws after one call; a 5xx retries, honouring Retry-After', async () => {
     const id = (await provider().listThreadIds()).ids[0]!;
-    fake.fail('threads/', [{ status: 429, reason: 'rateLimitExceeded', retryAfter: 3 }, { status: 403, reason: 'userRateLimitExceeded' }, { status: 503, reason: 'backendError' }]);
+    fake.fail('threads/', [{ status: 403, reason: 'userRateLimitExceeded', retryAfter: 7 }]);
+    await expect(provider().getThread(id)).rejects.toMatchObject({ status: 403, reason: 'userRateLimitExceeded', retryAfter: 7 });
+    expect(fake.hits('threads/')).toBe(1);
+    fake.fail('threads/', [{ status: 503, reason: 'backendError', retryAfter: 3 }, { status: 500, reason: 'backendError' }]);
     expect((await provider().getThread(id)).id).toBe(id);
-    expect(slept).toEqual([3000, 2000, 4000]);
-    expect(fake.hits('threads/')).toBe(4);
+    expect(slept).toEqual([3000, 2000]);
   });
   test('gives up after 5 tries', async () => {
-    fake.fail('threads/', Array(6).fill({ status: 429, reason: 'rateLimitExceeded' }));
-    await expect(provider().getThread('t-x')).rejects.toMatchObject({ status: 429, reason: 'rateLimitExceeded' });
+    fake.fail('threads/', Array(6).fill({ status: 503, reason: 'backendError' }));
+    await expect(provider().getThread('t-x')).rejects.toMatchObject({ status: 503, reason: 'backendError' });
     expect(fake.hits('threads/')).toBe(5);
     expect(slept).toEqual([1000, 2000, 4000, 8000]);
   });
@@ -72,14 +74,6 @@ describe('card 22: retries and pacing', () => {
     await expect(provider().getThread('t-any')).rejects.toMatchObject({ status: 403, reason: 'insufficientPermissions' });
     expect(fake.hits('threads/')).toBe(2);
     expect(slept).toEqual([]);
-  });
-  test('getThread is paced to 8 a second', async () => {
-    const p = provider(8), ids = (await p.listThreadIds()).ids;
-    for (const id of ids) await p.getThread(id);
-    expect(ids.length).toBeGreaterThan(8);
-    // A burst of 8, then each further call waits its 125 ms slot.
-    expect(slept.length).toBe(ids.length - 8);
-    expect(slept.every((ms) => ms > 0 && ms <= 125)).toBe(true);
   });
 });
 

@@ -35,14 +35,42 @@ export const MAIL_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications'
 export const MAIL_LIST_FOLDERS = ['archive', 'starred', 'snoozed', 'drafts'] as const;
 
 /** Where a btd account's mail comes from, or null when Gmail is not connected. canModify: gmail.modify was granted. */
-export type MailSource = (account: number) => { provider: GmailProvider; canModify: boolean } | null;
+export type MailSource = (account: number) => { provider: GmailProvider; canModify: boolean; metered?: boolean } | null;
 
 /** Gmail through btd's Google connection, once the owner granted gmail.modify (or run 7's gmail.readonly, which only reads). */
 export const googleMailSource = (google: GoogleCalendar, options: { baseUrl?: string } = {}): MailSource => (account) => google.gmailGranted(account)
-  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account),
-    threadsPerSecond: options.baseUrl ? undefined : GMAIL_THREADS_PER_SECOND }), canModify: google.gmailCanModify(account) } : null;
-/** Real Gmail's getThread pace during a sync (card 22). */
-export const GMAIL_THREADS_PER_SECOND = 8;
+  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account) }),
+    canModify: google.gmailCanModify(account), metered: !options.baseUrl } : null;
+/** Card 23: Gmail allows 6,000 units per user a minute; btd spends at most 80% of it, in a rolling 60 s window. */
+export const GMAIL_UNITS_PER_MINUTE = 4800;
+/** A rate limit pauses the sync this long, doubling each time in a row, up to the cap. */
+export const RATE_PAUSE_MS = 60_000;
+export const RATE_PAUSE_MAX_MS = 15 * 60_000;
+/** One account's Gmail units. Sync calls wait for room; calls the owner or an agent makes are charged and never wait. */
+export class GmailBudget {
+  /** Units spent in the last hour, oldest first. */
+  readonly spent: { at: number; units: number }[] = [];
+  /** Half the budget after a rate limit, until a sync completes cleanly. */
+  half = false;
+  constructor(private readonly perMinute: number, private readonly now: () => number, private readonly sleep: (ms: number) => Promise<void>) {}
+  get cap() { return this.half ? this.perMinute / 2 : this.perMinute; }
+  private window(t: number) {
+    while (this.spent.length && this.spent[0]!.at <= t - 3_600_000) this.spent.shift();
+    return this.spent.filter((e) => e.at > t - 60_000);
+  }
+  charge(units: number) { this.spent.push({ at: this.now(), units }); this.window(this.now()); }
+  async take(units: number) {
+    for (;;) {
+      const t = this.now(), recent = this.window(t);
+      let over = recent.reduce((n, e) => n + e.units, 0) + units - this.cap;
+      if (over <= 0 || !recent.length) return this.charge(units);
+      // Wait until enough of the window's oldest units leave it.
+      let wait = 0;
+      for (const e of recent) { over -= e.units; wait = e.at + 60_000 - t; if (over <= 0) break; }
+      await this.sleep(Math.max(1, wait));
+    }
+  }
+}
 /** BTD_LOCAL_DEMO: pigeon's fake Gmail and its synthetic fixtures. */
 export const fakeGmailSource = (fake: FakeGmail, mailbox: 'home' | 'work' = 'home'): MailSource => () =>
   ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }), canModify: true });
@@ -95,8 +123,18 @@ function readSyncError(raw: string | null | undefined): MailSyncError | null {
 const gmailError = (e: unknown) => e instanceof GmailApiError ? new HttpError(502, gmailHint(e).hint) : e;
 
 export class MailService {
-  private readonly running = new Map<number, Promise<{ mode: 'full' | 'incremental'; threads: string[] }>>();
-  constructor(private readonly store: TaskDatabase, private readonly source: MailSource) {
+  private readonly running = new Map<number, Promise<{ mode: 'full' | 'incremental' | 'paused'; threads: string[] }>>();
+  private readonly source: MailSource;
+  private readonly budgets = new Map<number, GmailBudget>();
+  private readonly progressOf = new Map<number, { done: number; total: number }>();
+  private readonly wakers = new Map<number, ReturnType<typeof setTimeout>>();
+  /** unitsPerMinute: a budget for every source (tests); by default only real Gmail (metered) has one. wake: a timer resumes a paused sync at retry_at. */
+  constructor(private readonly store: TaskDatabase, source: MailSource, private readonly options: { unitsPerMinute?: number; sleep?: (ms: number) => Promise<void>; wake?: boolean } = {}) {
+    this.source = (account) => {
+      const s = source(account), budget = s && this.budget(account, s.metered);
+      if (s && budget) s.provider.meter = async (units) => budget.charge(units);
+      return s;
+    };
     store.db.exec(`CREATE TABLE IF NOT EXISTS mail_accounts(account INTEGER PRIMARY KEY,email TEXT NOT NULL,labels TEXT NOT NULL DEFAULT '[]');
       CREATE TABLE IF NOT EXISTS mail_threads(account INTEGER NOT NULL,id TEXT NOT NULL,subject TEXT NOT NULL,kind TEXT NOT NULL,latest_at TEXT NOT NULL,labels TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE TABLE IF NOT EXISTS mail_messages(account INTEGER NOT NULL,id TEXT NOT NULL,thread_id TEXT NOT NULL,date TEXT NOT NULL,unread INTEGER NOT NULL,json TEXT NOT NULL,PRIMARY KEY(account,id));
@@ -112,6 +150,9 @@ export class MailService {
     // A send cut off by a stop may have reached Gmail: it is never sent again, and shows as failed.
     // Card 22: each thread's Gmail historyId, so a full sync skips what it already holds unchanged.
     if (!(store.db.query('PRAGMA table_info(mail_threads)').all() as { name: string }[]).some((c) => c.name === 'history_id')) store.db.exec('ALTER TABLE mail_threads ADD COLUMN history_id TEXT');
+    // Card 23: a rate limit pauses the sync until retry_at; pauses counts them in a row.
+    const syncColumns = (store.db.query('PRAGMA table_info(mail_sync)').all() as { name: string }[]).map((c) => c.name);
+    if (!syncColumns.includes('retry_at')) store.db.exec('ALTER TABLE mail_sync ADD COLUMN retry_at TEXT; ALTER TABLE mail_sync ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0');
     store.db.query("UPDATE mail_outbox SET status='failed',error=? WHERE status='sending'").run(CUT_OFF);
   }
   private sendRun: Promise<void> | null = null;
@@ -119,7 +160,23 @@ export class MailService {
   private get db() { return this.store.db; }
   connected(account: number) { return this.source(account) !== null; }
   private email(account: number) { return (this.db.query('SELECT email FROM mail_accounts WHERE account=?').get(account) as { email: string } | null)?.email ?? null; }
-  private syncRow(account: number) { return this.db.query('SELECT cursor,synced_at,error FROM mail_sync WHERE account=?').get(account) as { cursor: string | null; synced_at: string | null; error: string | null } | null; }
+  private syncRow(account: number) {
+    return this.db.query('SELECT cursor,synced_at,error,retry_at,pauses FROM mail_sync WHERE account=?').get(account) as { cursor: string | null; synced_at: string | null; error: string | null; retry_at: string | null; pauses: number } | null;
+  }
+  /** The account's Gmail budget, or null when unmetered (the loopback fake, unless a test sets one). */
+  budget(account: number, metered = true) {
+    const perMinute = this.options.unitsPerMinute ?? (metered ? GMAIL_UNITS_PER_MINUTE : null);
+    if (!perMinute) return null;
+    let b = this.budgets.get(account);
+    if (!b) this.budgets.set(account, b = new GmailBudget(perMinute, () => this.store.now().valueOf(), this.options.sleep ?? Bun.sleep));
+    return b;
+  }
+  private progress(account: number) { const p = this.progressOf.get(account); return p ? { ...p } : null; }
+  /** retry_at while it is still ahead. */
+  private pausedUntil(account: number) {
+    const at = this.syncRow(account)?.retry_at;
+    return at && Date.parse(at) > this.store.now().valueOf() ? at : null;
+  }
   private count(account: number) { return (this.db.query('SELECT COUNT(*) n FROM mail_threads WHERE account=?').get(account) as { n: number }).n; }
   private changed(account: number, threadId: string, removed = false) {
     this.db.query('DELETE FROM mail_changes WHERE account=? AND thread_id=?').run(account, threadId);
@@ -134,7 +191,7 @@ export class MailService {
   /** `error` stays a string for older clients; `lastError` says why, and `syncing` whether a run is under way. */
   private errors(account: number, raw: string | null | undefined) {
     const lastError = readSyncError(raw);
-    return { error: lastError?.hint ?? null, lastError, syncing: this.running.has(account) };
+    return { error: lastError?.hint ?? null, lastError, syncing: this.running.has(account), progress: this.progress(account), retryAt: this.pausedUntil(account) };
   }
   /** canModify: gmail.modify granted; needsReconnect: connected with run 7's read only access. */
   private can(account: number) {
@@ -152,7 +209,11 @@ export class MailService {
     const source = this.source(account);
     if (!source) return Promise.reject(new HttpError(409, 'Gmail is not connected. Connect it in Settings › Connections › Google.'));
     let run = this.running.get(account);
+    // Paused by Google's rate limit: no Gmail call until retry_at.
+    if (!run && this.pausedUntil(account)) return Promise.resolve({ mode: 'paused' as const, threads: [] });
     if (!run) {
+      const budget = this.budget(account, source.metered);
+      if (budget) { budget.half = (this.syncRow(account)?.pauses ?? 0) > 0; source.provider.meter = (units) => budget.take(units); }
       run = this.pull(account, source.provider).finally(() => this.running.delete(account));
       this.running.set(account, run);
     }
@@ -183,16 +244,31 @@ export class MailService {
         if (!(e instanceof HistoryExpiredError)) throw e;
         result = { mode: 'full', threads: await this.full(account, email, provider), next: profile.cursor.value };
       }
-      this.db.query('INSERT INTO mail_sync VALUES (?,?,?,NULL) ON CONFLICT(account) DO UPDATE SET cursor=excluded.cursor,synced_at=excluded.synced_at,error=NULL')
+      this.db.query('INSERT INTO mail_sync(account,cursor,synced_at) VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET cursor=excluded.cursor,synced_at=excluded.synced_at,error=NULL,retry_at=NULL,pauses=0')
         .run(account, result.next, this.store.now().toISOString());
+      const budget = this.budgets.get(account);
+      if (budget) budget.half = false;
       if (result.threads.length) this.store.publishChange(account);
       return { mode: result.mode, threads: result.threads };
     } catch (error) {
       const e = error instanceof GmailApiError ? { status: error.status, reason: error.reason, message: error.message }
         : error instanceof HttpError ? { status: error.status, reason: '', message: error.message } : { status: 0, reason: '', message: 'Could not reach Gmail' };
       this.db.query('INSERT INTO mail_sync(account,error) VALUES (?,?) ON CONFLICT(account) DO UPDATE SET error=excluded.error').run(account, JSON.stringify({ ...e, at: this.store.now().toISOString() }));
+      if (error instanceof GmailApiError && error.rateLimited) { this.pause(account, error); return { mode: 'paused' as const, threads: [] }; }
       throw error;
     }
+  }
+  /** Sets retry_at: the longest of Retry-After, a "Retry after <time>" in Google's message, and a pause doubling from 60 s to 15 min. */
+  private pause(account: number, e: GmailApiError) {
+    const t = this.store.now().valueOf(), pauses = (this.syncRow(account)?.pauses ?? 0) + 1;
+    const said = Date.parse(e.message.match(/retry after (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/i)?.[1] ?? '');
+    const until = Math.max(t + Math.min(RATE_PAUSE_MS * 2 ** (pauses - 1), RATE_PAUSE_MAX_MS), t + (e.retryAfter ?? 0) * 1000, Number.isNaN(said) ? 0 : said);
+    this.db.query('UPDATE mail_sync SET retry_at=?,pauses=? WHERE account=?').run(new Date(until).toISOString(), pauses, account);
+    if (this.options.wake === false) return;
+    clearTimeout(this.wakers.get(account));
+    const timer = setTimeout(() => { this.wakers.delete(account); void this.sync(account).catch(() => {}); }, until - t + 1000);
+    timer.unref?.();
+    this.wakers.set(account, timer);
   }
   /** The last MAIL_WINDOW_DAYS of INBOX; threads no longer listed leave the copy. */
   private async full(account: number, email: string, provider: GmailProvider) {
@@ -204,12 +280,14 @@ export class MailService {
       Object.assign(history, page.historyIds);
       pageToken = page.nextPageToken;
     } while (pageToken);
-    const kept: string[] = [];
+    const kept: string[] = [], progress = { done: 0, total: ids.length };
+    this.progressOf.set(account, progress);
     const held = new Map((this.db.query('SELECT id,history_id FROM mail_threads WHERE account=?').all(account) as { id: string; history_id: string | null }[]).map((r) => [r.id, r.history_id]));
     for (const id of ids) {
       // Resume: a thread btd holds at Gmail's current historyId is not fetched again.
-      if (history[id] && held.get(id) === history[id]) { kept.push(id); continue; }
+      if (history[id] && held.get(id) === history[id]) { kept.push(id); progress.done++; continue; }
       const thread = await provider.getThread(id);
+      progress.done++;
       if (Math.max(...thread.messages.map((m) => Date.parse(m.date))) < since) continue;
       this.save(account, email, thread, history[id] ?? null);
       kept.push(id);

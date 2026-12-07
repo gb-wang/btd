@@ -9,14 +9,33 @@ export const GMAIL_BASE_URL = 'https://gmail.googleapis.com';
 export class GmailApiError extends Error {
   override name = 'GmailApiError';
   /** `reason`: Google's errors[0].reason (or details' reason, or status), e.g. accessNotConfigured; `message` is cleaned (cleanGmailMessage). */
-  constructor(readonly status: number, message: string, readonly reason = '') { super(cleanGmailMessage(message)); }
+  /** `retryAfter`: Google's Retry-After header, in seconds. */
+  constructor(readonly status: number, message: string, readonly reason = '', readonly retryAfter?: number) { super(cleanGmailMessage(message)); }
+  /** Card 23: a rate limit ends the sync run and pauses it (mail.ts); it is not retried in the call. */
+  get rateLimited() { return this.status === 429 || RATE_REASONS.has(this.reason); }
 }
 /** Google's message as btd keeps it: no addresses or tokens, at most 200 characters. */
 export const cleanGmailMessage = (s: string) => s.replace(/[^\s@<>"']+@[^\s@<>"']+/g, '[address]').replace(/\bya29\.[\w.-]+/g, '[token]')
   .replace(/\bBearer\s+\S+/gi, 'Bearer [token]').replace(/\b[\w-]{32,}\b/g, '[token]').slice(0, 200);
 const RATE_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'RATE_LIMIT_EXCEEDED', 'RESOURCE_EXHAUSTED']);
-/** 429, 5xx and 403 rate limits retry; other 4xx do not. */
-export const retryable = (status: number, reason: string) => status === 429 || status >= 500 || (status === 403 && RATE_REASONS.has(reason));
+/** Card 23: only 5xx retries in the call; rate limits pause the sync instead. */
+export const retryable = (status: number, reason: string) => status >= 500 && !RATE_REASONS.has(reason);
+/** Gmail's quota units per call (developers.google.com/workspace/gmail/api/reference/quota). */
+export function gmailCost(method: string, path: string, format?: string) {
+  if (method === 'GET') {
+    if (path === 'profile' || path === 'labels') return 1;
+    if (path === 'history') return 2;
+    if (path === 'threads' || path === 'messages') return 10;
+    if (path === 'drafts') return 5;
+    if (path.startsWith('threads/')) return format === 'full' ? 120 : 10;
+    if (path.startsWith('messages/')) return format === 'full' ? 60 : 20;
+    return 5;
+  }
+  if (path === 'messages/send') return 100;
+  if (path.startsWith('messages/')) return 5;
+  if (path.startsWith('drafts')) return method === 'PUT' ? 15 : 10;
+  return 10;
+}
 /** Backoff between tries, in seconds; at most GMAIL_TRIES tries per call. */
 const BACKOFF = [1, 2, 4, 8, 16];
 export const GMAIL_TRIES = 5;
@@ -29,8 +48,6 @@ export interface GmailProviderOptions {
   getToken: () => Promise<string>;
   baseUrl?: string;
   fetcher?: Fetch;
-  /** getThread pacing: a burst of this many, then this many a second. None on the loopback fake. */
-  threadsPerSecond?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -94,6 +111,8 @@ export function kindOf(messages: GmailMessage[]): MailKind {
 
 export class GmailProvider implements MailProvider {
   private readonly base: string;
+  /** Card 23: charges each call's units to the account's budget (mail.ts); a sync's meter waits for room. */
+  meter: ((units: number) => Promise<void>) | null = null;
   constructor(private readonly opts: GmailProviderOptions) {
     this.base = `${opts.baseUrl ?? GMAIL_BASE_URL}/gmail/v1/users/me/`;
   }
@@ -104,6 +123,7 @@ export class GmailProvider implements MailProvider {
     // A send or a new draft Gmail may have taken on a 5xx is not tried again; the outbox has its own tries.
     const once = method === 'POST' && (path === 'messages/send' || path === 'drafts');
     for (let attempt = 1; ; attempt++) {
+      await this.meter?.(gmailCost(method, path, typeof params.format === 'string' ? params.format : undefined));
       const res = await (this.opts.fetcher ?? fetch)(url.toString(), { method, signal: AbortSignal.timeout(20_000),
         headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
@@ -112,24 +132,12 @@ export class GmailProvider implements MailProvider {
       const body = (await res.json().catch(() => ({}))) as T & { error?: GoogleError };
       if (res.ok) return body;
       const e = body.error, reason = e?.errors?.[0]?.reason ?? e?.details?.find((d) => d.reason)?.reason ?? e?.status ?? '';
-      if (attempt >= GMAIL_TRIES || !retryable(res.status, reason) || (once && res.status >= 500)) throw new GmailApiError(res.status, e?.message ?? `HTTP ${res.status}`, reason);
       const after = Number(res.headers.get('retry-after'));
+      if (attempt >= GMAIL_TRIES || !retryable(res.status, reason) || once) throw new GmailApiError(res.status, e?.message ?? `HTTP ${res.status}`, reason, after > 0 ? after : undefined);
       await this.sleep((Number.isFinite(after) && after > 0 ? Math.min(after, 60) : BACKOFF[attempt - 1]!) * 1000);
     }
   }
   private sleep(ms: number) { return (this.opts.sleep ?? Bun.sleep)(ms); }
-  private tokens: number | null = null;
-  private refilled = Date.now();
-  /** A token bucket: threadsPerSecond tokens, refilled at that rate. */
-  private async pace() {
-    const rate = this.opts.threadsPerSecond;
-    if (!rate) return;
-    const now = Date.now();
-    this.tokens = Math.min(rate, (this.tokens ?? rate) + ((now - this.refilled) * rate) / 1000);
-    this.refilled = now;
-    this.tokens -= 1;
-    if (this.tokens < 0) await this.sleep(Math.ceil((-this.tokens * 1000) / rate));
-  }
 
   async listLabels(): Promise<Label[]> {
     const { labels } = await this.call<{ labels: { id: string; name: string; type: string; color?: { backgroundColor?: string } }[] }>('labels');
@@ -147,7 +155,6 @@ export class GmailProvider implements MailProvider {
   }
 
   async getThread(id: string): Promise<Thread> {
-    await this.pace();
     const { messages } = await this.call<{ messages: GmailMessage[] }>(`threads/${encodeURIComponent(id)}`, { format: 'full' });
     const mapped = messages.map(mapMessage);
     return {
