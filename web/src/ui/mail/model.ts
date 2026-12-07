@@ -16,7 +16,11 @@ export type ThreadResponse = { id: string; accountId: string; subject: string; k
   starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
 export type MailStatus = { connected: boolean; email: string | null; syncedAt: string | null; error: string | null; threads: number; unread: number
   /** cards/19.md A: changes need gmail.modify; a readonly grant asks to reconnect. */
-  canModify?: boolean; needsReconnect?: boolean };
+  canModify?: boolean; needsReconnect?: boolean
+  /** Card 22: a sync is under way; lastError says why the last try failed (kept until a sync succeeds). */
+  syncing?: boolean; lastError?: MailSyncError | null };
+export type MailSyncError = { status: number; reason: string; message: string; hint: string; kind?: 'disabled' | 'permission' | 'rateLimit' | 'other'; at: string | null };
+export const GMAIL_API_CONSOLE = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
 export type MailLabel = { id: string; name: string; system: boolean; color: string | null };
 export type MailFolder = 'inbox' | 'starred' | 'snoozed' | 'scheduled' | 'drafts' | 'sent' | 'archive' | 'trash';
 export const FOLDERS: { id: MailFolder; label: string }[] = [{ id: 'inbox', label: 'Inbox' }, { id: 'starred', label: 'Starred' }, { id: 'snoozed', label: 'Snoozed' },
@@ -68,6 +72,15 @@ export function formatTime(iso: string, now = new Date()): string {
   if (d.getTime() >= start) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   if (d.getTime() >= start - 6 * DAY) return d.toLocaleDateString('en-GB', { weekday: 'short' });
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/** Card 22: what the Mail page and Settings say about Gmail's sync. While syncing, an old error is only a quiet "last try failed" line. */
+export function gmailNotice(s: { syncing?: boolean; lastError?: MailSyncError | null; error: string | null; threads: number }, now = new Date()) {
+  const e = s.lastError ?? (s.error ? { hint: s.error, kind: 'other' as const, at: null } : null);
+  const syncing = s.syncing ? `Syncing, ${s.threads} threads so far` : null;
+  if (!e) return { syncing, problem: null };
+  const text = s.syncing ? `Last try failed${e.at ? ` at ${formatTime(e.at, now)}` : ''}: ${e.hint}` : e.hint;
+  return { syncing, problem: { quiet: !!s.syncing, text, link: e.kind === 'disabled' ? GMAIL_API_CONSOLE : undefined, reconnect: e.kind === 'permission' } };
 }
 
 export const sender = (a: Address) => a.name ? `${a.name} <${a.email}>` : a.email;

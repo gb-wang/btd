@@ -8,6 +8,7 @@ import { confirmAction } from '../banners';
 import { CopyButton } from '../geist';
 import { ColorPicker } from '../ColorPicker';
 import type { GoogleStatus, ServerField, ServerSettings } from '../../api';
+import { gmailNotice } from '../mail/model';
 import { NewTabArrowOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
@@ -112,6 +113,7 @@ export function CalendarSettings({ store }: { store: Store }) {
     try { setStatus((await store.api.createGoogleCalendar(name)).status); setNewName(''); } catch (e) { setError(message(e)); }
     finally { setCreating(false); }
   };
+  const gn = status?.gmail ? gmailNotice(status.gmail) : null;
   return (<>
     <Group title="Google OAuth client">
       <Row label="Redirect URI" help="Add this exactly under Authorized redirect URIs on the Web application client.">
@@ -139,10 +141,11 @@ export function CalendarSettings({ store }: { store: Store }) {
     )}
     {status && (
       <Group title="Gmail">
-        <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.error ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
-          help={status.gmail?.granted ? `${status.gmail.error ? `${status.gmail.error} ` : ''}${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'First sync under way'} · ${status.gmail.threads} threads. ${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
+        <Row label="Gmail" badge={status.gmail?.granted ? (gn?.syncing ? 'Syncing' : gn?.problem ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
+          help={status.gmail?.granted ? `${gn?.syncing ? `${gn.syncing}.` : `${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not synced yet'} · ${status.gmail.threads} threads.`} ${gn?.problem ? `${gn.problem.text} ` : ''}${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
             : 'Adds Gmail to this Google connection: btd can read, archive, label, trash and send. It never deletes mail for good.'}>
-          {(!status.gmail?.granted || status.gmail.error || status.gmail.needsReconnect) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.error || status.gmail?.needsReconnect ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
+          {gn?.problem?.link && <a className="btd-button btd-button-primary" href={gn.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>}
+          {(!status.gmail?.granted || status.gmail.needsReconnect || (gn?.problem && !gn.problem.link && !gn.problem.quiet)) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.granted ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
           {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
         </Row>
       </Group>

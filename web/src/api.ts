@@ -24,7 +24,7 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
-import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailDraft, MailFolder, MailLabel, MailStatus, OutboxItem, ThreadResponse } from './ui/mail/model';
+import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, OutboxItem, ThreadResponse } from './ui/mail/model';
 /** A list route may answer with the array or with it under a key. */
 const listOf = <T>(value: unknown, key: string): T[] => Array.isArray(value) ? value as T[] : ((value as Record<string, T[]> | null)?.[key] ?? []);
 export type TokenActivity = { at: string; via: string; action: string; status: number };
@@ -35,7 +35,7 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
 export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Gmail on the same Google connection (cards/17.md A); absent on servers before mail. */
-  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify?: boolean; needsReconnect?: boolean };
+  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify?: boolean; needsReconnect?: boolean; syncing?: boolean; lastError?: MailSyncError | null };
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
   /** Whether Google granted Google Tasks, and the Workspace room directory. */

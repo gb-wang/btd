@@ -88,7 +88,7 @@ describe('A: Gmail in the Google connection', () => {
     const gmail = new URL((await call('/api/v1/google/connect', 'sk-all', { gmail: true })).body.url);
     expect(gmail.searchParams.get('scope')!.split(' ')).toContain(GMAIL_SCOPE);
     expect(gmail.searchParams.get('include_granted_scopes')).toBe('true');
-    expect((await call('/api/v1/google/status')).body.gmail).toEqual({ granted: false, syncedAt: null, error: null, threads: 0, canModify: false, needsReconnect: false });
+    expect((await call('/api/v1/google/status')).body.gmail).toEqual({ granted: false, syncedAt: null, error: null, lastError: null, syncing: false, threads: 0, canModify: false, needsReconnect: false });
     await connectGmail();
     await call('/api/v1/mail/sync', 'sk-all', {});
     const status = (await call('/api/v1/google/status')).body;

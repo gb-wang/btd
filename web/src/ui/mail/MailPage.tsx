@@ -15,7 +15,7 @@ import { Button, EmptyState, SearchField, Select } from '../primitives';
 import { Compose, type ComposeState } from './Compose';
 import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
 import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, linkParts, mailAction, sections, taskDescription, without,
-  type InboxResponse, type InboxRow, type MailDraft, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse } from './model';
+  type InboxResponse, type InboxRow, type MailDraft, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
@@ -73,13 +73,15 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const load = useCallback(async () => {
     try {
       const next = await api.mailStatus(); setStatus(next);
-      if (next.connected && !next.error) {
+      if (next.connected) {
         if (folderNow.current === 'inbox') setInbox(await api.mailInbox(query.current)); else await loadFolder(folderNow.current);
         setError(null);
       }
     } catch (e) { setError(message(e)); }
   }, [api, loadFolder]);
   useEffect(() => { void load(); }, [load]);
+  // Card 22: while the server syncs, the count and state refresh every 2 s.
+  useEffect(() => { if (!status?.syncing) return; const t = setTimeout(() => void load(), 2000); return () => clearTimeout(t); }, [status]);
   useEffect(() => { if (!status?.connected) return; const t = setTimeout(() => void load(), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { if (status?.connected) api.mailLabels().then(setLabels, () => {}); }, [status?.connected]);
   useEffect(() => {
@@ -242,11 +244,15 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   if (!status) return <div className="btd-mail-page">{header}{error ? <EmptyState title="Mail is not available" action={<a className="btd-button btd-button-secondary" href={CONNECT}>Open Connections</a>}>{error}</EmptyState>
     : <EmptyState title="Loading mail…" loading />}</div>;
-  if (!status.connected || status.error) return <div className="btd-mail-page">{header}
-    <EmptyState title={status.error ? 'Reconnect Gmail' : 'Connect Gmail'}
-      action={<a className="btd-button btd-button-primary" href={CONNECT}>{status.error ? 'Reconnect' : 'Connect Gmail'}</a>}>
-      {status.error ? `${status.error} ` : ''}Connect Gmail to read, archive and send mail from btd. Nothing is ever deleted for good.
+  const notice = gmailNotice(status);
+  const fix = notice.problem?.link ? <a className="btd-button btd-button-primary" href={notice.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>
+    : notice.problem?.reconnect ? <a className="btd-button btd-button-primary" href={GOOGLE}>Reconnect Gmail</a> : <Button tone="primary" busy={syncing} onClick={() => void sync()}>Sync</Button>;
+  if (!status.connected) return <div className="btd-mail-page">{header}
+    <EmptyState title="Connect Gmail" action={<a className="btd-button btd-button-primary" href={CONNECT}>Connect Gmail</a>}>
+      Connect Gmail to read, archive and send mail from btd. Nothing is ever deleted for good.
     </EmptyState></div>;
+  if (notice.problem && !notice.problem.quiet && status.threads === 0) return <div className="btd-mail-page">{header}
+    <EmptyState title="Gmail could not sync" action={fix}>{notice.problem.text}</EmptyState></div>;
 
   const groups = folder === 'inbox' ? (inbox ? sections(inbox) : []) : folderRows ? [{ key: folder, title: '', rows: folderRows, count: folderRows.length }] : [];
   const first = list[0]?.id;
@@ -261,6 +267,9 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   return <div className="btd-mail-page" data-open={open ? '' : undefined}>
     {header}
+    {notice.syncing && <p role="status" className="btd-note px-4 text-secondary"><span>{notice.syncing}</span>{notice.problem && <> · <span className="text-tertiary">{notice.problem.text}</span></>}</p>}
+    {!notice.syncing && notice.problem && <div className="px-4 pb-2"><Banner variant="error" label={notice.problem.text}
+      action={notice.problem.link ? { label: 'Open the Gmail API page', href: notice.problem.link } : { label: notice.problem.reconnect ? 'Reconnect Gmail' : 'Open Google', href: GOOGLE }} /></div>}
     {blocked && <div className="px-4 pb-2"><Banner variant="warning" label={RECONNECT} action={{ label: 'Reconnect Gmail', href: GOOGLE }} /></div>}
     <nav className="btd-mail-folders" aria-label="Mail folders">
       {FOLDERS.map((f) => <button key={f.id} type="button" className="btd-mail-folder" aria-pressed={folder === f.id} onClick={() => choose(f.id)}>{f.label}</button>)}

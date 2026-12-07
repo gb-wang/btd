@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { MAIL_KEY_HELP, flatRows, gmailUrl, linkParts, mailAction, sections, taskDescription, without, type InboxResponse, type InboxRow } from './model';
+import { GMAIL_API_CONSOLE, MAIL_KEY_HELP, flatRows, gmailNotice, gmailUrl, linkParts, mailAction, sections, taskDescription, without, type InboxResponse, type InboxRow } from './model';
 
 const row = (id: string, kind: InboxRow['kind'], extra: Partial<InboxRow> = {}): InboxRow => ({ id, accountId: 'acc', from: { name: 'Syn Sender', email: 'syn@example.test' },
   subject: `Subject ${id}`, snippet: 'snippet', time: '2026-12-01T10:00:00Z', count: 1, labels: [], unread: false, pinned: false, kind, ...extra });
@@ -57,5 +57,20 @@ describe('links in plain text', () => {
   test('only http links become links; trailing punctuation stays text', () => {
     expect(linkParts('See https://example.test/a?b=1. Or javascript:alert(1)')).toEqual([
       { text: 'See ' }, { text: 'https://example.test/a?b=1', href: 'https://example.test/a?b=1' }, { text: '. Or javascript:alert(1)' }]);
+  });
+});
+
+describe('gmailNotice (card 22)', () => {
+  const lastError = { status: 403, reason: 'accessNotConfigured', message: 'Gmail API has not been used', kind: 'disabled' as const, at: '2026-12-01T09:30:00Z',
+    hint: "Turn on the Gmail API in btd's Google Cloud project, wait a few minutes, then press Sync." };
+  const now = new Date('2026-12-01T12:00:00Z');
+  test('while syncing the old error is a quiet last try line', () => {
+    expect(gmailNotice({ syncing: true, lastError, error: lastError.hint, threads: 51 }, now)).toEqual({ syncing: 'Syncing, 51 threads so far',
+      problem: { quiet: true, text: `Last try failed at ${new Date(lastError.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}: ${lastError.hint}`, link: GMAIL_API_CONSOLE, reconnect: false } });
+  });
+  test('not syncing: the hint, with Reconnect for a missing permission', () => {
+    expect(gmailNotice({ syncing: false, lastError: { ...lastError, kind: 'permission', hint: 'Reconnect Gmail' }, error: 'x', threads: 0 }).problem).toEqual({ quiet: false, text: 'Reconnect Gmail', link: undefined, reconnect: true });
+    expect(gmailNotice({ error: 'Gmail returned 403', threads: 0 }).problem).toMatchObject({ quiet: false, text: 'Gmail returned 403' });
+    expect(gmailNotice({ syncing: false, lastError: null, error: null, threads: 3 })).toEqual({ syncing: null, problem: null });
   });
 });

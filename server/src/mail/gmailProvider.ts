@@ -8,8 +8,18 @@ export const GMAIL_BASE_URL = 'https://gmail.googleapis.com';
 
 export class GmailApiError extends Error {
   override name = 'GmailApiError';
-  constructor(readonly status: number, message: string) { super(message); }
+  /** `reason`: Google's errors[0].reason (or details' reason, or status), e.g. accessNotConfigured; `message` is cleaned (cleanGmailMessage). */
+  constructor(readonly status: number, message: string, readonly reason = '') { super(cleanGmailMessage(message)); }
 }
+/** Google's message as btd keeps it: no addresses or tokens, at most 200 characters. */
+export const cleanGmailMessage = (s: string) => s.replace(/[^\s@<>"']+@[^\s@<>"']+/g, '[address]').replace(/\bya29\.[\w.-]+/g, '[token]')
+  .replace(/\bBearer\s+\S+/gi, 'Bearer [token]').replace(/\b[\w-]{32,}\b/g, '[token]').slice(0, 200);
+const RATE_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'RATE_LIMIT_EXCEEDED', 'RESOURCE_EXHAUSTED']);
+/** 429, 5xx and 403 rate limits retry; other 4xx do not. */
+export const retryable = (status: number, reason: string) => status === 429 || status >= 500 || (status === 403 && RATE_REASONS.has(reason));
+/** Backoff between tries, in seconds; at most GMAIL_TRIES tries per call. */
+const BACKOFF = [1, 2, 4, 8, 16];
+export const GMAIL_TRIES = 5;
 export class HistoryExpiredError extends Error {
   override name = 'HistoryExpiredError';
 }
@@ -19,6 +29,9 @@ export interface GmailProviderOptions {
   getToken: () => Promise<string>;
   baseUrl?: string;
   fetcher?: Fetch;
+  /** getThread pacing: a burst of this many, then this many a second. None on the loopback fake. */
+  threadsPerSecond?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const decodeBase64Url = (s: string) => Buffer.from(s, 'base64url').toString('utf8');
@@ -88,13 +101,34 @@ export class GmailProvider implements MailProvider {
   private async call<T>(path: string, params: Record<string, string | string[] | undefined> = {}, method = 'GET', payload?: unknown): Promise<T> {
     const url = new URL(path, this.base);
     for (const [k, v] of Object.entries(params)) for (const one of [v].flat()) if (one !== undefined) url.searchParams.append(k, one);
-    const res = await (this.opts.fetcher ?? fetch)(url.toString(), { method, signal: AbortSignal.timeout(20_000),
-      headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
-    if (res.status === 204) return {} as T;
-    const body = (await res.json().catch(() => ({}))) as T & { error?: { message?: string } };
-    if (!res.ok) throw new GmailApiError(res.status, body.error?.message ?? `HTTP ${res.status}`);
-    return body;
+    // A send or a new draft Gmail may have taken on a 5xx is not tried again; the outbox has its own tries.
+    const once = method === 'POST' && (path === 'messages/send' || path === 'drafts');
+    for (let attempt = 1; ; attempt++) {
+      const res = await (this.opts.fetcher ?? fetch)(url.toString(), { method, signal: AbortSignal.timeout(20_000),
+        headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+      if (res.status === 204) return {} as T;
+      type GoogleError = { message?: string; status?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] };
+      const body = (await res.json().catch(() => ({}))) as T & { error?: GoogleError };
+      if (res.ok) return body;
+      const e = body.error, reason = e?.errors?.[0]?.reason ?? e?.details?.find((d) => d.reason)?.reason ?? e?.status ?? '';
+      if (attempt >= GMAIL_TRIES || !retryable(res.status, reason) || (once && res.status >= 500)) throw new GmailApiError(res.status, e?.message ?? `HTTP ${res.status}`, reason);
+      const after = Number(res.headers.get('retry-after'));
+      await this.sleep((Number.isFinite(after) && after > 0 ? Math.min(after, 60) : BACKOFF[attempt - 1]!) * 1000);
+    }
+  }
+  private sleep(ms: number) { return (this.opts.sleep ?? Bun.sleep)(ms); }
+  private tokens: number | null = null;
+  private refilled = Date.now();
+  /** A token bucket: threadsPerSecond tokens, refilled at that rate. */
+  private async pace() {
+    const rate = this.opts.threadsPerSecond;
+    if (!rate) return;
+    const now = Date.now();
+    this.tokens = Math.min(rate, (this.tokens ?? rate) + ((now - this.refilled) * rate) / 1000);
+    this.refilled = now;
+    this.tokens -= 1;
+    if (this.tokens < 0) await this.sleep(Math.ceil((-this.tokens * 1000) / rate));
   }
 
   async listLabels(): Promise<Label[]> {
@@ -103,14 +137,17 @@ export class GmailProvider implements MailProvider {
   }
 
   /** `query` is Gmail search (newer_than:30d); `labelIds` narrows to INBOX. */
-  async listThreadIds(opts: { pageToken?: string; pageSize?: number; query?: string; labelIds?: string[] } = {}): Promise<ThreadIdPage> {
-    const r = await this.call<{ threads?: { id: string }[]; nextPageToken?: string }>('threads', {
+  /** historyIds: each thread's Gmail historyId, so a full sync can skip threads it already holds unchanged. */
+  async listThreadIds(opts: { pageToken?: string; pageSize?: number; query?: string; labelIds?: string[] } = {}): Promise<ThreadIdPage & { historyIds: Record<string, string> }> {
+    const r = await this.call<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string }>('threads', {
       pageToken: opts.pageToken, maxResults: opts.pageSize ? String(opts.pageSize) : undefined, q: opts.query, labelIds: opts.labelIds,
     });
-    return { ids: (r.threads ?? []).map((t) => t.id), ...(r.nextPageToken ? { nextPageToken: r.nextPageToken } : {}) };
+    const historyIds = Object.fromEntries((r.threads ?? []).flatMap((t) => t.historyId ? [[t.id, t.historyId]] : []));
+    return { ids: (r.threads ?? []).map((t) => t.id), historyIds, ...(r.nextPageToken ? { nextPageToken: r.nextPageToken } : {}) };
   }
 
   async getThread(id: string): Promise<Thread> {
+    await this.pace();
     const { messages } = await this.call<{ messages: GmailMessage[] }>(`threads/${encodeURIComponent(id)}`, { format: 'full' });
     const mapped = messages.map(mapMessage);
     return {
