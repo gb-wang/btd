@@ -23,6 +23,7 @@ import { ServerConfig } from './serverConfig';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 import { exportZip } from './exportData';
 import { dataSummary } from './dataSummary';
+import { googleMailSource, MailService } from './mail/mail';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
@@ -34,11 +35,14 @@ export function publicOrigin(request: Request, url: URL): string {
   return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https' ? `https://${request.headers.get('host') ?? url.host}` : url.origin;
 }
 
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig; mail?: MailService } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   // The owner's time zone: which day an instant belongs to (Settings › Server, BRIEF_TZ as the fallback).
   const ownerTimeZone = () => serverConfig.get('owner', 'timeZone') ?? 'America/New_York';
   const google = options.google ?? new GoogleCalendar(store, null);
+  // Mail: btd's copy of Gmail through the Google connection (mail/mail.ts); index.ts runs its timer.
+  const mail = options.mail ?? new MailService(store, googleMailSource(google));
+  google.gmailStatus = (account) => mail.gmailStatus(account);
   // Booking links: open times anyone with the link can book (booking.ts).
   // The guest's own address is under btd's public one, which Google's redirect address carries.
   const bookings = new Bookings(store, google, (account) => { try { const uri = google.status(account).redirectUri; return uri ? new URL(uri).origin : null; } catch { return null; } });
@@ -49,7 +53,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   const screen = reports.screen;
   const mcp = new McpServer(work, build, { events: (account, from, to) => google.events(account, from, to), timer: (account) => store.timer.state(account),
     days: (account, scopes, query) => calendarDays({ store, google, work, screen, timeZone: ownerTimeZone }, account, scopes, query), timeZone: ownerTimeZone,
-    search: (account, scopes, input) => search({ store, work, google }, account, scopes, input),
+    search: (account, scopes, input) => search({ store, work, google, mail }, account, scopes, input),
     calendars: (account) => google.calendars(account), createEvent: (account, value) => google.createEvent(account, value),
     updateEvent: (account, calendarId, id, value) => google.updateEvent(account, calendarId, id, value),
     deleteEvent: (account, calendarId, id, scope, notify) => google.deleteEvent(account, calendarId, id, scope, notify) },
@@ -57,7 +61,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
     { list: (account) => projects.list(account), promote: (account, value) => projects.promote(account, value),
       update: (account, value) => projects.update(account, value), rename: (account, value) => projects.rename(account, value) },
     { day: (account, date) => screen.day(account, date), overview: (account, from, to) => screen.overview(account, from, to), spans: (account, date) => screen.spans(account, date),
-      projects: (account, date) => screen.spans(account, date) ? projects.day(account, new URLSearchParams({ date })).projects : [] });
+      projects: (account, date) => screen.spans(account, date) ? projects.day(account, new URLSearchParams({ date })).projects : [] },
+    { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.thread(account, id), search: (account, q, limit) => mail.search(account, q, limit) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -169,8 +174,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
-      else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write', 'screentime:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
-      else if (path === '/api/v1/search') scope = account.scopes.includes('calendar:read') ? 'calendar:read' : 'tasks:read';
+      else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write', 'screentime:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
+      else if (path === '/api/v1/search') scope = (['calendar:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
+      else if (path.startsWith('/api/v1/mail/')) scope = request.method === 'GET' ? 'mail:read' : 'mail:write';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/calendar/')) scope = request.method === 'GET' ? 'calendar:read' : 'calendar:write';
@@ -195,7 +201,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/data/summary' && request.method === 'GET') {
         let google_ = { shown: 0, syncedAt: null as string | null };
         try { const status = google.status(owner); google_ = { shown: status.calendars.filter((c) => c.enabled).length, syncedAt: status.syncedAt }; } catch {}
-        return json(dataSummary(store, owner, { routes: new Set(ROUTES.map((r) => r.path)), tools: new Set(mcp.catalog().map((t) => t.name)), google: google_ }));
+        return json(dataSummary(store, owner, { routes: new Set(ROUTES.map((r) => r.path)), tools: new Set(mcp.catalog().map((t) => t.name)), google: google_,
+          mail: mail.summary(owner) }));
       }
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
@@ -310,7 +317,21 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const input = z.object({ bundleIds: z.array(z.string()).max(100) }).parse(await body(request));
         return json(Object.fromEntries(input.bundleIds.flatMap((id) => { const bytes = screen.icon(owner,id); return bytes ? [[id,Buffer.from(bytes).toString('base64')]] : []; })));
       }
-      if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google }, owner, account.scopes, searchQuery(url.searchParams)));
+      if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google, mail }, owner, account.scopes, searchQuery(url.searchParams)));
+      // Mail (mail/mail.ts): btd's copy of Gmail. Done and pin are btd's own; nothing goes back to Gmail.
+      if (path === '/api/v1/mail/status' && request.method === 'GET') return json(mail.status(owner));
+      if (path === '/api/v1/mail/inbox' && request.method === 'GET') return json(mail.inbox(owner, url.searchParams.get('q') ?? undefined));
+      if (path === '/api/v1/mail/thread' && request.method === 'GET') return json(mail.thread(owner, url.searchParams.get('id') ?? ''));
+      if (path === '/api/v1/mail/done' && request.method === 'GET') return json(mail.doneList(owner));
+      if (path === '/api/v1/mail/changes' && request.method === 'GET') return json(mail.changes(owner, url.searchParams.get('since')));
+      if (path === '/api/v1/mail/done' && request.method === 'POST') return json(mail.markDone(owner, await body(request)));
+      if (path === '/api/v1/mail/undone' && request.method === 'POST') return json(mail.markUndone(owner, await body(request)));
+      if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
+      if (path === '/api/v1/mail/sync' && request.method === 'POST') {
+        z.object({}).strict().parse(await body(request));
+        await mail.sync(owner).catch((error) => { if (error instanceof HttpError && error.status === 409 && !mail.connected(owner)) throw error; });
+        return json(mail.status(owner));
+      }
       if (path === '/api/v1/calendar/days' && request.method === 'GET') return json(calendarDays({ store, google, work, screen, timeZone: ownerTimeZone }, owner, account.scopes, url.searchParams));
       if (path === '/api/v1/calendar/events' && request.method === 'GET') return json(google.events(owner, url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? ''));
       if (path === '/api/v1/calendar/events' && request.method === 'POST') return json(await google.createEvent(owner, await body(request)), 201);

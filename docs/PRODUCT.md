@@ -28,8 +28,8 @@ not an implementation or deployment claim. Status is in [`BTD.md`](BTD.md).
 ## Product Purpose
 
 **The owner's work database, with a calendar that holds the day.** btd is the one place
-for the owner's work data: work items and the Google calendar cache today, notes, saved
-links and memos later (planned, not built). Agents and apps read it as context through
+for the owner's work data: work items, the Google calendar cache and a read only copy of the
+Gmail inbox (Mail, [MAIL.md](MAIL.md)) today, notes, saved links and memos later (planned, not built). Agents and apps read it as context through
 the API and MCP; the calendar UI is one client among several. Events and work items
 share one grid, as in Fantastical, with each day's screen time beside them. Success is that nothing due is missed, a task
 can be handled where it appears, a day can be read in five seconds, and an agent gets the

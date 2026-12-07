@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { HttpError } from './contract';
+import { randomBytes } from 'node:crypto';
 import type { TaskDatabase } from './store';
+import { isSealed, open, seal } from './secretBox';
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -26,11 +28,13 @@ export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/calendar';
 export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 /** A Workspace's meeting rooms. Asked only when the owner turns rooms on, since personal accounts have none. */
 export const ROOMS_SCOPE = 'https://www.googleapis.com/auth/admin.directory.resource.calendar.readonly';
+/** Gmail, read only: asked when the owner presses Connect Gmail (incremental consent on the same account). btd never sends or changes mail. */
+export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const READ_ONLY_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const STALE = 15 * 60 * 1000;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** `scopes` is what Google granted, space-separated; missing on accounts connected read-only. */
+/** `scopes` is what Google granted, space-separated; missing on accounts connected read-only. `refreshToken` is sealed (secretBox.ts); a plain one from before is sealed on start. */
 type Account = { refreshToken: string; email: string | null; connectedAt: string; syncedAt: string | null; error: string | null; scopes?: string }
 /**
  * `color` is what btd shows: the owner's own colour when `custom`, else Google's (`googleColor`).
@@ -208,12 +212,32 @@ export class GoogleCalendar {
   private access = new Map<number, { token: string; expires: number }>();
   private syncing = new Map<number, Promise<void>>();
   /** `config` may be a function, so a client saved in Settings applies without a restart. */
+  /** GoogleStatus.gmail; app.ts sets it from the mail store. */
+  gmailStatus: ((account: number) => { granted: boolean; syncedAt: string | null; error: string | null; threads: number }) | null = null;
+  /** `secretKey` seals the refresh token at rest (index.ts loads it); without one, a key for this process only. */
   constructor(readonly store: TaskDatabase, private readonly configSource: GoogleConfig | (() => GoogleConfig), readonly fetcher: Fetch = fetch,
-    readonly redirectUri: string | null = null) {
+    readonly redirectUri: string | null = null, private readonly secretKey: Buffer = randomBytes(32)) {
     store.db.exec(`CREATE TABLE IF NOT EXISTS googleEvents(account INTEGER NOT NULL,calendar TEXT NOT NULL,id TEXT NOT NULL,startDay TEXT NOT NULL,endDay TEXT NOT NULL,payload TEXT NOT NULL,
       PRIMARY KEY(account,calendar,id));
       CREATE INDEX IF NOT EXISTS googleEvents_days ON googleEvents(account,startDay);
       CREATE TABLE IF NOT EXISTS googleTasks(account INTEGER NOT NULL,list TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(account,list,id))`);
+    this.sealStoredTokens();
+  }
+  /** Seals refresh tokens stored in plain text before tokens were encrypted. Sealed ones stay as they are. */
+  private sealStoredTokens() {
+    for (const row of this.store.db.query("SELECT account,value FROM settings WHERE key='google'").all() as { account: number; value: string }[]) {
+      const linked = JSON.parse(row.value) as Account;
+      if (typeof linked.refreshToken === 'string' && !isSealed(linked.refreshToken)) this.put(row.account, 'google', { ...linked, refreshToken: seal(this.secretKey, linked.refreshToken) });
+    }
+  }
+  /** The refresh token in clear, for Google only. Fails closed: a token the key cannot open marks the connection broken. */
+  private refreshToken(account: number, linked: Account) {
+    if (!isSealed(linked.refreshToken)) return linked.refreshToken;
+    try { return open(this.secretKey, linked.refreshToken); }
+    catch {
+      this.put(account, 'google', { ...linked, error: 'btd could not read the stored Google key. Connect again.' });
+      throw new HttpError(409, 'btd could not read the stored Google key. Connect again.');
+    }
   }
   get config(): GoogleConfig { return typeof this.configSource === 'function' ? this.configSource() : this.configSource; }
   private now() { return this.store.now(); }
@@ -250,22 +274,27 @@ export class GoogleCalendar {
     const linked = this.linked(account);
     return { configured: !!this.config, redirectUri: this.config?.redirectUri ?? this.redirectUri, connected: !!linked, email: linked?.email ?? null, syncedAt: linked?.syncedAt ?? null,
       error: linked?.error ?? null, canWrite: this.canWrite(account), canTasks: this.granted(account, TASKS_SCOPE), canRooms: this.granted(account, ROOMS_SCOPE),
-      calendars: this.calendars(account), reminderMinutes: this.reminderMinutes(account), reminderSource: this.reminderSource(account) };
+      calendars: this.calendars(account), reminderMinutes: this.reminderMinutes(account), reminderSource: this.reminderSource(account),
+      gmail: this.gmailStatus?.(account) ?? { granted: this.gmailGranted(account), syncedAt: null, error: null, threads: 0 } };
   }
+  /** Whether Google granted gmail.readonly on this connection. */
+  gmailGranted(account: number) { return this.granted(account, GMAIL_SCOPE); }
+  /** A current access token for Google's APIs (Gmail reads use it); never returned by a route. */
+  accessToken(account: number) { return this.bearer(account); }
   private granted(account: number, scope: string) { return (this.linked(account)?.scopes?.split(/\s+/) ?? []).includes(scope); }
   /** Whether Google granted the write scope. Accounts connected read-only must connect again. */
   canWrite(account: number) { return this.granted(account, GOOGLE_SCOPE); }
 
   /** The consent URL; its state is good for ten minutes and one use. */
   connect(account: number, value: unknown = {}) {
-    const { rooms } = z.object({ rooms: z.boolean().optional() }).strip().parse(value ?? {});
+    const { rooms, gmail } = z.object({ rooms: z.boolean().optional(), gmail: z.boolean().optional() }).strip().parse(value ?? {});
     if (!this.config) throw new HttpError(409, 'Add the Google client ID and secret in Settings › Calendar first');
     const state = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('hex');
     for (const [key, value] of this.states) if (value.expires < Date.now()) this.states.delete(key);
     this.states.set(state, { account, expires: Date.now() + 10 * 60 * 1000 });
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     for (const [key, value] of Object.entries({ client_id: this.config.clientId, redirect_uri: this.config.redirectUri, response_type: 'code',
-      scope: [GOOGLE_SCOPE, TASKS_SCOPE, ...(rooms || this.granted(account, ROOMS_SCOPE) ? [ROOMS_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state })) url.searchParams.set(key, value);
+      scope: [GOOGLE_SCOPE, TASKS_SCOPE, ...(rooms || this.granted(account, ROOMS_SCOPE) ? [ROOMS_SCOPE] : []), ...(gmail || this.gmailGranted(account) ? [GMAIL_SCOPE] : [])].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state })) url.searchParams.set(key, value);
     return { url: url.toString() };
   }
 
@@ -285,7 +314,7 @@ export class GoogleCalendar {
     const tokens = await this.token({ code, grant_type: 'authorization_code', redirect_uri: this.config.redirectUri }).catch(() => null);
     if (!tokens?.refresh_token) return page('Not connected', 'Google did not grant offline access. Try again from btd.', 502);
     this.access.set(pending.account, { token: tokens.access_token, expires: Date.now() + (tokens.expires_in - 60) * 1000 });
-    this.put(pending.account, 'google', { refreshToken: tokens.refresh_token, email: null, connectedAt: this.now().toISOString(), syncedAt: null, error: null,
+    this.put(pending.account, 'google', { refreshToken: seal(this.secretKey, tokens.refresh_token), email: null, connectedAt: this.now().toISOString(), syncedAt: null, error: null,
       scopes: tokens.scope ?? READ_ONLY_SCOPE } satisfies Account);
     try { await this.sync(pending.account, true); } catch {}
     return page('Google Calendar connected', 'Your events will appear in the btd calendar. You can close this tab.');
@@ -308,7 +337,7 @@ export class GoogleCalendar {
     if (cached && cached.expires > Date.now()) return cached.token;
     const linked = this.linked(account);
     if (!linked) throw new HttpError(409, 'Google Calendar is not connected');
-    const tokens = await this.token({ refresh_token: linked.refreshToken, grant_type: 'refresh_token' });
+    const tokens = await this.token({ refresh_token: this.refreshToken(account, linked), grant_type: 'refresh_token' });
     if (!tokens) throw new HttpError(502, 'Could not reach Google. Try again in a moment');
     this.access.set(account, { token: tokens.access_token, expires: Date.now() + (tokens.expires_in - 60) * 1000 });
     return tokens.access_token;
@@ -725,7 +754,8 @@ export class GoogleCalendar {
       this.put(account, 'google', { ...this.linked(account)!, email, syncedAt: this.now().toISOString(), error: null } satisfies Account);
     } catch (error) {
       const linked = this.linked(account);
-      const detail = error instanceof HttpError && error.message === 'invalid_grant' ? 'Google access was revoked. Connect again.' : 'Could not reach Google Calendar';
+      const detail = error instanceof HttpError && error.message === 'invalid_grant' ? 'Google access was revoked. Connect again.'
+        : error instanceof HttpError && error.message.startsWith('btd could not read') ? error.message : 'Could not reach Google Calendar';
       if (linked) this.put(account, 'google', { ...linked, error: detail });
       throw error;
     }
@@ -766,7 +796,7 @@ export class GoogleCalendar {
   async disconnect(account: number) {
     const linked = this.linked(account);
     if (linked) {
-      try { await this.fetcher(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(linked.refreshToken)}`, { method: 'POST', signal: AbortSignal.timeout(10_000) }); } catch {}
+      try { await this.fetcher(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(this.refreshToken(account, linked))}`, { method: 'POST', signal: AbortSignal.timeout(10_000) }); } catch {}
     }
     this.store.db.query("DELETE FROM settings WHERE account=? AND key IN ('google','google-calendars','google-task-lists')").run(account);
     this.store.db.query('DELETE FROM googleEvents WHERE account=?').run(account);

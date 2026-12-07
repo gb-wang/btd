@@ -9,7 +9,9 @@
     "./screen-time": "./lib/screenTime.ts",
     "./screen-report": "./lib/screenReport.ts",
     "./projects": "./lib/projects.ts",
-    "./work-items": "./lib/workItems.ts"
+    "./work-items": "./lib/workItems.ts",
+    "./mail": "./lib/mail.ts",
+    "./mail-classify": "./lib/classify.ts"
   },
   "scripts": {
     "test": "bun test ./lib"
