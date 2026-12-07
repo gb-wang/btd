@@ -1,6 +1,6 @@
 /**
  * Sign-in, or registration on a fresh server. A password makes a thirty-day session; an
- * access token from Settings › Access & API can be pasted in its place, and then the
+ * access token from Settings › Connections can be pasted in its place, and then the
  * name is not needed. A fresh server has no owner yet: the first visit registers it,
  * then registration closes.
  */
@@ -56,7 +56,7 @@ export function Login({ store }: { store: Store }) {
         <Button type="submit" tone="primary" busy={busy} disabled={busy} className="w-full">
           {busy ? (registering ? 'Creating…' : 'Signing in…') : registering ? 'Create account' : 'Sign in'}</Button>
         <p className="text-caption-sm-regular text-tertiary">{registering ? 'This browser remembers you for thirty days.'
-          : 'This browser remembers you for thirty days. An access token from Settings › Access & API works in place of the password.'}</p>
+          : 'This browser remembers you for thirty days. An access token from Settings › Connections works in place of the password.'}</p>
       </form>
     </main>
   );

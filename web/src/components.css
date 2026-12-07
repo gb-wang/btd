@@ -1160,3 +1160,24 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 .btd-suggestions li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border-radius: 6px; font-size: 13px; color: var(--txt-primary); cursor: pointer; }
 .btd-suggestions li[aria-selected="true"], .btd-suggestions li:hover { background: var(--geist-gray-100); }
 .btd-calendar-detail-title:is(input) { width: 100%; }
+
+/* Connections, tokens, agents and data (settings) */
+.btd-connection-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) { .btd-connection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.btd-connection-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; min-width: 0; }
+.btd-connection-card > .btd-button { align-self: flex-start; margin-left: -8px; }
+.btd-token-list { list-style: none; margin: 0; padding: 0; }
+.btd-token-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--geist-gray-400); }
+.btd-token-row:first-child { border-top: 0; }
+.btd-token-main { flex: 1 1 240px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.btd-token-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; max-width: 100%; }
+.btd-token-panel { flex: 1 1 100%; min-width: 0; padding: 12px; border-radius: 8px; background: var(--geist-background-200); }
+.btd-scope-matrix { display: grid; gap: 10px; width: 100%; }
+.btd-scope-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.btd-snippet { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.btd-snippet pre { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; border-radius: 6px; background: var(--geist-background-200); color: var(--txt-primary); }
+.btd-tool-group { padding: 4px 16px 12px; display: grid; gap: 8px; }
+.btd-data-wrap { min-width: 0; }
+.btd-data-table { min-width: 0; table-layout: auto; }
+.btd-fieldset-body > .btd-data-wrap > .btd-data-table { margin: 0 16px; width: calc(100% - 32px); }
+.btd-data-table th[scope=row] { font-weight: 500; overflow-wrap: anywhere; }

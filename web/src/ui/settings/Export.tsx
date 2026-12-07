@@ -1,5 +1,5 @@
 /**
- * Settings › General › Export data. Downloads everything the account keeps as one zip from
+ * Settings › Data › Export. Downloads everything the account keeps as one zip from
  * GET /api/v1/export (server/src/exportData.ts), which a full access session may fetch.
  */
 import { useState } from 'react';

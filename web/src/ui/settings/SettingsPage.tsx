@@ -1,6 +1,6 @@
 /** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
-import { CalendarOutline, InfoOutline, KeyOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
+import { CalendarOutline, InfoOutline, LinkOutline, StackLayersOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { daysLeft, SESSION_DAYS } from '../../session';
 import { WEB_BUILD, type BuildInfo } from '../../updates';
@@ -13,6 +13,9 @@ import { ShortcutSettings } from './Shortcuts';
 import { DownloadSettings } from './Downloads';
 import { ExportSettings } from './Export';
 import { NotificationSettings } from './Notifications';
+import { Connections } from './Connections';
+import { AgentsMcp } from './Agents';
+import { DataOverview } from './Data';
 import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../geist';
 import { PageHeader } from '../PageHeader';
 import { SearchField, Select, useSwitched } from '../primitives';
@@ -21,29 +24,37 @@ import { ProjectsSettings } from './Projects';
 import { BookingLinks } from './BookingLinks';
 import { CalendarSettings, TimeZoneSetting } from './Server';
 
-type Category = 'general' | 'projects' | 'calendar' | 'access' | 'about';
+type Category = 'connections' | 'general' | 'projects' | 'calendar' | 'data' | 'about';
 const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
-  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, notifications, downloads and keyboard preferences.', keywords: 'account sign out session notifications reminders due date work items alerts downloads folder save files shortcuts keyboard capture search export backup zip data download', tabs: [{ value: 'account', label: 'Account' }, { value: 'notifications', label: 'Notifications' }, { value: 'downloads', label: 'Downloads' }, { value: 'export', label: 'Export data' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
+  { id: 'connections', Glyph: LinkOutline, label: 'Connections', detail: 'Everything connected to btd: Google Calendar, the Mac recorder, apps and agents with their tokens, and MCP.', keywords: 'connections status tokens token scopes revoke edit activity sessions browsers sign out devices mac iphone apps agent agents mcp claude api docs endpoints security', tabs: [{ value: 'overview', label: 'Overview' }, { value: 'tokens', label: 'Access tokens' }, { value: 'agents', label: 'Agents & MCP' }, { value: 'docs', label: 'API reference' }] },
+  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, notifications, downloads and keyboard preferences.', keywords: 'account sign out session notifications reminders due date work items alerts downloads folder save files shortcuts keyboard capture search', tabs: [{ value: 'account', label: 'Account' }, { value: 'notifications', label: 'Notifications' }, { value: 'downloads', label: 'Downloads' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
   { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar, choose which calendars appear in your day, set your time zone, and share booking links.', keywords: 'time zone timezone today google oauth connection client secret events sync calendars booking links availability schedule calendly share', tabs: [{ value: 'google', label: 'Google Calendar' }, { value: 'timezone', label: 'Time zone' }, { value: 'booking', label: 'Booking links' }] },
-  { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
+  { id: 'data', Glyph: StackLayersOutline, label: 'Data', detail: 'What btd holds, how much, and what the API and MCP can reach. Export everything as one zip.', keywords: 'data database overview counts size storage export backup zip download', tabs: [{ value: 'overview', label: 'Overview' }, { value: 'export', label: 'Export' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
 const STORAGE = 'btd.settings.category';
-const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], reports: ['calendar', 'timezone'], about: ['about', ''] };
+const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['connections', 'tokens'], access: ['connections', 'tokens'], docs: ['connections', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], reports: ['calendar', 'timezone'], about: ['about', ''] };
 
-/** The category and section an address opens; an old name in `?settings=` (brief, reports) maps like a saved one. */
+/** The category and section an address opens; an old name in `?settings=` (access, brief, reports) maps like a saved one. */
 export function settingsTarget(settings: string | null, section: string | null, initial: readonly [string, string]): [string, string] {
+  if (settings === 'access' && (section === 'tokens' || section === 'docs')) return ['connections', section];
+  if (settings === 'general' && section === 'export') return ['data', 'export'];
   const old = settings && !CATEGORIES.some((c) => c.id === settings) ? LEGACY[settings] : undefined;
   if (old) return [old[0], old[1]];
   return [settings ?? initial[0], section ?? initial[1]];
 }
 
+/** Where Settings opens from the saved category; nothing saved, or an unknown one, opens Connections. */
+export function savedTarget(saved: string | null): [string, string] {
+  if (saved && CATEGORIES.some((c) => c.id === saved)) return [saved, ''];
+  return saved && LEGACY[saved] ? [...LEGACY[saved]] : ['connections', ''];
+}
+
 export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
   const [params, setParams] = useSearchParams();
-  const [initial] = useState(() => {
-    try { const saved = localStorage.getItem(STORAGE) ?? 'account'; return LEGACY[saved] ?? [saved as Category, '']; } catch { return ['general', 'account'] as const; }
-  });
+  const [initial] = useState(() => { try { return savedTarget(localStorage.getItem(STORAGE)); } catch { return savedTarget(null); } });
+  const [preset, setPreset] = useState<string | null>(null);
   const [candidate, section] = settingsTarget(params.get('settings'), params.get('section'), initial);
   const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
   const tabs = item.tabs;
@@ -74,10 +85,14 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     setParams(next); localStorage.setItem(STORAGE, category);
   };
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'export' ? <ExportSettings store={store} /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
+  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
     : item.id === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : tab === 'timezone' ? <TimeZoneSetting store={store} /> : <CalendarSettings store={store} />)
-    : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)
+    : item.id === 'connections' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('connections', 'tokens')} />
+      : tab === 'tokens' ? <Tokens store={store} preset={preset} onPresetUsed={() => setPreset(null)} />
+      : tab === 'agents' ? <AgentsMcp store={store} onCreate={() => { setPreset('agent-read'); select('connections', 'tokens'); }} />
+      : <Connections store={store} open={(category, section) => select(category as Category, section)} />)
+    : item.id === 'data' ? (tab === 'export' ? <ExportSettings store={store} /> : <DataOverview store={store} />)
     : <About store={store} />;
   const body = <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
   return <div className="btd-settings-page">

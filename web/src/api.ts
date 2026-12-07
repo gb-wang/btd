@@ -21,7 +21,12 @@ export type PlaneItemPatch = Partial<{ title: string; due: string | null; start:
 export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'off'; error: string | null };
 
 export type AccessToken = { id: string; preview: string; name: string; kind: 'session' | 'token'; scopes: string[]; createdAt: string | null
-  lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
+  lastUsedAt: string | null; expiresAt: string | null; current?: boolean
+  /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
+  hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
+export type TokenActivity = { at: string; via: string; action: string; status: number };
+export type DataSummary = { generatedAt: string; databaseBytes: number; kinds: { kind: string; label: string; count: number; newest: string | null; api: boolean; mcp: boolean }[] };
+export type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
 export type ServerField = { key: string; label: string; help: string; type: 'text' | 'secret' | 'number' | 'toggle' | 'textarea' | 'zone'
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
 export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
@@ -174,7 +179,7 @@ export class BtdClient {
   }
 
   /**
-   * Signs in with an access token made in Settings › Access & API, for when a password is
+   * Signs in with an access token made in Settings › Connections, for when a password is
    * not to hand. The token must at least read work items, or every page would be refused.
    */
   async useToken(token: string): Promise<Session> {
@@ -226,6 +231,17 @@ export class BtdClient {
     return this.post('/api/v1/btd/tokens/create', input);
   }
   revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
+  updateToken(input: { id: string; name?: string; scopes?: string[]; expiresInDays?: 30 | 90 | 365 | null }): Promise<AccessToken> {
+    return this.post('/api/v1/btd/tokens/update', input);
+  }
+  /** Ends every other browser session; named tokens are refused. */
+  revokeSessions(): Promise<{ revoked: number }> { return this.post('/api/v1/btd/tokens/revoke-sessions', {}); }
+  /** Writes and MCP tool calls made with a token, newest first. */
+  async tokenActivity(id: string, limit = 50): Promise<TokenActivity[]> {
+    return (await this.request<{ items: TokenActivity[] }>('/api/v1/btd/tokens/activity', { query: { id, limit: String(limit) } })).items;
+  }
+  dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
+  mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
   serverSettings(group: 'google' | 'owner'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
   /** null clears a saved value, so the server environment applies again. */

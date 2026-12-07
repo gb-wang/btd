@@ -1,5 +1,5 @@
 /**
- * Projects & rules: projects (each holds work items and collects time), the date-ranged
+ * Projects & time: projects (each holds work items and collects time), the date-ranged
  * rules that send screen time to them, and rules suggested from repeated hand assignments
  * (docs/PROJECTS.md). The same server state the Mac edits.
  */

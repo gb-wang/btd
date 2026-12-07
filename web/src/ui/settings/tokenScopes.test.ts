@@ -1,0 +1,59 @@
+import { describe, expect, test } from 'bun:test';
+import type { AccessToken } from '../../api';
+import { EMPTY, PRESETS, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
+
+const preset = (id: string) => PRESETS.find((p) => p.id === id)!.matrix;
+
+describe('scope matrix', () => {
+  test('starts empty and maps to no scopes', () => expect(toScopes(EMPTY)).toEqual([]));
+  test('read and write maps to both names; recorder is separate', () => {
+    expect(toScopes({ ...EMPTY, tasks: 'write', calendar: 'read', recorder: true })).toEqual(['tasks:read', 'tasks:write', 'calendar:read', 'recorder']);
+  });
+  test('scopes map back to the matrix', () => {
+    expect(fromScopes(['tasks:read', 'tasks:write', 'calendar:read'])).toEqual({ ...EMPTY, tasks: 'write', calendar: 'read' });
+    expect(fromScopes(['settings:write'])).toEqual({ ...EMPTY, settings: 'write' });
+    expect(fromScopes(['all'])).toEqual({ tasks: 'write', calendar: 'write', screentime: 'write', settings: 'write', recorder: true });
+  });
+  test('round trip keeps every matrix', () => {
+    for (const p of PRESETS) expect(fromScopes(toScopes(p.matrix))).toEqual(p.matrix);
+  });
+  test('presets', () => {
+    expect(toScopes(preset('agent-read'))).toEqual(['tasks:read', 'calendar:read', 'screentime:read']);
+    expect(toScopes(preset('agent-write'))).toEqual(['tasks:read', 'tasks:write', 'calendar:read', 'calendar:write', 'screentime:read']);
+    expect(toScopes(preset('app')).sort()).toEqual(['calendar:read', 'calendar:write', 'screentime:read', 'screentime:write', 'settings:read', 'settings:write', 'tasks:read', 'tasks:write']);
+    expect(toScopes(preset('recorder'))).toEqual(['recorder']);
+  });
+});
+
+describe('token row text', () => {
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const base: AccessToken = { id: 'a'.repeat(64), preview: 'abcd1234', name: 'Claude', kind: 'token', scopes: ['tasks:read', 'tasks:write', 'calendar:read'],
+    createdAt: '2026-12-01T00:00:00Z', lastUsedAt: '2026-12-07T11:55:00Z', lastUsedVia: 'mcp', expiresAt: '2026-12-10T00:00:00Z', hint: 'btd_…9f3a' };
+  test('summary, last used, expiry, hint', () => {
+    expect(tokenSummary(base, now)).toEqual({ scopes: 'Work items read and write, Calendar read', lastUsed: 'Last used 5 min ago via MCP',
+      expiry: 'Expires Dec 10, 2026', expiresSoon: true, hint: 'btd_…9f3a' });
+  });
+  test('never used, never expires, made before hints', () => {
+    const s = tokenSummary({ ...base, lastUsedAt: null, lastUsedVia: null, expiresAt: '9999-12-31T00:00:00.000Z', hint: null }, now);
+    expect([s.lastUsed, s.expiry, s.expiresSoon, s.hint]).toEqual(['Never used', 'Never expires', false, 'Made before hints']);
+  });
+  test('scope summary covers recorder and empty', () => {
+    expect(scopeSummary(['recorder'])).toBe('Mac recorder upload');
+    expect(scopeSummary([])).toBe('No scopes');
+  });
+  test('relative time', () => {
+    expect(relative('2026-12-07T11:59:50Z', now)).toBe('just now');
+    expect(relative('2026-12-07T09:00:00Z', now)).toBe('3 h ago');
+    expect(relative('2026-12-05', now)).toBe('2 days ago');
+    expect(relative(null, now)).toBe('never');
+  });
+});
+
+describe('created snippets', () => {
+  test('carry the real token and the MCP url', () => {
+    const [claude, json, curl] = snippets('https://btd.example/api/mcp', 'btd_secret');
+    expect(claude!.text).toBe('claude mcp add --transport http btd https://btd.example/api/mcp --header "Authorization: Bearer btd_secret"');
+    expect(JSON.parse(json!.text)).toEqual({ mcpServers: { btd: { type: 'http', url: 'https://btd.example/api/mcp', headers: { Authorization: 'Bearer btd_secret' } } } });
+    expect(curl!.text).toBe('-H "Authorization: Bearer btd_secret"');
+  });
+});
