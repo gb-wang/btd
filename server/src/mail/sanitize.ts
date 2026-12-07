@@ -40,6 +40,7 @@ function remote(raw: string) {
     return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname ? u.href : null;
   } catch { return null; }
 }
+const safeDecode = (v: string) => { try { return decodeURIComponent(v); } catch { return v; } };
 const px = (v: string | null | undefined) => v == null ? null : /^\s*(\d+(?:\.\d+)?)(px)?\s*$/i.test(v) ? Number.parseFloat(v) : null;
 
 /** CSS from a style element or attribute: no imports, expressions, bindings or scripts; url()s through the proxy; fixed becomes static. */
@@ -59,8 +60,9 @@ export function sanitizeCss(css: string, image: (url: string) => string) {
   return s;
 }
 
-/** Sanitized mail HTML. `image` turns a remote image URL into its proxy path. */
-export function sanitizeHtml(html: string, image: (url: string) => string): string {
+/** Sanitized mail HTML. `image` turns a remote image URL into its proxy path; `cid` (card 26) turns an img's cid: into btd's attachment
+ * route, or null (the src goes). */
+export function sanitizeHtml(html: string, image: (url: string) => string, cid?: (contentId: string) => string | null): string {
   let css = '';
   const rewriter = new HTMLRewriter()
     .onDocument({ comments: (c) => { c.remove(); }, doctype: () => {} })
@@ -94,6 +96,8 @@ export function sanitizeHtml(html: string, image: (url: string) => string): stri
           if (/^[a-z][a-z0-9+.-]*:/i.test(v)) try { const u = new URL(v); if (LINKS.has(u.protocol)) e.setAttribute('href', u.href); } catch { /* dropped */ }
         } else if (name === 'src' || name === 'background') {
           if (name === 'src' && tag !== 'img') continue;
+          const local = name === 'src' && cid && /^cid:/i.test(squeeze(value)) ? cid(safeDecode(squeeze(value).slice(4))) : null;
+          if (local) { e.setAttribute('src', local); continue; }
           const href = remote(value);
           if (href) e.setAttribute(name, image(href));
           else if (name === 'src' && IMAGE_DATA.test(squeeze(value))) e.setAttribute('src', squeeze(value));

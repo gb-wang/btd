@@ -63,7 +63,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       update: (account, value) => projects.update(account, value), rename: (account, value) => projects.rename(account, value) },
     { day: (account, date) => screen.day(account, date), overview: (account, from, to) => screen.overview(account, from, to), spans: (account, date) => screen.spans(account, date),
       projects: (account, date) => screen.spans(account, date) ? projects.day(account, new URLSearchParams({ date })).projects : [] },
-    { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.thread(account, id), search: (account, q, limit) => mail.search(account, q, limit),
+    { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.openThread(account, id), search: (account, q, limit) => mail.search(account, q, limit),
       archive: (account, value, archived) => archived ? mail.archive(account, value) : mail.unarchive(account, value), read: (account, value) => mail.read(account, value),
       star: (account, value) => mail.star(account, value), label: (account, value) => mail.setLabels(account, value), snooze: (account, value) => mail.snooze(account, value),
       draft: (account, value) => mail.saveDraft(account, value) });
@@ -164,6 +164,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       // Card 24: mail images load in the browser with no token (btd has no session cookie); only URLs btd signed are fetched (mail/imageProxy.ts).
       if (path === '/api/v1/mail/image' && request.method === 'GET') return await mail.image(url.searchParams);
+      // Card 26: the same for attachment links and cid images; a URL with ?s= is gated by its signature only (mail/mail.ts signedAttachment).
+      const signedFile = url.searchParams.has('s') && request.method === 'GET' ? path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/attachments\/([^/]{1,200})$/) : null;
+      if (signedFile) return await mail.signedAttachment(decodeURIComponent(signedFile[1]!), decodeURIComponent(signedFile[2]!), url.searchParams.get('s') ?? '', url.searchParams.get('inline') === '1');
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       const via = (kind: string, scopes: string[]): TokenVia => kind === 'session' ? 'web' : path === '/api/mcp' ? 'mcp'
         : RECORDER_ROUTES.has(request.method + ' ' + path) && scopes.includes('recorder') ? 'recorder' : 'api';
@@ -329,7 +332,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       // Mail (mail/mail.ts): btd's copy of Gmail. With gmail.modify, changes go to Gmail (done is archive); pin is btd's own.
       if (path === '/api/v1/mail/status' && request.method === 'GET') return json(mail.status(owner));
       if (path === '/api/v1/mail/inbox' && request.method === 'GET') return json(mail.inbox(owner, url.searchParams.get('q') ?? undefined));
-      if (path === '/api/v1/mail/thread' && request.method === 'GET') return json(mail.thread(owner, url.searchParams.get('id') ?? ''));
+      if (path === '/api/v1/mail/thread' && request.method === 'GET') return json(await mail.openThread(owner, url.searchParams.get('id') ?? ''));
       if (path === '/api/v1/mail/done' && request.method === 'GET') return json(mail.doneList(owner));
       if (path === '/api/v1/mail/changes' && request.method === 'GET') return json(mail.changes(owner, url.searchParams.get('since')));
       if (path === '/api/v1/mail/done' && request.method === 'POST') return json(await mail.markDone(owner, await body(request)));
@@ -360,6 +363,14 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       const mailHtmlPath = path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/html$/);
       if (mailHtmlPath && request.method === 'GET') return json(await mail.html(owner, decodeURIComponent(mailHtmlPath[1]!), url.searchParams.get('images') !== '0'));
+      // Card 26: attachments both ways, the signature and recipient suggestions (mail/attachments.ts, mime.ts, contacts.ts).
+      const mailAttachmentPath = path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/attachments\/([^/]{1,200})$/);
+      if (mailAttachmentPath && request.method === 'GET') return await mail.attachment(owner, decodeURIComponent(mailAttachmentPath[1]!), decodeURIComponent(mailAttachmentPath[2]!), url.searchParams.get('inline') === '1');
+      if (path === '/api/v1/mail/uploads' && request.method === 'POST') return json(await mail.upload(owner, request));
+      if (path === '/api/v1/mail/uploads/delete' && request.method === 'POST') return json(mail.deleteUpload(owner, await body(request)));
+      if (path === '/api/v1/mail/signature' && request.method === 'GET') return json(mail.signature(owner));
+      if (path === '/api/v1/mail/signature' && request.method === 'PUT') return json(mail.setSignature(owner, await body(request)));
+      if (path === '/api/v1/mail/contacts' && request.method === 'GET') return json(mail.contacts(owner, url.searchParams.get('q') ?? ''));
       if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
       if (path === '/api/v1/mail/sync' && request.method === 'POST') {
         z.object({}).strict().parse(await body(request));

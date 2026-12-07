@@ -297,7 +297,7 @@ describe('I and J: data summary, Export, no token anywhere, local demo', () => {
 describe('ported from pigeon', () => {
   test('classify: list header, no-reply sender and category labels', () => {
     const thread = (email: string, labelIds: string[]) => ({ id: 't', accountId: 'a', subject: 's', kind: 'people' as const, labelIds,
-      messages: [{ id: 'm', threadId: 't', from: { email }, to: [], cc: [], subject: 's', snippet: '', bodyText: '', hasHtml: false, date: '2026-12-01T09:00:00.000Z', labelIds, unread: false }] });
+      messages: [{ id: 'm', threadId: 't', from: { email }, to: [], cc: [], subject: 's', snippet: '', bodyText: '', hasHtml: false, attachments: [], date: '2026-12-01T09:00:00.000Z', labelIds, unread: false }] });
     expect(classify(thread('no-reply@bank.example', []))).toBe('notification');
     expect(classify(thread('hello@fieldnotes.example', []), { listUnsubscribe: true })).toBe('newsletter');
     expect(classify(thread('sam@ortiz.example', ['C']), { categoryLabels: { C: 'notification' } })).toBe('people');

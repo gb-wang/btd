@@ -33,6 +33,20 @@ export const LabelSchema = z.object({
 });
 export type Label = z.infer<typeof LabelSchema>;
 
+/** Card 26: a file on a received message. id is btd's own (p plus Gmail's part id), for GET /api/v1/mail/messages/:id/attachments/:attId.
+ * inline: shown inside the mail (cid is its Content-ID, which the HTML's cid: images point at). No bytes are kept. */
+export const AttachmentSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  type: z.string(),
+  size: z.number().int().nonnegative(),
+  inline: z.boolean(),
+  cid: z.string().nullable(),
+  /** On thread and draft answers: the route signed for this file (?s=), which img tags and links load without a token; add &inline=1 to show it. */
+  url: z.string().optional(),
+});
+export type Attachment = z.infer<typeof AttachmentSchema>;
+
 export const MessageSchema = z.object({
   id: z.string().min(1),
   threadId: z.string().min(1),
@@ -45,6 +59,7 @@ export const MessageSchema = z.object({
   // bodyText is always plain text. Card 24: hasHtml says the mail has an HTML part, which btd keeps sanitized and serves
   // only from GET /api/v1/mail/messages/:id/html (never over MCP).
   hasHtml: z.boolean(),
+  attachments: z.array(AttachmentSchema),
   date: isoDate,
   labelIds: z.array(z.string()),
   unread: z.boolean(),
@@ -137,6 +152,10 @@ export const DraftSchema = z.object({
   bcc: z.array(AddressSchema),
   subject: z.string(),
   body: z.string(),
+  /** Card 26: the rich text (sanitized) or null, the Gmail message holding the draft, and its files (kept in Gmail). */
+  html: z.string().nullable(),
+  messageId: z.string().nullable(),
+  attachments: z.array(AttachmentSchema),
   updatedAt: z.string(),
 });
 export type Draft = z.infer<typeof DraftSchema>;
@@ -159,3 +178,10 @@ export const OutboxItemSchema = z.object({
 });
 export type OutboxItem = z.infer<typeof OutboxItemSchema>;
 export const MAIL_FOLDERS = ["trash", "archive", "starred", "sent", "drafts", "scheduled", "snoozed"] as const;
+
+/** Card 26: POST /api/v1/mail/uploads answers this; send and drafts take its id in attachments. */
+export const UploadSchema = z.object({ id: z.string().min(1), name: z.string(), type: z.string(), size: z.number().int().nonnegative() });
+export type Upload = z.infer<typeof UploadSchema>;
+/** Card 26: GET /api/v1/mail/contacts?q= (at most 8). count: messages the owner sent them. */
+export const ContactSchema = z.object({ name: z.string().nullable(), email: z.string(), count: z.number().int(), lastAt: z.string() });
+export type Contact = z.infer<typeof ContactSchema>;

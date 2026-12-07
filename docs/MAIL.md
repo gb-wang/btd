@@ -23,8 +23,8 @@ stays the original.
   Send later holds it until the chosen time. The timer claims an item before calling Gmail
   and marks it sent after, so it goes exactly once. A Gmail error leaves it with the error and
   is retried up to 3 times; a send cut off by a stop is never repeated and shows as failed
-  ("check Sent in Gmail"). Mail is plain text (`text/plain; charset=UTF-8`), quoted text
-  included; no attachments yet.
+  ("check Sent in Gmail"). Mail is plain text (`text/plain; charset=UTF-8`) unless it has
+  rich text or files (see Attachments and rich text below).
 * Agents draft, the owner sends: MCP has change and draft tools but no send tool, and the send
   route needs `mail:send`, which no token preset includes.
 * Changes made in Gmail itself (read in the Gmail app, archived on the phone, labelled,
@@ -51,7 +51,53 @@ In btd's database, in tables named `mail_*`:
 
 The body text is always plain text (from the text/plain part, else made from the HTML). The HTML
 part is kept sanitized in its own table, `mail_html`, never in the message rows, so inbox, thread
-and MCP answers stay the same size. Attachments are not stored.
+and MCP answers stay the same size. Received attachments are not stored, only their names, types
+and sizes; files uploaded for writing wait in `uploads/` until sent or for 24 h.
+
+## Attachments and rich text
+
+Added December 7, 2026 (run 9, card 26). Code: `server/src/mail/attachments.ts`, `mime.ts` and
+`contacts.ts`; tests: `server/src/mail/attachments.test.ts`.
+
+* **Received files are not stored.** Each message keeps only `attachments: [{ id, name, type,
+  size, inline, cid }]`; the id is btd's own (`p` plus Gmail's part id). Thread and draft answers
+  add `url`, a signed link that works without a token (img tags, the PDF frame and download
+  links cannot send one). Without the signature the route needs `mail:read`; a wrong signature
+  answers 403, and a file of another account 404.
+* **Downloads stay inert.** Every answer carries `X-Content-Type-Options: nosniff`, a
+  `sandbox` CSP with `default-src 'none'` and `Cache-Control: private, max-age=3600`. A file
+  is a download (RFC 6266 `filename*`) unless `inline=1` and its first bytes show png, gif, jpeg,
+  webp or PDF matching the declared type. SVG, HTML, XML and everything else always download,
+  as `application/octet-stream`.
+* **Quota.** A download is an owner call charged to the card 23 budget: `messages.get` full (60
+  units) to find the part, plus `messages.attachments.get` (20 units) when Gmail did not inline
+  it, as Google's quota page lists them (6,000 units per user per minute).
+* **Images inside the mail.** `cid:` images in the HTML point at the message's inline part through
+  the signed attachment route; an unknown cid is dropped.
+* **Older mail.** A thread with messages synced before attachments were kept refreshes from
+  Gmail once when opened (the HTML rule above).
+* **Uploads.** `POST uploads` (multipart field `file`, one file per call) keeps the file in
+  `uploads/` beside the database (mode 0700), named by a random id, tied to the account that
+  made it. It is removed after a successful send, by `POST uploads/delete`, or by a timer
+  after 24 h.
+* **Gmail's 25 MB limit.** A single upload over 25 MB answers 413, and so does a send or draft
+  whose new and kept files together go over 25 MB ("Attachments are over Gmail's 25 MB limit").
+  A message over 4 MB goes to Gmail through its multipart upload endpoint.
+* **Rich text.** `html` in send and drafts is sanitized again on the server (card 24's sanitizer,
+  remote images left as they are) and sent as `multipart/alternative` with a plain text part made
+  from it. Files wrap it in `multipart/mixed`, base64 with RFC 2231 file names. Without either,
+  mail stays plain text.
+* **Forward and drafts.** `forwardAttachments: [{ messageId, attId }]` fetches files from a
+  message and attaches them. Drafts are saved to Gmail with the same MIME, so they reopen with
+  their files; GET drafts lists them, and re-saving keeps the ones listed in
+  `forwardAttachments`. The outbox stores the built message, as before, and sends it once.
+* **Signature.** `GET` and `PUT signature { html }`: stored sanitized, at most 10 KB. The web
+  inserts it; the server never adds it on its own.
+* **Recipient suggestions.** `GET contacts?q=` gives at most 8 `{ name, email, count, lastAt }`
+  from synced and sent mail: people you sent to most first, then the most recent. It matches the
+  start of a name or address, ignoring case and accents, and never lists your own address.
+* **Not over MCP.** `get_mail_thread` lists file names, types and sizes only. There is no
+  download or send tool.
 
 ## How btd shows HTML mail
 
@@ -131,10 +177,14 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `GET thread?id=` | `{ id, accountId, subject, kind, labels, messages, starred, snoozedUntil, labelIds }`, bodies as text, drafts left out |
 | `GET messages/{id}/html?images=1\|0` | `{ html, tooBig, images }`: the sanitized HTML (null without an HTML part, or with `tooBig` over 1 MB) and how many images go through the proxy; messages carry `hasHtml` |
 | `GET image?s=&u=` | A remote image through btd. No token needed; 403 without btd's signature, 404 for a refused address, 502 when the upstream fails |
+| `GET messages/{id}/attachments/{attId}?inline=1&s=` | A received file, streamed from Gmail; with `s` (from the attachment's `url`) no token is needed |
+| `POST uploads` · `POST uploads/delete {id}` | Upload one file (multipart `file`), `{ id, name, type, size }`; 413 over 25 MB |
+| `GET signature` · `PUT signature {html}` | `{ html }`, sanitized, at most 10 KB |
+| `GET contacts?q=` | At most 8 `{ name, email, count, lastAt }` |
 | `GET done` | Archived rows, newest first |
 | `GET folder?name=` | Rows of `trash`, `archive`, `starred`, `sent`, `drafts` or `snoozed`; `scheduled` gives the outbox items |
 | `GET labels` | `{ labels: [{ id, name, system, color }] }` |
-| `GET drafts` · `GET outbox` | Drafts `{ id, threadId, replyTo, to, cc, bcc, subject, body, updatedAt }`; outbox items `{ id, status, sendAt, …, attempts, error }` |
+| `GET drafts` · `GET outbox` | Drafts `{ id, threadId, replyTo, to, cc, bcc, subject, body, html, messageId, attachments, updatedAt }`; outbox items `{ id, status, sendAt, …, attempts, error }` |
 | `GET changes?since=` | `{ changed, removed, cursor }` |
 | `POST archive {id}` · `POST unarchive {id}` | Out of or back to Gmail's Inbox; return the row |
 | `POST done {id}` · `POST undone {id}` | The same as archive and unarchive, answering `{ ok, id }` as in run 7 |
@@ -142,7 +192,7 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `POST labels {id, add, remove}` | Label ids (a user label's name works too); SENT and DRAFT are refused |
 | `POST trash {id}` · `POST untrash {id}` | Gmail's Trash, kept 30 days |
 | `POST snooze {id, until}` · `POST unsnooze {id}` | Archive now, back unread at `until` |
-| `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
+| `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body, html?, attachments?, forwardAttachments?}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
 | `POST drafts/delete {id}` | Delete a draft |
 | `POST send {draftId? or the draft fields, sendAt?}` | `mail:send`. Into the outbox: `{ outboxId, sendAt }`, 10 s from now or at `sendAt` |
 | `POST send/cancel {outboxId}` | `mail:send`. Undo send, or cancel a scheduled or failed item; 409 once sent |

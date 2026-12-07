@@ -54,7 +54,7 @@ export type McpCalendar = {
 /** btd's copy of Gmail (mail/mail.ts): reads, and with mail:write changes and drafts. Never a send. */
 export type McpMail = {
   list: (account: number, input: { section?: 'pinned' | 'people' | 'newsletters' | 'notifications' | 'archive' | 'starred' | 'snoozed' | 'drafts'; q?: string; limit?: number }) => unknown[];
-  thread: (account: number, id: string) => unknown;
+  thread: (account: number, id: string) => unknown | Promise<unknown>;
   search: (account: number, q: string, limit: number) => unknown[];
   archive: (account: number, value: { id: string }, archived: boolean) => Promise<unknown>;
   read: (account: number, value: unknown) => Promise<unknown>;
@@ -445,9 +445,13 @@ export class McpServer {
       }),
       tool({
         name: 'get_mail_thread', title: 'Get a mail thread', scope: 'mail:read', annotations: { readOnlyHint: true },
-        description: 'One mail thread by its id (from list_mail_threads or search_mail), with every message: from, to, date and the plain text body.',
+        description: 'One mail thread by its id (from list_mail_threads or search_mail), with every message: from, to, date, the plain text body and its attachments by name, type and size (agents cannot download them).',
         input: z.object({ id: z.string().trim().min(1).max(200).describe('The thread id') }).strict(),
-        run: (account, input) => mail.thread(account, input.id) as Record<string, unknown>,
+        // Card 26: attachment names, types and sizes only; no ids, so there is nothing to download through MCP.
+        run: async (account, input) => {
+          const t = await mail.thread(account, input.id) as { messages: { attachments?: { name: string; type: string; size: number }[] }[] };
+          return { ...t, messages: t.messages.map((m) => ({ ...m, attachments: (m.attachments ?? []).map(({ name, type, size }) => ({ name, type, size })) })) };
+        },
       }),
       tool({
         name: 'search_mail', title: 'Search mail', scope: 'mail:read', annotations: { readOnlyHint: true },
