@@ -85,7 +85,7 @@ describe('A: gmail.modify and reconnect', () => {
 
   test('a gmail.readonly connection reads, needs a reconnect and refuses every change with 409', async () => {
     await connect(GMAIL_READONLY_SCOPE);
-    expect((await call('/api/v1/mail/status')).body).toMatchObject({ connected: true, canModify: false, needsReconnect: true, threads: 11 });
+    expect((await call('/api/v1/mail/status')).body).toMatchObject({ connected: true, canModify: false, needsReconnect: true, threads: 12 });
     expect((await call('/api/v1/google/status')).body.gmail).toMatchObject({ granted: true, canModify: false, needsReconnect: true });
     expect((await call('/api/v1/mail/inbox')).status).toBe(200);
     // Reconnecting asks for gmail.modify on the same account.

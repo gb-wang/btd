@@ -1,7 +1,7 @@
 // Card 24: the HTML sanitizer (an allowlist on Bun's HTMLRewriter). Synthetic fixtures only.
 import { describe, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { HOSTILE_HTML, NEWSLETTER_HTML } from './fixtures';
+import { DARK_HTML, HOSTILE_HTML, NEWSLETTER_HTML } from './fixtures';
 import { imagePath, verifyImage } from './imageProxy';
 import { BLANK_GIF, sanitizeHtml, withoutImages } from './sanitize';
 
@@ -63,6 +63,19 @@ describe('sanitizeHtml', () => {
     expect(out).toContain('kept');
     expect(out).not.toContain('<x-custom>');
     for (const gone of ['behavior:', '-moz-binding', 'a comment', '<textarea', '<select', '<option']) expect(out, gone).not.toContain(gone);
+  });
+
+  test('card 24 F: the color-scheme meta is the one meta kept, only with known values', () => {
+    const out = clean(DARK_HTML);
+    expect(out).toContain('<meta name="color-scheme" content="light dark">');
+    expect(out).not.toContain('supported-color-schemes');
+    expect(clean('<meta name="color-scheme" content="dark" http-equiv="refresh" onload="x()">')).toBe('<meta name="color-scheme" content="dark">');
+    expect(clean('<meta name="Color-Scheme" content="javascript:x()">')).toBe('');
+    expect(clean('<meta http-equiv="refresh" content="0;url=https://evil.example/">')).toBe('');
+  });
+
+  test('card 24 F: @media (prefers-color-scheme: dark) rules stay', () => {
+    expect(clean(DARK_HTML)).toContain('@media (prefers-color-scheme: dark){body{background:#000000;color:#f5f5f5}a{color:#8ab4f8}}');
   });
 
   test('withoutImages: proxied images become a blank GIF and CSS urls none', () => {

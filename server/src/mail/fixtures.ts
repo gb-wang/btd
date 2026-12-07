@@ -93,7 +93,14 @@ export const SEEDS: Seed[] = [
     subject: "Code WARM: 30% off winter layers", body: ["Winter layers, 30% off with code WARM.", "Shop now: https://northwind.example/sale"], html: () => NEWSLETTER_HTML },
   { id: "h2", kind: "news", account: "home", from: "Prize Desk", email: "win@prizedesk.example", minutesAgo: 260,
     subject: "You have won (hostile HTML test mail)", body: ["Claim your prize."], html: () => HOSTILE_HTML },
+  { id: "h3", kind: "news", account: "home", from: "Nightjar Notes", email: "notes@nightjar.example", minutesAgo: 270,
+    subject: "Night mode issue: stars over the bay", body: ["This mail has its own dark look."], html: () => DARK_HTML },
 ];
+
+/** Card 24 F: a dark aware mail, with a color-scheme meta and its own dark rule. Synthetic. */
+export const DARK_HTML = `<html><head><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<style>body{background:#ffffff;color:#111111}@media (prefers-color-scheme: dark){body{background:#000000;color:#f5f5f5}a{color:#8ab4f8}}</style></head>
+<body><h1>Stars over the bay</h1><p>This mail has its own dark look.</p><a href="https://nightjar.example/issue">Read online</a></body></html>`;
 
 /** Card 24: a 600 px table newsletter with 3 remote images, a 1x1 tracker, a style element and a link. Synthetic. */
 export const NEWSLETTER_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Northwind</title>

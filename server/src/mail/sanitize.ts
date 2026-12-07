@@ -61,6 +61,14 @@ export function sanitizeHtml(html: string, image: (url: string) => string): stri
     .onDocument({ comments: (c) => { c.remove(); }, doctype: () => {} })
     .on('*', { element(e) {
       const tag = e.tagName.toLowerCase();
+      // Card 24 F: the one meta kept is color-scheme, so the web knows the mail has its own dark look. Only its known values pass.
+      if (tag === 'meta' && (e.getAttribute('name') ?? '').toLowerCase() === 'color-scheme') {
+        const value = decodeEntities(e.getAttribute('content') ?? '').toLowerCase().split(/\s+/).filter((v) => ['light', 'dark', 'only', 'normal'].includes(v)).join(' ');
+        for (const [name] of [...e.attributes]) e.removeAttribute(name);
+        if (!value) return void e.remove();
+        e.setAttribute('name', 'color-scheme'); e.setAttribute('content', value);
+        return;
+      }
       if (DROP.has(tag)) return void e.remove();
       if (!KEEP.has(tag)) return void e.removeAndKeepContent();
       const attrs = [...e.attributes] as [string, string][];
