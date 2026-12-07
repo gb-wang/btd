@@ -10,7 +10,7 @@ import type { AccessToken, TokenActivity } from '../../api';
 import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
 import { EmptyState, SegmentedControl, Select } from '../primitives';
-import { AREAS, EMPTY, LEVELS, PRESETS, editScopes, fromScopes, relative, snippets, toScopes, tokenSummary, type Level, type Matrix } from './tokenScopes';
+import { AREAS, EMPTY, LEVELS, PRESETS, SEND_WARNING, editScopes, fromScopes, relative, snippets, toScopes, tokenSummary, type Level, type Matrix } from './tokenScopes';
 
 type Days = 30 | 90 | 365 | null;
 const EXPIRY: { label: string; value: string }[] = [{ label: '30 days', value: '30' }, { label: '90 days', value: '90' }, { label: '1 year', value: '365' }, { label: 'Never', value: 'null' }];
@@ -25,6 +25,11 @@ export function ScopeMatrix({ value, onChange }: { value: Matrix; onChange: (nex
       <SegmentedControl<Level> label={`${a.label} access`} value={value[a.id]} options={LEVELS} onChange={(level) => onChange({ ...value, [a.id]: level })} />
     </div>)}
     {value.settings === 'write' && <p className="text-caption-sm-regular text-icon-warning-primary">Can create, edit and revoke tokens.</p>}
+    <div className="btd-scope-row">
+      <span className="text-body-sm-medium text-primary">Send mail as you</span>
+      <Toggle label="Send mail as you" checked={value.send} onChange={(send) => onChange({ ...value, send })} />
+    </div>
+    {value.send && <p role="note" className="text-caption-sm-regular text-icon-warning-primary">{SEND_WARNING}</p>}
     <div className="btd-scope-row">
       <span className="text-body-sm-medium text-primary">Mac recorder upload only</span>
       <Toggle label="Mac recorder upload only" checked={value.recorder} onChange={(recorder) => onChange({ ...value, recorder })} />

@@ -1,6 +1,6 @@
 import { useDom } from '../../test/dom';
 import { describe, expect, mock, test } from 'bun:test';
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
 import type { Store } from '../../store';
 import type { ItemsStore } from '../items/store';
 import { MailPage } from './MailPage';
@@ -15,7 +15,13 @@ const inbox = (): InboxResponse => ({ pinned: [row('p1', 'people', 'Pinned note'
 function fake(status: Partial<MailStatus> = {}) {
   const api = {
     mailStatus: mock(async () => ({ connected: true, email: 'owner@example.test', syncedAt: '2026-12-01T10:00:00Z', error: null, threads: 5, unread: 5, ...status })),
-    mailInbox: mock(async () => inbox()), mailDone: mock(async () => ({})), mailUndone: mock(async () => ({})), mailPin: mock(async () => ({})), mailSync: mock(async () => ({})),
+    mailInbox: mock(async () => inbox()), mailPin: mock(async () => ({})), mailSync: mock(async () => ({})),
+    mailArchive: mock(async () => ({})), mailRead: mock(async () => ({})), mailStar: mock(async () => ({})), mailTrash: mock(async () => ({})), mailSnooze: mock(async () => ({})),
+    mailLabel: mock(async () => ({})), mailLabels: mock(async () => [{ id: 'Label_1', name: 'Synthetic', system: false, color: null }]),
+    mailFolder: mock(async () => [row('z1', 'people', 'Old receipt')]), mailDrafts: mock(async () => []),
+    mailOutbox: mock(async () => [{ id: 'o1', sendAt: '2026-12-08T13:00:00Z', status: 'scheduled', error: null, to: [{ email: 'ada@example.test' }], subject: 'Later note' }]),
+    mailSaveDraft: mock(async (d: object) => ({ ...d, id: 'd1' })), mailDeleteDraft: mock(async () => ({})),
+    mailSend: mock(async (_input: object) => ({ outboxId: 'o2', sendAt: new Date(Date.now() + 10_000).toISOString() })), mailCancelSend: mock(async () => ({})),
     mailThread: mock(async (id: string) => ({ id, accountId: 'acc', subject: 'Lunch plan', kind: 'people', labels: [],
       messages: [{ id: 'm1', threadId: id, from: { email: 'a1@example.test' }, to: [], cc: [], subject: 'Lunch plan', snippet: '', date: '2026-12-01T10:00:00Z',
         bodyText: 'Hi <img src="https://tracker.example.test/p.png"> see https://example.test/menu', labelIds: [], unread: true }] })),
@@ -26,7 +32,7 @@ function fake(status: Partial<MailStatus> = {}) {
 }
 
 describe('Mail page', () => {
-  test('four sections with counts; j moves, e marks done, Undo brings it back', async () => {
+  test('four sections with counts; j moves, e archives, Undo brings it back', async () => {
     const { api, props } = fake();
     const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
     await waitFor(() => expect(s.getByText('Lunch plan')).toBeTruthy());
@@ -35,10 +41,10 @@ describe('Mail page', () => {
     fireEvent.keyDown(window, { key: 'j' });
     expect(document.activeElement?.getAttribute('data-id')).toBe('a1');
     fireEvent.keyDown(window, { key: 'e' });
-    await waitFor(() => expect(api.mailDone).toHaveBeenCalledWith('a1'));
+    await waitFor(() => expect(api.mailArchive).toHaveBeenCalledWith('a1'));
     await waitFor(() => expect(s.queryByText('Lunch plan')).toBeNull());
     fireEvent.click(s.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(api.mailUndone).toHaveBeenCalledWith('a1'));
+    await waitFor(() => expect(api.mailArchive).toHaveBeenCalledWith('a1', false));
   });
 
   test('Enter opens; the thread is plain text with links and no image; t makes a task with the mail reference', async () => {
@@ -62,6 +68,74 @@ describe('Mail page', () => {
     const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
     await waitFor(() => expect(s.getByText('Connect Gmail', { selector: 'p' })).toBeTruthy());
     expect(s.getByRole('link', { name: 'Connect Gmail' }).getAttribute('href')).toBe('?settings=connections&section=overview#settings');
-    expect(s.getByText(/btd only reads your mail/)).toBeTruthy();
+    expect(s.getByText(/Connect Gmail to read/)).toBeTruthy();
+  });
+
+  test('u, s and # act on the focused thread; # has Undo', async () => {
+    const { api, props } = fake();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByText('Lunch plan')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'j' });
+    fireEvent.keyDown(window, { key: 'u' });
+    await waitFor(() => expect(api.mailRead).toHaveBeenCalledWith('p1', true));
+    fireEvent.keyDown(window, { key: 's' });
+    await waitFor(() => expect(api.mailStar).toHaveBeenCalledWith('p1', true));
+    fireEvent.keyDown(window, { key: '#' });
+    await waitFor(() => expect(api.mailTrash).toHaveBeenCalledWith('p1'));
+    fireEvent.click(await s.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.mailTrash).toHaveBeenCalledWith('p1', false));
+  });
+
+  test('r opens a reply; keys wait while typing; ⌘ Enter sends with a 10 s Undo that cancels', async () => {
+    const { api, props } = fake();
+    const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByRole('link', { name: 'https://example.test/menu' })).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'r' });
+    const editor = await s.findByRole('dialog', { name: 'Reply' });
+    expect(within(editor).getByText('a1@example.test')).toBeTruthy();
+    expect((s.getByLabelText('Subject') as HTMLInputElement).value).toBe('Re: Lunch plan');
+    const body = s.getByLabelText('Message') as HTMLTextAreaElement;
+    body.focus();
+    fireEvent.change(body, { target: { value: 'Synthetic answer' } });
+    fireEvent.keyDown(body, { key: 'e' });
+    expect(api.mailArchive).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(body, { key: 'Enter', metaKey: true }); });
+    await waitFor(() => expect(api.mailSend).toHaveBeenCalled());
+    expect(api.mailSend.mock.calls[0]![0]).toMatchObject({ draftId: 'd1' });
+    expect(api.mailSaveDraft.mock.calls.at(-1)![0]).toMatchObject({ to: [{ email: 'a1@example.test' }], subject: 'Re: Lunch plan', threadId: 'a1', replyTo: 'm1' });
+    expect((api.mailSaveDraft.mock.calls.at(-1)![0] as { body: string }).body).toStartWith('Synthetic answer\n\nOn ');
+    expect(editor.isConnected).toBe(false);
+    expect(await s.findByText(/Sending in (10|9) s/)).toBeTruthy();
+    fireEvent.click(s.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o2'));
+  });
+
+  test('folders: Trash restores; Scheduled lists the outbox with Cancel', async () => {
+    const { api, props } = fake();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByText('Lunch plan')).toBeTruthy());
+    fireEvent.click(s.getByRole('button', { name: 'Trash' }));
+    await waitFor(() => expect(api.mailFolder).toHaveBeenCalledWith('trash'));
+    fireEvent.click(await s.findByRole('button', { name: 'Restore: Old receipt' }));
+    await waitFor(() => expect(api.mailTrash).toHaveBeenCalledWith('z1', false));
+    fireEvent.click(s.getByRole('button', { name: 'Scheduled' }));
+    expect(await s.findByText('Later note')).toBeTruthy();
+    fireEvent.click(s.getByRole('button', { name: 'Cancel: Later note' }));
+    await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o1'));
+  });
+
+  test('a readonly connection shows one Reconnect step and disables changes; reading still works', async () => {
+    const { api, props } = fake({ canModify: false, needsReconnect: true });
+    const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);
+    expect(await s.findByText('Reconnect Gmail to archive, label and send')).toBeTruthy();
+    expect(s.getAllByRole('link', { name: 'Reconnect Gmail' })).toHaveLength(1);
+    await waitFor(() => expect(s.getByRole('link', { name: 'https://example.test/menu' })).toBeTruthy());
+    const archive = s.getByRole('button', { name: 'Archive: Lunch plan' });
+    expect(within(s.getByRole('toolbar', { name: 'Thread actions' })).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(true);
+    expect(archive.hasAttribute('disabled')).toBe(true);
+    expect(archive.getAttribute('title')).toBe('Reconnect Gmail to archive, label and send');
+    fireEvent.keyDown(window, { key: 'e' });
+    expect(api.mailArchive).not.toHaveBeenCalled();
+    expect(api.mailRead).not.toHaveBeenCalled();
   });
 });

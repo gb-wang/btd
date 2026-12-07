@@ -24,7 +24,9 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
-import type { InboxResponse, MailChanges, MailStatus, ThreadResponse } from './ui/mail/model';
+import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailDraft, MailFolder, MailLabel, MailStatus, OutboxItem, ThreadResponse } from './ui/mail/model';
+/** A list route may answer with the array or with it under a key. */
+const listOf = <T>(value: unknown, key: string): T[] => Array.isArray(value) ? value as T[] : ((value as Record<string, T[]> | null)?.[key] ?? []);
 export type TokenActivity = { at: string; via: string; action: string; status: number };
 export type DataSummary = { generatedAt: string; databaseBytes: number; kinds: { kind: string; label: string; count: number; newest: string | null; api: boolean; mcp: boolean }[] };
 export type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
@@ -33,7 +35,7 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
 export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Gmail on the same Google connection (cards/17.md A); absent on servers before mail. */
-  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number };
+  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number; canModify?: boolean; needsReconnect?: boolean };
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
   /** Whether Google granted Google Tasks, and the Workspace room directory. */
@@ -252,6 +254,22 @@ export class BtdClient {
   mailPin(email: string, pinned: boolean): Promise<unknown> { return this.post('/api/v1/mail/pin', { email, pinned }); }
   mailSync(): Promise<unknown> { return this.post('/api/v1/mail/sync', {}); }
   mailChanges(since: string): Promise<MailChanges> { return this.request('/api/v1/mail/changes', { query: { since } }); }
+  // ── Mail changes in Gmail (cards/19.md B to D); each answers the updated row or thread ──
+  mailArchive(id: string, archived = true): Promise<unknown> { return this.post(`/api/v1/mail/${archived ? 'archive' : 'unarchive'}`, { id }); }
+  mailRead(id: string, read: boolean): Promise<unknown> { return this.post('/api/v1/mail/read', { id, read }); }
+  mailStar(id: string, starred: boolean): Promise<unknown> { return this.post('/api/v1/mail/star', { id, starred }); }
+  mailLabel(id: string, add: string[], remove: string[]): Promise<unknown> { return this.post('/api/v1/mail/labels', { id, add, remove }); }
+  async mailLabels(): Promise<MailLabel[]> { return listOf<MailLabel>(await this.request('/api/v1/mail/labels'), 'labels'); }
+  mailTrash(id: string, trashed = true): Promise<unknown> { return this.post(`/api/v1/mail/${trashed ? 'trash' : 'untrash'}`, { id }); }
+  mailSnooze(id: string, until: string | null): Promise<unknown> { return until ? this.post('/api/v1/mail/snooze', { id, until }) : this.post('/api/v1/mail/unsnooze', { id }); }
+  async mailFolder(name: Exclude<MailFolder, 'inbox'>): Promise<InboxRow[]> { return listOf<InboxRow>(await this.request('/api/v1/mail/folder', { query: { name } }), 'rows'); }
+  async mailDrafts(): Promise<MailDraft[]> { return listOf<MailDraft>(await this.request('/api/v1/mail/drafts'), 'drafts'); }
+  mailSaveDraft(draft: DraftInput): Promise<MailDraft> { return this.post('/api/v1/mail/drafts', draft); }
+  mailDeleteDraft(id: string): Promise<unknown> { return this.post('/api/v1/mail/drafts/delete', { id }); }
+  /** Held 10 s (or until sendAt) on the server; cancel before then keeps it unsent. */
+  mailSend(input: Partial<DraftInput> & { draftId?: string; sendAt?: string }): Promise<{ outboxId: string; sendAt: string }> { return this.post('/api/v1/mail/send', input); }
+  mailCancelSend(outboxId: string): Promise<unknown> { return this.post('/api/v1/mail/send/cancel', { outboxId }); }
+  async mailOutbox(): Promise<OutboxItem[]> { return listOf<OutboxItem>(await this.request('/api/v1/mail/outbox'), 'items'); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
   mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }

@@ -1,28 +1,47 @@
 /**
- * Mail: pigeon's inbox (same owner, web/src/inbox at 52ae6a6) inside btd, in btd's Geist parts.
- * Sections Pinned, People, Newsletters and Notifications; a thread opens beside the list, or full
- * screen on a phone. Done (with undo) and pin are btd's own state: Gmail is only read.
+ * Mail: pigeon's inbox (same owner, web/src/inbox at 52ae6a6) inside btd, in btd's Geist parts,
+ * with Gmail's actions (cards/20.md): archive, read, star, labels, trash, snooze, folders, one
+ * editor for new mail and replies, undo send and send later. A thread opens beside the list, or
+ * full screen on a phone. Every change goes to Gmail through gmail.modify; a readonly grant reads
+ * only and shows one Reconnect step.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkItemFeed } from '@btd/shared/work-items';
 import type { Store } from '../../store';
 import type { ItemsStore } from '../items/store';
 import { PageHeader } from '../PageHeader';
-import { Badge } from '../geist';
+import { Badge, Banner } from '../geist';
 import { Button, EmptyState, SearchField, Select } from '../primitives';
-import { flatRows, formatTime, gmailUrl, linkParts, mailAction, sections, taskDescription, without,
-  type InboxResponse, type InboxRow, type MailStatus, type ThreadResponse } from './model';
+import { Compose, type ComposeState } from './Compose';
+import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
+import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, linkParts, mailAction, sections, taskDescription, without,
+  type InboxResponse, type InboxRow, type MailDraft, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse } from './model';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
+type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
+type Menu = { kind: 'labels' | 'snooze'; row: InboxRow };
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
 const CONNECT = '?settings=connections&section=overview#settings';
+const GOOGLE = '?settings=calendar&section=google#settings';
+const subjectOf = (r: { subject: string }) => r.subject || '(no subject)';
+const local = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxResponse =>
+  ({ pinned: i.pinned.map((r) => r.id === id ? { ...r, ...p } : r), people: i.people.map((r) => r.id === id ? { ...r, ...p } : r),
+    newsletters: i.newsletters.map((r) => r.id === id ? { ...r, ...p } : r), notifications: i.notifications.map((r) => r.id === id ? { ...r, ...p } : r) });
 
 export function MailPage({ store, feed, items, open, onOpen }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void }) {
   const api = store.api;
   const [status, setStatus] = useState<MailStatus | null>(null);
   const [inbox, setInbox] = useState<InboxResponse | null>(null);
+  const [folder, setFolder] = useState<MailFolder>('inbox');
+  const [folderRows, setFolderRows] = useState<InboxRow[] | null>(null);
+  const [drafts, setDrafts] = useState<MailDraft[] | null>(null);
+  const [outbox, setOutbox] = useState<OutboxItem[] | null>(null);
+  const [labels, setLabels] = useState<MailLabel[]>([]);
+  const [thread, setThread] = useState<ThreadResponse | null>(null);
+  const [threadError, setThreadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -30,55 +49,120 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
+  const [sending, setSending] = useState<Sending | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [compose, setCompose] = useState<ComposeState | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [pick, setPick] = useState('');
   const [project, setProject] = useState('');
   const rows = useRef(new Map<string, HTMLDivElement>());
   const search = useRef<HTMLDivElement>(null);
   const query = useRef(q); query.current = q;
+  const folderNow = useRef(folder); folderNow.current = folder;
+  const blocked = !!status?.needsReconnect;
+  const tip = blocked ? RECONNECT : undefined;
 
+  const loadFolder = useCallback(async (name: MailFolder) => {
+    if (name === 'inbox') return;
+    if (name === 'drafts') setDrafts(await api.mailDrafts());
+    else if (name === 'scheduled') setOutbox(await api.mailOutbox());
+    else setFolderRows(await api.mailFolder(name));
+  }, [api]);
   const load = useCallback(async () => {
     try {
       const next = await api.mailStatus(); setStatus(next);
-      if (next.connected && !next.error) { setInbox(await api.mailInbox(query.current)); setError(null); }
+      if (next.connected && !next.error) {
+        if (folderNow.current === 'inbox') setInbox(await api.mailInbox(query.current)); else await loadFolder(folderNow.current);
+        setError(null);
+      }
     } catch (e) { setError(message(e)); }
-  }, [api]);
+  }, [api, loadFolder]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (!status?.connected) return; const t = setTimeout(() => void load(), 250); return () => clearTimeout(t); }, [q]);
-  // The server's change stream and coming back to the tab refetch, like the other pages.
+  useEffect(() => { if (status?.connected) api.mailLabels().then(setLabels, () => {}); }, [status?.connected]);
   useEffect(() => {
     const again = () => void load();
     addEventListener('btd:dirty', again); addEventListener('focus', again);
     return () => { removeEventListener('btd:dirty', again); removeEventListener('focus', again); };
   }, [load]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
+  // The undo send countdown; at zero the server has handed it to Gmail.
+  useEffect(() => {
+    if (!sending) return;
+    const t = setInterval(() => { const n = Date.now(); setNow(n); if (countdown(sending.sendAt, n).sent) { setSending(null); setToast({ text: 'Sent' }); } }, 250);
+    return () => clearInterval(t);
+  }, [sending]);
 
   const projects = feed?.projects.filter((p) => !p.archived_on) ?? [];
   const target = projects.find((p) => p.id === project) ?? projects[0];
-  const list = inbox ? flatRows(inbox, collapsed).filter((r) => !leaving.has(r.id)) : [];
-  const all = inbox ? flatRows(inbox) : [];
+  const source = folder === 'inbox' ? (inbox ? flatRows(inbox, collapsed) : []) : (folderRows ?? []);
+  const list = source.filter((r) => !leaving.has(r.id));
+  const all = folder === 'inbox' ? (inbox ? flatRows(inbox) : []) : (folderRows ?? []);
   const current = (focusId && list.find((r) => r.id === focusId)) || null;
   const openRow = all.find((r) => r.id === open) ?? null;
+  const userLabels = labels.filter((l) => !l.system);
 
+  // The open thread; opening an unread one marks it read in Gmail.
+  useEffect(() => {
+    if (!open) { setThread(null); return; }
+    let live = true; setThread(null); setThreadError(null);
+    api.mailThread(open).then((t) => live && setThread(t), (e) => live && setThreadError(message(e)));
+    return () => { live = false; };
+  }, [open]);
+  useEffect(() => { if (openRow?.unread && !blocked && status) void setRead(openRow, true); }, [open, !!openRow, !!status]);
+
+  const patch = (id: string, p: Partial<InboxRow>) => {
+    setInbox((i) => i && patchInbox(i, id, p));
+    setFolderRows((r) => r && r.map((x) => x.id === id ? { ...x, ...p } : x));
+  };
   const focusRow = (id: string) => { setFocusId(id); rows.current.get(id)?.focus(); };
   const move = (step: number) => {
     if (!list.length) return;
     const at = list.findIndex((r) => r.id === (document.activeElement?.getAttribute('data-id') ?? focusId));
     focusRow(list[at < 0 ? (step > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, at + step))]!.id);
   };
-  const done = (row: InboxRow) => {
-    if (leaving.has(row.id)) return;
+  const refuse = () => { if (blocked) setToast({ text: RECONNECT, href: GOOGLE, link: 'Reconnect' }); return blocked; };
+  /** Actions that take a thread out of this list: it folds away, then the change, then a toast with Undo. */
+  const leave = (row: InboxRow, run: () => Promise<unknown>, text: string, undo: () => Promise<unknown>) => {
+    if (leaving.has(row.id) || refuse()) return;
     const at = list.findIndex((r) => r.id === row.id);
     const next = list[at + 1] ?? list[at - 1];
     setLeaving((s) => new Set(s).add(row.id));
     if (open === row.id) onOpen(null);
     setTimeout(async () => {
       try {
-        await api.mailDone(row.id);
-        setInbox((i) => i && without(i, row.id));
+        await run();
+        setInbox((i) => i && without(i, row.id)); setFolderRows((r) => r && r.filter((x) => x.id !== row.id));
         if (next) focusRow(next.id);
-        setToast({ text: `Done: ${row.subject || '(no subject)'}`, undo: () => void api.mailUndone(row.id).then(load).catch((e) => setError(message(e))) });
+        setToast({ text, undo: () => void undo().then(load).catch((e) => setError(message(e))) });
       } catch (e) { setError(message(e)); }
       finally { setLeaving((s) => { const n = new Set(s); n.delete(row.id); return n; }); }
     }, COLLAPSE_MS);
+  };
+  const archive = (row: InboxRow) => folder === 'archive'
+    ? leave(row, () => api.mailArchive(row.id, false), `Moved to Inbox: ${subjectOf(row)}`, () => api.mailArchive(row.id))
+    : leave(row, () => api.mailArchive(row.id), `Archived: ${subjectOf(row)}`, () => api.mailArchive(row.id, false));
+  const trash = (row: InboxRow) => folder === 'trash'
+    ? leave(row, () => api.mailTrash(row.id, false), `Restored: ${subjectOf(row)}`, () => api.mailTrash(row.id))
+    : leave(row, () => api.mailTrash(row.id), `Moved to Trash: ${subjectOf(row)}`, () => api.mailTrash(row.id, false));
+  const snooze = (row: InboxRow, until: string | null) => { setMenu(null); until
+    ? leave(row, () => api.mailSnooze(row.id, until), `Snoozed until ${local(until)}`, () => api.mailSnooze(row.id, null))
+    : leave(row, () => api.mailSnooze(row.id, null), `Back in the Inbox: ${subjectOf(row)}`, () => api.mailSnooze(row.id, row.snoozedUntil ?? null)); };
+  async function setRead(row: InboxRow, read: boolean) {
+    if (refuse()) return;
+    try { await api.mailRead(row.id, read); patch(row.id, { unread: !read }); } catch (e) { setError(message(e)); }
+  }
+  const star = async (row: InboxRow) => {
+    if (refuse()) return;
+    try { await api.mailStar(row.id, !row.starred); patch(row.id, { starred: !row.starred }); } catch (e) { setError(message(e)); }
+  };
+  const toggleLabel = async (row: InboxRow, id: string, on: boolean) => {
+    if (refuse()) return;
+    try {
+      await api.mailLabel(row.id, on ? [id] : [], on ? [] : [id]);
+      const next = on ? [...(row.labelIds ?? []), id] : (row.labelIds ?? []).filter((x) => x !== id);
+      patch(row.id, { labelIds: next }); setMenu((m) => m && { ...m, row: { ...m.row, labelIds: next } });
+    } catch (e) { setError(message(e)); }
   };
   const pin = async (row: InboxRow) => {
     try { await api.mailPin(row.from.email, !row.pinned); await load(); setToast({ text: `${row.pinned ? 'Unpinned' : 'Pinned'} ${row.from.name ?? row.from.email}` }); }
@@ -89,23 +173,58 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     const item = await items.create({ project_id: target.id, name: row.subject || '(no subject)', description: taskDescription(row) });
     if (item) setToast({ text: `Task made in ${target.name}`, href: `#items/${item.id}`, link: 'Open task' });
   };
+  const write = async (mode: ComposeMode, id?: string) => {
+    if (refuse()) return;
+    if (mode === 'new' || !id) { setCompose({ mode: 'new', fields: draftFor('new', null, '') }); return; }
+    try {
+      const t = thread?.id === id ? thread : await api.mailThread(id);
+      setCompose({ mode, fields: draftFor(mode, t.messages.at(-1) ?? null, status?.email ?? '') });
+    } catch (e) { setError(message(e)); }
+  };
+  const openDraft = (d: MailDraft) => setCompose({ mode: d.threadId ? 'reply' : 'new', draftId: d.id,
+    fields: { to: (d.to ?? []).map(sender), cc: (d.cc ?? []).map(sender), bcc: (d.bcc ?? []).map(sender), subject: d.subject ?? '', body: d.body ?? '', quote: '', threadId: d.threadId, replyTo: d.replyTo } });
+  const cancelSend = async (item: { id: string; subject: string }) => {
+    try { await api.mailCancelSend(item.id); setOutbox((o) => o && o.filter((x) => x.id !== item.id)); setToast({ text: `Cancelled: ${subjectOf(item)}` }); }
+    catch (e) { setError(message(e)); }
+  };
+  const retry = async (item: OutboxItem) => {
+    try {
+      await api.mailSend({ to: item.to, cc: item.cc ?? [], bcc: item.bcc ?? [], subject: item.subject, body: item.body ?? '', threadId: item.threadId ?? undefined, replyTo: item.replyTo ?? undefined });
+      await api.mailCancelSend(item.id).catch(() => {});
+      await loadFolder('scheduled');
+    } catch (e) { setError(message(e)); }
+  };
+  const undoSend = async () => {
+    if (!sending) return;
+    const s = sending; setSending(null);
+    try { await api.mailCancelSend(s.outboxId); setToast({ text: 'Not sent. The draft is open again.' }); setCompose(s.reopen); }
+    catch (e) { setError(message(e)); }
+  };
   const sync = async () => {
     setSyncing(true);
     try { await api.mailSync(); await load(); } catch (e) { setError(message(e)); } finally { setSyncing(false); }
   };
+  const choose = (next: MailFolder) => { setFolder(next); folderNow.current = next; setFocusId(null); onOpen(null); void loadFolder(next).catch((e) => setError(message(e))); };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const action = mailAction(e);
       if (!action || (typing(e.target) && action !== 'close')) return;
+      if (compose && action !== 'close') return;
       const row = openRow ?? current ?? list[0];
       if (action === 'search') { e.preventDefault(); search.current?.querySelector('input')?.focus(); return; }
-      if (action === 'close') { if (open) { e.preventDefault(); onOpen(null); if (open) setTimeout(() => focusRow(open)); } return; }
+      if (action === 'close') { if (menu) { e.preventDefault(); setMenu(null); } else if (open && !compose) { e.preventDefault(); onOpen(null); setTimeout(() => focusRow(open)); } return; }
+      if (action === 'compose') { e.preventDefault(); void write('new'); return; }
       e.preventDefault();
       if (action === 'next') move(1); else if (action === 'previous') move(-1);
       else if (!row) return;
       else if (action === 'open') onOpen(current?.id ?? row.id);
-      else if (action === 'done') done(row);
+      else if (action === 'archive') archive(row);
+      else if (action === 'trash') trash(row);
+      else if (action === 'unread') void setRead(row, row.unread);
+      else if (action === 'star') void star(row);
+      else if (action === 'labels' || action === 'snooze') { if (!refuse()) setMenu({ kind: action, row }); }
+      else if (action === 'reply' || action === 'replyAll' || action === 'forward') void write(action, row.id);
       else if (action === 'pin') void pin(row);
       else if (action === 'task') void makeTask(row);
     };
@@ -116,6 +235,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const header = <PageHeader title="Mail" context={status?.email ? `${status.email}${status.syncedAt ? ` · synced ${formatTime(status.syncedAt)}` : ''}` : undefined}>
     {status?.connected && <div ref={search}><SearchField label="Search mail" value={q} onChange={setQ} /></div>}
     {status?.connected && <Button busy={syncing} onClick={() => void sync()}>Sync</Button>}
+    {status?.connected && <Button tone="primary" disabled={blocked} title={tip} onClick={() => void write('new')}>Compose</Button>}
   </PageHeader>;
 
   if (!status) return <div className="btd-mail-page">{header}{error ? <EmptyState title="Mail is not available" action={<a className="btd-button btd-button-secondary" href={CONNECT}>Open Connections</a>}>{error}</EmptyState>
@@ -123,82 +243,138 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   if (!status.connected || status.error) return <div className="btd-mail-page">{header}
     <EmptyState title={status.error ? 'Reconnect Gmail' : 'Connect Gmail'}
       action={<a className="btd-button btd-button-primary" href={CONNECT}>{status.error ? 'Reconnect' : 'Connect Gmail'}</a>}>
-      {status.error ? `${status.error} ` : ''}btd only reads your mail. It never sends, deletes or changes anything in Gmail.
+      {status.error ? `${status.error} ` : ''}Connect Gmail to read, archive and send mail from btd. Nothing is ever deleted for good.
     </EmptyState></div>;
 
-  const groups = inbox ? sections(inbox) : [];
+  const groups = folder === 'inbox' ? (inbox ? sections(inbox) : []) : folderRows ? [{ key: folder, title: '', rows: folderRows, count: folderRows.length }] : [];
   const first = list[0]?.id;
+  const loading = folder === 'inbox' ? !inbox : folder === 'drafts' ? !drafts : folder === 'scheduled' ? !outbox : !folderRows;
+  const rowActions = (r: InboxRow) => <span className="btd-mail-row-actions">
+    {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Restore: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); trash(r); }}>Restore</Button>
+      : <>
+        <Button tone="quiet" disabled={blocked} title={tip} aria-label={`${folder === 'archive' ? 'Move to Inbox' : 'Archive'}: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); archive(r); }}>{folder === 'archive' ? 'Inbox' : 'Archive'}</Button>
+        <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Snooze: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); setMenu({ kind: 'snooze', row: r }); }}>Snooze</Button>
+      </>}
+  </span>;
+
   return <div className="btd-mail-page" data-open={open ? '' : undefined}>
     {header}
+    {blocked && <div className="px-4 pb-2"><Banner variant="warning" label={RECONNECT} action={{ label: 'Reconnect Gmail', href: GOOGLE }} /></div>}
+    <nav className="btd-mail-folders" aria-label="Mail folders">
+      {FOLDERS.map((f) => <button key={f.id} type="button" className="btd-mail-folder" aria-pressed={folder === f.id} onClick={() => choose(f.id)}>{f.label}</button>)}
+    </nav>
     {error && <p role="alert" className="btd-note px-4" data-tone="error">{error}</p>}
     <div className="btd-mail-layout">
       <div className="btd-mail-list">
-        {!inbox ? <EmptyState title="Loading mail…" loading />
-          : !groups.length ? <EmptyState title={q ? 'No matching mail' : 'All done'}>{q ? 'Try another sender, subject or word.' : 'Nothing waits in the inbox. New mail arrives with the next sync.'}</EmptyState>
-          : groups.map((s) => <section key={s.key} className="btd-mail-section" aria-labelledby={`mail-${s.key}`}>
-            <h2 id={`mail-${s.key}`}><button type="button" aria-expanded={!collapsed.has(s.key)} className="btd-mail-section-head"
+        {loading ? <EmptyState title="Loading mail…" loading />
+          : folder === 'scheduled' ? (!outbox!.length ? <EmptyState title="Nothing scheduled">Send later puts mail here until it leaves.</EmptyState>
+            : <ul className="btd-mail-plain" aria-label="Scheduled">{outbox!.map((o) => <li key={o.id} className="btd-mail-row" data-static="">
+              <span className="btd-mail-from"><span className="truncate">To {o.to.map(sender).join(', ')}</span>{o.error && <Badge>Failed</Badge>}</span>
+              <time className="btd-mail-time" dateTime={o.sendAt}>{local(o.sendAt)}</time>
+              <span className="btd-mail-line"><span className="text-primary">{subjectOf(o)}</span>{o.error && <span className="text-danger-primary"> {o.error}</span>}</span>
+              <span className="btd-mail-row-actions" data-always="">
+                {o.error && <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Retry: ${subjectOf(o)}`} onClick={() => void retry(o)}>Retry</Button>}
+                <Button tone="quiet" aria-label={`Cancel: ${subjectOf(o)}`} onClick={() => void cancelSend(o)}>Cancel</Button></span>
+            </li>)}</ul>)
+          : folder === 'drafts' ? (!drafts!.length ? <EmptyState title="No drafts">Drafts save to Gmail while you write.</EmptyState>
+            : <ul className="btd-mail-plain" aria-label="Drafts">{drafts!.map((d) => <li key={d.id}><button type="button" className="btd-mail-row" disabled={blocked} title={tip} onClick={() => openDraft(d)}>
+              <span className="btd-mail-from"><span className="truncate">{d.to?.length ? `To ${d.to.map(sender).join(', ')}` : 'No recipients'}</span></span>
+              {d.updatedAt && <time className="btd-mail-time" dateTime={d.updatedAt}>{formatTime(d.updatedAt)}</time>}
+              <span className="btd-mail-line"><span className="text-primary">{subjectOf(d)}</span> <span className="text-tertiary">{d.body?.slice(0, 120)}</span></span>
+            </button></li>)}</ul>)
+          : !groups.length ? <EmptyState title={q && folder === 'inbox' ? 'No matching mail' : folder === 'inbox' ? 'All done' : `Nothing in ${FOLDERS.find((f) => f.id === folder)!.label}`}>
+            {folder !== 'inbox' ? null : q ? 'Try another sender, subject or word.' : 'Nothing waits in the inbox. New mail arrives with the next sync.'}</EmptyState>
+          : groups.map((s) => <section key={s.key} className="btd-mail-section" aria-labelledby={s.title ? `mail-${s.key}` : undefined} aria-label={s.title ? undefined : FOLDERS.find((f) => f.id === folder)?.label}>
+            {s.title && <h2 id={`mail-${s.key}`}><button type="button" aria-expanded={!collapsed.has(s.key)} className="btd-mail-section-head"
               onClick={() => setCollapsed((c) => { const n = new Set(c); if (n.has(s.key)) n.delete(s.key); else n.add(s.key); return n; })}>
-              {s.title}<span className="btd-mail-count">{s.count}</span></button></h2>
-            {!collapsed.has(s.key) && <div role="listbox" aria-labelledby={`mail-${s.key}`}>
+              {s.title}<span className="btd-mail-count">{s.count}</span></button></h2>}
+            {!collapsed.has(s.key) && <div role="listbox" aria-label={s.title || FOLDERS.find((f) => f.id === folder)?.label}>
               {s.rows.map((r) => <div key={r.id} ref={(el) => { if (el) rows.current.set(r.id, el); else rows.current.delete(r.id); }}
                 role="option" aria-selected={open === r.id} tabIndex={(focusId ?? first) === r.id ? 0 : -1} data-id={r.id}
                 data-unread={r.unread || undefined} data-leaving={leaving.has(r.id) || undefined} className="btd-mail-row"
                 onClick={() => { setFocusId(r.id); onOpen(r.id); }} onFocus={() => setFocusId(r.id)}>
                 <span className="btd-mail-from">{r.unread && <span className="btd-mail-dot"><span className="sr-only">Unread</span></span>}
+                  {r.starred && <span className="btd-mail-star" aria-label="Starred">★</span>}
                   <span className="truncate">{r.from.name ?? r.from.email}</span>{r.count > 1 && <span className="btd-mail-count">{r.count}</span>}
-                  {r.pinned && <Badge>Pinned</Badge>}</span>
-                <time className="btd-mail-time" dateTime={r.time}>{formatTime(r.time)}</time>
-                <span className="btd-mail-line"><span className="text-primary">{r.subject || '(no subject)'}</span> <span className="text-tertiary">{r.snippet}</span></span>
-                <Button tone="quiet" className="btd-mail-done" aria-label={`Done: ${r.subject}`} onClick={(e) => { e.stopPropagation(); done(r); }}>Done</Button>
+                  {r.pinned && <Badge>Pinned</Badge>}
+                  {userLabels.filter((l) => r.labelIds?.includes(l.id)).slice(0, 2).map((l) => <Badge key={l.id}>{l.name}</Badge>)}</span>
+                <time className="btd-mail-time" dateTime={r.snoozedUntil ?? r.time}>{r.snoozedUntil ? `Until ${local(r.snoozedUntil)}` : formatTime(r.time)}</time>
+                <span className="btd-mail-line"><span className="text-primary">{subjectOf(r)}</span> <span className="text-tertiary">{r.snippet}</span></span>
+                {rowActions(r)}
               </div>)}
             </div>}
           </section>)}
       </div>
-      {open && <ThreadView store={store} id={open} row={openRow} projects={projects} project={target?.id ?? ''} onProject={setProject}
-        onClose={() => onOpen(null)} onDone={() => openRow && done(openRow)} onPin={() => openRow && void pin(openRow)} onTask={() => openRow && void makeTask(openRow)} />}
+      {open && <section className="btd-mail-thread" aria-label={thread?.subject ?? 'Message'}>
+        <div className="btd-mail-thread-bar">
+          <Button tone="quiet" onClick={() => onOpen(null)} aria-label="Close thread"><span className="btd-mail-back">Back</span><span className="btd-mail-close">Close</span></Button>
+          <span className="flex-1" />
+          {openRow && <div className="btd-mail-thread-actions" role="toolbar" aria-label="Thread actions">
+            {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Restore</Button>
+              : <Button tone="quiet" disabled={blocked} title={tip} onClick={() => archive(openRow)}>{folder === 'archive' ? 'Move to Inbox' : 'Archive'}</Button>}
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => setMenu({ kind: 'snooze', row: openRow })}>Snooze</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} aria-pressed={!!openRow.starred} onClick={() => void star(openRow)}>{openRow.starred ? 'Unstar' : 'Star'}</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => void setRead(openRow, openRow.unread)}>{openRow.unread ? 'Mark read' : 'Mark unread'}</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => setMenu({ kind: 'labels', row: openRow })}>Labels</Button>
+            {folder !== 'trash' && <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Trash</Button>}
+            <Button tone="quiet" onClick={() => void pin(openRow)}>{openRow.pinned ? 'Unpin sender' : 'Pin sender'}</Button>
+          </div>}
+        </div>
+        <div className="btd-mail-thread-body">
+          {threadError && <p role="alert" className="text-danger-primary">This thread could not be loaded: {threadError}</p>}
+          {!thread && !threadError && <EmptyState title="Loading thread…" loading />}
+          {thread && <>
+            <h2 className="text-h5-semibold text-primary">{subjectOf(thread)}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {openRow && <Button tone="primary" onClick={() => void makeTask(openRow)}>Make a task</Button>}
+              {projects.length > 1 && <Select aria-label="Project for the task" value={target?.id ?? ''} onChange={(e) => setProject(e.target.value)}>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
+              <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
+            </div>
+            {thread.messages.map((m) => <article key={m.id} className="btd-mail-message">
+              <p className="text-caption-sm-regular text-secondary"><span className="text-primary">{m.from.name ?? m.from.email}</span> · <time dateTime={m.date}>{formatTime(m.date)}</time></p>
+              {/* Plain text only: no HTML is rendered and no image is loaded. */}
+              <div className="btd-mail-text">{linkParts(m.bodyText).map((p, i) => p.href
+                ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a> : <span key={i}>{p.text}</span>)}</div>
+            </article>)}
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={blocked} title={tip} onClick={() => void write('reply', thread.id)}>Reply</Button>
+              <Button disabled={blocked} title={tip} onClick={() => void write('replyAll', thread.id)}>Reply all</Button>
+              <Button disabled={blocked} title={tip} onClick={() => void write('forward', thread.id)}>Forward</Button>
+            </div>
+          </>}
+        </div>
+      </section>}
     </div>
-    {toast && <div role="status" className="btd-toast btd-mail-toast">
+    {menu && <div className="btd-mail-menu-scrim" onClick={() => setMenu(null)}>
+      <div role="menu" aria-label={menu.kind === 'labels' ? 'Labels' : 'Snooze until'} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }}>
+        <p className="btd-mail-menu-title">{menu.kind === 'labels' ? 'Labels' : 'Snooze until'}</p>
+        {menu.kind === 'labels' ? (userLabels.length ? userLabels.map((l, i) => { const on = !!menu.row.labelIds?.includes(l.id);
+          return <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={on} autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => void toggleLabel(menu.row, l.id, !on)}>
+            <span className="btd-mail-check" aria-hidden>{on ? '✓' : ''}</span><span className="flex-1">{l.name}</span></button>; })
+          : <p className="btd-mail-menu-item text-tertiary">No labels in Gmail yet.</p>)
+          : <>
+            {snoozePresets(new Date()).map((p, i) => <button key={p.id} type="button" role="menuitem" autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => snooze(menu.row, p.at)}>
+              <span className="flex-1">{p.label}</span><span className="text-tertiary">{local(p.at)}</span></button>)}
+            {menu.row.snoozedUntil && <button type="button" role="menuitem" className="btd-mail-menu-item" onClick={() => snooze(menu.row, null)}>Unsnooze now</button>}
+            <div className="btd-mail-menu-pick">
+              <input type="datetime-local" aria-label="Pick a time" className="btd-field" value={pick} onChange={(e) => setPick(e.target.value)} />
+              <Button disabled={!pick || Date.parse(pick) <= Date.now()} onClick={() => snooze(menu.row, new Date(pick).toISOString())}>Snooze</Button>
+            </div>
+          </>}
+      </div>
+    </div>}
+    {compose && <Compose api={api} state={compose} blocked={blocked} onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
+      onSent={(s, reopen) => { setNow(Date.now()); setSending({ ...s, reopen }); }}
+      onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />}
+    {sending ? <div role="status" className="btd-toast btd-mail-toast">
+      <span>Sending in {countdown(sending.sendAt, now).seconds} s</span>
+      <Button tone="quiet" onClick={() => void undoSend()}>Undo</Button>
+    </div> : toast && <div role="status" className="btd-toast btd-mail-toast">
       <span>{toast.text}</span>
       {toast.undo && <Button tone="quiet" onClick={() => { toast.undo!(); setToast(null); }}>Undo</Button>}
       {toast.href && <a className="btd-button btd-button-quiet" href={toast.href}>{toast.link}</a>}
     </div>}
   </div>;
-}
-
-function ThreadView({ store, id, row, projects, project, onProject, onClose, onDone, onPin, onTask }: { store: Store; id: string; row: InboxRow | null
-  projects: { id: string; name: string }[]; project: string; onProject: (id: string) => void; onClose: () => void; onDone: () => void; onPin: () => void; onTask: () => void }) {
-  const [thread, setThread] = useState<ThreadResponse | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true; setThread(null); setFailed(null);
-    store.api.mailThread(id).then((t) => live && setThread(t), (e) => live && setFailed(message(e)));
-    return () => { live = false; };
-  }, [id]);
-  return <section className="btd-mail-thread" aria-label={thread?.subject ?? 'Message'}>
-    <div className="btd-mail-thread-bar">
-      <Button tone="quiet" onClick={onClose} aria-label="Close thread"><span className="btd-mail-back">Back</span><span className="btd-mail-close">Close</span></Button>
-      <span className="flex-1" />
-      {row && <Button tone="quiet" onClick={onDone}>Done</Button>}
-      {row && <Button tone="quiet" onClick={onPin}>{row.pinned ? 'Unpin sender' : 'Pin sender'}</Button>}
-    </div>
-    <div className="btd-mail-thread-body">
-      {failed && <p role="alert" className="text-danger-primary">This thread could not be loaded: {failed}</p>}
-      {!thread && !failed && <EmptyState title="Loading thread…" loading />}
-      {thread && <>
-        <h2 className="text-h5-semibold text-primary">{thread.subject || '(no subject)'}</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          {row && <Button tone="primary" onClick={onTask}>Make a task</Button>}
-          {projects.length > 1 && <Select aria-label="Project for the task" value={project} onChange={(e) => onProject(e.target.value)}>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
-          <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
-        </div>
-        {thread.messages.map((m) => <article key={m.id} className="btd-mail-message">
-          <p className="text-caption-sm-regular text-secondary"><span className="text-primary">{m.from.name ?? m.from.email}</span> · <time dateTime={m.date}>{formatTime(m.date)}</time></p>
-          {/* Plain text only: no HTML is rendered and no image is loaded. */}
-          <div className="btd-mail-text">{linkParts(m.bodyText).map((p, i) => p.href
-            ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a> : <span key={i}>{p.text}</span>)}</div>
-        </article>)}
-      </>}
-    </div>
-  </section>;
 }

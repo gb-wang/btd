@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AccessToken } from '../../api';
-import { EMPTY, PRESETS, editScopes, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
+import { EMPTY, PRESETS, SEND_WARNING, editScopes, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.matrix;
 
@@ -12,7 +12,7 @@ describe('scope matrix', () => {
   test('scopes map back to the matrix', () => {
     expect(fromScopes(['tasks:read', 'tasks:write', 'calendar:read'])).toEqual({ ...EMPTY, tasks: 'write', calendar: 'read' });
     expect(fromScopes(['settings:write'])).toEqual({ ...EMPTY, settings: 'write' });
-    expect(fromScopes(['all'])).toEqual({ tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: true });
+    expect(fromScopes(['all'])).toEqual({ tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: true, send: true });
   });
   test('round trip keeps every matrix', () => {
     for (const p of PRESETS) expect(fromScopes(toScopes(p.matrix))).toEqual(p.matrix);
@@ -75,5 +75,23 @@ describe('mail row', () => {
   test('agent read and write leaves mail at Read; the recorder gets none', () => {
     expect(preset('agent-write').mail).toBe('read');
     expect(preset('recorder').mail).toBe('none');
+  });
+});
+
+describe('Send mail as you switch', () => {
+  test('maps to mail:send alone and back', () => {
+    expect(toScopes({ ...EMPTY, mail: 'write', send: true })).toEqual(['mail:read', 'mail:write', 'mail:send']);
+    expect(fromScopes(['mail:read', 'mail:send'])).toEqual({ ...EMPTY, mail: 'read', send: true });
+    expect(fromScopes(['mail:read', 'mail:write']).send).toBe(false);
+    expect(scopeSummary(['mail:read', 'mail:send'])).toBe('Mail read, Send mail as you');
+  });
+  test('no preset turns it on', () => {
+    for (const p of PRESETS) expect(p.matrix.send).toBe(false);
+    for (const p of PRESETS) expect(toScopes(p.matrix)).not.toContain('mail:send');
+  });
+  test('the warning names the risk', () => expect(SEND_WARNING).toBe('Anyone with this token can send email as you. Agents should draft instead.'));
+  test('a rename keeps mail:send; turning it off drops it', () => {
+    expect(editScopes(['mail:read', 'mail:send'], fromScopes(['mail:read', 'mail:send']))).toBeUndefined();
+    expect(editScopes(['mail:read', 'mail:send'], { ...EMPTY, mail: 'read' })).toEqual(['mail:read']);
   });
 });

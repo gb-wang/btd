@@ -97,7 +97,7 @@ export function CalendarSettings({ store }: { store: Store }) {
         await new Promise((r) => setTimeout(r, 3000));
         const next = await store.api.googleStatus().catch(() => null);
         if (next) setStatus(next);
-        if (next?.connected && (!options.gmail || next.gmail?.granted)) break;
+        if (next?.connected && (!options.gmail || (next.gmail?.granted && !next.gmail.needsReconnect))) break;
       }
     } catch (e) { setError(message(e)); }
     finally { setWaiting(false); }
@@ -139,10 +139,10 @@ export function CalendarSettings({ store }: { store: Store }) {
     )}
     {status && (
       <Group title="Gmail">
-        <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.error ? 'Error' : 'Connected') : 'Not connected'}
-          help={status.gmail?.granted ? `${status.gmail.error ? `${status.gmail.error} ` : ''}${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'First sync under way'} · ${status.gmail.threads} threads. Read only: btd never sends, deletes or changes mail.`
-            : 'Adds read only Gmail to this Google connection. btd never sends, deletes or changes mail; done and pin stay in btd.'}>
-          {(!status.gmail?.granted || status.gmail.error) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.error ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
+        <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.error ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
+          help={status.gmail?.granted ? `${status.gmail.error ? `${status.gmail.error} ` : ''}${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'First sync under way'} · ${status.gmail.threads} threads. ${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
+            : 'Adds Gmail to this Google connection: btd can read, archive, label, trash and send. It never deletes mail for good.'}>
+          {(!status.gmail?.granted || status.gmail.error || status.gmail.needsReconnect) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.error || status.gmail?.needsReconnect ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
           {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
         </Row>
       </Group>

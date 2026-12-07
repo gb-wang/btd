@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { flatRows, gmailUrl, linkParts, mailAction, sections, taskDescription, without, type InboxResponse, type InboxRow } from './model';
+import { MAIL_KEY_HELP, flatRows, gmailUrl, linkParts, mailAction, sections, taskDescription, without, type InboxResponse, type InboxRow } from './model';
 
 const row = (id: string, kind: InboxRow['kind'], extra: Partial<InboxRow> = {}): InboxRow => ({ id, accountId: 'acc', from: { name: 'Syn Sender', email: 'syn@example.test' },
   subject: `Subject ${id}`, snippet: 'snippet', time: '2026-12-01T10:00:00Z', count: 1, labels: [], unread: false, pinned: false, kind, ...extra });
@@ -17,15 +17,30 @@ describe('sections', () => {
 });
 
 describe('keyboard map', () => {
-  const key = (k: string, mods: Partial<KeyboardEvent> = {}) => mailAction({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...mods } as KeyboardEvent);
+  const key = (k: string, mods: Partial<KeyboardEvent> = {}, editor = false) => mailAction({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...mods } as KeyboardEvent, editor);
   test('pigeon keys and btd additions', () => {
-    expect(['j', 'k', 'ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'e', 'p', '/', 't'].map((k) => key(k)))
-      .toEqual(['next', 'previous', 'next', 'previous', 'open', 'close', 'done', 'pin', 'search', 'task']);
+    expect(['j', 'k', 'ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'p', '/', 't'].map((k) => key(k)))
+      .toEqual(['next', 'previous', 'next', 'previous', 'open', 'close', 'pin', 'search', 'task']);
     expect(key('J')).toBe('next');
+  });
+  test('Gmail actions and compose keys', () => {
+    expect(['e', 'u', 's', 'l', '#', 'h', 'r', 'a', 'f', 'c'].map((k) => key(k)))
+      .toEqual(['archive', 'unread', 'star', 'labels', 'trash', 'snooze', 'reply', 'replyAll', 'forward', 'compose']);
   });
   test('modified keys and others do nothing', () => {
     expect(key('e', { metaKey: true })).toBeNull();
     expect(key('x')).toBeNull();
+  });
+  test('with the editor focused only send and close work', () => {
+    expect(['e', 'r', 'c', '#', 'j', '/', 'Enter'].map((k) => key(k, {}, true))).toEqual([null, null, null, null, null, null, null]);
+    expect(key('Enter', { metaKey: true }, true)).toBe('send');
+    expect(key('Enter', { ctrlKey: true }, true)).toBe('send');
+    expect(key('Escape', {}, true)).toBe('close');
+    expect(key('Enter', { metaKey: true })).toBeNull();
+  });
+  test('help lists every key', () => {
+    const keys = MAIL_KEY_HELP.map(([k]) => k).join(' ');
+    for (const k of ['e', 'u', 's', 'l', '#', 'h', 'r', 'a', 'f', 'c']) expect(keys.split(/[ /]+/)).toContain(k);
   });
 });
 

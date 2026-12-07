@@ -6,7 +6,9 @@ import type { AccessToken } from '../../api';
 
 export type Level = 'none' | 'read' | 'write';
 export type ScopeArea = 'tasks' | 'calendar' | 'mail' | 'screentime' | 'settings';
-export type Matrix = Record<ScopeArea, Level> & { recorder: boolean };
+/** `send` is the separate "Send mail as you" switch (mail:send, cards/20.md 6). */
+export type Matrix = Record<ScopeArea, Level> & { recorder: boolean; send: boolean };
+export const SEND_WARNING = 'Anyone with this token can send email as you. Agents should draft instead.';
 
 export const AREAS: { id: ScopeArea; label: string }[] = [
   { id: 'tasks', label: 'Work items and projects' }, { id: 'calendar', label: 'Calendar' }, { id: 'mail', label: 'Mail' },
@@ -15,12 +17,12 @@ export const AREAS: { id: ScopeArea; label: string }[] = [
 const SHORT: Record<ScopeArea, string> = { tasks: 'Work items', calendar: 'Calendar', mail: 'Mail', screentime: 'Screen time', settings: 'Settings' };
 export const LEVELS: { value: Level; label: string }[] = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }];
 
-export const EMPTY: Matrix = { tasks: 'none', calendar: 'none', mail: 'none', screentime: 'none', settings: 'none', recorder: false };
+export const EMPTY: Matrix = { tasks: 'none', calendar: 'none', mail: 'none', screentime: 'none', settings: 'none', recorder: false, send: false };
 
 export const PRESETS: { id: string; label: string; matrix: Matrix }[] = [
   { id: 'agent-read', label: 'Agent, read only', matrix: { ...EMPTY, tasks: 'read', calendar: 'read', mail: 'read', screentime: 'read' } },
   { id: 'agent-write', label: 'Agent, read and write', matrix: { ...EMPTY, tasks: 'write', calendar: 'write', mail: 'read', screentime: 'read' } },
-  { id: 'app', label: 'Mac or iPhone app', matrix: { tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: false } },
+  { id: 'app', label: 'Mac or iPhone app', matrix: { tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: false, send: false } },
   { id: 'recorder', label: 'Mac recorder', matrix: { ...EMPTY, recorder: true } },
 ];
 
@@ -31,6 +33,7 @@ export function toScopes(matrix: Matrix): string[] {
     if (matrix[id] !== 'none') out.push(`${id}:read`);
     if (matrix[id] === 'write') out.push(`${id}:write`);
   }
+  if (matrix.send) out.push('mail:send');
   if (matrix.recorder) out.push('recorder');
   return out;
 }
@@ -38,7 +41,7 @@ export function toScopes(matrix: Matrix): string[] {
 /** The matrix for stored scopes; `all` (older tokens) is everything, a lone write counts as Read and write. */
 export function fromScopes(scopes: readonly string[]): Matrix {
   const all = scopes.includes('all');
-  const out: Matrix = { ...EMPTY, recorder: all || scopes.includes('recorder') };
+  const out: Matrix = { ...EMPTY, recorder: all || scopes.includes('recorder'), send: all || scopes.includes('mail:send') };
   for (const { id } of AREAS) out[id] = all || scopes.includes(`${id}:write`) ? 'write' : scopes.includes(`${id}:read`) ? 'read' : 'none';
   return out;
 }
@@ -46,6 +49,7 @@ export function fromScopes(scopes: readonly string[]): Matrix {
 export function scopeSummary(scopes: readonly string[]): string {
   const m = fromScopes(scopes);
   const parts = AREAS.filter((a) => m[a.id] !== 'none').map((a) => `${SHORT[a.id]} ${m[a.id] === 'write' ? 'read and write' : 'read'}`);
+  if (m.send) parts.push('Send mail as you');
   if (m.recorder) parts.push('Mac recorder upload');
   return parts.length ? parts.join(', ') : 'No scopes';
 }
