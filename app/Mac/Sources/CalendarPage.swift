@@ -2,8 +2,7 @@ import SwiftUI
 import BtdKit
 import BtdUI
 
-/// Day, Week and Month over Google Calendar events, Plane work items, the morning
-/// brief's weather and each day's screen time. Work items sit among the day's events
+/// Day, Week and Month over Google Calendar events, Plane work items and each day's screen time. Work items sit among the day's events
 /// and are edited where they are, in a popover; there is no separate task page. The
 /// selected day's list lives in the sidebar (`CalendarSidebar`), which shares the
 /// selection through the app model. The page is the only scroll view.
@@ -92,7 +91,6 @@ struct CalendarDay {
     /// Open work items due that day, and the ones finished on it.
     let open: [PlaneItem]
     let done: [PlaneItem]
-    let weather: BriefDay?
     let screen: ScreenSummary?
     let score: Int?
     var count: Int { events.count + open.count + done.count }
@@ -117,12 +115,12 @@ struct CalendarIndex {
             days[key] = CalendarDay(date: date, key: key,
                 events: (feed?.events(onDay: key) ?? []).filter { shown($0.title) },
                 open: (open[key] ?? []).sorted { PlaneAgenda.order($0, $1) },
-                done: done[key] ?? [], weather: feed?.briefDays[key], screen: feed?.screen[key], score: feed?.scores[key])
+                done: done[key] ?? [], screen: feed?.screen[key], score: feed?.scores[key])
         }
     }
     func day(_ date: Date) -> CalendarDay {
         let key = DayKey.string(for: date)
-        return days[key] ?? CalendarDay(date: date, key: key, events: [], open: [], done: [], weather: nil, screen: nil, score: nil)
+        return days[key] ?? CalendarDay(date: date, key: key, events: [], open: [], done: [], screen: nil, score: nil)
     }
 }
 
@@ -175,7 +173,6 @@ private struct CalendarMonthCell: View {
                         .frame(minWidth: 22, minHeight: 22)
                         .background { if isToday { Circle().fill(Linear.indigo) } }
                     Spacer(minLength: 2)
-                    if let weather = day.weather { WeatherLabel(weather.weather, forecast: weather.forecast, font: Typo.sn(11), showLow: false) }
                 }
                 ForEach(entries.prefix(entries.count > limit ? limit - 1 : limit)) { entry in row(entry) }
                 if entries.count > limit {
@@ -291,8 +288,6 @@ private struct CalendarWeekGrid: View {
                     Text("\(Calendar.current.component(.day, from: value.date))").font(Typo.sn(12, .semibold)).monospacedDigit()
                         .foregroundStyle(Linear.ink).frame(minWidth: 22, minHeight: 22).background { if today { Circle().fill(Linear.indigo) } }
                 }
-                if let weather = value.weather { WeatherLabel(weather.weather, forecast: weather.forecast, font: Typo.sn(11)) }
-                else { Text(" ").font(Typo.sn(11)) }
             }.font(Typo.sn(11, .medium)).frame(maxWidth: .infinity).padding(.vertical, 4)
                 .background(.white.opacity(chosen ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(value.date.formatted(date: .complete, time: .omitted)).accessibilityAddTraits(chosen ? .isSelected : [])
@@ -379,38 +374,19 @@ private struct CalendarWeekGrid: View {
 
 // MARK: - The selected day
 
-/// What the selected day has besides its events and work items: its weather, screen
-/// time with the day score, and the morning brief. Shown in the sidebar under the month.
 struct CalendarDayExtras: View {
     @Bindable var model: AppModel
     let date: Date
     let day: CalendarDay
-    @State private var showBrief = false
     @State private var showReport = false
     private var feed: CalendarModel? { model.calendar }
     private var response: ScreenReportResponse? { feed?.reports[day.key] }
-    private var brief: MorningBrief? { feed?.briefs[day.key]?.brief }
 
     var body: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 0) {
-                if let weather = day.weather {
-                    HStack(spacing: 6) {
-                        WeatherLabel(weather.weather, forecast: weather.forecast, font: Typo.sn(13, .medium))
-                        Text(weather.forecast ? "Forecast · " + weather.weather.headline : weather.weather.headline).font(Typo.sn(12)).foregroundStyle(Linear.silver).lineLimit(1)
-                    }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .bottom) { GlassHairline() }
-                }
-                screen
-                briefSection
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
+        screen.frame(maxWidth: .infinity, alignment: .leading)
         .task(id: day.key) {
-            guard let feed else { return }
-            async let brief: Void = feed.brief(for: date)
-            async let report: Void = feed.report(for: date)
-            _ = await (brief, report)
+            await feed?.report(for: date)
         }
-        .sheet(isPresented: $showBrief) { if let brief { CalendarBriefSheet(brief: brief, date: date) } }
         .sheet(isPresented: $showReport) {
             if let response {
                 ScreenDayReportView(response: response, title: date.formatted(.dateTime.weekday(.wide).month(.wide).day()),
@@ -460,45 +436,6 @@ struct CalendarDayExtras: View {
                     .accessibilityLabel("Screen time \(ScreenStyle.duration(total)). Open day report.")
             }
         }
-    }
-
-    // MARK: The brief, as titles; the whole brief opens in a sheet
-
-    @ViewBuilder private var briefSection: some View {
-        if let brief {
-            section("Morning brief", count: nil) {
-                Button { showBrief = true } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(brief.moodLine).font(Typo.sn(13)).foregroundStyle(Linear.ink).lineLimit(3).multilineTextAlignment(.leading)
-                        VStack(alignment: .leading, spacing: 5) {
-                            headline("News", brief.news.count, brief.news.first?.title)
-                            headline("Hacker News", brief.hackernews.count, brief.hackernews.first?.title)
-                            headline("GitHub", brief.github.count, brief.github.first?.name)
-                            headline("Indie", brief.indie.count, brief.indie.first?.name)
-                            headline("Feeds", brief.feeds.count, brief.feeds.first?.title)
-                        }
-                        more("Read the brief")
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        } else if let response = feed?.briefs[day.key], !response.enabled || Calendar.current.isDateInToday(date) || date > .now {
-            section("Morning brief", count: nil) { quiet(emptyBrief(response)) }
-        }
-    }
-    @ViewBuilder private func headline(_ label: String, _ count: Int, _ first: String?) -> some View {
-        if count > 0, let first {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(label).font(Typo.sn(11.5, .medium)).foregroundStyle(Linear.quiet).frame(width: 78, alignment: .leading)
-                Text(first).font(Typo.sn(12)).foregroundStyle(Linear.silver).lineLimit(1)
-                Spacer(minLength: 0)
-                if count > 1 { Text("+\(count - 1)").font(Typo.sn(11)).foregroundStyle(Linear.quiet).monospacedDigit() }
-            }
-        }
-    }
-    private func emptyBrief(_ response: MorningBriefResponse) -> String {
-        if !response.enabled { return "Briefs are off. Turn them on in btd on the web, Settings › Morning brief." }
-        if let build = response.lastBuild, build.date == day.key, build.status == "failed" { return "Today's build failed at \(build.stage): \(build.detail)" }
-        return "Written that morning at \(response.buildHour ?? 8):00."
     }
 
     // MARK: Pieces
@@ -630,27 +567,5 @@ struct CalendarEventSheet: View {
     }
     private func mapURL(_ location: String) -> URL? {
         location.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap { URL(string: "https://maps.apple.com/?q=" + $0) }
-    }
-}
-
-/// The whole morning brief; it scrolls inside the sheet, not inside the page.
-private struct CalendarBriefSheet: View {
-    let brief: MorningBrief
-    let date: Date
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Morning brief · " + date.formatted(.dateTime.weekday(.wide).month(.wide).day())).font(Typo.sn(15, .semibold))
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(.glass).tint(.clear).keyboardShortcut(.cancelAction)
-            }.padding(.horizontal, 24).frame(height: 54)
-            GlassHairline()
-            ScrollView {
-                MorningBriefSections(brief: brief, fonts: BriefFonts(lead: Typo.sn(17, .medium), title: Typo.sn(13.5, .medium), body: Typo.sn(13),
-                                                                     meta: Typo.sn(12), heading: Typo.sn(13, .semibold)), hairline: Color.white.opacity(0.09))
-                    .tint(Linear.violetText).padding(24).frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }.foregroundStyle(Linear.ink).frame(width: 620, height: 720)
     }
 }

@@ -3,11 +3,9 @@ import AppKit
 import BtdKit
 import BtdUI
 
-/// Settings › Calendar: Google Calendar on the server, and the morning brief.
 struct CalendarSettingsPanel: View {
     @Bindable var model: AppModel
     @State private var google: GoogleCalendarStatus?
-    @State private var brief: MorningBriefResponse?
     @State private var working = false
     @State private var waiting: Task<Void, Never>?
     private var api: BtdAPIClient? { model.api }
@@ -15,7 +13,6 @@ struct CalendarSettingsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             FloatingPanel(title: "Google Calendar") { googleRows }
-            FloatingPanel(title: "Morning brief") { briefRows }
         }
         .task { await refresh() }
         .onDisappear { waiting?.cancel() }
@@ -64,34 +61,9 @@ struct CalendarSettingsPanel: View {
         }
     }
 
-    @ViewBuilder private var briefRows: some View {
-        VStack(spacing: 0) {
-            if let brief {
-                GlassRow(label: brief.enabled ? "On" : "Off on this server",
-                         detail: brief.enabled ? "Written each morning at \(brief.buildHour ?? 8):00\(brief.timeZone.map { " (\($0))" } ?? "")" : "Turn it on in btd on the web: Settings › Morning brief.") {
-                    if brief.enabled {
-                        Button("Write today's brief") { buildBrief() }.buttonStyle(.glass).tint(.clear).disabled(working || brief.lastBuild?.status == "running")
-                    }
-                }
-                if let build = brief.lastBuild {
-                    GlassHairline()
-                    GlassRow(label: "Last build", detail: "\(build.date) · \(build.status == "ok" ? "done" : build.status)\(build.status == "failed" ? " at \(build.stage): \(build.detail)" : "")") { EmptyView() }
-                }
-                GlassHairline()
-                GlassNote("The brief appears beside each day in Calendar: weather, a mood line, news, Hacker News, GitHub trending and your feeds.")
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-            } else {
-                GlassNote(api == nil ? "Sign in to see the brief's status." : "Checking the server…").padding(16)
-            }
-        }
-    }
-
     private func refresh() async {
         guard let api else { return }
-        async let status = try? api.googleStatus()
-        async let today = try? api.morningBrief(DayKey.string(for: .now))
-        let (g, b) = await (status, today)
-        google = g; brief = b
+        google = try? await api.googleStatus()
     }
     private func act(_ change: @escaping (BtdAPIClient) async throws -> GoogleCalendarStatus) {
         guard let api else { return }
@@ -117,14 +89,6 @@ struct CalendarSettingsPanel: View {
                 }
                 waiting = nil
             }
-        }
-    }
-    private func buildBrief() {
-        guard let api else { return }
-        working = true
-        Task {
-            defer { working = false }
-            do { brief = try await api.buildBrief() } catch { model.error = error.localizedDescription }
         }
     }
 }

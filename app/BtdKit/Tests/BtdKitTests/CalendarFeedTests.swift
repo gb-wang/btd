@@ -52,14 +52,6 @@ struct CalendarFeedTests {
         let events = ##"{"connected":true,"syncedAt":"2026-11-03T12:00:00.000Z","error":null,"calendars":[{"id":"c","name":"Personal","color":"#4f9d8f"}],"events":[{"id":"e1","calendarId":"c","title":"Synthetic","start":"2026-11-04T20:00:00.000Z","end":"2026-11-04T21:00:00.000Z","allDay":false,"location":null,"link":null}]}"##
         let feed = try BtdJSON.decoder().decode(CalendarEventsResponse.self, from: Data(events.utf8))
         #expect(feed.events.first?.startDate == BtdJSON.date("2026-11-04T20:00:00.000Z"))
-        // An imported brief may have only the weather and mood line.
-        let brief = #"{"brief":{"date":"2026-10-01","mood_line":"Synthetic.","weather":{"today":{"headline":"Sun","detail":"x","high":60,"low":50,"glyph":"sun","precip_chance":5},"tomorrow":{"label":"Fri","brief":"x","high":61,"low":51},"day_after":{"label":"Sat","brief":"x","high":62,"low":52},"alerts":[]},"spotify":{"track_id":"synthetic","mood":"calm"}},"enabled":false,"buildHour":8,"lastBuild":null}"#
-        let reply = try BtdJSON.decoder().decode(MorningBriefResponse.self, from: Data(brief.utf8))
-        #expect(reply.brief?.weather.today.precipChance == 5)
-        #expect(reply.brief?.news.isEmpty == true)
-        #expect(reply.brief?.spotifyURL?.absoluteString == "https://open.spotify.com/track/synthetic")
-        let days = #"{"date":"2026-11-04","forecast":true,"mood":null,"weather":{"glyph":"fog","high":74,"low":60,"headline":"Fog"},"alerts":0}"#
-        #expect(try BtdJSON.decoder().decode(BriefDay.self, from: Data(days.utf8)).forecast)
     }
 }
 
@@ -91,8 +83,7 @@ private final class CalendarStub: URLProtocol, @unchecked Sendable {
         let body: String
         if path.hasSuffix("calendar/events") {
             body = ##"{"connected":true,"calendars":[{"id":"c","name":"Synthetic","color":"#4f9d8f"}],"events":[{"id":"e1","calendarId":"c","title":"Synthetic","start":"2026-11-04T20:00:00.000Z","end":"2026-11-04T21:00:00.000Z","allDay":false}]}"##
-        } else if path.hasSuffix("brief/days") { body = #"{"days":[]}"# }
-        else if path.hasSuffix("screen-time/overview") { body = #"{"days":[]}"# }
+        } else if path.hasSuffix("screen-time/overview") { body = #"{"days":[]}"# }
         else { body = "[]" }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -128,6 +119,7 @@ private final class CalendarStub: URLProtocol, @unchecked Sendable {
         let feed = try model()
         await feed.load(from: from, to: to)
         let first = CalendarStub.count()
+        #expect(first == 3)
         await feed.load(from: from, to: to)
         #expect(CalendarStub.count() == first)
         await feed.load(from: from, to: to, force: true)
@@ -147,7 +139,7 @@ private final class CalendarStub: URLProtocol, @unchecked Sendable {
         let feed = try model()
         CalendarStub.holdScreenTime = true
         let load = Task { await feed.load(from: from, to: to) }
-        for _ in 0..<500 where CalendarStub.count() < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<500 where CalendarStub.count() < 3 { try await Task.sleep(for: .milliseconds(10)) }
         load.cancel()
         CalendarStub.failAll = true
         CalendarStub.release()

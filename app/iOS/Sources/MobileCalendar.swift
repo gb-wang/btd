@@ -2,8 +2,8 @@ import SwiftUI
 import BtdKit
 import BtdUI
 
-/// A compact month with dots and weather, then the selected day: its events and Plane
-/// work items together, screen time and the morning brief. Overdue items wait under
+/// A compact month with dots, then the selected day: its events and Plane
+/// work items together, plus screen time. Overdue items wait under
 /// today. Week view is Mac only.
 struct MobileCalendar: View {
     @Bindable var client: MobileClient
@@ -41,13 +41,6 @@ struct MobileCalendar: View {
             // A running timer leads; an idle one waits below the day, which is what this page is for.
             if let timer, timer.active != nil { timerCard(timer) }
             Section { grid(due) }
-            if let weather = feed?.briefDays[key] {
-                Section {
-                    Label { Text(weather.forecast ? "Forecast · \(weather.weather.headline)" : weather.weather.headline) }
-                        icon: { Image(systemName: CalendarStyle.symbol(weather.weather.glyph)).symbolRenderingMode(.hierarchical) }
-                    if let mood = weather.mood { Text(mood).foregroundStyle(.secondary) }
-                }
-            }
             Section(selected.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
                 if events.isEmpty && openTasks.isEmpty && doneTasks.isEmpty {
                     Text(feed?.connected == false ? "Nothing due. Google Calendar is not connected; connect it in Settings on the Mac." : "Nothing scheduled").foregroundStyle(.secondary)
@@ -60,11 +53,6 @@ struct MobileCalendar: View {
             }
             if let timer, timer.active == nil { timerCard(timer) }
             screenSection
-            Section {
-                NavigationLink { brief } label: {
-                    Label(feed?.briefs[key]?.brief != nil ? "Morning brief" : "No brief for this day", systemImage: "newspaper")
-                }.disabled(feed?.briefs[key]?.brief == nil)
-            }
         }
         .refreshable {
             await client.syncNow()
@@ -83,10 +71,7 @@ struct MobileCalendar: View {
             _ = await (events, items)
         }
         .task(id: key + feedKey) {
-            guard let feed else { return }
-            async let brief: Void = feed.brief(for: selected)
-            async let report: Void = feed.report(for: selected)
-            _ = await (brief, report)
+            await feed?.report(for: selected)
         }
     }
 
@@ -140,11 +125,7 @@ struct MobileCalendar: View {
                     .foregroundStyle(chosen ? .white : today ? Color.accentColor : inMonth ? .primary : .secondary)
                     .frame(width: 30, height: 30).background { if chosen { Circle().fill(today ? Color.accentColor : Color.secondary.opacity(0.5)) } }
                 HStack(spacing: 2) { ForEach(Array(dots.enumerated()), id: \.offset) { Circle().fill($0.element).frame(width: 5, height: 5) } }.frame(height: 5)
-                if let weather = feed?.briefDays[key] {
-                    Image(systemName: CalendarStyle.symbol(weather.weather.glyph)).symbolRenderingMode(.hierarchical).font(.caption2).foregroundStyle(.secondary)
-                        .opacity(weather.forecast ? 0.7 : 1)
-                } else { Color.clear.frame(height: 12) }
-            }.frame(maxWidth: .infinity, minHeight: 58).opacity(inMonth ? 1 : 0.5).contentShape(Rectangle())
+            }.frame(maxWidth: .infinity, minHeight: 44).opacity(inMonth ? 1 : 0.5).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(events.count) events, \(tasks.count) work items due")
             .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -191,12 +172,6 @@ struct MobileCalendar: View {
                 }
             }
         }
-    }
-
-    private var brief: some View {
-        ScrollView {
-            if let value = feed?.briefs[key]?.brief { MorningBriefSections(brief: value, hairline: Color.secondary.opacity(0.25)).padding() }
-        }.navigationTitle(selected.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())).navigationBarTitleDisplayMode(.inline)
     }
 
     private func shift(_ value: Int) {

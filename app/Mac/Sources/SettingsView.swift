@@ -344,7 +344,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
         case .general: "Shortcuts and how btd starts."
         case .focus: "Track intentional work against your projects."
         case .screenTime: "Recording and privacy on this Mac, and the projects screen time counts toward."
-        case .calendar: "Google Calendar events and the morning brief."
+        case .calendar: "Google Calendar events."
         case .sync: "Where tasks live. btd reads and writes work items through your server."
         case .security: "Manage access tokens for your devices."
         case .about: "Version, local storage and credits."

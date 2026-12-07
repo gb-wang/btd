@@ -292,7 +292,6 @@ struct MenuBarPanelView: View {
             HStack(spacing: 6) {
                 Text(heading(day.date)).font(Typo.sn(12, .semibold)).foregroundStyle(Linear.silver)
                 Spacer(minLength: 4)
-                if let weather = day.weather { WeatherLabel(weather.weather, forecast: weather.forecast, font: Typo.sn(11), showLow: false) }
             }
             if day.count == 0 { Text("Nothing scheduled").font(Typo.sn(12)).foregroundStyle(Linear.quiet) }
             VStack(alignment: .leading, spacing: 2) {
