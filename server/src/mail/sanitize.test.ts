@@ -15,9 +15,9 @@ describe('sanitizeHtml', () => {
     const out = clean(HOSTILE_HTML.replaceAll('{{IMAGES}}', host));
     for (const gone of ['<script', 'alert(1)', 'onclick', 'onerror', 'javascript', '&colon;', '<iframe', '<form', '<input', '<button', 'formaction', '<meta', 'refresh', '<base', '<link',
       '@import', '<svg', '<circle', 'expression(', '<object', '<embed', '<noscript', 'cid:', 'evil.example', 'position:fixed']) expect(out, gone).not.toContain(gone);
-    // Children of form and noscript stay; fixed becomes static.
+    // Children of form stay; noscript goes with its content (card 24 round 2, D1); fixed becomes static.
     expect(out).toContain('<span>form text</span>');
-    expect(out).toContain('<p>no script text</p>');
+    expect(out).not.toContain('no script text');
     expect(out).toContain('position:static');
     expect(out).toContain('<p>Claim your prize.</p>');
     // Links without a safe scheme keep their text but lose the href.

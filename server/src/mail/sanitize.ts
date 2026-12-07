@@ -1,16 +1,18 @@
 // Card 24: mail HTML as btd keeps it. An allowlist on Bun's HTMLRewriter: known layout elements and attributes stay,
 // scripts, frames, forms and plugins go, links open in a new tab, remote images go through btd's signed proxy (imageProxy.ts).
-/** Removed with everything inside. */
-const DROP = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'audio', 'video', 'template', 'link', 'meta', 'base', 'title',
+/** Removed with everything inside. HTMLRewriter reads the raw text containers (noscript, noembed, noframes, xmp, plaintext, iframe,
+ * textarea, title, template content) as text, while a browser with scripting off builds markup from some of them, so none is kept. */
+const DROP = new Set(['script', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'audio', 'video', 'template', 'link', 'meta', 'base', 'title',
   'input', 'button', 'textarea', 'select', 'option', 'optgroup', 'datalist', 'noembed', 'noframes', 'xmp', 'plaintext', 'canvas', 'portal', 'dialog', 'slot']);
-/** Kept with their allowed attributes; anything else (form, noscript, unknown) is unwrapped: the element goes, its children stay. */
+/** Kept with their allowed attributes; anything else (form, unknown) is unwrapped: the element goes, its children stay. */
 const KEEP = new Set(['html', 'head', 'body', 'style', 'div', 'span', 'p', 'br', 'hr', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col',
   'center', 'font', 'b', 'i', 'u', 's', 'strike', 'strong', 'em', 'small', 'big', 'sub', 'sup', 'tt', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'blockquote', 'pre', 'code', 'kbd', 'samp', 'var', 'section', 'article', 'header', 'footer', 'main', 'nav', 'aside', 'figure', 'figcaption', 'abbr', 'address', 'cite', 'del',
   'ins', 'mark', 'q', 'wbr', 'label', 'details', 'summary', 'time', 'bdi', 'bdo']);
 const ATTRS = new Set(['style', 'class', 'id', 'dir', 'lang', 'title', 'align', 'valign', 'width', 'height', 'bgcolor', 'color', 'face', 'size', 'border', 'cellpadding',
   'cellspacing', 'colspan', 'rowspan', 'nowrap', 'role', 'alt', 'href', 'src', 'background', 'span', 'start', 'type', 'reversed', 'scope', 'headers', 'abbr', 'datetime', 'open',
-  'hspace', 'vspace', 'frame', 'rules', 'summary', 'name', 'clear', 'noshade']);
+  'hspace', 'vspace', 'frame', 'rules', 'summary', 'clear', 'noshade']);
+// No name or form attribute: a named element would clobber properties of the frame document that the web's script walks.
 const IMAGE_DATA = /^data:image\/(png|gif|jpeg|webp)[;,]/i;
 const BAD_VALUE = /^(javascript|vbscript|data):/i;
 const LINKS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
@@ -45,12 +47,15 @@ export function sanitizeCss(css: string, image: (url: string) => string) {
   let s = css.replace(/\/\*[\s\S]*?(\*\/|$)/g, '').replace(/\\([0-9a-f]{1,6})\s?/gi, (_, h) => { const n = parseInt(h, 16); return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ''; })
     .replace(/\\(.)/g, '$1').replace(/[<\u0000]/g, '');
   s = s.replace(/@import[^;]*;?/gi, '').replace(/(?:-webkit-)?image-set\([^)]*\)/gi, 'none')
-    .replace(/url\(\s*(["']?)([^)]*?)\1\s*\)/gi, (_, _q, u: string) => {
+    // An unclosed url( runs to the end of the CSS in a browser, so it is read the same way here.
+    .replace(/url\(\s*(["']?)([^)]*?)\1\s*(?:\)|$)/gi, (_, _q, u: string) => {
       const href = remote(u);
       return href ? `url('${image(href)}')` : IMAGE_DATA.test(squeeze(u)) && !/["'\\]/.test(u) ? `url('${squeeze(u)}')` : 'none';
     })
     .replace(/expression\s*\([^;}]*/gi, '').replace(/behaviou?r\s*:[^;}]*/gi, '').replace(/-moz-binding\s*:[^;}]*/gi, '').replace(/(java|vb)script\s*:[^;}]*/gi, '')
-    .replace(/position\s*:\s*fixed/gi, 'position:static');
+    .replace(/position\s*:\s*fixed/gi, 'position:static')
+    // Any url( left that is not one of ours (an odd spelling the pattern above missed) stops being a url.
+    .replace(/url\((?!'(?:\/api\/v1\/mail\/image\?|data:image\/))/gi, 'none(');
   return s;
 }
 
