@@ -35,7 +35,7 @@ export function publicOrigin(request: Request, url: URL): string {
   return request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() === 'https' ? `https://${request.headers.get('host') ?? url.host}` : url.origin;
 }
 
-export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig; mail?: MailService } = {}) {
+export function application(store: TaskDatabase, options: { webRoot?: string; build?: BuildInfo; reports?: ScreenReports; google?: GoogleCalendar; serverConfig?: ServerConfig; mail?: MailService; demoClock?: (ms: number) => void } = {}) {
   const serverConfig = options.serverConfig ?? new ServerConfig(store, {});
   // The owner's time zone: which day an instant belongs to (Settings › Server, BRIEF_TZ as the fallback).
   const ownerTimeZone = () => serverConfig.get('owner', 'timeZone') ?? 'America/New_York';
@@ -62,7 +62,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       update: (account, value) => projects.update(account, value), rename: (account, value) => projects.rename(account, value) },
     { day: (account, date) => screen.day(account, date), overview: (account, from, to) => screen.overview(account, from, to), spans: (account, date) => screen.spans(account, date),
       projects: (account, date) => screen.spans(account, date) ? projects.day(account, new URLSearchParams({ date })).projects : [] },
-    { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.thread(account, id), search: (account, q, limit) => mail.search(account, q, limit) });
+    { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.thread(account, id), search: (account, q, limit) => mail.search(account, q, limit),
+      archive: (account, value, archived) => archived ? mail.archive(account, value) : mail.unarchive(account, value), read: (account, value) => mail.read(account, value),
+      star: (account, value) => mail.star(account, value), label: (account, value) => mail.setLabels(account, value), snooze: (account, value) => mail.snooze(account, value),
+      draft: (account, value) => mail.saveDraft(account, value) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -176,6 +179,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
       else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write', 'screentime:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
       else if (path === '/api/v1/search') scope = (['calendar:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
+      // Sending mail as the owner (card 19): its own scope, in no preset; agents draft instead.
+      else if (path === '/api/v1/mail/send' || path === '/api/v1/mail/send/cancel') scope = 'mail:send';
       else if (path.startsWith('/api/v1/mail/')) scope = request.method === 'GET' ? 'mail:read' : 'mail:write';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
@@ -318,14 +323,38 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json(Object.fromEntries(input.bundleIds.flatMap((id) => { const bytes = screen.icon(owner,id); return bytes ? [[id,Buffer.from(bytes).toString('base64')]] : []; })));
       }
       if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google, mail }, owner, account.scopes, searchQuery(url.searchParams)));
-      // Mail (mail/mail.ts): btd's copy of Gmail. Done and pin are btd's own; nothing goes back to Gmail.
+      // Mail (mail/mail.ts): btd's copy of Gmail. With gmail.modify, changes go to Gmail (done is archive); pin is btd's own.
       if (path === '/api/v1/mail/status' && request.method === 'GET') return json(mail.status(owner));
       if (path === '/api/v1/mail/inbox' && request.method === 'GET') return json(mail.inbox(owner, url.searchParams.get('q') ?? undefined));
       if (path === '/api/v1/mail/thread' && request.method === 'GET') return json(mail.thread(owner, url.searchParams.get('id') ?? ''));
       if (path === '/api/v1/mail/done' && request.method === 'GET') return json(mail.doneList(owner));
       if (path === '/api/v1/mail/changes' && request.method === 'GET') return json(mail.changes(owner, url.searchParams.get('since')));
-      if (path === '/api/v1/mail/done' && request.method === 'POST') return json(mail.markDone(owner, await body(request)));
-      if (path === '/api/v1/mail/undone' && request.method === 'POST') return json(mail.markUndone(owner, await body(request)));
+      if (path === '/api/v1/mail/done' && request.method === 'POST') return json(await mail.markDone(owner, await body(request)));
+      if (path === '/api/v1/mail/undone' && request.method === 'POST') return json(await mail.markUndone(owner, await body(request)));
+      if (path === '/api/v1/mail/labels' && request.method === 'GET') return json(mail.labels(owner));
+      if (path === '/api/v1/mail/folder' && request.method === 'GET') return json(mail.folder(owner, url.searchParams.get('name')));
+      if (path === '/api/v1/mail/drafts' && request.method === 'GET') return json(mail.drafts(owner));
+      if (path === '/api/v1/mail/outbox' && request.method === 'GET') return json(mail.outbox(owner));
+      if (path === '/api/v1/mail/archive' && request.method === 'POST') return json(await mail.archive(owner, await body(request)));
+      if (path === '/api/v1/mail/unarchive' && request.method === 'POST') return json(await mail.unarchive(owner, await body(request)));
+      if (path === '/api/v1/mail/read' && request.method === 'POST') return json(await mail.read(owner, await body(request)));
+      if (path === '/api/v1/mail/star' && request.method === 'POST') return json(await mail.star(owner, await body(request)));
+      if (path === '/api/v1/mail/labels' && request.method === 'POST') return json(await mail.setLabels(owner, await body(request)));
+      if (path === '/api/v1/mail/trash' && request.method === 'POST') return json(await mail.trash(owner, await body(request), true));
+      if (path === '/api/v1/mail/untrash' && request.method === 'POST') return json(await mail.trash(owner, await body(request), false));
+      if (path === '/api/v1/mail/snooze' && request.method === 'POST') return json(await mail.snooze(owner, await body(request)));
+      if (path === '/api/v1/mail/unsnooze' && request.method === 'POST') return json(await mail.unsnooze(owner, await body(request)));
+      if (path === '/api/v1/mail/drafts' && request.method === 'POST') return json(await mail.saveDraft(owner, await body(request)));
+      if (path === '/api/v1/mail/drafts/delete' && request.method === 'POST') return json(await mail.deleteDraft(owner, await body(request)));
+      if (path === '/api/v1/mail/send' && request.method === 'POST') return json(await mail.send(owner, await body(request)));
+      if (path === '/api/v1/mail/send/cancel' && request.method === 'POST') return json(mail.cancelSend(owner, await body(request)));
+      // BTD_LOCAL_DEMO only: moves the demo clock so snooze and send later can be tried without waiting.
+      if (path === '/api/v1/mail/demo/advance' && request.method === 'POST' && options.demoClock) {
+        const { minutes } = z.object({ minutes: z.number().int().min(1).max(60 * 24 * 60) }).strict().parse(await body(request));
+        options.demoClock(minutes * 60_000);
+        await mail.sendDue(); await mail.wakeSnoozed();
+        return json({ now: store.now().toISOString() });
+      }
       if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
       if (path === '/api/v1/mail/sync' && request.method === 'POST') {
         z.object({}).strict().parse(await body(request));

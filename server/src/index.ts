@@ -7,7 +7,7 @@ import { ScreenReports } from './screenReport';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
 import { loadSecretKey } from './secretBox';
-import { fakeGmailSource, googleMailSource, MAIL_SYNC_MS, MailService } from './mail/mail';
+import { fakeGmailSource, googleMailSource, MAIL_OUTBOX_MS, MAIL_SNOOZE_MS, MAIL_SYNC_MS, MailService } from './mail/mail';
 import { startFakeGmail } from './mail/fakeGmail';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
@@ -21,8 +21,10 @@ if (process.env.NODE_ENV === 'production' && process.env.BTD_LOCAL_DEMO === '1')
 if (process.env.NODE_ENV === 'production' && !process.env.BTD_DATABASE) throw new Error('Production requires BTD_DATABASE.');
 const path = resolve(process.env.BTD_DATABASE ?? process.env.BTD_LOCAL_DATABASE ?? '.btd-local/server.sqlite');
 await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-const store = new TaskDatabase(path);
 const demo = process.env.BTD_LOCAL_DEMO === '1';
+// The local demo's clock can be moved forward (POST /api/v1/mail/demo/advance) to try snooze and send later without waiting.
+let demoOffset = 0;
+const store = demo ? new TaskDatabase(path, () => new Date(Date.now() + demoOffset)) : new TaskDatabase(path);
 const name = process.env.BTD_OWNER_NAME ?? (demo ? 'synthetic-owner' : '');
 const password = process.env.BTD_OWNER_PASSWORD ?? (demo ? 'synthetic-password' : '');
 // With no account and no BTD_OWNER_* provisioning, the owner registers on the web first.
@@ -52,6 +54,9 @@ const google = new GoogleCalendar(store, () => demo ? null : googleConfig(public
 const fakeGmail = demo ? startFakeGmail() : null;
 const mail = new MailService(store, fakeGmail ? fakeGmailSource(fakeGmail) : googleMailSource(google));
 const mailTimer = setInterval(() => void mail.tick(), MAIL_SYNC_MS);
+// The outbox (undo send and send later) and snoozes are stored, so both carry on after a restart.
+const outboxTimer = setInterval(() => void mail.sendDue(), MAIL_OUTBOX_MS);
+const snoozeTimer = setInterval(() => void mail.wakeSnoozed(), MAIL_SNOOZE_MS);
 const firstMail = setTimeout(() => void mail.tick(), 5 * 1000);
 const minutely = setInterval(() => void google.tick(), 60 * 1000);
 const timer = setInterval(keepScores, 60 * 60 * 1000);
@@ -63,7 +68,7 @@ const timerExpiry = setInterval(() => {
 const btdPort = Number(process.env.PORT ?? 3000);
 const webRoot = resolve(import.meta.dir, '../../web/dist');
 const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, google, serverConfig, mail }) });
+  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, google, serverConfig, mail, ...(demo ? { demoClock: (ms: number) => { demoOffset += ms; } } : {}) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(mailTimer); clearTimeout(firstMail); fakeGmail?.stop(); server.stop(true); store.close(); process.exit(0); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(mailTimer); clearInterval(outboxTimer); clearInterval(snoozeTimer); clearTimeout(firstMail); fakeGmail?.stop(); server.stop(true); store.close(); process.exit(0); });

@@ -1,8 +1,10 @@
 // btd's copy of Gmail: store, incremental sync and the inbox. Ported from pigeon's store, sync and loop, from pigeon, same owner.
-// Read only toward Gmail: done and pinned senders are btd's own state. Bodies are plain text; nothing remote is fetched or kept.
+// Card 19: with gmail.modify btd archives (done), marks read, stars, labels, trashes, snoozes, drafts and sends; pinned senders stay btd's own.
+// Bodies are plain text; nothing remote is fetched or kept. Nothing here deletes mail for good.
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { classify } from '../../../shared/lib/classify';
-import type { InboxResponse, InboxRow, MailKind, Message, Thread, ThreadResponse } from '../../../shared/lib/mail';
+import { MAIL_FOLDERS, type Address, type Draft, type InboxResponse, type InboxRow, type Label, type MailKind, type Message, type OutboxItem, type Thread, type ThreadResponse } from '../../../shared/lib/mail';
 import { HttpError } from '../contract';
 import type { GoogleCalendar } from '../google';
 import type { TaskDatabase } from '../store';
@@ -14,24 +16,61 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox'] as const;
+/** Undo send: a message without sendAt waits this long in the outbox. */
+export const SEND_UNDO_MS = 10_000;
+/** The outbox timer (index.ts); snoozes are checked every minute. */
+export const MAIL_OUTBOX_MS = 5_000;
+export const MAIL_SNOOZE_MS = 60_000;
+/** A Gmail error answer is retried this often, then the item stays failed with its error. */
+export const SEND_TRIES = 3;
+const RECONNECT = 'Reconnect Gmail to allow changes';
+const CUT_OFF = 'btd stopped while sending. Check Sent in Gmail before sending again.';
 
 /** Gmail's category labels; other providers map nothing here and rely on senders. */
 const CATEGORY_LABELS: Record<string, MailKind> = { CATEGORY_PERSONAL: 'people', CATEGORY_PROMOTIONS: 'newsletter', CATEGORY_SOCIAL: 'notification', CATEGORY_UPDATES: 'notification', CATEGORY_FORUMS: 'newsletter' };
 export const MAIL_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications'] as const;
 
-/** Where a btd account's mail comes from, or null when Gmail is not connected. */
-export type MailSource = (account: number) => { provider: GmailProvider } | null;
+/** list_mail_threads (MCP) also takes these folders. */
+export const MAIL_LIST_FOLDERS = ['archive', 'starred', 'snoozed', 'drafts'] as const;
 
-/** Gmail through btd's Google connection, once the owner granted gmail.readonly. */
+/** Where a btd account's mail comes from, or null when Gmail is not connected. canModify: gmail.modify was granted. */
+export type MailSource = (account: number) => { provider: GmailProvider; canModify: boolean } | null;
+
+/** Gmail through btd's Google connection, once the owner granted gmail.modify (or run 7's gmail.readonly, which only reads). */
 export const googleMailSource = (google: GoogleCalendar, options: { baseUrl?: string } = {}): MailSource => (account) => google.gmailGranted(account)
-  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account) }) } : null;
+  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account) }), canModify: google.gmailCanModify(account) } : null;
 /** BTD_LOCAL_DEMO: pigeon's fake Gmail and its synthetic fixtures. */
 export const fakeGmailSource = (fake: FakeGmail, mailbox: 'home' | 'work' = 'home'): MailSource => () =>
-  ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }) });
+  ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }), canModify: true });
 
 type Row = { id: string; subject: string; kind: MailKind; latest_at: string; labels: string };
 const lower = (s: string) => s.toLowerCase();
+const threadId = z.string().min(1).max(200);
+const iso = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v)), 'expected an ISO date time').transform((v) => new Date(v).toISOString());
+const oneLine = /^[^\r\n]*$/;
+const address = z.union([z.string().trim().email().max(320).transform((email): Address => ({ email })),
+  z.object({ name: z.string().trim().max(200).regex(oneLine).optional(), email: z.string().trim().email().max(320) }).strict()]);
+const addresses = z.array(address).max(100).default([]);
+const MessageInput = z.object({ threadId: threadId.optional(), replyTo: threadId.optional(), to: addresses, cc: addresses, bcc: addresses,
+  subject: z.string().max(900).regex(oneLine).default(''), body: z.string().max(500_000).default('') }).strict();
+type MessageFields = { to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string };
+type MessageIn = MessageFields & { threadId?: string; replyTo?: string };
+
+/** RFC 2047 for anything outside printable ASCII. */
+const word = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`;
+const mailbox = (a: Address) => !a.name ? a.email : /^[\x20-\x7e]*$/.test(a.name) ? `"${a.name.replace(/["\\]/g, '\\$&')}" <${a.email}>` : `${word(a.name)} <${a.email}>`;
+/** A text/plain; charset=UTF-8 RFC 2822 message as Gmail's raw (base64url). Gmail reads Bcc and leaves it out of what it delivers. */
+export function rfc2822(m: MessageFields & { from: string | null; inReplyTo?: string; references?: string }) {
+  const list = (a: Address[]) => a.map(mailbox).join(', ');
+  const headers = [m.from ? `From: ${m.from}` : '', m.to.length ? `To: ${list(m.to)}` : '', m.cc.length ? `Cc: ${list(m.cc)}` : '', m.bcc.length ? `Bcc: ${list(m.bcc)}` : '',
+    `Subject: ${word(m.subject)}`, m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}` : '', m.references ? `References: ${m.references}` : '',
+    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'].filter(Boolean);
+  const body = Buffer.from(m.body.replace(/\r?\n/g, '\r\n')).toString('base64').replace(/.{76}(?!$)/g, '$&\r\n');
+  return Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}`).toString('base64url');
+}
+/** Gmail errors as btd answers them. */
+const gmailError = (e: unknown) => e instanceof GmailApiError ? new HttpError(502, `Gmail returned ${e.status}`) : e;
 
 export class MailService {
   private readonly running = new Map<number, Promise<{ mode: 'full' | 'incremental'; threads: string[] }>>();
@@ -43,8 +82,16 @@ export class MailService {
       CREATE TABLE IF NOT EXISTS mail_sync(account INTEGER PRIMARY KEY,cursor TEXT,synced_at TEXT,error TEXT);
       CREATE TABLE IF NOT EXISTS mail_state(account INTEGER NOT NULL,thread_id TEXT NOT NULL,done_at TEXT NOT NULL,PRIMARY KEY(account,thread_id));
       CREATE TABLE IF NOT EXISTS mail_pinned(account INTEGER NOT NULL,email TEXT NOT NULL COLLATE NOCASE,PRIMARY KEY(account,email));
-      CREATE TABLE IF NOT EXISTS mail_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,thread_id TEXT NOT NULL,removed INTEGER NOT NULL,UNIQUE(account,thread_id));`);
+      CREATE TABLE IF NOT EXISTS mail_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,account INTEGER NOT NULL,thread_id TEXT NOT NULL,removed INTEGER NOT NULL,UNIQUE(account,thread_id));
+      CREATE TABLE IF NOT EXISTS mail_snooze(account INTEGER NOT NULL,thread_id TEXT NOT NULL,until TEXT NOT NULL,PRIMARY KEY(account,thread_id));
+      CREATE TABLE IF NOT EXISTS mail_drafts(account INTEGER NOT NULL,id TEXT NOT NULL,thread_id TEXT,reply_to TEXT,fields TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(account,id));
+      CREATE TABLE IF NOT EXISTS mail_outbox(id TEXT PRIMARY KEY,account INTEGER NOT NULL,status TEXT NOT NULL,send_at TEXT NOT NULL,thread_id TEXT,reply_to TEXT,draft_id TEXT,
+        fields TEXT NOT NULL,raw TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,error TEXT,sent_at TEXT);`);
+    // A send cut off by a stop may have reached Gmail: it is never sent again, and shows as failed.
+    store.db.query("UPDATE mail_outbox SET status='failed',error=? WHERE status='sending'").run(CUT_OFF);
   }
+  private sendRun: Promise<void> | null = null;
+  private wakeRun: Promise<void> | null = null;
   private get db() { return this.store.db; }
   connected(account: number) { return this.source(account) !== null; }
   private email(account: number) { return (this.db.query('SELECT email FROM mail_accounts WHERE account=?').get(account) as { email: string } | null)?.email ?? null; }
@@ -58,12 +105,17 @@ export class MailService {
   status(account: number) {
     const sync = this.syncRow(account);
     const unread = this.sections(account).flatMap((s) => s.rows).filter((r) => r.unread).length;
-    return { connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account), unread };
+    return { connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account), unread, ...this.can(account) };
+  }
+  /** canModify: gmail.modify granted; needsReconnect: connected with run 7's read only access. */
+  private can(account: number) {
+    const source = this.source(account);
+    return { canModify: !!source?.canModify, needsReconnect: !!source && !source.canModify };
   }
   /** What GoogleStatus shows under `gmail`. */
   gmailStatus(account: number) {
     const sync = this.syncRow(account);
-    return { granted: this.connected(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account) };
+    return { granted: this.connected(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account), ...this.can(account) };
   }
 
   /** Concurrent calls for one account share a run. */
@@ -90,13 +142,13 @@ export class MailService {
       const profile = await provider.profile();
       const email = profile.email || this.email(account) || 'gmail';
       const labels = await provider.listLabels();
-      this.db.query('INSERT INTO mail_accounts VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET email=excluded.email,labels=excluded.labels').run(account, email, JSON.stringify(labels.filter((l) => !l.system)));
+      this.db.query('INSERT INTO mail_accounts VALUES (?,?,?) ON CONFLICT(account) DO UPDATE SET email=excluded.email,labels=excluded.labels').run(account, email, JSON.stringify(labels));
       const cursor = this.syncRow(account)?.cursor;
       let result: { mode: 'full' | 'incremental'; threads: string[]; next: string };
       try {
         if (!cursor) throw new HistoryExpiredError('first sync');
         const changes = await provider.changesSince({ value: cursor });
-        for (const id of changes.threadIds) this.save(account, email, await provider.getThread(id));
+        for (const id of changes.threadIds) await this.refresh(account, provider, id, email);
         result = { mode: 'incremental', threads: changes.threadIds, next: changes.cursor.value };
       } catch (e) {
         if (!(e instanceof HistoryExpiredError)) throw e;
@@ -132,11 +184,19 @@ export class MailService {
     this.db.transaction(() => {
       for (const { id } of this.db.query('SELECT id FROM mail_threads WHERE account=?').all(account) as { id: string }[]) {
         if (keep.has(id)) continue;
-        for (const table of ['mail_threads WHERE account=? AND id=?', 'mail_messages WHERE account=? AND thread_id=?', 'mail_state WHERE account=? AND thread_id=?']) this.db.query(`DELETE FROM ${table}`).run(account, id);
-        this.changed(account, id, true);
+        this.remove(account, id);
       }
     })();
     return kept;
+  }
+  private remove(account: number, id: string) {
+    for (const table of ['mail_threads WHERE account=? AND id=?', 'mail_messages WHERE account=? AND thread_id=?', 'mail_state WHERE account=? AND thread_id=?']) this.db.query(`DELETE FROM ${table}`).run(account, id);
+    this.changed(account, id, true);
+  }
+  /** The thread as Gmail has it now; one Gmail no longer has (deleted, or a discarded draft) leaves the copy. */
+  private async refresh(account: number, provider: GmailProvider, id: string, email = this.email(account) ?? 'gmail') {
+    try { this.save(account, email, await provider.getThread(id)); }
+    catch (e) { if (e instanceof GmailApiError && e.status === 404) this.remove(account, id); else throw e; }
   }
   /** Writes only what changed, so a repeat sync writes nothing and records no change. */
   private save(account: number, email: string, t: Thread) {
@@ -149,6 +209,11 @@ export class MailService {
         writes += this.db.query(`INSERT INTO mail_messages VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET date=excluded.date,unread=excluded.unread,json=excluded.json WHERE json IS NOT excluded.json`)
           .run(account, m.id, t.id, m.date, m.unread ? 1 : 0, JSON.stringify(m)).changes;
       }
+      // Messages Gmail no longer has in the thread (a replaced draft, a deleted message) leave too.
+      const keep = new Set(t.messages.map((m) => m.id));
+      for (const { id } of this.db.query('SELECT id FROM mail_messages WHERE account=? AND thread_id=?').all(account, t.id) as { id: string }[]) {
+        if (!keep.has(id)) writes += this.db.query('DELETE FROM mail_messages WHERE account=? AND id=?').run(account, id).changes;
+      }
       if (writes) this.changed(account, t.id);
     })();
   }
@@ -156,21 +221,40 @@ export class MailService {
   private messages(account: number, threadId: string) {
     return (this.db.query('SELECT json FROM mail_messages WHERE account=? AND thread_id=? ORDER BY date').all(account, threadId) as { json: string }[]).map((r) => JSON.parse(r.json) as Message);
   }
+  /** Every Gmail label (system ones too), with colours, as of the last sync. */
+  private allLabels(account: number) {
+    return JSON.parse((this.db.query('SELECT labels FROM mail_accounts WHERE account=?').get(account) as { labels: string } | null)?.labels ?? '[]') as Label[];
+  }
+  /** User label names; system labels show as flags (unread, starred) instead. */
   private labelNames(account: number, ids: string) {
-    const names = new Map((JSON.parse((this.db.query('SELECT labels FROM mail_accounts WHERE account=?').get(account) as { labels: string } | null)?.labels ?? '[]') as { id: string; name: string }[]).map((l) => [l.id, l.name]));
+    const names = new Map(this.allLabels(account).filter((l) => !l.system).map((l) => [l.id, l.name]));
     return (JSON.parse(ids) as string[]).flatMap((id) => names.get(id) ?? []).sort();
   }
-  private row(account: number, t: Row, pinnedSenders: Set<string>, self: string): { row: InboxRow; text: string; done: string | null } {
-    const msgs = this.messages(account, t.id);
+  private snoozedUntil(account: number, id: string) {
+    return (this.db.query('SELECT until FROM mail_snooze WHERE account=? AND thread_id=?').get(account, id) as { until: string } | null)?.until ?? null;
+  }
+  /** Drafts are left out of a thread's messages unless the thread holds nothing else. */
+  private visible(account: number, id: string) {
+    const all = this.messages(account, id), real = all.filter((m) => !m.labelIds.includes('DRAFT'));
+    return { all, shown: real.length ? real : all };
+  }
+  private row(account: number, t: Row, pinnedSenders: Set<string>, self: string) {
+    const { all, shown: msgs } = this.visible(account, t.id);
     const theirs = msgs.filter((m) => lower(m.from.email) !== lower(self));
     const shown = (theirs.length ? theirs : msgs).at(-1)!;
     const done = (this.db.query('SELECT done_at FROM mail_state WHERE account=? AND thread_id=?').get(account, t.id) as { done_at: string } | null)?.done_at ?? null;
-    // Only mail from someone else brings a done thread back, not the owner's own reply.
+    // Run 7's done marks (before gmail.modify): only mail from someone else brings such a thread back, not the owner's own reply.
     const hidden = done !== null && !theirs.some((m) => m.date > done);
+    const labelIds = JSON.parse(t.labels) as string[], snoozedUntil = this.snoozedUntil(account, t.id);
     const row: InboxRow = { id: t.id, accountId: self, from: shown.from, subject: t.subject, snippet: msgs.at(-1)!.snippet, time: t.latest_at, count: msgs.length,
-      labels: this.labelNames(account, t.labels), unread: msgs.some((m) => m.unread), pinned: theirs.some((m) => pinnedSenders.has(lower(m.from.email))), kind: t.kind };
+      labels: this.labelNames(account, t.labels), unread: msgs.some((m) => m.unread), pinned: theirs.some((m) => pinnedSenders.has(lower(m.from.email))), kind: t.kind,
+      starred: labelIds.includes('STARRED'), snoozedUntil, labelIds };
     const text = [t.subject, ...msgs.flatMap((m) => [m.from.name ?? '', m.from.email, m.bodyText])].join('\n').toLowerCase();
-    return { row, text, done: hidden ? done : null };
+    // Done is "not in Gmail's Inbox" (archived). Trash leaves every folder but Trash.
+    const trash = labelIds.includes('TRASH'), open = labelIds.includes('INBOX') && !trash && !hidden;
+    const folders = { trash, starred: !trash && row.starred, sent: !trash && msgs.some((m) => m.labelIds.includes('SENT')), drafts: all.some((m) => m.labelIds.includes('DRAFT')),
+      snoozed: snoozedUntil !== null, archive: !trash && !open && snoozedUntil === null && msgs.some((m) => !m.labelIds.includes('SENT') && !m.labelIds.includes('DRAFT')) };
+    return { row, text, open, folders };
   }
   private rows(account: number, q?: string) {
     const self = this.email(account) ?? '';
@@ -180,7 +264,7 @@ export class MailService {
     return threads.map((t) => this.row(account, t, pinned, self)).filter((r) => !needle || r.text.includes(needle));
   }
   private sections(account: number, q?: string) {
-    const open = this.rows(account, q).filter((r) => r.done === null).map((r) => r.row);
+    const open = this.rows(account, q).filter((r) => r.open).map((r) => r.row);
     return [{ name: 'pinned', rows: open.filter((r) => r.pinned) }, { name: 'people', rows: open.filter((r) => !r.pinned && r.kind === 'people') },
       { name: 'newsletters', rows: open.filter((r) => !r.pinned && r.kind === 'newsletter') }, { name: 'notifications', rows: open.filter((r) => !r.pinned && r.kind === 'notification') }] as const;
   }
@@ -189,36 +273,255 @@ export class MailService {
     return Object.fromEntries(this.sections(account, q).map((s) => [s.name, s.rows])) as InboxResponse;
   }
   /** Open threads in section order, for MCP. */
-  list(account: number, input: { section?: (typeof MAIL_SECTIONS)[number]; q?: string; limit?: number }) {
+  list(account: number, input: { section?: (typeof MAIL_SECTIONS)[number] | (typeof MAIL_LIST_FOLDERS)[number]; q?: string; limit?: number }) {
+    const section = input.section;
+    if (section === 'archive' || section === 'starred' || section === 'snoozed' || section === 'drafts') {
+      return this.rows(account, input.q).filter((r) => r.folders[section]).map((r) => ({ section, ...r.row })).slice(0, input.limit ?? 25);
+    }
     return this.sections(account, input.q).filter((s) => !input.section || s.name === input.section)
       .flatMap((s) => s.rows.map((r) => ({ section: s.name, ...r }))).slice(0, input.limit ?? 25);
   }
   /** Every thread, done ones too, newest first. */
   search(account: number, q: string, limit = 20) { return this.rows(account, q).slice(0, limit).map((r) => r.row); }
-  doneList(account: number) { return this.rows(account).filter((r) => r.done !== null).map((r) => r.row); }
+  /** Archived threads (done), newest first. */
+  doneList(account: number) { return this.rows(account).filter((r) => r.folders.archive).map((r) => r.row); }
+  /** GET folder: rows, or the outbox items for scheduled. */
+  folder(account: number, name: string | null): InboxRow[] | OutboxItem[] {
+    const folder = z.enum(MAIL_FOLDERS).parse(name);
+    if (folder === 'scheduled') return this.outbox(account);
+    return this.rows(account).filter((r) => r.folders[folder]).map((r) => r.row);
+  }
+  labels(account: number) { return { labels: this.allLabels(account).map((l) => ({ id: l.id, name: l.name, system: l.system, color: l.color ?? null })) }; }
   thread(account: number, id: string): ThreadResponse {
     const t = this.db.query('SELECT id,subject,kind,latest_at,labels FROM mail_threads WHERE account=? AND id=?').get(account, id) as Row | null;
     if (!t) throw new HttpError(404, 'No such mail thread');
-    return { id: t.id, accountId: this.email(account) ?? '', subject: t.subject, kind: t.kind, labels: this.labelNames(account, t.labels), messages: this.messages(account, id) };
+    const labelIds = JSON.parse(t.labels) as string[];
+    return { id: t.id, accountId: this.email(account) ?? '', subject: t.subject, kind: t.kind, labels: this.labelNames(account, t.labels), messages: this.visible(account, id).shown,
+      starred: labelIds.includes('STARRED'), snoozedUntil: this.snoozedUntil(account, id), labelIds };
+  }
+  private inboxRow(account: number, id: string) {
+    const t = this.db.query('SELECT id,subject,kind,latest_at,labels FROM mail_threads WHERE account=? AND id=?').get(account, id) as Row | null;
+    if (!t) throw new HttpError(404, 'No such mail thread');
+    const pinned = new Set((this.db.query('SELECT email FROM mail_pinned WHERE account=?').all(account) as { email: string }[]).map((r) => lower(r.email)));
+    return this.row(account, t, pinned, this.email(account) ?? '').row;
   }
 
-  /** Done as of the thread's newest message: it stays hidden until someone writes again. */
-  markDone(account: number, value: unknown) {
+  /** The provider when btd may change Gmail; 409 otherwise. */
+  private writable(account: number) {
+    const source = this.source(account);
+    if (!source) throw new HttpError(409, 'Gmail is not connected. Connect it in Settings › Calendar › Google Calendar.');
+    if (!source.canModify) throw new HttpError(409, RECONNECT);
+    return source.provider;
+  }
+  /** One change on a thread in Gmail, then the thread as Gmail has it; returns the updated row. */
+  private async act<T extends { id: string }>(account: number, value: unknown, schema: z.ZodType<T>, change: (p: GmailProvider, input: T) => Promise<void>) {
+    const input = schema.parse(value);
+    const provider = this.writable(account);
+    if (!this.db.query('SELECT 1 FROM mail_threads WHERE account=? AND id=?').get(account, input.id)) throw new HttpError(404, 'No such mail thread');
+    try {
+      await change(provider, input);
+      await this.refresh(account, provider, input.id);
+    } catch (e) { throw gmailError(e); }
+    this.changed(account, input.id);
+    this.store.publishChange(account);
+    return this.inboxRow(account, input.id);
+  }
+  private newest(account: number, id: string) { return this.visible(account, id).shown.at(-1)!.id; }
+  private clearDone(account: number, id: string) { this.db.query('DELETE FROM mail_state WHERE account=? AND thread_id=?').run(account, id); }
+
+  archive(account: number, value: unknown) {
+    return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => { await p.modifyThread(id, [], ['INBOX']); this.clearDone(account, id); });
+  }
+  unarchive(account: number, value: unknown) {
+    return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => {
+      await p.modifyThread(id, ['INBOX'], []);
+      this.clearDone(account, id);
+      this.db.query('DELETE FROM mail_snooze WHERE account=? AND thread_id=?').run(account, id);
+    });
+  }
+  /** Run 7's done and undone, kept for old clients: now archive and unarchive in Gmail, with run 7's answer. */
+  async markDone(account: number, value: unknown) { const { id } = await this.archive(account, value); return { ok: true as const, id }; }
+  async markUndone(account: number, value: unknown) { const { id } = await this.unarchive(account, value); return { ok: true as const, id }; }
+  read(account: number, value: unknown) {
+    return this.act(account, value, z.object({ id: threadId, read: z.boolean() }).strict(), (p, { id, read }) => p.modifyThread(id, read ? [] : ['UNREAD'], read ? ['UNREAD'] : []));
+  }
+  /** A star goes on the newest message, as Gmail does; unstarring clears every message. */
+  star(account: number, value: unknown) {
+    return this.act(account, value, z.object({ id: threadId, starred: z.boolean() }).strict(),
+      (p, { id, starred }) => starred ? p.modifyMessage(this.newest(account, id), ['STARRED'], []) : p.modifyThread(id, [], ['STARRED']));
+  }
+  /** Labels by id (a user label's name works too); Gmail sets SENT and DRAFT itself. */
+  setLabels(account: number, value: unknown) {
+    const ref = z.array(z.string().min(1).max(200)).max(50).default([]);
+    return this.act(account, value, z.object({ id: threadId, add: ref, remove: ref }).strict(), async (p, { id, add, remove }) => {
+      const known = this.allLabels(account).filter((l) => l.id !== 'SENT' && l.id !== 'DRAFT');
+      const resolve = (name: string) => {
+        const hit = known.find((l) => l.id === name) ?? known.find((l) => !l.system && lower(l.name) === lower(name));
+        if (!hit) throw new HttpError(400, `No label ${name}. Labels: ${known.filter((l) => !l.system).map((l) => l.name).join(', ') || 'none'}`);
+        return hit.id;
+      };
+      await p.modifyThread(id, add.map(resolve), remove.map(resolve));
+    });
+  }
+  /** Trash keeps mail 30 days in Gmail; untrash brings it back. Nothing deletes for good. */
+  trash(account: number, value: unknown, trash: boolean) {
+    return this.act(account, value, z.object({ id: threadId }).strict(), (p, { id }) => p.trashThread(id, trash));
+  }
+  /** Archives now; the snooze timer brings it back to the Inbox, unread, at `until`. Stored, so it survives a restart. */
+  snooze(account: number, value: unknown) {
+    return this.act(account, value, z.object({ id: threadId, until: iso }).strict(), async (p, { id, until }) => {
+      if (Date.parse(until) <= this.store.now().valueOf()) throw new HttpError(400, 'until must be in the future');
+      await p.modifyThread(id, [], ['INBOX']);
+      this.db.query('INSERT INTO mail_snooze VALUES (?,?,?) ON CONFLICT(account,thread_id) DO UPDATE SET until=excluded.until').run(account, id, until);
+    });
+  }
+  unsnooze(account: number, value: unknown) { return this.unarchive(account, value); }
+  /** The snooze timer: due threads go back to the Inbox with the newest message unread. A Gmail error keeps the snooze for the next minute. */
+  wakeSnoozed() {
+    return this.wakeRun ??= (async () => {
+      const due = this.db.query('SELECT account,thread_id FROM mail_snooze WHERE until<=? ORDER BY until').all(this.store.now().toISOString()) as { account: number; thread_id: string }[];
+      for (const { account, thread_id } of due) {
+        const source = this.source(account);
+        if (!source?.canModify) continue;
+        try {
+          await source.provider.modifyThread(thread_id, ['INBOX'], []);
+          const newest = (await source.provider.getThread(thread_id)).messages.filter((m) => !m.labelIds.includes('DRAFT')).at(-1);
+          if (newest) await source.provider.modifyMessage(newest.id, ['UNREAD'], []);
+          this.db.query('DELETE FROM mail_snooze WHERE account=? AND thread_id=?').run(account, thread_id);
+          await this.refresh(account, source.provider, thread_id);
+          this.changed(account, thread_id);
+          this.store.publishChange(account);
+        } catch (e) { console.error(`btd mail snooze failed: ${e instanceof Error ? e.name : 'error'}`); }
+      }
+    })().finally(() => { this.wakeRun = null; });
+  }
+
+  /** Message-ID and References of the message replied to, its thread, and the subject with "Re: " once. */
+  private async replyHeaders(account: number, provider: GmailProvider, replyTo: string | undefined, subject: string) {
+    if (!replyTo) return { subject };
+    const local = this.db.query('SELECT thread_id,json FROM mail_messages WHERE account=? AND id=?').get(account, replyTo) as { thread_id: string; json: string } | null;
+    if (!local) throw new HttpError(404, 'No such mail message');
+    const h = await provider.headers(replyTo);
+    const base = subject.trim() || (JSON.parse(local.json) as Message).subject;
+    // Only well formed msg-id tokens from the incoming headers: a CR, LF or other control character there must not add headers to the reply.
+    const ids = (v: string | undefined) => (v ?? '').match(/<[^<>\s\x00-\x1f\x7f]+>/g) ?? [];
+    const own = ids(h['message-id'])[0];
+    const references = [...ids(h['references'] ?? h['in-reply-to']), ...(own ? [own] : [])].slice(-50);
+    return { threadId: local.thread_id, subject: /^re:/i.test(base) ? base : `Re: ${base}`, inReplyTo: own, references: references.join(' ') || undefined };
+  }
+  private async compose(account: number, provider: GmailProvider, input: MessageIn) {
+    const reply = await this.replyHeaders(account, provider, input.replyTo, input.subject);
+    const fields: MessageFields = { to: input.to, cc: input.cc, bcc: input.bcc, subject: reply.subject, body: input.body };
+    return { fields, threadId: reply.threadId ?? input.threadId ?? null, raw: rfc2822({ ...fields, from: this.email(account), inReplyTo: reply.inReplyTo, references: reply.references }) };
+  }
+  private draftRows(account: number, id?: string): Draft[] {
+    const rows = this.db.query(`SELECT id,thread_id,reply_to,fields,updated_at FROM mail_drafts WHERE account=? ${id ? 'AND id=?' : ''} ORDER BY updated_at DESC`)
+      .all(...(id ? [account, id] : [account])) as { id: string; thread_id: string | null; reply_to: string | null; fields: string; updated_at: string }[];
+    return rows.map((r) => ({ id: r.id, threadId: r.thread_id, replyTo: r.reply_to, ...(JSON.parse(r.fields) as MessageFields), updatedAt: r.updated_at }));
+  }
+  private storedDraft(account: number, id: string) {
+    const [draft] = this.draftRows(account, id);
+    if (!draft) throw new HttpError(404, 'No such draft');
+    return draft;
+  }
+  /** Drafts btd saved, newest first. */
+  drafts(account: number) { return this.draftRows(account); }
+  /** Creates or (with id) updates a Gmail draft; a reply joins the thread of the message it answers. */
+  async saveDraft(account: number, value: unknown) {
+    const input = MessageInput.extend({ id: z.string().min(1).max(200).optional() }).strict().parse(value);
+    const provider = this.writable(account);
+    const before = input.id ? this.storedDraft(account, input.id) : null;
+    const merged = { ...input, replyTo: input.replyTo ?? before?.replyTo ?? undefined, threadId: input.threadId ?? before?.threadId ?? undefined };
+    try {
+      const { fields, threadId, raw } = await this.compose(account, provider, merged);
+      const saved = await provider.saveDraft(raw, threadId, input.id);
+      this.db.query('INSERT INTO mail_drafts VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET thread_id=excluded.thread_id,reply_to=excluded.reply_to,fields=excluded.fields,updated_at=excluded.updated_at')
+        .run(account, saved.id, saved.threadId, merged.replyTo ?? null, JSON.stringify(fields), this.store.now().toISOString());
+      await this.refresh(account, provider, saved.threadId);
+      if (before?.threadId && before.threadId !== saved.threadId) await this.refresh(account, provider, before.threadId);
+      this.store.publishChange(account);
+      return this.storedDraft(account, saved.id);
+    } catch (e) { throw gmailError(e); }
+  }
+  async deleteDraft(account: number, value: unknown) {
     const { id } = z.object({ id: z.string().min(1).max(200) }).strict().parse(value);
-    const t = this.db.query('SELECT latest_at FROM mail_threads WHERE account=? AND id=?').get(account, id) as { latest_at: string } | null;
-    if (!t) throw new HttpError(404, 'No such mail thread');
-    this.db.query('INSERT INTO mail_state VALUES (?,?,?) ON CONFLICT(account,thread_id) DO UPDATE SET done_at=excluded.done_at').run(account, id, t.latest_at);
-    this.changed(account, id);
+    const provider = this.writable(account);
+    const draft = this.storedDraft(account, id);
+    try {
+      await provider.deleteDraft(id).catch((e) => { if (!(e instanceof GmailApiError && e.status === 404)) throw e; });
+      this.db.query('DELETE FROM mail_drafts WHERE account=? AND id=?').run(account, id);
+      if (draft.threadId) await this.refresh(account, provider, draft.threadId);
+    } catch (e) { throw gmailError(e); }
     this.store.publishChange(account);
     return { ok: true as const, id };
   }
-  markUndone(account: number, value: unknown) {
-    const { id } = z.object({ id: z.string().min(1).max(200) }).strict().parse(value);
-    if (!this.db.query('SELECT 1 FROM mail_threads WHERE account=? AND id=?').get(account, id)) throw new HttpError(404, 'No such mail thread');
-    this.db.query('DELETE FROM mail_state WHERE account=? AND thread_id=?').run(account, id);
-    this.changed(account, id);
+
+  /** Into the outbox: sent after 10 s (undo send) or at sendAt. The raw message is built now, so a restart sends exactly it. */
+  async send(account: number, value: unknown) {
+    const input = MessageInput.extend({ draftId: z.string().min(1).max(200).optional(), sendAt: iso.optional() }).strict().parse(value);
+    const provider = this.writable(account);
+    const now = this.store.now().valueOf();
+    if (input.sendAt && Date.parse(input.sendAt) <= now) throw new HttpError(400, 'sendAt must be in the future');
+    const draft = input.draftId ? this.storedDraft(account, input.draftId) : null;
+    const message: MessageIn = draft ? { ...draft, replyTo: draft.replyTo ?? undefined, threadId: draft.threadId ?? undefined } : input;
+    if (!message.to.length && !message.cc.length && !message.bcc.length) throw new HttpError(400, 'Add a recipient');
+    const { fields, threadId, raw } = await this.compose(account, provider, message).catch((e) => { throw gmailError(e); });
+    const id = randomUUID(), sendAt = input.sendAt ?? new Date(now + SEND_UNDO_MS).toISOString();
+    this.db.query("INSERT INTO mail_outbox(id,account,status,send_at,thread_id,reply_to,draft_id,fields,raw) VALUES (?,?,'scheduled',?,?,?,?,?,?)")
+      .run(id, account, sendAt, threadId, message.replyTo ?? null, draft?.id ?? null, JSON.stringify(fields), raw);
     this.store.publishChange(account);
-    return { ok: true as const, id };
+    return { outboxId: id, sendAt };
+  }
+  /** Undo send, or cancel a send later or a failed item, while it has not gone. */
+  cancelSend(account: number, value: unknown) {
+    const { outboxId } = z.object({ outboxId: z.string().min(1).max(100) }).strict().parse(value);
+    const row = this.db.query('SELECT status FROM mail_outbox WHERE account=? AND id=?').get(account, outboxId) as { status: string } | null;
+    if (!row) throw new HttpError(404, 'No such outbox item');
+    if (row.status === 'sent' || row.status === 'sending') throw new HttpError(409, row.status === 'sent' ? 'Already sent' : 'Sending now');
+    this.db.query("DELETE FROM mail_outbox WHERE id=? AND status IN ('scheduled','failed')").run(outboxId);
+    this.store.publishChange(account);
+    return { ok: true as const, outboxId };
+  }
+  /** Scheduled (undo window or send later), sending and failed items, soonest first. */
+  outbox(account: number): OutboxItem[] {
+    return (this.db.query("SELECT * FROM mail_outbox WHERE account=? AND status IN ('scheduled','sending','failed') ORDER BY send_at").all(account) as
+      { id: string; status: OutboxItem['status']; send_at: string; thread_id: string | null; reply_to: string | null; draft_id: string | null; fields: string; attempts: number; error: string | null }[])
+      .map((r) => ({ id: r.id, status: r.status, sendAt: r.send_at, threadId: r.thread_id, replyTo: r.reply_to, draftId: r.draft_id, ...(JSON.parse(r.fields) as MessageFields), attempts: r.attempts, error: r.error }));
+  }
+  /**
+   * The outbox timer. Each due item is claimed (scheduled to sending) before the call and marked sent after, so it goes once.
+   * A Gmail error answer leaves it scheduled with the error, up to SEND_TRIES; no answer at all (Gmail may have it) fails it at once.
+   */
+  sendDue() {
+    return this.sendRun ??= (async () => {
+      const due = this.db.query("SELECT id,account,thread_id,draft_id,raw,attempts FROM mail_outbox WHERE status='scheduled' AND send_at<=? ORDER BY send_at")
+        .all(this.store.now().toISOString()) as { id: string; account: number; thread_id: string | null; draft_id: string | null; raw: string; attempts: number }[];
+      for (const item of due) {
+        const source = this.source(item.account);
+        if (!source?.canModify) continue;
+        if (!this.db.query("UPDATE mail_outbox SET status='sending' WHERE id=? AND status='scheduled'").run(item.id).changes) continue;
+        let sent: { id: string; threadId: string };
+        try { sent = await source.provider.send(item.raw, item.thread_id); }
+        catch (e) {
+          const tries = item.attempts + 1, answered = e instanceof GmailApiError;
+          this.db.query('UPDATE mail_outbox SET status=?,attempts=?,error=? WHERE id=?')
+            .run(answered && tries < SEND_TRIES ? 'scheduled' : 'failed', tries, answered ? `Gmail returned ${e.status}` : CUT_OFF, item.id);
+          this.store.publishChange(item.account);
+          continue;
+        }
+        this.db.query("UPDATE mail_outbox SET status='sent',sent_at=?,error=NULL WHERE id=?").run(this.store.now().toISOString(), item.id);
+        try {
+          if (item.draft_id) {
+            const draft = this.draftRows(item.account, item.draft_id)[0];
+            await source.provider.deleteDraft(item.draft_id).catch(() => {});
+            this.db.query('DELETE FROM mail_drafts WHERE account=? AND id=?').run(item.account, item.draft_id);
+            if (draft?.threadId && draft.threadId !== sent.threadId) await this.refresh(item.account, source.provider, draft.threadId);
+          }
+          await this.refresh(item.account, source.provider, sent.threadId);
+        } catch { console.error('btd mail refresh after send failed'); }
+        this.store.publishChange(item.account);
+      }
+    })().finally(() => { this.sendRun = null; });
   }
   /** Pinned senders' threads lead the inbox. btd only: Gmail is not changed. */
   pin(account: number, value: unknown) {

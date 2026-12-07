@@ -1,10 +1,15 @@
 // Ported from pigeon (github.com/hax429/pigeon at 52ae6a6), from pigeon, same owner.
 // Fake Gmail API on loopback, serving synthetic fixtures in Gmail's JSON shape.
 // Each account is its own mailbox, chosen by the bearer token.
+// Card 19: it also changes labels, trashes, keeps drafts and sends (recording the raw message), as gmail.modify allows.
 import { FIXTURE_ACCOUNTS, SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type Seed } from "./fixtures";
 
 const SYSTEM_LABELS = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "SPAM", "TRASH",
   "CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
+/** User labels every mailbox has, with Gmail's colour shape. */
+const USER_LABELS = [{ id: "Label_1", name: "Projects", type: "user", color: { backgroundColor: "#16a766", textColor: "#ffffff" } },
+  { id: "Label_2", name: "Travel", type: "user", color: { backgroundColor: "#4a86e8", textColor: "#ffffff" } }];
+const KNOWN = new Set([...SYSTEM_LABELS, ...USER_LABELS.map((l) => l.id)]);
 /** History ids below this are "expired" and answer 404, as Gmail does for old ids. */
 const OLDEST_HISTORY = 1000;
 
@@ -12,13 +17,39 @@ interface Mailbox {
   email: string;
   messages: GmailMessage[];
   historyId: number;
-  history: { id: string; messageId: string }[];
+  history: { id: string; type: "messagesAdded" | "labelsAdded" | "labelsRemoved" | "messagesDeleted"; message: { id: string; threadId: string; labelIds: string[] }; labelIds?: string[] }[];
+  drafts: { id: string; message: GmailMessage; raw: string }[];
+  sent: { raw: string; threadId: string }[];
+  sendAttempts: number;
+}
+
+/** A raw RFC 2822 message (base64url) as Gmail stores it: headers decoded, the body as one text/plain part. */
+function fromRaw(raw: string, id: string, threadId: string, labelIds: string[], historyId: number, at: number): GmailMessage {
+  const text = Buffer.from(raw, "base64url").toString("utf8");
+  const [head, ...rest] = text.split("\r\n\r\n");
+  const decode = (v: string) => v.replace(/=\?UTF-8\?B\?([^?]*)\?=/gi, (_, b) => Buffer.from(b, "base64").toString("utf8"));
+  const headers = head!.split("\r\n").map((l) => ({ name: l.slice(0, l.indexOf(":")), value: decode(l.slice(l.indexOf(":") + 1).trim()) }));
+  const body = Buffer.from(rest.join("\r\n\r\n").replace(/\s+/g, ""), "base64").toString("utf8");
+  return { id, threadId, labelIds, snippet: body.slice(0, 100), historyId: String(historyId), internalDate: String(at), sizeEstimate: body.length,
+    payload: { partId: "", mimeType: "text/plain", filename: "", headers, body: { size: body.length, data: Buffer.from(body).toString("base64url") } } };
 }
 
 export interface FakeGmail {
   url: string;
   tokenFor(account: FixtureAccountId): string;
   addMessage(account: FixtureAccountId, seed: Seed): GmailMessage;
+  /** Labels on any message of a thread, as Gmail holds them now. */
+  threadLabels(account: FixtureAccountId, threadId: string): string[];
+  messageLabels(account: FixtureAccountId, messageId: string): string[];
+  /** A change made in Gmail itself (another app or the phone); it shows in history. */
+  modifyThread(account: FixtureAccountId, threadId: string, add: string[], remove: string[]): void;
+  deleteThread(account: FixtureAccountId, threadId: string): void;
+  /** Messages Gmail accepted for sending, raw as decoded RFC 2822 text. */
+  sent(account: FixtureAccountId): { raw: string; threadId: string }[];
+  sendAttempts(account: FixtureAccountId): number;
+  drafts(account: FixtureAccountId): { id: string; threadId: string; raw: string }[];
+  /** The next `count` sends answer 500. */
+  failSends(count: number): void;
   stop(): void;
 }
 
@@ -28,7 +59,7 @@ const err = (code: number, status: string, message: string) =>
 export function startFakeGmail(): FakeGmail {
   const boxes = new Map<string, Mailbox>();
   for (const a of FIXTURE_ACCOUNTS) {
-    const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [] };
+    const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [], drafts: [], sent: [], sendAttempts: 0 };
     for (const seed of SEEDS.filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId));
     boxes.set(`fake-token-${a.id}`, box);
   }
@@ -41,6 +72,65 @@ export function startFakeGmail(): FakeGmail {
     return { ...m, payload: strip(m.payload) };
   };
 
+  let failing = 0, made = 0;
+  const ref = (m: GmailMessage) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds] });
+  const record = (box: Mailbox, type: Mailbox["history"][number]["type"], m: GmailMessage, labelIds?: string[]) =>
+    box.history.push({ id: String(++box.historyId), type, message: ref(m), ...(labelIds ? { labelIds } : {}) });
+  /** Applies a label change to messages and records it in history, as Gmail does. */
+  const modify = (box: Mailbox, msgs: GmailMessage[], add: string[], remove: string[]) => {
+    for (const m of msgs) {
+      const added = add.filter((l) => !m.labelIds.includes(l)), removed = remove.filter((l) => m.labelIds.includes(l));
+      m.labelIds = [...m.labelIds.filter((l) => !removed.includes(l)), ...added];
+      if (added.length) record(box, "labelsAdded", m, added);
+      if (removed.length) record(box, "labelsRemoved", m, removed);
+    }
+  };
+  const draftJson = (d: Mailbox["drafts"][number]) => ({ id: d.id, message: { id: d.message.id, threadId: d.message.threadId, labelIds: d.message.labelIds } });
+  const newThread = () => `t-new-${++made}`;
+
+  function change(box: Mailbox, method: string, path: string, body: any): Response | null {
+    const labels = (b: any) => ({ add: (b?.addLabelIds ?? []) as string[], remove: (b?.removeLabelIds ?? []) as string[] });
+    let match = path.match(/^(threads|messages)\/([^/]+)\/(modify|trash|untrash)$/);
+    if (match && method === "POST") {
+      const msgs = box.messages.filter((m) => (match![1] === "threads" ? m.threadId : m.id) === match![2]);
+      if (!msgs.length) return err(404, "NOT_FOUND", "Requested entity was not found.");
+      const { add, remove } = match[3] === "trash" ? { add: ["TRASH"], remove: [] } : match[3] === "untrash" ? { add: [], remove: ["TRASH"] } : labels(body);
+      if ([...add, ...remove].some((l) => !KNOWN.has(l))) return err(400, "INVALID_ARGUMENT", "Invalid label");
+      modify(box, msgs, add, remove);
+      return Response.json(match[1] === "threads" ? { id: match[2], messages: msgs.map(ref) } : ref(msgs[0]!));
+    }
+    if (path === "messages/send" && method === "POST") {
+      box.sendAttempts++;
+      if (failing > 0) { failing--; return err(500, "INTERNAL", "Backend Error"); }
+      const threadId = body?.threadId ?? newThread();
+      const m = fromRaw(body.raw, `sent-${++made}`, threadId, ["SENT"], box.historyId, Date.now());
+      box.messages.push(m);
+      box.sent.push({ raw: Buffer.from(body.raw, "base64url").toString("utf8"), threadId });
+      record(box, "messagesAdded", m);
+      return Response.json(ref(m));
+    }
+    if (path === "drafts" && method === "POST") {
+      const m = fromRaw(body.message.raw, `draft-msg-${++made}`, body.message.threadId ?? newThread(), ["DRAFT"], box.historyId, Date.now());
+      const d = { id: `r-${made}`, message: m, raw: body.message.raw as string };
+      box.drafts.push(d); box.messages.push(m); record(box, "messagesAdded", m);
+      return Response.json(draftJson(d));
+    }
+    match = path.match(/^drafts\/([^/]+)$/);
+    if (match) {
+      const d = box.drafts.find((x) => x.id === match![1]);
+      if (!d) return err(404, "NOT_FOUND", "Requested entity was not found.");
+      box.messages = box.messages.filter((m) => m.id !== d.message.id);
+      record(box, "messagesDeleted", d.message);
+      if (method === "DELETE") { box.drafts = box.drafts.filter((x) => x !== d); return new Response(null, { status: 204 }); }
+      if (method !== "PUT") return null;
+      d.raw = body.message.raw;
+      d.message = fromRaw(body.message.raw, `draft-msg-${++made}`, body.message.threadId ?? d.message.threadId, ["DRAFT"], box.historyId, Date.now());
+      box.messages.push(d.message); record(box, "messagesAdded", d.message);
+      return Response.json(draftJson(d));
+    }
+    return null;
+  }
+
   function route(box: Mailbox, path: string, q: URLSearchParams): Response {
     const page = <T>(items: T[]) => {
       const start = Number(q.get("pageToken") ?? 0);
@@ -52,7 +142,7 @@ export function startFakeGmail(): FakeGmail {
       return Response.json({ emailAddress: box.email, messagesTotal: box.messages.length, historyId: String(box.historyId) });
     }
     if (path === "labels") {
-      return Response.json({ labels: SYSTEM_LABELS.map((id) => ({ id, name: id, type: "system" })) });
+      return Response.json({ labels: [...SYSTEM_LABELS.map((id) => ({ id, name: id, type: "system" })), ...USER_LABELS] });
     }
     if (path === "messages") {
       const want = q.getAll("labelIds");
@@ -83,11 +173,9 @@ export function startFakeGmail(): FakeGmail {
     if (path === "history") {
       const start = Number(q.get("startHistoryId"));
       if (!Number.isFinite(start) || start < OLDEST_HISTORY) return err(404, "NOT_FOUND", "Requested entity was not found.");
-      const records = box.history.filter((h) => Number(h.id) > start).map((h) => {
-        const m = box.messages.find((x) => x.id === h.messageId)!;
-        const ref = { id: m.id, threadId: m.threadId, labelIds: m.labelIds };
-        return { id: h.id, messages: [ref], messagesAdded: [{ message: ref }] };
-      });
+      const types = q.getAll("historyTypes").map((t) => ({ messageAdded: "messagesAdded", labelAdded: "labelsAdded", labelRemoved: "labelsRemoved", messageDeleted: "messagesDeleted" })[t]);
+      const records = box.history.filter((h) => Number(h.id) > start && (!types.length || types.includes(h.type)))
+        .map((h) => ({ id: h.id, messages: [h.message], [h.type]: [{ message: h.message, ...(h.labelIds ? { labelIds: h.labelIds } : {}) }] }));
       const { items, next } = page(records);
       return Response.json({ history: items.length ? items : undefined, historyId: String(box.historyId), nextPageToken: next });
     }
@@ -97,14 +185,17 @@ export function startFakeGmail(): FakeGmail {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(req) {
+    async fetch(req) {
       const url = new URL(req.url);
       const prefix = "/gmail/v1/users/me/";
-      if (req.method !== "GET" || !url.pathname.startsWith(prefix)) return err(404, "NOT_FOUND", "Unknown method.");
+      if (!url.pathname.startsWith(prefix)) return err(404, "NOT_FOUND", "Unknown method.");
       const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
       const box = token ? boxes.get(token) : undefined;
       if (!box) return err(401, "UNAUTHENTICATED", "Request is missing valid authentication credential.");
-      return route(box, url.pathname.slice(prefix.length), url.searchParams);
+      const path = url.pathname.slice(prefix.length);
+      if (req.method === "GET" && path === "drafts") return Response.json({ drafts: box.drafts.map(draftJson) });
+      if (req.method === "GET") return route(box, path, url.searchParams);
+      return change(box, req.method, path, req.method === "DELETE" ? null : await req.json().catch(() => null)) ?? err(404, "NOT_FOUND", "Unknown method.");
     },
   });
 
@@ -115,9 +206,24 @@ export function startFakeGmail(): FakeGmail {
       const box = boxes.get(`fake-token-${account}`)!;
       const [m] = seedToMessages({ ...seed, count: 1 }, ++box.historyId);
       box.messages.push(m!);
-      box.history.push({ id: String(box.historyId), messageId: m!.id });
+      box.history.push({ id: String(box.historyId), type: "messagesAdded", message: ref(m!) });
       return m!;
     },
+    threadLabels: (account, threadId) => [...new Set(boxes.get(`fake-token-${account}`)!.messages.filter((m) => m.threadId === threadId).flatMap((m) => m.labelIds))],
+    messageLabels: (account, id) => [...boxes.get(`fake-token-${account}`)!.messages.find((m) => m.id === id)!.labelIds],
+    modifyThread(account, threadId, add, remove) {
+      const box = boxes.get(`fake-token-${account}`)!;
+      modify(box, box.messages.filter((m) => m.threadId === threadId), add, remove);
+    },
+    deleteThread(account, threadId) {
+      const box = boxes.get(`fake-token-${account}`)!;
+      for (const m of box.messages.filter((x) => x.threadId === threadId)) record(box, "messagesDeleted", m);
+      box.messages = box.messages.filter((m) => m.threadId !== threadId);
+    },
+    sent: (account) => [...boxes.get(`fake-token-${account}`)!.sent],
+    sendAttempts: (account) => boxes.get(`fake-token-${account}`)!.sendAttempts,
+    drafts: (account) => boxes.get(`fake-token-${account}`)!.drafts.map((d) => ({ id: d.id, threadId: d.message.threadId, raw: Buffer.from(d.raw, "base64url").toString("utf8") })),
+    failSends: (count) => { failing = count; },
     stop: () => server.stop(true),
   };
 }

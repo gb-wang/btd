@@ -61,13 +61,26 @@ Full URLs come back with query values hidden (`?token=…`, names kept) and frag
 
 ### Mail
 
-Read only, scope `mail:read`, over btd's copy of the Gmail inbox ([MAIL.md](MAIL.md)). Nothing sends, deletes or changes Gmail. Bodies are plain text. Without `mail:read` these tools are not in `tools/list`.
+Over btd's copy of the Gmail inbox ([MAIL.md](MAIL.md)). Reads need `mail:read`; changes and
+drafts need `mail:write` and go to Gmail (gmail.modify). Bodies are plain text. A tool is in
+`tools/list` only when the token holds its scope.
+
+**Agents draft, Gabriel sends.** There is no send tool, and none will be added: sending needs
+`mail:send`, which only the REST send route checks, which no token preset includes, and which
+the token form marks as dangerous. An agent writes a draft with `create_mail_draft`; the owner
+reviews and sends it from the Mail page.
 
 | Tool | Scope | |
 | --- | --- | --- |
-| `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications), optional `q` and `limit` (25, at most 100); done threads are left out |
+| `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications, or the folders archive, starred, snoozed, drafts), optional `q` and `limit` (25, at most 100); archived threads are left out of the sections. Rows carry `starred`, `snoozedUntil` and `labelIds` |
 | `get_mail_thread` | mail | One thread by `id`, with every message: from, to, date and text body |
-| `search_mail` | mail | Threads whose subject, sender or text holds `q`, done ones included; `limit` 20 by default |
+| `search_mail` | mail | Threads whose subject, sender or text holds `q`, archived ones included; `limit` 20 by default |
+| `archive_mail` | mail write | Archive a thread (this is done in btd); `archived: false` puts it back in the Inbox |
+| `mark_mail_read` | mail write | Mark read, or unread with `read: false` |
+| `star_mail` | mail write | Star the newest message, or unstar the thread with `starred: false` |
+| `label_mail` | mail write | `add` and `remove` Gmail labels by name or id; an unknown label is refused with the list |
+| `snooze_mail` | mail write | Archive now, back in the Inbox and unread at `until` (ISO time) |
+| `create_mail_draft` | mail write | A plain text draft: `to`, `cc`, `bcc`, `subject`, `body`; `replyTo` (a message id) makes a reply in that thread with `Re:` once; `id` updates a draft |
 
 ## Agents and apps without MCP
 
