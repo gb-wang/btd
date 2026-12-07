@@ -85,6 +85,17 @@ No API response, log or Export holds a Google token.
    A run 7 connection shows **Reconnect Gmail** instead; press it once.
 4. The first sync starts at once. Mail appears under Mail in the sidebar.
 
+## If Gmail shows an error
+
+btd keeps Google's reason and message (without addresses or tokens) and shows a plain next step on the Mail page, the Google page's Gmail group and the Connections Mail card. `GET /api/v1/mail/status` returns it as `lastError` with `syncing`; `error` stays the plain hint for older clients.
+
+* API disabled (accessNotConfigured, SERVICE_DISABLED): turn on the Gmail API in btd's Google Cloud project at https://console.cloud.google.com/apis/library/gmail.googleapis.com, wait a few minutes, then press Sync.
+* Missing permission (insufficientPermissions, ACCESS_TOKEN_SCOPE_INSUFFICIENT): reconnect Gmail and leave the Gmail box ticked on Google's page.
+* Rate limit (429, rateLimitExceeded, userRateLimitExceeded): btd retries on its own, waiting 1, 2, 4 and 8 s (or Google's Retry-After), at most 5 tries per call. 5xx answers retry the same way; other 4xx do not. A send is not retried after a 5xx, since Gmail may have taken it.
+* Anything else shows as "Gmail returned <status>: <message>".
+
+While a sync runs, the old error shows only as quiet "Last try failed" text; a successful sync clears it. Real Gmail's thread downloads are paced to 8 a second. A first sync that stops partway resumes: each thread keeps Gmail's historyId, and a thread btd holds unchanged is not fetched again.
+
 ## API
 
 All under `/api/v1/mail/`, with `mail:read` for reads, `mail:write` for changes and drafts, and

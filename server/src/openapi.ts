@@ -235,7 +235,7 @@ export const ROUTES: RouteDoc[] = [
     body: obj({ gmail: { type: 'boolean' }, rooms: { type: 'boolean' } }) },
   // Mail: btd's copy of Gmail (docs/MAIL.md). With gmail.modify changes go to Gmail (done is archive); pin is btd's own. Changes answer 409 while needsReconnect.
   { method: 'GET', path: '/api/v1/mail/status', tag: 'Mail', summary: 'Whether Gmail is connected, its address, last sync, error, and how many threads and unread open threads btd holds', scope: 'mail:read',
-    response: '{ connected, email, syncedAt, error, threads, unread, canModify, needsReconnect }' },
+    response: '{ connected, email, syncedAt, error, lastError: { status, reason, message, hint, kind, at } | null, syncing, threads, unread, canModify, needsReconnect }' },
   { method: 'GET', path: '/api/v1/mail/inbox', tag: 'Mail', summary: 'The inbox in four sections (pinned, people, newsletters, notifications), newest first; done threads left out', scope: 'mail:read',
     query: [{ name: 'q', description: 'Words in the subject, sender or text' }], response: '{ pinned, people, newsletters, notifications } of { id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind, starred, snoozedUntil, labelIds }' },
   { method: 'GET', path: '/api/v1/mail/thread', tag: 'Mail', summary: 'One thread with every message as plain text (never HTML or remote content)', scope: 'mail:read',

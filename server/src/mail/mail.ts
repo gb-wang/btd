@@ -39,7 +39,10 @@ export type MailSource = (account: number) => { provider: GmailProvider; canModi
 
 /** Gmail through btd's Google connection, once the owner granted gmail.modify (or run 7's gmail.readonly, which only reads). */
 export const googleMailSource = (google: GoogleCalendar, options: { baseUrl?: string } = {}): MailSource => (account) => google.gmailGranted(account)
-  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account) }), canModify: google.gmailCanModify(account) } : null;
+  ? { provider: new GmailProvider({ accountId: 'gmail', baseUrl: options.baseUrl, fetcher: google.fetcher, getToken: () => google.accessToken(account),
+    threadsPerSecond: options.baseUrl ? undefined : GMAIL_THREADS_PER_SECOND }), canModify: google.gmailCanModify(account) } : null;
+/** Real Gmail's getThread pace during a sync (card 22). */
+export const GMAIL_THREADS_PER_SECOND = 8;
 /** BTD_LOCAL_DEMO: pigeon's fake Gmail and its synthetic fixtures. */
 export const fakeGmailSource = (fake: FakeGmail, mailbox: 'home' | 'work' = 'home'): MailSource => () =>
   ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }), canModify: true });
@@ -69,8 +72,27 @@ export function rfc2822(m: MessageFields & { from: string | null; inReplyTo?: st
   const body = Buffer.from(m.body.replace(/\r?\n/g, '\r\n')).toString('base64').replace(/.{76}(?!$)/g, '$&\r\n');
   return Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}`).toString('base64url');
 }
+export const GMAIL_API_CONSOLE = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
+export type GmailHintKind = 'disabled' | 'permission' | 'rateLimit' | 'other';
+/** What a failed sync stores in mail_sync.error (JSON) and status shows as lastError. */
+export type MailSyncError = { status: number; reason: string; message: string; hint: string; kind: GmailHintKind; at: string | null };
+/** Google's reason as a plain next step (card 22). */
+export function gmailHint(e: { status: number; reason: string; message: string }): { kind: GmailHintKind; hint: string } {
+  if (['accessNotConfigured', 'SERVICE_DISABLED'].includes(e.reason) || e.message.includes('has not been used in project'))
+    return { kind: 'disabled', hint: "Turn on the Gmail API in btd's Google Cloud project, wait a few minutes, then press Sync." };
+  if (['insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'].includes(e.reason)) return { kind: 'permission', hint: "Reconnect Gmail and leave the Gmail box ticked on Google's page." };
+  if (e.status === 429 || ['rateLimitExceeded', 'userRateLimitExceeded'].includes(e.reason)) return { kind: 'rateLimit', hint: 'Google asked btd to slow down. btd retries on its own.' };
+  return { kind: 'other', hint: e.status ? `Gmail returned ${e.status}${e.message ? `: ${e.message}` : ''}` : e.message };
+}
+/** A stored error: card 22's JSON, or an older plain text row. */
+function readSyncError(raw: string | null | undefined): MailSyncError | null {
+  if (!raw) return null;
+  let e: { status: number; reason: string; message: string; at: string | null };
+  try { e = JSON.parse(raw); if (typeof e?.message !== 'string') throw 0; } catch { e = { status: 0, reason: '', message: raw, at: null }; }
+  return { status: e.status, reason: e.reason, message: e.message, at: e.at, ...gmailHint(e) };
+}
 /** Gmail errors as btd answers them. */
-const gmailError = (e: unknown) => e instanceof GmailApiError ? new HttpError(502, `Gmail returned ${e.status}`) : e;
+const gmailError = (e: unknown) => e instanceof GmailApiError ? new HttpError(502, gmailHint(e).hint) : e;
 
 export class MailService {
   private readonly running = new Map<number, Promise<{ mode: 'full' | 'incremental'; threads: string[] }>>();
@@ -88,6 +110,8 @@ export class MailService {
       CREATE TABLE IF NOT EXISTS mail_outbox(id TEXT PRIMARY KEY,account INTEGER NOT NULL,status TEXT NOT NULL,send_at TEXT NOT NULL,thread_id TEXT,reply_to TEXT,draft_id TEXT,
         fields TEXT NOT NULL,raw TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,error TEXT,sent_at TEXT);`);
     // A send cut off by a stop may have reached Gmail: it is never sent again, and shows as failed.
+    // Card 22: each thread's Gmail historyId, so a full sync skips what it already holds unchanged.
+    if (!(store.db.query('PRAGMA table_info(mail_threads)').all() as { name: string }[]).some((c) => c.name === 'history_id')) store.db.exec('ALTER TABLE mail_threads ADD COLUMN history_id TEXT');
     store.db.query("UPDATE mail_outbox SET status='failed',error=? WHERE status='sending'").run(CUT_OFF);
   }
   private sendRun: Promise<void> | null = null;
@@ -105,7 +129,12 @@ export class MailService {
   status(account: number) {
     const sync = this.syncRow(account);
     const unread = this.sections(account).flatMap((s) => s.rows).filter((r) => r.unread).length;
-    return { connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account), unread, ...this.can(account) };
+    return { connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, ...this.errors(account, sync?.error), threads: this.count(account), unread, ...this.can(account) };
+  }
+  /** `error` stays a string for older clients; `lastError` says why, and `syncing` whether a run is under way. */
+  private errors(account: number, raw: string | null | undefined) {
+    const lastError = readSyncError(raw);
+    return { error: lastError?.hint ?? null, lastError, syncing: this.running.has(account) };
   }
   /** canModify: gmail.modify granted; needsReconnect: connected with run 7's read only access. */
   private can(account: number) {
@@ -115,7 +144,7 @@ export class MailService {
   /** What GoogleStatus shows under `gmail`. */
   gmailStatus(account: number) {
     const sync = this.syncRow(account);
-    return { granted: this.connected(account), syncedAt: sync?.synced_at ?? null, error: sync?.error ?? null, threads: this.count(account), ...this.can(account) };
+    return { granted: this.connected(account), syncedAt: sync?.synced_at ?? null, ...this.errors(account, sync?.error), threads: this.count(account), ...this.can(account) };
   }
 
   /** Concurrent calls for one account share a run. */
@@ -159,25 +188,30 @@ export class MailService {
       if (result.threads.length) this.store.publishChange(account);
       return { mode: result.mode, threads: result.threads };
     } catch (error) {
-      const message = error instanceof HttpError ? error.message : error instanceof GmailApiError ? `Gmail returned ${error.status}` : 'Could not reach Gmail';
-      this.db.query('INSERT INTO mail_sync(account,error) VALUES (?,?) ON CONFLICT(account) DO UPDATE SET error=excluded.error').run(account, message);
+      const e = error instanceof GmailApiError ? { status: error.status, reason: error.reason, message: error.message }
+        : error instanceof HttpError ? { status: error.status, reason: '', message: error.message } : { status: 0, reason: '', message: 'Could not reach Gmail' };
+      this.db.query('INSERT INTO mail_sync(account,error) VALUES (?,?) ON CONFLICT(account) DO UPDATE SET error=excluded.error').run(account, JSON.stringify({ ...e, at: this.store.now().toISOString() }));
       throw error;
     }
   }
   /** The last MAIL_WINDOW_DAYS of INBOX; threads no longer listed leave the copy. */
   private async full(account: number, email: string, provider: GmailProvider) {
-    const since = this.store.now().valueOf() - MAIL_WINDOW_DAYS * 86400000, ids: string[] = [];
+    const since = this.store.now().valueOf() - MAIL_WINDOW_DAYS * 86400000, ids: string[] = [], history: Record<string, string> = {};
     let pageToken: string | undefined;
     do {
       const page = await provider.listThreadIds({ pageToken, pageSize: 100, labelIds: ['INBOX'], query: `newer_than:${MAIL_WINDOW_DAYS}d` });
       ids.push(...page.ids);
+      Object.assign(history, page.historyIds);
       pageToken = page.nextPageToken;
     } while (pageToken);
     const kept: string[] = [];
+    const held = new Map((this.db.query('SELECT id,history_id FROM mail_threads WHERE account=?').all(account) as { id: string; history_id: string | null }[]).map((r) => [r.id, r.history_id]));
     for (const id of ids) {
+      // Resume: a thread btd holds at Gmail's current historyId is not fetched again.
+      if (history[id] && held.get(id) === history[id]) { kept.push(id); continue; }
       const thread = await provider.getThread(id);
       if (Math.max(...thread.messages.map((m) => Date.parse(m.date))) < since) continue;
-      this.save(account, email, thread);
+      this.save(account, email, thread, history[id] ?? null);
       kept.push(id);
     }
     const keep = new Set(kept);
@@ -199,11 +233,11 @@ export class MailService {
     catch (e) { if (e instanceof GmailApiError && e.status === 404) this.remove(account, id); else throw e; }
   }
   /** Writes only what changed, so a repeat sync writes nothing and records no change. */
-  private save(account: number, email: string, t: Thread) {
+  private save(account: number, email: string, t: Thread, historyId: string | null = null) {
     const kind = classify(t, { categoryLabels: CATEGORY_LABELS, listUnsubscribe: t.kind === 'newsletter', selfEmails: [email] });
     const latest = t.messages.map((m) => m.date).sort().at(-1)!;
     this.db.transaction(() => {
-      let writes = this.db.query(`INSERT INTO mail_threads VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET subject=excluded.subject,kind=excluded.kind,latest_at=excluded.latest_at,labels=excluded.labels
+      let writes = this.db.query(`INSERT INTO mail_threads(account,id,subject,kind,latest_at,labels) VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET subject=excluded.subject,kind=excluded.kind,latest_at=excluded.latest_at,labels=excluded.labels
         WHERE (subject,kind,latest_at,labels) IS NOT (excluded.subject,excluded.kind,excluded.latest_at,excluded.labels)`).run(account, t.id, t.subject, kind, latest, JSON.stringify(t.labelIds)).changes;
       for (const m of t.messages) {
         writes += this.db.query(`INSERT INTO mail_messages VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET date=excluded.date,unread=excluded.unread,json=excluded.json WHERE json IS NOT excluded.json`)
@@ -215,6 +249,8 @@ export class MailService {
         if (!keep.has(id)) writes += this.db.query('DELETE FROM mail_messages WHERE account=? AND id=?').run(account, id).changes;
       }
       if (writes) this.changed(account, t.id);
+      // Not a change for clients; an incremental refresh clears it, so a later full sync fetches the thread again.
+      this.db.query('UPDATE mail_threads SET history_id=? WHERE account=? AND id=?').run(historyId, account, t.id);
     })();
   }
 

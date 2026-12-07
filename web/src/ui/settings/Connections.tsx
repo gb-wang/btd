@@ -8,6 +8,7 @@ import type { Store } from '../../store';
 import { Button, message } from './parts';
 import { relative, VIA } from './tokenScopes';
 import { mcpUrlOf } from './Tokens';
+import { gmailNotice } from '../mail/model';
 
 type Load<T> = { data?: T; error?: string };
 function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {
@@ -49,9 +50,9 @@ export function Connections({ store, open }: { store: Store; open: (category: st
           {g.error && <p className="text-danger-primary">{g.error}</p>}</>} />
       <Card title="Mail" load={mail} action={mail.data?.connected && !mail.data.error ? 'Open Mail' : 'Open Google'}
         onOpen={() => { if (mail.data?.connected && !mail.data.error) location.hash = '#mail'; else open('calendar', 'google'); }}
-        state={(m) => m.error ? { word: 'Error', ok: false } : m.connected ? { word: 'Connected', ok: true } : { word: 'Not connected', ok: false }}
-        detail={(m) => m.connected ? <>{m.email && <p>{m.email}</p>}<p>{m.syncedAt ? `Last sync ${relative(m.syncedAt)}` : 'First sync under way.'} · {m.threads} threads, {m.unread} unread</p>
-          {m.error && <p className="text-danger-primary">{m.error}</p>}{m.needsReconnect && <p className="text-icon-warning-primary">Reconnect Gmail to archive, label and send.</p>}</> : <p>Connect Gmail on the Google page to read, archive and send mail from btd.</p>} />
+        state={(m) => m.syncing ? { word: 'Syncing', ok: true } : m.error ? { word: 'Error', ok: false } : m.connected ? { word: 'Connected', ok: true } : { word: 'Not connected', ok: false }}
+        detail={(m) => { const n = gmailNotice(m); return m.connected ? <>{m.email && <p>{m.email}</p>}<p>{n.syncing ?? (m.syncedAt ? `Last sync ${relative(m.syncedAt)}` : 'Not synced yet')} · {m.threads} threads, {m.unread} unread</p>
+          {n.problem && <p className={n.problem.quiet ? 'text-tertiary' : 'text-danger-primary'}>{n.problem.text}</p>}{m.needsReconnect && <p className="text-icon-warning-primary">Reconnect Gmail to archive, label and send.</p>}</> : <p>Connect Gmail on the Google page to read, archive and send mail from btd.</p>; }} />
       <Card title="Mac recorder" load={devices} action="Open Mac recorder" onOpen={() => open('projects', 'recorder')}
         state={(d) => d.some((x) => x.lastUploadAt) ? { word: 'Connected', ok: true } : { word: 'No uploads yet', ok: false }}
         detail={(d) => { const newest = d.map((x) => x.lastUploadAt).filter(Boolean).sort().at(-1) ?? null;

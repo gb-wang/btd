@@ -128,6 +128,21 @@ describe('Mail page', () => {
     await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o1'));
   });
 
+  test('card 22: a disabled API shows the hint and the console link; while syncing it is quiet text and the inbox shows', async () => {
+    const lastError = { status: 403, reason: 'accessNotConfigured', message: 'm', kind: 'disabled', at: '2026-12-01T09:30:00Z', hint: "Turn on the Gmail API in btd's Google Cloud project, wait a few minutes, then press Sync." };
+    const failed = fake({ error: lastError.hint, lastError: lastError as never, syncing: false, threads: 0, syncedAt: null });
+    const s = render(<MailPage {...failed.props} open={null} onOpen={() => {}} />);
+    expect(await s.findByText(lastError.hint)).toBeTruthy();
+    expect(s.getByRole('link', { name: 'Open the Gmail API page' }).getAttribute('href')).toBe('https://console.cloud.google.com/apis/library/gmail.googleapis.com');
+    s.unmount();
+    const busy = fake({ error: lastError.hint, lastError: lastError as never, syncing: true, threads: 51, syncedAt: null });
+    const t = render(<MailPage {...busy.props} open={null} onOpen={() => {}} />);
+    expect(await t.findByText('Syncing, 51 threads so far')).toBeTruthy();
+    await waitFor(() => expect(t.getByText('Lunch plan')).toBeTruthy());
+    expect(t.getByText(/^Last try failed at/).closest('[data-tone="error"]')).toBeNull();
+    expect(t.queryByRole('alert')).toBeNull();
+  });
+
   test('a readonly connection shows one Reconnect step and disables changes; reading still works', async () => {
     const { api, props } = fake({ canModify: false, needsReconnect: true });
     const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);

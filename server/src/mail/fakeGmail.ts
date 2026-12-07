@@ -50,8 +50,14 @@ export interface FakeGmail {
   drafts(account: FixtureAccountId): { id: string; threadId: string; raw: string }[];
   /** The next `count` sends answer 500. */
   failSends(count: number): void;
+  /** Card 22: after `skip` requests whose path starts with `prefix` pass, the next ones answer these Google errors in order. */
+  fail(prefix: string, answers: FakeError[], skip?: number): void;
+  /** Requests so far whose path starts with `prefix`. */
+  hits(prefix: string): number;
   stop(): void;
 }
+
+export type FakeError = { status: number; reason: string; message?: string; retryAfter?: number };
 
 const err = (code: number, status: string, message: string) =>
   Response.json({ error: { code, message, status, errors: [{ message, domain: "global", reason: status.toLowerCase() }] } }, { status: code });
@@ -73,9 +79,12 @@ export function startFakeGmail(): FakeGmail {
   };
 
   let failing = 0, made = 0;
+  const hits: string[] = [], failures: { prefix: string; answers: FakeError[]; skip: number }[] = [];
   const ref = (m: GmailMessage) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds] });
   const record = (box: Mailbox, type: Mailbox["history"][number]["type"], m: GmailMessage, labelIds?: string[]) =>
-    box.history.push({ id: String(++box.historyId), type, message: ref(m), ...(labelIds ? { labelIds } : {}) });
+    { box.history.push({ id: String(++box.historyId), type, message: ref(m), ...(labelIds ? { labelIds } : {}) }); m.historyId = String(box.historyId); };
+  /** A thread's historyId is its newest change, as Gmail reports it. */
+  const threadHistory = (box: Mailbox, id: string) => String(Math.max(0, ...box.messages.filter((m) => m.threadId === id).map((m) => Number(m.historyId))));
   /** Applies a label change to messages and records it in history, as Gmail does. */
   const modify = (box: Mailbox, msgs: GmailMessage[], add: string[], remove: string[]) => {
     for (const m of msgs) {
@@ -155,7 +164,7 @@ export function startFakeGmail(): FakeGmail {
       const want = q.getAll("labelIds");
       const ids = [...new Set(sorted(box).filter((m) => want.every((l) => m.labelIds.includes(l))).map((m) => m.threadId))];
       const { items, next } = page(ids);
-      return Response.json({ threads: items.map((id) => ({ id, historyId: String(box.historyId) })), nextPageToken: next, resultSizeEstimate: ids.length });
+      return Response.json({ threads: items.map((id) => ({ id, historyId: threadHistory(box, id) })), nextPageToken: next, resultSizeEstimate: ids.length });
     }
     let match = path.match(/^messages\/([^/]+)$/);
     if (match) {
@@ -168,7 +177,7 @@ export function startFakeGmail(): FakeGmail {
       const msgs = box.messages.filter((x) => x.threadId === match![1]);
       if (!msgs.length) return err(404, "NOT_FOUND", "Requested entity was not found.");
       msgs.sort((x, y) => Number(x.internalDate) - Number(y.internalDate));
-      return Response.json({ id: match[1], historyId: String(box.historyId), messages: q.get("format") === "metadata" ? msgs.map(metadataOnly) : msgs });
+      return Response.json({ id: match[1], historyId: threadHistory(box, match[1]!), messages: q.get("format") === "metadata" ? msgs.map(metadataOnly) : msgs });
     }
     if (path === "history") {
       const start = Number(q.get("startHistoryId"));
@@ -193,6 +202,14 @@ export function startFakeGmail(): FakeGmail {
       const box = token ? boxes.get(token) : undefined;
       if (!box) return err(401, "UNAUTHENTICATED", "Request is missing valid authentication credential.");
       const path = url.pathname.slice(prefix.length);
+      hits.push(path);
+      const f = failures.find((x) => path.startsWith(x.prefix) && (x.skip > 0 || x.answers.length > 0));
+      if (f && f.skip > 0) f.skip--;
+      else if (f?.answers.length) {
+        const a = f.answers.shift()!, message = a.message ?? a.reason;
+        return Response.json({ error: { code: a.status, message, status: a.status === 429 ? "RESOURCE_EXHAUSTED" : "PERMISSION_DENIED", errors: [{ message, domain: "global", reason: a.reason }] } },
+          { status: a.status, headers: a.retryAfter ? { "retry-after": String(a.retryAfter) } : {} });
+      }
       if (req.method === "GET" && path === "drafts") return Response.json({ drafts: box.drafts.map(draftJson) });
       if (req.method === "GET") return route(box, path, url.searchParams);
       return change(box, req.method, path, req.method === "DELETE" ? null : await req.json().catch(() => null)) ?? err(404, "NOT_FOUND", "Unknown method.");
@@ -224,6 +241,8 @@ export function startFakeGmail(): FakeGmail {
     sendAttempts: (account) => boxes.get(`fake-token-${account}`)!.sendAttempts,
     drafts: (account) => boxes.get(`fake-token-${account}`)!.drafts.map((d) => ({ id: d.id, threadId: d.message.threadId, raw: Buffer.from(d.raw, "base64url").toString("utf8") })),
     failSends: (count) => { failing = count; },
+    fail: (prefix, answers, skip = 0) => { failures.push({ prefix, answers: [...answers], skip }); },
+    hits: (prefix) => hits.filter((p) => p.startsWith(prefix)).length,
     stop: () => server.stop(true),
   };
 }
