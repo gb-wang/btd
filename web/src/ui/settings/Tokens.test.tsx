@@ -41,7 +41,7 @@ describe('access tokens', () => {
     expect((submit() as HTMLButtonElement).disabled).toBe(false);
     await user.click(submit());
     await waitFor(() => expect(createToken).toHaveBeenCalled());
-    expect(createToken.mock.calls[0]![0]).toMatchObject({ name: 'Agent', scopes: ['tasks:read', 'calendar:read', 'screentime:read'], expiresInDays: 90 });
+    expect(createToken.mock.calls[0]![0]).toMatchObject({ name: 'Agent', scopes: ['tasks:read', 'calendar:read', 'mail:read', 'screentime:read'], expiresInDays: 90 });
     await waitFor(() => expect(s.getByText(/claude mcp add --transport http btd https:\/\/btd.test\/api\/mcp --header "Authorization: Bearer btd_new_secret"/)).toBeTruthy());
   });
 });

@@ -5,6 +5,7 @@
 import { Dialog, DialogContent } from '@makeplane/propel/components/dialog';
 import { KbdCombo } from './geist';
 import { SHORTCUTS, shortcutKeys, useShortcutMap } from './shortcuts';
+import { MAIL_KEY_HELP } from './mail/model';
 
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {
   useShortcutMap();
@@ -22,6 +23,11 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
                   <li key={s.id}><span>{s.label}</span><KbdCombo combo={shortcutKeys(s.id)!} small /></li>))}</ul>
               </section>
             ))}
+            {/* Mail's single keys, from pigeon; they work on the Mail page and are not changed in Settings. */}
+            <section aria-label="Mail">
+              <h3 className="text-caption-sm-medium text-tertiary">Mail</h3>
+              <ul>{MAIL_KEY_HELP.map(([keys, label]) => <li key={keys}><span>{label}</span><kbd className="btd-kbd btd-kbd-small">{keys}</kbd></li>)}</ul>
+            </section>
           </div>
           <p className="text-caption-sm-regular text-tertiary">Keys without ⌘ wait while you type. <a className="btd-aside-link" href="?settings=general&section=shortcuts#settings" onClick={onClose}>Change them in Settings</a></p>
         </div>

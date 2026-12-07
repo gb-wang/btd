@@ -35,3 +35,15 @@ describe('tab bar', () => {
     resetTabs();
   });
 });
+
+describe('mail in the tab bar', () => {
+  test('a layout saved before mail existed loads unchanged; mail can be added', () => {
+    localStorage.setItem('btd.tabbar.v1', JSON.stringify(['dashboard', 'calendar', 'items', 'screentime']));
+    expect(loadTabs()).toEqual(['dashboard', 'calendar', 'items', 'screentime']);
+    expect(normalTabs(['mail', 'calendar'])).toEqual(['mail', 'calendar']);
+    setTabs(['dashboard', 'calendar', 'items']);
+    addTab('mail');
+    expect(currentTabs()).toEqual(['dashboard', 'calendar', 'items', 'mail']);
+    resetTabs();
+  });
+});

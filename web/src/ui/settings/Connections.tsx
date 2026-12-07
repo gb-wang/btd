@@ -37,6 +37,7 @@ export function Connections({ store, open }: { store: Store; open: (category: st
   const devices = useLoad(() => store.api.screenTimeDevices(), [store]);
   const tokens = useLoad<AccessToken[]>(() => store.api.tokens().then((l) => l.filter((t) => t.kind === 'token')), [store]);
   const mcp = useLoad(() => store.api.mcpTools(), [store]);
+  const mail = useLoad(() => store.api.mailStatus(), [store]);
   const latest = (list: AccessToken[]) => list.filter((t) => t.lastUsedAt).sort((a, b) => Date.parse(b.lastUsedAt!) - Date.parse(a.lastUsedAt!))[0];
   const viaMcp = (tokens.data ?? []).filter((t) => t.lastUsedVia === 'mcp');
   return <div className="space-y-4">
@@ -46,6 +47,11 @@ export function Connections({ store, open }: { store: Store; open: (category: st
         state={(g) => ({ word: g.connected ? 'Connected' : 'Not connected', ok: g.connected })}
         detail={(g) => <>{g.email && <p>{g.email}</p>}<p>{g.connected ? `Last sync ${relative(g.syncedAt)}` : g.configured ? 'Connect your Google account to show its calendars.' : 'Not set up on this server yet.'}</p>
           {g.error && <p className="text-danger-primary">{g.error}</p>}</>} />
+      <Card title="Mail" load={mail} action={mail.data?.connected && !mail.data.error ? 'Open Mail' : 'Open Google'}
+        onOpen={() => { if (mail.data?.connected && !mail.data.error) location.hash = '#mail'; else open('calendar', 'google'); }}
+        state={(m) => m.error ? { word: 'Error', ok: false } : m.connected ? { word: 'Connected', ok: true } : { word: 'Not connected', ok: false }}
+        detail={(m) => m.connected ? <>{m.email && <p>{m.email}</p>}<p>{m.syncedAt ? `Last sync ${relative(m.syncedAt)}` : 'First sync under way.'} · {m.threads} threads, {m.unread} unread</p>
+          {m.error && <p className="text-danger-primary">{m.error}</p>}</> : <p>Connect Gmail on the Google page. btd only reads mail.</p>} />
       <Card title="Mac recorder" load={devices} action="Open Mac recorder" onOpen={() => open('projects', 'recorder')}
         state={(d) => d.some((x) => x.lastUploadAt) ? { word: 'Connected', ok: true } : { word: 'No uploads yet', ok: false }}
         detail={(d) => { const newest = d.map((x) => x.lastUploadAt).filter(Boolean).sort().at(-1) ?? null;

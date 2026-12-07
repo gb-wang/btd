@@ -5,22 +5,22 @@
 import type { AccessToken } from '../../api';
 
 export type Level = 'none' | 'read' | 'write';
-export type ScopeArea = 'tasks' | 'calendar' | 'screentime' | 'settings';
+export type ScopeArea = 'tasks' | 'calendar' | 'mail' | 'screentime' | 'settings';
 export type Matrix = Record<ScopeArea, Level> & { recorder: boolean };
 
 export const AREAS: { id: ScopeArea; label: string }[] = [
-  { id: 'tasks', label: 'Work items and projects' }, { id: 'calendar', label: 'Calendar' },
+  { id: 'tasks', label: 'Work items and projects' }, { id: 'calendar', label: 'Calendar' }, { id: 'mail', label: 'Mail' },
   { id: 'screentime', label: 'Screen time' }, { id: 'settings', label: 'Settings and tokens' },
 ];
-const SHORT: Record<ScopeArea, string> = { tasks: 'Work items', calendar: 'Calendar', screentime: 'Screen time', settings: 'Settings' };
+const SHORT: Record<ScopeArea, string> = { tasks: 'Work items', calendar: 'Calendar', mail: 'Mail', screentime: 'Screen time', settings: 'Settings' };
 export const LEVELS: { value: Level; label: string }[] = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Read and write' }];
 
-export const EMPTY: Matrix = { tasks: 'none', calendar: 'none', screentime: 'none', settings: 'none', recorder: false };
+export const EMPTY: Matrix = { tasks: 'none', calendar: 'none', mail: 'none', screentime: 'none', settings: 'none', recorder: false };
 
 export const PRESETS: { id: string; label: string; matrix: Matrix }[] = [
-  { id: 'agent-read', label: 'Agent, read only', matrix: { ...EMPTY, tasks: 'read', calendar: 'read', screentime: 'read' } },
-  { id: 'agent-write', label: 'Agent, read and write', matrix: { ...EMPTY, tasks: 'write', calendar: 'write', screentime: 'read' } },
-  { id: 'app', label: 'Mac or iPhone app', matrix: { tasks: 'write', calendar: 'write', screentime: 'write', settings: 'write', recorder: false } },
+  { id: 'agent-read', label: 'Agent, read only', matrix: { ...EMPTY, tasks: 'read', calendar: 'read', mail: 'read', screentime: 'read' } },
+  { id: 'agent-write', label: 'Agent, read and write', matrix: { ...EMPTY, tasks: 'write', calendar: 'write', mail: 'read', screentime: 'read' } },
+  { id: 'app', label: 'Mac or iPhone app', matrix: { tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: false } },
   { id: 'recorder', label: 'Mac recorder', matrix: { ...EMPTY, recorder: true } },
 ];
 

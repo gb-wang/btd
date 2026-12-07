@@ -24,6 +24,7 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
+import type { InboxResponse, MailChanges, MailStatus, ThreadResponse } from './ui/mail/model';
 export type TokenActivity = { at: string; via: string; action: string; status: number };
 export type DataSummary = { generatedAt: string; databaseBytes: number; kinds: { kind: string; label: string; count: number; newest: string | null; api: boolean; mcp: boolean }[] };
 export type McpTool = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
@@ -31,6 +32,8 @@ export type ServerField = { key: string; label: string; help: string; type: 'tex
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
 export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
+  /** Gmail on the same Google connection (cards/17.md A); absent on servers before mail. */
+  gmail?: { granted: boolean; syncedAt: string | null; error: string | null; threads: number };
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
   /** Whether Google granted Google Tasks, and the Workspace room directory. */
@@ -240,6 +243,15 @@ export class BtdClient {
   async tokenActivity(id: string, limit = 50): Promise<TokenActivity[]> {
     return (await this.request<{ items: TokenActivity[] }>('/api/v1/btd/tokens/activity', { query: { id, limit: String(limit) } })).items;
   }
+  // ── Mail (cards/17.md E), read only copy of Gmail ──────────────────────
+  mailStatus(): Promise<MailStatus> { return this.request('/api/v1/mail/status'); }
+  mailInbox(q = ''): Promise<InboxResponse> { return this.request('/api/v1/mail/inbox', q.trim() ? { query: { q: q.trim() } } : {}); }
+  mailThread(id: string): Promise<ThreadResponse> { return this.request('/api/v1/mail/thread', { query: { id } }); }
+  mailDone(id: string): Promise<unknown> { return this.post('/api/v1/mail/done', { id }); }
+  mailUndone(id: string): Promise<unknown> { return this.post('/api/v1/mail/undone', { id }); }
+  mailPin(email: string, pinned: boolean): Promise<unknown> { return this.post('/api/v1/mail/pin', { email, pinned }); }
+  mailSync(): Promise<unknown> { return this.post('/api/v1/mail/sync', {}); }
+  mailChanges(since: string): Promise<MailChanges> { return this.request('/api/v1/mail/changes', { query: { since } }); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
   mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
@@ -249,8 +261,8 @@ export class BtdClient {
     return this.post('/api/v1/settings/server', { group, values });
   }
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }
-  /** `rooms` also asks for the Workspace room directory. */
-  googleConnect(options: { rooms?: boolean } = {}): Promise<{ url: string }> { return this.post('/api/v1/google/connect', options); }
+  /** `rooms` also asks for the Workspace room directory; `gmail` adds read only Gmail. */
+  googleConnect(options: { rooms?: boolean; gmail?: boolean } = {}): Promise<{ url: string }> { return this.post('/api/v1/google/connect', options); }
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
   /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
   setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
@@ -315,7 +327,8 @@ export class BtdClient {
       buffer += value;
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
-      for (const line of lines) if (line.startsWith('event:') && line.slice(6).trim() === 'dirty') onDirty();
+      // Pages that keep their own data (Mail) follow the same stream through this window event.
+      for (const line of lines) if (line.startsWith('event:') && line.slice(6).trim() === 'dirty') { onDirty(); globalThis.dispatchEvent?.(new Event('btd:dirty')); }
     }
   }
 

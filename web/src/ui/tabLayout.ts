@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export const TAB_PAGES = ['dashboard', 'calendar', 'items', 'screentime', 'settings'] as const;
+export const TAB_PAGES = ['dashboard', 'calendar', 'items', 'mail', 'screentime', 'settings'] as const;
 export type TabPage = typeof TAB_PAGES[number];
 export const TABS_MAX = 4;
 export const TABS_DEFAULT: TabPage[] = ['dashboard', 'calendar', 'items', 'screentime'];

@@ -4,7 +4,7 @@
  * projects; work items, the calendar and screen time load their own data.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
-import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, LeftSidePaneOutline } from '@makeplane/propel/icons';
+import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, LeftSidePaneOutline, MailOutline, MailFilled } from '@makeplane/propel/icons';
 import type { Store } from '../store';
 import { ItemsStore } from './items/store';
 import { useReminders } from './calendar/reminders';
@@ -32,23 +32,24 @@ import { SIDEBAR_DEFAULT, SIDEBAR_FOLD, setSidebar, toggleSidebar, useSidebar } 
 import { menu, useMenuTail, useSelectionMenu } from './menu/ContextMenu';
 import { copyText, groups, linkMenu, metaKeys, type MenuEntries } from './menu/model';
 
-export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'screentime' | 'settings' | 'menubar'; item: string | null;
+export type Route = { page: 'calendar' | 'items' | 'dashboard' | 'mail' | 'screentime' | 'settings' | 'menubar'; item: string | null;
   /** A project picked in the sidebar: `#project/<id>`. */
   project?: string };
 
 /**
  * `#dashboard`, `#calendar` and `#items`, each with `/<id>` for an open work item,
- * `#screentime` and `#settings`. `#tasks` is the old name for
+ * `#mail` with `/<threadId>` for an open thread, `#screentime` and `#settings`. `#tasks` is the old name for
  * items. The dashboard is the default: it is where the day starts.
  */
 export function parseHash(hash: string): Route {
   const [name, rest] = hash.replace(/^#\/?/, '').split('/');
   if (name === 'screentime' || name === 'settings' || name === 'menubar') return { page: name, item: null };
   if (name === 'project' && rest && /^[0-9a-f-]{36}$/i.test(rest)) return { page: 'items', item: null, project: rest };
+  if (name === 'mail') return { page: 'mail', item: rest && /^[\w-]{1,128}$/.test(rest) ? rest : null };
   const item = rest && /^[0-9a-f-]{36}$/i.test(rest) ? rest : null;
   return { page: name === 'items' || name === 'tasks' ? 'items' : name === 'calendar' ? 'calendar' : 'dashboard', item };
 }
-const withItem = (page: Route['page']) => page === 'items' || page === 'calendar' || page === 'dashboard';
+const withItem = (page: Route['page']) => page === 'items' || page === 'calendar' || page === 'dashboard' || page === 'mail';
 export const routeHash = (route: Route) => `#${route.page}${withItem(route.page) && route.item ? `/${route.item}` : ''}`;
 
 function useHashRoute(): [Route, (route: Route) => void] {
@@ -64,12 +65,14 @@ function useHashRoute(): [Route, (route: Route) => void] {
 
 // Pages opened less often than the day's three load on first use, as their own chunks.
 const ScreenPage = lazy(() => import('./screen/ScreenPage').then((m) => ({ default: m.ScreenPage })));
+const MailPage = lazy(() => import('./mail/MailPage').then((m) => ({ default: m.MailPage })));
 const SettingsPage = lazy(() => import('./settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const ReportDialog = lazy(() => import('./report/ReportDialog').then((m) => ({ default: m.ReportDialog })));
 
 const NAV = [
   { page: 'dashboard', label: 'Dashboard', Glyph: DashboardsOutline, Active: DashboardsFilled },
   { page: 'calendar', label: 'Calendar', Glyph: CalendarLayoutOutline, Active: CalendarLayoutFilled },
+  { page: 'mail', label: 'Mail', Glyph: MailOutline, Active: MailFilled },
   { page: 'items', label: 'Work items', Glyph: WorkItemsOutline, Active: WorkItemsFilled },
   { page: 'screentime', label: 'Screen time', Glyph: MonitorOutline, Active: MonitorFilled },
   { page: 'settings', label: 'Settings', Glyph: SettingsOutline, Active: SettingsFilled },
@@ -97,7 +100,7 @@ export function App({ store }: { store: Store }) {
   // Fetch the other pages' chunks once the app is idle, so opening one never waits.
   useEffect(() => {
     if (!session) return;
-    const warm = () => { void import('./screen/ScreenPage'); void import('./settings/SettingsPage'); void import('./report/ReportDialog'); };
+    const warm = () => { void import('./screen/ScreenPage'); void import('./mail/MailPage'); void import('./settings/SettingsPage'); void import('./report/ReportDialog'); };
     if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(warm, { timeout: 4000 }); return () => cancelIdleCallback(id); }
     const id = setTimeout(warm, 1500); return () => clearTimeout(id);
   }, [!!session]);
@@ -130,7 +133,9 @@ export function App({ store }: { store: Store }) {
   useShortcut('goItems', () => go({ page: 'items', item: null }));
   useShortcut('goDashboard', () => go({ page: 'dashboard', item: null }));
   useShortcut('goScreenTime', () => go({ page: 'screentime', item: null }));
-  useShortcut('startTimer', () => { if (state.feed) void toggleTimer(timer, state.feed); });
+  useShortcut('goMail', () => go({ page: 'mail', item: null }));
+  // On Mail, p pins a sender (pigeon's key) instead of starting the timer.
+  useShortcut(route.page === 'mail' ? null : 'startTimer', () => { if (state.feed) void toggleTimer(timer, state.feed); });
   const wide = (classes: string) => rail ? 'sr-only' : classes;
   const indicator = useNavIndicator(nav, `${pageKey}|${rail}|${sidebar.width}|${state.feed?.projects.length ?? 0}`);
   // Opening an item is attention; the dashboard's ranking restores faded overdue work.
@@ -242,6 +247,7 @@ export function App({ store }: { store: Store }) {
             : route.page === 'items' ? (feed ? <ItemsPage feed={feed} store={items} api={api} layout={layout} open={route.item} project={route.project} onOpen={(item) => go({ page: 'items', item })}
                 onLayout={(next) => { setLayout(next); localStorage.setItem('btd.items.layout', next); }} /> : loading)
             : route.page === 'dashboard' ? (feed ? <Dashboard store={store} feed={feed} items={items} api={api} open={route.item} onOpen={(item) => go({ page: 'dashboard', item })} go={(hash) => { location.hash = hash; }} onReport={setReport} /> : loading)
+            : route.page === 'mail' ? <Suspense fallback={null}><MailPage store={store} feed={feed} items={items} open={route.item} onOpen={(item) => go({ page: 'mail', item })} /></Suspense>
             : route.page === 'screentime' ? <Suspense fallback={null}><ScreenPage api={api} onReport={setReport} /></Suspense>
             : <Suspense fallback={null}><SettingsPage store={store} items={items} /></Suspense>}
           </div>
