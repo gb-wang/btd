@@ -13,7 +13,7 @@ and gets one JSON answer; notifications get `202`. `GET` answers `405` (no serve
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`.
 
 Authentication is an ordinary btd access token as `Authorization: Bearer <token>`, created in
-Settings → Security & API. Connecting needs `tasks:read`, `calendar:read` or `calendar:write`; the work item
+Settings → Security & API. Connecting needs `tasks:read`, `calendar:read`, `calendar:write` or `screentime:read`; the work item
 tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read` (event writes `calendar:write`), and `tools/list` shows only the tools the token may call. A read-only token is
 the safe choice for a client that should only look.
 
@@ -44,6 +44,18 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `create_event` | calendar write | Title, start and end (days for all day), optional calendar (default the primary; when it is hidden in btd or read only, the call is refused and lists the writable calendars, never another calendar), location, description, guests, reminders, Meet link. Goes through Google; a read only calendar is refused |
 | `update_event` | calendar write | Event as `calendarId/eventId` or id plus calendar; only the fields sent; start and end together; `move_to` another calendar |
 | `delete_event` | calendar write | Event as above; `scope` one, following or all for a series; guests are not emailed unless `notify`. Marked destructive |
+
+### Screen time
+
+Read only, scope `screentime:read`, over the Mac's uploaded days (the same data as `/api/v1/screen-time/day` and `/overview`). Idle time never counts. Seconds are integers with a readable `duration`; local times use the day's recorded zone.
+
+| Tool | Scope | |
+| --- | --- | --- |
+| `screen_time_day` | screentime | One day: total, first and last activity, categories, focus, switches, late night, top apps and websites; with `tasks:read` also time per project. No recording gives total 0 |
+| `screen_time_range` | screentime | Per day totals and one merged summary, at most 92 days |
+| `screen_time_breakdown` | screentime | One dimension over a range: `app`, `website`, `page`, `url`, `window`, `document`, `repo`, `category`, or `project` (also `tasks:read`). Optional `app` filter (bundle id or name), `limit` 25 by default and 200 at most, plus the seconds left out. At most 31 days (92 for project). `page` and `url` are optional recorder signals: when missing the list is empty with a note |
+
+Full URLs come back with query values hidden (`?token=…`, names kept) and fragments removed; rows that match after hiding are merged.
 
 ## Agents and apps without MCP
 
@@ -100,5 +112,5 @@ this endpoint yet.
 
 ## Not yet
 
-- Screen time is only inside `get_day`. No series scope when editing an event (the REST route has none either).
+- No series scope when editing an event (the REST route has none either).
 - No OAuth, so no claude.ai web or mobile connector.

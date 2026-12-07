@@ -6,6 +6,35 @@ import type { WorkItems } from './workItems';
 import { localMidnight } from './calendarDays';
 import type { CalendarEvent } from './google';
 import { searchInput, type SearchInput } from './search';
+import { SCREEN_TIME_CATEGORIES, categorizeSpan, cleanWindowTitle, formatScreenDuration, isIgnoredApp, mergeScreenTimeSummaries,
+  type ScreenTimeCategoryId, type ScreenTimeDaySummary, type ScreenTimeSpan } from '../../shared/lib/screenTime';
+
+/**
+ * A recorded address for agents: scheme, host and path, parameter names with their values
+ * hidden, no fragment and no credentials. A malformed address keeps only scheme, host and path,
+ * and null when even that cannot be read; never the raw string.
+ */
+export function maskUrl(raw: string): string | null {
+  let base: string, search: string;
+  try {
+    const u = new URL(raw);
+    base = `${u.protocol}//${u.host}${u.pathname}`; search = u.search;
+  } catch {
+    const m = /^([a-z][a-z0-9+.-]*:\/\/)(?:[^@/?#]*@)?([^/?#]*)([^?#]*)/i.exec(raw);
+    return m ? m[1]! + m[2]! + m[3]! : null;
+  }
+  // Only a literal plain name before `=` is kept; any other part, including one without `=`, is just `…`.
+  const names = search.slice(1).split('&').filter(Boolean).map((p) => /^[A-Za-z0-9_.-]{1,64}=/.exec(p)?.[0].replace(/=$/, '=…') ?? '…');
+  return names.length ? `${base}?${names.join('&')}` : base;
+}
+
+/** What the screen time tools read: the same ScreenTimeDatabase and project attribution the REST routes use. */
+export type McpScreen = {
+  day: (account: number, date: string) => { timeZone: string | null; summary: ScreenTimeDaySummary | null };
+  overview: (account: number, from: string, to: string) => { days: { date: string; timeZone: string; summary: ScreenTimeDaySummary }[] };
+  spans: (account: number, date: string) => { spans: ScreenTimeSpan[] } | null;
+  projects: (account: number, date: string) => { project: string; seconds: number }[];
+};
 
 /** What the calendar tools read: btd's cached Google events (never Google itself), the per-day view and the timer. */
 export type McpCalendar = {
@@ -42,7 +71,7 @@ export type McpProjects = {
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
 type Account = { id: number; scopes: string[] };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
@@ -59,6 +88,8 @@ const OPEN_GROUPS = ['backlog', 'unstarted', 'started'] as const;
 const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p, i]));
 const lower = (s: string) => s.trim().toLowerCase();
 const MAX_DAYS = 62;
+const emptySummary = (): ScreenTimeDaySummary => ({ total: 0, spanCount: 0, first: null, last: null, categories: {}, hourly: [], apps: [], domains: [],
+  focus: { seconds: 0, sessions: 0, deepSessions: 0, longest: null }, switches: 0, lateNight: 0 });
 
 /** The feed, with lookups by what a person would type. */
 class Context {
@@ -116,7 +147,7 @@ class Context {
 
 export class McpServer {
   private readonly tools: Tool[];
-  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects) {
+  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects, private readonly screen?: McpScreen) {
     this.tools = this.define();
   }
   private context(account: number, archived = false) {
@@ -303,6 +334,7 @@ export class McpServer {
       }),
       ...(this.projects ? this.projectTools(this.projects) : []),
       ...(this.calendar ? this.calendarTools(this.calendar) : []),
+      ...(this.screen ? this.screenTools(this.screen) : []),
     ];
   }
 
@@ -380,6 +412,108 @@ export class McpServer {
         run: (account, input, scopes) => calendar.search(account, scopes, input),
       }),
       ...this.calendarWriteTools(calendar),
+    ];
+  }
+
+  private screenTools(screen: McpScreen): Tool[] {
+    const timed = (seconds: number) => ({ seconds: Math.round(seconds), duration: formatScreenDuration(seconds) });
+    const clock = (unix: number | null, zone: string) => unix === null ? null
+      : new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(new Date(unix * 1000));
+    const label = (id: string) => SCREEN_TIME_CATEGORIES.find((c) => c.id === id)?.label ?? id;
+    const compact = (summary: ScreenTimeDaySummary, zone: string | null) => ({
+      total: Math.round(summary.total), duration: formatScreenDuration(summary.total),
+      first: zone ? clock(summary.first, zone) : null, last: zone ? clock(summary.last, zone) : null,
+      categories: Object.entries(summary.categories).map(([id, v]) => ({ category: id, label: label(id), ...timed(v ?? 0) })).sort((a, b) => b.seconds - a.seconds),
+      focus: { seconds: Math.round(summary.focus.seconds), sessions: summary.focus.sessions, deepSessions: summary.focus.deepSessions,
+        longest: summary.focus.longest ? Math.round(summary.focus.longest.seconds) : null },
+      switches: summary.switches, lateNight: Math.round(summary.lateNight),
+      apps: summary.apps.map((a) => ({ name: a.label, bundleId: a.bundleId, category: a.category, ...timed(a.seconds) })),
+      websites: summary.domains.map((d) => ({ domain: d.key, ...timed(d.seconds) })),
+    });
+    const days = (from: string, to: string, max: number, what: string) => {
+      if (from > to) throw new HttpError(400, 'from must not be after to');
+      const list: string[] = [];
+      for (let d = from; d <= to; d = new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10)) {
+        if (list.length === max) throw new HttpError(400, `${what} is at most ${max} days`);
+        list.push(d);
+      }
+      return list;
+    };
+    const SPAN_KEYS: Record<string, (s: ScreenTimeSpan) => string | null | undefined> = {
+      app: (s) => s.bundleId, website: (s) => s.domain, page: (s) => s.page, url: (s) => s.url ? maskUrl(s.url) : null,
+      window: (s) => cleanWindowTitle(s.title, s.appName), document: (s) => s.path, repo: (s) => s.repo, category: (s) => categorizeSpan(s),
+    };
+    const OPTIONAL = new Set(['page', 'url', 'window', 'document', 'repo', 'website']);
+    return [
+      tool({
+        name: 'screen_time_day', title: 'Screen time for a day', scope: 'screentime:read', annotations: { readOnlyHint: true },
+        description: 'One day of the Mac\'s recorded screen time: total, first and last activity (local time), categories, focus, app switches, late night, top apps and websites. With tasks:read also time per project. Idle time is never counted. A day with no recording has total 0.',
+        input: z.object({ date: day }).strict(),
+        run: (account, input, scopes) => {
+          const result = screen.day(account, input.date);
+          return { date: input.date, timeZone: result.timeZone, ...compact(result.summary ?? emptySummary(), result.timeZone),
+            ...(scopes.includes('tasks:read') ? { projects: screen.projects(account, input.date).map((p) => ({ project: p.project, ...timed(p.seconds) })) } : {}) };
+        },
+      }),
+      tool({
+        name: 'screen_time_range', title: 'Screen time over a range', scope: 'screentime:read', annotations: { readOnlyHint: true },
+        description: 'Screen time per recorded day from from to to (at most 92 days), and one merged summary for the range: total, categories, focus, top apps and websites.',
+        input: z.object({ from: day, to: day }).strict(),
+        run: (account, input) => {
+          days(input.from, input.to, 92, 'A range');
+          const overview = screen.overview(account, input.from, input.to).days;
+          const { first: _f, last: _l, ...merged } = compact(overview.length ? mergeScreenTimeSummaries(overview.map((d) => d.summary)) : emptySummary(), null);
+          return { from: input.from, to: input.to,
+            days: overview.map((d) => ({ date: d.date, total: Math.round(d.summary.total), duration: formatScreenDuration(d.summary.total), focus: Math.round(d.summary.focus.seconds) })),
+            ...merged };
+        },
+      }),
+      tool({
+        name: 'screen_time_breakdown', title: 'Screen time by one dimension', scope: 'screentime:read', annotations: { readOnlyHint: true },
+        description: 'Totals for one dimension over a range, largest first: app (bundle id), website (domain), page (host and path), url (whole address), window (title), document (path), repo, category, or project (needs tasks:read). app narrows to one app by bundle id or name, e.g. the URLs inside one browser. At most 31 days (92 for project). Page and url are optional recorder signals; when they were not captured the list is empty with a note.',
+        input: z.object({ from: day, to: day, by: z.enum(['app', 'website', 'page', 'url', 'window', 'document', 'repo', 'category', 'project']),
+          app: z.string().trim().min(1).optional().describe('One app, by bundle id or name'),
+          limit: z.number().int().min(1).max(200).default(25) }).strict(),
+        run: (account, input, scopes) => {
+          const totals = new Map<string, { key: string; label: string; bundleId?: string; seconds: number }>();
+          const add = (key: string, labelText: string, seconds: number, bundleId?: string) => {
+            const t = totals.get(key) ?? { key, label: labelText, ...(bundleId ? { bundleId } : {}), seconds: 0 };
+            t.seconds += seconds; totals.set(key, t);
+          };
+          let recorded = false;
+          if (input.by === 'project') {
+            if (!scopes.includes('tasks:read')) throw new HttpError(403, 'The project breakdown also needs tasks:read');
+            if (input.app) throw new HttpError(400, 'The app filter does not apply to projects');
+            for (const d of days(input.from, input.to, 92, 'A breakdown by project')) {
+              if (screen.spans(account, d)) recorded = true;
+              for (const p of screen.projects(account, d)) add(p.project, p.project, p.seconds);
+            }
+          } else {
+            const key = SPAN_KEYS[input.by]!;
+            const wanted = input.app?.toLowerCase();
+            for (const d of days(input.from, input.to, 31, `A breakdown by ${input.by}`)) {
+              const found = screen.spans(account, d);
+              if (!found) continue;
+              for (const s of found.spans) {
+                if (s.idle || s.end <= s.start || isIgnoredApp(s.bundleId)) continue;
+                if (wanted && s.bundleId.toLowerCase() !== wanted && s.appName.toLowerCase() !== wanted) continue;
+                recorded = true;
+                const k = key(s);
+                if (!k) continue;
+                add(k, input.by === 'app' ? s.appName : input.by === 'category' ? label(k) : k, s.end - s.start, input.by === 'app' ? s.bundleId : undefined);
+              }
+            }
+          }
+          const all = [...totals.values()].sort((a, b) => b.seconds - a.seconds || a.key.localeCompare(b.key));
+          const shown = all.slice(0, input.limit), rest = all.slice(input.limit);
+          const note = !recorded ? 'No screen time recorded in this range'
+            : !all.length && OPTIONAL.has(input.by) ? `The recorder did not capture ${input.by} for these days (an optional signal)` : undefined;
+          return { from: input.from, to: input.to, by: input.by, ...(input.app ? { app: input.app } : {}),
+            total: Math.round(all.reduce((sum, t) => sum + t.seconds, 0)),
+            rows: shown.map((t) => ({ ...t, ...timed(t.seconds) })),
+            omitted: { rows: rest.length, seconds: Math.round(rest.reduce((sum, t) => sum + t.seconds, 0)) }, ...(note ? { note } : {}) };
+        },
+      }),
     ];
   }
 

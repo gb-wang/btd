@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { TaskDatabase } from './store';
 import { application } from './app';
+import { maskUrl } from './mcp';
 import { GoogleCalendar } from './google';
+import { ScreenTimeDatabase } from './screenTime';
+import { ProjectsDatabase } from './projects';
 
 let store: TaskDatabase, app: ReturnType<typeof application>, now: Date;
 const A = 1;
@@ -342,5 +345,128 @@ describe('project tools', () => {
     expect((await call('update_project', { project: 'SYN', name: 'x' }, 'sk-synthetic-read')).error).toBe('This token lacks tasks:write');
     const all = (await rpc('sk-synthetic-all', 'tools/list')).body.result.tools;
     expect(all.find((t: { name: string }) => t.name === 'update_project').annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true });
+  });
+});
+
+describe('screen time tools', () => {
+  const at = (day: string, time: string) => Date.parse(`${day}T${time}:00Z`) / 1000;
+  const upload = (date: string, spans: Record<string, unknown>[], idle: Record<string, unknown>[] = []) => new ScreenTimeDatabase(store).upload(A, {
+    deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date, timeZone: 'UTC', dayStart: at(date, '00:00'), dayEnd: at(date, '00:00') + 86400, spans, idle });
+  const span = (date: string, from: string, to: string, bundleId: string, appName: string, extra: Record<string, unknown> = {}) =>
+    ({ start: at(date, from), end: at(date, to), bundleId, appName, ...extra });
+  beforeEach(() => {
+    upload('2026-11-17', [
+      span('2026-11-17', '09:00', '10:00', 'com.apple.dt.Xcode', 'Xcode', { title: 'Synthetic.swift — Xcode', path: '/synthetic/App.swift', repo: 'github.com/synthetic/app' }),
+      span('2026-11-17', '10:00', '10:30', 'com.apple.Safari', 'Safari', { domain: 'github.com', page: 'github.com/synthetic/app', url: 'https://github.com/synthetic/app?tab=issues', title: 'Synthetic issues - Safari' }),
+      span('2026-11-17', '10:30', '10:45', 'com.apple.Safari', 'Safari', { domain: 'youtube.com', page: 'youtube.com/watch', url: 'https://youtube.com/watch?v=synthetic', title: 'Synthetic video' }),
+      span('2026-11-17', '11:45', '12:00', 'com.google.Chrome', 'Chrome', { domain: 'github.com' }),
+    ], [span('2026-11-17', '10:45', '11:45', 'com.apple.Safari', 'Safari', { domain: 'github.com', url: 'https://github.com/idle' })]);
+    upload('2026-11-18', [span('2026-11-18', '09:00', '09:20', 'com.apple.dt.Xcode', 'Xcode', { title: 'Synthetic.swift — Xcode' })]);
+    store.mint(A, 'sk-synthetic-screen', undefined, ['screentime:read']);
+    store.mint(A, 'sk-synthetic-screen-tasks', undefined, ['screentime:read', 'tasks:read']);
+  });
+  const rest = async (path: string) => (await app(new Request('http://127.0.0.1' + path, { headers: { Authorization: 'Bearer sk-synthetic-all' } }))).json() as Promise<any>;
+
+  test('scopes: screentime:read alone connects and sees only the three tools; tasks tokens do not', async () => {
+    expect((await rpc('sk-synthetic-screen', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name)).toEqual(['screen_time_day', 'screen_time_range', 'screen_time_breakdown']);
+    const tools = (await rpc('sk-synthetic-screen', 'tools/list')).body.result.tools;
+    expect(tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint)).toBe(true);
+    expect((await rpc('sk-synthetic-read', 'tools/list')).body.result.tools.map((t: { name: string }) => t.name)).not.toContain('screen_time_day');
+    expect((await call('screen_time_day', { date: '2026-11-17' }, 'sk-synthetic-read')).error).toBe('This token lacks screentime:read');
+    expect((await call('screen_time_breakdown', { from: '2026-11-17', to: '2026-11-17', by: 'project' }, 'sk-synthetic-screen')).error).toBe('The project breakdown also needs tasks:read');
+  });
+
+  test('screen_time_day matches the REST day, leaves idle out, and adds projects only with tasks:read', async () => {
+    const day = await call('screen_time_day', { date: '2026-11-17' }, 'sk-synthetic-screen');
+    expect(day.total).toBe((await rest('/api/v1/screen-time/day?date=2026-11-17')).summary.total);
+    expect(day).toMatchObject({ date: '2026-11-17', timeZone: 'UTC', total: 7200, duration: '2h', first: '09:00', last: '12:00' });
+    expect(day.apps).toEqual([
+      { name: 'Xcode', bundleId: 'com.apple.dt.Xcode', category: expect.any(String), seconds: 3600, duration: '1h' },
+      { name: 'Safari', bundleId: 'com.apple.Safari', category: expect.any(String), seconds: 2700, duration: '45m' },
+      { name: 'Chrome', bundleId: 'com.google.Chrome', category: expect.any(String), seconds: 900, duration: '15m' }]);
+    expect(day.websites).toEqual([{ domain: 'github.com', seconds: 2700, duration: '45m' }, { domain: 'youtube.com', seconds: 900, duration: '15m' }]);
+    expect(day.focus).toMatchObject({ seconds: expect.any(Number), sessions: expect.any(Number), deepSessions: expect.any(Number) });
+    expect(day.projects).toBeUndefined();
+    expect((await call('screen_time_day', { date: '2026-11-17' }, 'sk-synthetic-screen-tasks')).projects).toEqual([]);
+    const empty = await call('screen_time_day', { date: '2026-11-25' }, 'sk-synthetic-screen');
+    expect(empty).toMatchObject({ date: '2026-11-25', total: 0, first: null, last: null, apps: [], websites: [] });
+    expect((await call('screen_time_day', { date: '17 Nov' })).error).toStartWith('Invalid arguments');
+  });
+
+  test('screen_time_range gives per day totals and a merged summary matching the REST overview', async () => {
+    const range = await call('screen_time_range', { from: '2026-11-16', to: '2026-11-19' }, 'sk-synthetic-screen');
+    const overview = await rest('/api/v1/screen-time/overview?from=2026-11-16&to=2026-11-19');
+    expect(range.days).toEqual(overview.days.map((d: any) => ({ date: d.date, total: d.summary.total, duration: expect.any(String), focus: d.summary.focus.seconds })));
+    expect(range.days.map((d: { total: number }) => d.total)).toEqual([7200, 1200]);
+    expect(range.total).toBe(8400);
+    expect(range.apps[0]).toMatchObject({ name: 'Xcode', seconds: 4800 });
+    expect((await call('screen_time_range', { from: '2026-01-01', to: '2026-12-31' })).error).toBe('A range is at most 92 days');
+    expect((await call('screen_time_range', { from: '2026-12-01', to: '2026-12-02' })).days).toEqual([]);
+  });
+
+  test('screen_time_breakdown covers every dimension, the app filter, limits and missing signals', async () => {
+    const by = async (dimension: string, extra: Record<string, unknown> = {}) => call('screen_time_breakdown', { from: '2026-11-17', to: '2026-11-18', by: dimension, ...extra }, 'sk-synthetic-screen');
+    const rows = (r: { rows: { key: string; seconds: number }[] }) => r.rows.map((x) => [x.key, x.seconds]);
+    expect(rows(await by('app'))).toEqual([['com.apple.dt.Xcode', 4800], ['com.apple.Safari', 2700], ['com.google.Chrome', 900]]);
+    expect(rows(await by('website'))).toEqual([['github.com', 2700], ['youtube.com', 900]]);
+    expect(rows(await by('page'))).toEqual([['github.com/synthetic/app', 1800], ['youtube.com/watch', 900]]);
+    expect(rows(await by('url', { app: 'Safari' }))).toEqual([['https://github.com/synthetic/app?tab=…', 1800], ['https://youtube.com/watch?v=…', 900]]);
+    expect(rows(await by('website', { app: 'com.google.Chrome' }))).toEqual([['github.com', 900]]);
+    expect(rows(await by('window'))).toEqual([['Synthetic.swift', 4800], ['Synthetic issues', 1800], ['Synthetic video', 900]]);
+    expect(rows(await by('document'))).toEqual([['/synthetic/App.swift', 3600]]);
+    expect(rows(await by('repo'))).toEqual([['github.com/synthetic/app', 3600]]);
+    const category = await by('category');
+    expect(category.rows.reduce((s: number, r: { seconds: number }) => s + r.seconds, 0)).toBe(8400);
+    const limited = await by('website', { limit: 1 });
+    expect(limited).toMatchObject({ total: 3600, rows: [{ key: 'github.com', seconds: 2700, duration: '45m' }], omitted: { rows: 1, seconds: 900 } });
+    const missing = await call('screen_time_breakdown', { from: '2026-11-18', to: '2026-11-18', by: 'url' }, 'sk-synthetic-screen');
+    expect(missing.rows).toEqual([]);
+    expect(missing.note).toContain('did not capture url');
+    expect((await call('screen_time_breakdown', { from: '2026-12-01', to: '2026-12-02', by: 'app' })).rows).toEqual([]);
+    expect((await by('app', { limit: 201 })).error).toStartWith('Invalid arguments: limit');
+    expect((await call('screen_time_breakdown', { from: '2026-10-01', to: '2026-11-18', by: 'app' })).error).toBe('A breakdown by app is at most 31 days');
+    expect((await by('mood')).error).toStartWith('Invalid arguments: by');
+  });
+
+  test('screen_time_breakdown by project uses the project attribution', async () => {
+    new ProjectsDatabase(store, new ScreenTimeDatabase(store)).createRule(A, { kind: 'app', pattern: 'com.apple.dt.Xcode', project: 'SYN', from: '2026-11-01' });
+    const result = await call('screen_time_breakdown', { from: '2026-11-17', to: '2026-11-18', by: 'project' }, 'sk-synthetic-screen-tasks');
+    expect(result.rows).toEqual([{ key: 'SYN', label: 'SYN', seconds: 4800, duration: '1h 20m' }]);
+  });
+});
+
+test('maskUrl hides query values, drops the fragment and never returns a malformed raw string', () => {
+  expect(maskUrl('https://x.com/reset?token=abc&step=2#access_token=z')).toBe('https://x.com/reset?token=…&step=…');
+  expect(maskUrl('https://x.com/a/b')).toBe('https://x.com/a/b');
+  expect(maskUrl('https://x.com/a?flag&q=secret')).toBe('https://x.com/a?…&q=…');
+  expect(maskUrl('https://x.com/a?abc123')).toBe('https://x.com/a?…');
+  expect(maskUrl('https://x.com/a?t%3Dabc123')).toBe('https://x.com/a?…');
+  expect(maskUrl('https://x.com/a?q=1&abc123')).toBe('https://x.com/a?q=…&…');
+  expect(maskUrl('https://x.com/a?' + 'n'.repeat(65) + '=1&ok.name_-1=2&na%20me=3')).toBe('https://x.com/a?…&ok.name_-1=…&…');
+  expect(maskUrl('https://user:pw@x.com/a?q=1')).toBe('https://x.com/a?q=…');
+  expect(maskUrl('https://x.com:8443/p?q=secret#frag')).toBe('https://x.com:8443/p?q=…');
+  expect(maskUrl('https://[bad/p?q=secret')).toBe('https://[bad/p');
+  expect(maskUrl('not a url ?q=secret')).toBeNull();
+});
+
+describe('screen time urls never leak query values or fragments', () => {
+  const at = (time: string) => Date.parse(`2026-11-19T${time}:00Z`) / 1000;
+  test('secrets in queries and fragments appear in no tool output; rows differing only in values merge', async () => {
+    new ScreenTimeDatabase(store).upload(A, { deviceId: 'synthetic-mac', deviceName: 'Synthetic Mac', trackerVersion: 'test', date: '2026-11-19', timeZone: 'UTC',
+      dayStart: at('00:00'), dayEnd: at('00:00') + 86400, spans: [
+        { start: at('09:00'), end: at('09:10'), bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'x.example', page: 'x.example/reset', url: 'https://x.example/reset?token=SECRETQUERY1&step=2' },
+        { start: at('09:10'), end: at('09:20'), bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'x.example', page: 'x.example/reset', url: 'https://x.example/reset?token=SECRETQUERY2&step=3#access_token=SECRETFRAG' },
+        ...['?NOEQSECRET1', '?t%3DNOEQSECRET2', '?q=1&NOEQSECRET3', '?' + 'L'.repeat(60) + 'LONGNAMESECRET=1', '?ODD%20NAMESECRET=1'].map((query, i) =>
+          ({ start: at(`10:0${i}`), end: at(`10:0${i}`) + 30, bundleId: 'com.apple.Safari', appName: 'Safari', domain: 'x.example', url: 'https://x.example/other' + query })),
+      ] });
+    store.mint(A, 'sk-synthetic-screen-all', undefined, ['screentime:read', 'tasks:read']);
+    const outputs = [await call('screen_time_day', { date: '2026-11-19' }, 'sk-synthetic-screen-all'),
+      await call('screen_time_range', { from: '2026-11-19', to: '2026-11-19' }, 'sk-synthetic-screen-all')];
+    for (const by of ['app', 'website', 'page', 'url', 'window', 'document', 'repo', 'category', 'project']) {
+      outputs.push(await call('screen_time_breakdown', { from: '2026-11-19', to: '2026-11-19', by }, 'sk-synthetic-screen-all'));
+    }
+    const text = JSON.stringify(outputs);
+    for (const secret of ['SECRETQUERY1', 'SECRETQUERY2', 'SECRETFRAG', 'access_token', 'NOEQSECRET', 'LONGNAMESECRET', 'NAMESECRET', 'LLLL']) expect(text).not.toContain(secret);
+    expect(outputs[5].rows.slice(0, 1)).toEqual([{ key: 'https://x.example/reset?token=…&step=…', label: 'https://x.example/reset?token=…&step=…', seconds: 1200, duration: '20m' }]);
   });
 });
