@@ -2,6 +2,7 @@
 // Fake Gmail API on loopback, serving synthetic fixtures in Gmail's JSON shape.
 // Each account is its own mailbox, chosen by the bearer token.
 // Card 19: it also changes labels, trashes, keeps drafts and sends (recording the raw message), as gmail.modify allows.
+import { deflateSync } from "node:zlib";
 import { FIXTURE_ACCOUNTS, SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type Seed } from "./fixtures";
 
 const SYSTEM_LABELS = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "SPAM", "TRASH",
@@ -59,16 +60,23 @@ export interface FakeGmail {
 
 export type FakeError = { status: number; reason: string; message?: string; retryAfter?: number };
 
+/** A 1x1 PNG in a colour picked from the name; the mail's width and height attributes scale it. */
+function pixel(name: string) {
+  const [r, g, b] = [...Bun.hash.crc32(name).toString(16).padStart(8, "0").slice(0, 6).match(/../g)!].map((h) => parseInt(h, 16));
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = Buffer.alloc(12 + data.length), body = Buffer.concat([Buffer.from(type), data]);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(Bun.hash.crc32(body), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(new Uint8Array([0, r!, g!, b!]))), chunk("IEND", new Uint8Array())]);
+}
+
 const err = (code: number, status: string, message: string) =>
   Response.json({ error: { code, message, status, errors: [{ message, domain: "global", reason: status.toLowerCase() }] } }, { status: code });
 
 export function startFakeGmail(): FakeGmail {
   const boxes = new Map<string, Mailbox>();
-  for (const a of FIXTURE_ACCOUNTS) {
-    const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [], drafts: [], sent: [], sendAttempts: 0 };
-    for (const seed of SEEDS.filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId));
-    boxes.set(`fake-token-${a.id}`, box);
-  }
   const sorted = (box: Mailbox) => [...box.messages].sort((x, y) => Number(y.internalDate) - Number(x.internalDate));
 
   const metadataOnly = (m: GmailMessage): GmailMessage => {
@@ -196,6 +204,9 @@ export function startFakeGmail(): FakeGmail {
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
+      // Card 24: the HTML fixtures' remote images, served on this loopback host without a token, as a sender's server would.
+      const image = url.pathname.match(/^\/images\/(\w+)\.(png|gif)$/);
+      if (image && req.method === "GET") { hits.push(url.pathname.slice(1)); return new Response(pixel(image[1]!), { headers: { "content-type": `image/${image[2]}` } }); }
       const prefix = "/gmail/v1/users/me/";
       if (!url.pathname.startsWith(prefix)) return err(404, "NOT_FOUND", "Unknown method.");
       const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
@@ -216,8 +227,15 @@ export function startFakeGmail(): FakeGmail {
     },
   });
 
+  const base = `http://127.0.0.1:${server.port}`;
+  for (const a of FIXTURE_ACCOUNTS) {
+    const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [], drafts: [], sent: [], sendAttempts: 0 };
+    for (const seed of SEEDS.filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId, base));
+    boxes.set(`fake-token-${a.id}`, box);
+  }
+
   return {
-    url: `http://127.0.0.1:${server.port}`,
+    url: base,
     tokenFor: (account) => `fake-token-${account}`,
     addMessage(account, seed) {
       const box = boxes.get(`fake-token-${account}`)!;

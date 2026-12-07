@@ -49,8 +49,28 @@ In btd's database, in tables named `mail_*`:
 * snooze times (`mail_snooze`), the drafts btd saved (`mail_drafts`) and the outbox
   (`mail_outbox`: the raw message, send time, status, tries and last error).
 
-HTML bodies become plain text during sync: scripts, styles, images and every tag are dropped,
-and nothing remote is fetched or kept. Attachments are not stored.
+The body text is always plain text (from the text/plain part, else made from the HTML). The HTML
+part is kept sanitized in its own table, `mail_html`, never in the message rows, so inbox, thread
+and MCP answers stay the same size. Attachments are not stored.
+
+## How btd shows HTML mail
+
+* **Sanitized on sync.** btd keeps an allowlist of layout elements (tables, style elements and
+  inline styles stay, since email layout depends on them). Scripts, frames, forms, plugins, svg,
+  meta and base tags, event handlers and `javascript:` links are removed. Links open in a new tab
+  with `rel="noopener noreferrer"`. A sanitized mail over 1 MB is not kept, and the app shows the
+  plain text.
+* **Images through btd.** Every remote image (img tags and CSS backgrounds) points at btd's own
+  image route, so the sender sees neither your address nor when you open the mail. btd signs each
+  image URL, so the route fetches nothing else. It never fetches from private, loopback or cloud
+  metadata addresses. Each image is at most 5 MB, with a 10 s limit, and only png, gif, jpeg, webp
+  or avif is accepted.
+* **Trackers dropped.** Images 2 px or smaller in width or height are removed.
+* **Images off.** `GET messages/{id}/html?images=0` shows a blank of the same size in place of
+  each remote image.
+* **Older mail.** A message synced before btd kept HTML is fetched from Gmail once, the first time
+  it is opened. That costs one thread read from the Gmail quota. There is no bulk backfill.
+* **Not over MCP.** Agents get the plain text only.
 
 Export leaves the mail tables out: they are a cache of Gmail, which keeps the original. The
 Data page counts threads and messages once Gmail is connected. Counts only, never content.
@@ -109,6 +129,8 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `GET status` | `{ connected, email, syncedAt, error, threads, unread, canModify, needsReconnect }` |
 | `GET inbox?q=` | `{ pinned, people, newsletters, notifications }` of rows `{ id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind, starred, snoozedUntil, labelIds }`; archived threads left out |
 | `GET thread?id=` | `{ id, accountId, subject, kind, labels, messages, starred, snoozedUntil, labelIds }`, bodies as text, drafts left out |
+| `GET messages/{id}/html?images=1\|0` | `{ html, tooBig, images }`: the sanitized HTML (null without an HTML part, or with `tooBig` over 1 MB) and how many images go through the proxy; messages carry `hasHtml` |
+| `GET image?s=&u=` | A remote image through btd. No token needed; 403 without btd's signature, 404 for a refused address, 502 when the upstream fails |
 | `GET done` | Archived rows, newest first |
 | `GET folder?name=` | Rows of `trash`, `archive`, `starred`, `sent`, `drafts` or `snoozed`; `scheduled` gives the outbox items |
 | `GET labels` | `{ labels: [{ id, name, system, color }] }` |
