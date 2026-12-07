@@ -4,7 +4,7 @@ import { HttpError } from './contract';
 import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports } from './screenReport';
 import { ProjectsDatabase } from './projects';
-import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
+import { NEVER, TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO, type TokenVia } from './store';
 
 /**
  * Everything the Mac recorder calls. The recorder ships rarely (docs/adr/0004), so this
@@ -12,7 +12,7 @@ import { TaskDatabase, TOKEN_SCOPES, TOKEN_SCOPE_INFO } from './store';
  */
 export const RECORDER_ROUTES = new Set(['POST /api/v1/screen-time/days', 'POST /api/v1/screen-time/icons',
   'GET /api/v1/screen-time/icons/known', 'GET /api/v1/screen-time/settings']);
-import { openApiDocument } from './openapi';
+import { openApiDocument, ROUTES } from './openapi';
 import { GoogleCalendar } from './google';
 import { Bookings } from './booking';
 import { Notifications } from './notifications';
@@ -22,6 +22,7 @@ import { search, searchQuery } from './search';
 import { ServerConfig } from './serverConfig';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 import { exportZip } from './exportData';
+import { dataSummary } from './dataSummary';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
@@ -79,7 +80,11 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
     try { return JSON.parse(Buffer.concat(chunks, size).toString('utf8')); }
     catch { throw new HttpError(400, 'Expected JSON'); }
   };
-  return async (request: Request): Promise<Response> => {
+  const tokenInput = { name: z.string().trim().min(1).max(80), scopes: z.array(z.enum(TOKEN_SCOPES)).min(1),
+    expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]) };
+  // Activity: what a token did, filled in once the request is authenticated (see the end of this function).
+  type Seen = { token?: string; via?: TokenVia };
+  const serve = async (request: Request, seen: Seen): Promise<Response> => {
     try {
       const url = new URL(request.url), path = url.pathname;
       if (path === '/api/version' && request.method === 'GET') return json(build);
@@ -144,9 +149,18 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         throw new HttpError(404, 'Not found');
       }
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
-      const account = store.authenticate(token), owner = account.id;
+      const via = (kind: string, scopes: string[]): TokenVia => kind === 'session' ? 'web' : path === '/api/mcp' ? 'mcp'
+        : RECORDER_ROUTES.has(request.method + ' ' + path) && scopes.includes('recorder') ? 'recorder' : 'api';
+      const account = store.authenticate(token, via), owner = account.id;
+      seen.token = token; seen.via = via(account.kind, account.scopes);
+      // A token never makes or extends a token past its own expiry; a browser session has no cap.
+      const capExpiry = (days: number | null | undefined) => {
+        if (account.kind === 'session' || account.expires === NEVER || days === undefined) return;
+        if (Date.parse(store.expiryIn(days)) > Date.parse(account.expires)) throw new HttpError(403, 'A token cannot outlive the token that makes it');
+      };
       let scope: string | null = null;
-      if (path === '/api/v1/btd/tokens/scopes') scope = null;
+      if (path === '/api/v1/btd/tokens/scopes' || path === '/api/v1/mcp/tools') scope = null;
+      else if (path === '/api/v1/data/summary') scope = 'settings:read';
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
@@ -170,7 +184,14 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         throw new HttpError(403, 'This token lacks screentime:read');
       }
 
-      if (path === '/api/mcp') return await mcp.handle(request, { id: owner, scopes: account.scopes }, () => body(request));
+      if (path === '/api/mcp') return await mcp.handle(request, { id: owner, scopes: account.scopes,
+        record: (action, status) => store.recordActivity(token, 'mcp', action, status) }, () => body(request));
+      if (path === '/api/v1/mcp/tools' && request.method === 'GET') return json({ url: url.origin + '/api/mcp', tools: mcp.catalog() });
+      if (path === '/api/v1/data/summary' && request.method === 'GET') {
+        let google_ = { shown: 0, syncedAt: null as string | null };
+        try { const status = google.status(owner); google_ = { shown: status.calendars.filter((c) => c.enabled).length, syncedAt: status.syncedAt }; } catch {}
+        return json(dataSummary(store, owner, { routes: new Set(ROUTES.map((r) => r.path)), tools: new Set(mcp.catalog().map((t) => t.name)), google: google_ }));
+      }
       if (path === '/api/auth/profile' && request.method === 'GET') return json({ user: { id: owner, name: account.name }, expires: account.expires });
       if (path === '/api/auth/logout' && request.method === 'POST') { store.logout(token); return json({ ok: true }); }
       if (path === '/api/v1/user/detail' && request.method === 'GET') return json({ id: owner, name: account.name });
@@ -181,11 +202,31 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/btd/tokens' && request.method === 'GET') return json(store.tokens(owner,token));
       if (path === '/api/v1/btd/tokens/scopes' && request.method === 'GET') return json(TOKEN_SCOPES.map((name) => ({ name, description: TOKEN_SCOPE_INFO[name] })));
       if (path === '/api/v1/btd/tokens/create' && request.method === 'POST') {
-        const input = z.object({ name: z.string().trim().min(1).max(80).optional(), scopes: z.array(z.enum(TOKEN_SCOPES)).min(1).optional(),
-          expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]).optional() }).strict().parse(await body(request));
+        const input = z.object({ name: tokenInput.name.optional(), scopes: tokenInput.scopes.optional(), expiresInDays: tokenInput.expiresInDays.optional() }).strict().parse(await body(request));
         const scopes = [...new Set(input.scopes ?? account.scopes)];
         if (scopes.some((s) => !account.scopes.includes(s))) throw new HttpError(403,'Cannot grant a scope this token does not hold');
+        capExpiry(input.expiresInDays === undefined ? 90 : input.expiresInDays);
         return json(store.createToken(owner, scopes, { name: input.name, days: input.expiresInDays }));
+      }
+      if (path === '/api/v1/btd/tokens/update' && request.method === 'POST') {
+        const input = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), name: tokenInput.name.optional(), scopes: tokenInput.scopes.optional(),
+          expiresInDays: tokenInput.expiresInDays.optional() }).strict().parse(await body(request));
+        const target = store.tokens(owner, token).find((t) => t.id === input.id);
+        if (!target) throw new HttpError(404, 'Token not found');
+        if (target.kind === 'session') throw new HttpError(400, 'Browser sessions cannot be edited');
+        if (input.scopes?.some((s) => !account.scopes.includes(s))) throw new HttpError(403, 'Cannot grant a scope this token does not hold');
+        capExpiry(input.expiresInDays);
+        return json(store.updateToken(owner, input.id, { name: input.name, scopes: input.scopes, days: input.expiresInDays }, token));
+      }
+      if (path === '/api/v1/btd/tokens/revoke-sessions' && request.method === 'POST') {
+        z.object({}).strict().parse(await body(request));
+        if (account.kind !== 'session') throw new HttpError(403, 'Only a browser session can sign out other browsers');
+        return json(store.revokeSessions(owner, token));
+      }
+      if (path === '/api/v1/btd/tokens/activity' && request.method === 'GET') {
+        const input = z.object({ id: z.string().regex(/^[0-9a-f]{64}$/), limit: z.coerce.number().int().min(1).max(200).default(50) })
+          .parse({ id: url.searchParams.get('id') ?? '', limit: url.searchParams.get('limit') ?? undefined });
+        return json(store.activity(owner, input.id, input.limit));
       }
       if (path === '/api/v1/settings/server' && request.method === 'GET') return json(serverConfig.status(url.searchParams.get('group') ?? ''));
       if (path === '/api/v1/settings/server' && request.method === 'POST') return json(serverConfig.set(await body(request)));
@@ -332,5 +373,16 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       console.error('btd request failed');
       return json({ error: 'Internal server error' }, 500);
     }
+  };
+  return async (request: Request): Promise<Response> => {
+    const seen: Seen = {};
+    const response = await serve(request, seen);
+    // One activity row per write request made with a token: method and path only, never the query or body.
+    // MCP records its own tool calls (mcp.ts); reads, the SSE listen route and MCP protocol messages make none.
+    const path = new URL(request.url).pathname;
+    if (seen.token && seen.via && request.method !== 'GET' && request.method !== 'HEAD' && path !== '/api/mcp') {
+      store.recordActivity(seen.token, seen.via, `${request.method} ${path}`, response.status);
+    }
+    return response;
   };
 }

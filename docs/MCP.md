@@ -11,9 +11,11 @@ tasks. It is part of btd's own server: no separate process, no new dependency, a
 `POST /api/mcp` — Streamable HTTP without sessions. Each POST carries one JSON-RPC 2.0 message
 and gets one JSON answer; notifications get `202`. `GET` answers `405` (no server-sent stream).
 Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`.
+`GET /api/v1/mcp/tools` (any valid token) returns this address and the full tool catalog, in `tools/list` order,
+with each tool's scope and whether it only reads or can delete; the web's Agents & MCP page shows it.
 
 Authentication is an ordinary btd access token as `Authorization: Bearer <token>`, created in
-Settings → Security & API. Connecting needs `tasks:read`, `calendar:read`, `calendar:write` or `screentime:read`; the work item
+Settings › Connections › Access tokens. Connecting needs `tasks:read`, `calendar:read`, `calendar:write` or `screentime:read`; the work item
 tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read` (event writes `calendar:write`), and `tools/list` shows only the tools the token may call. A read-only token is
 the safe choice for a client that should only look.
 

@@ -15,6 +15,7 @@ export const EXPORTED_TABLES = ['projects', 'projectRules', 'projectPeriods', 'p
 export const EXCLUDED_TABLES: Record<string, string> = {
   accounts: 'password hashes; the manifest carries the account name',
   sessions: 'sign-in sessions and access token hashes',
+  token_activity: 'which token made which write, keyed by token hashes',
   operations: 'replay records for retried writes',
   workRevisions: 'change counters for live sync',
   meta: 'server configuration, including secrets',
