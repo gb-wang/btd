@@ -148,3 +148,12 @@ test('the change stream calls fetch unbound, as the browser requires', async () 
   await new BtdClient('http://localhost:3000', 'sk-demo-token', transport).listen(() => { dirty++; }, new AbortController().signal);
   expect(dirty).toBe(2);
 });
+
+test('mailHtml asks the card 24 route with images=1 or 0', async () => {
+  const seen: string[] = [];
+  const transport = (async (url: string | URL) => { const u = new URL(String(url)); seen.push(u.pathname + u.search); return Response.json({ html: '<p>x</p>', tooBig: false, images: 2 }); }) as unknown as typeof fetch;
+  const api = new BtdClient('http://localhost:3000', 'sk-demo-token', transport);
+  expect(await api.mailHtml('m 1', true)).toEqual({ html: '<p>x</p>', tooBig: false, images: 2 });
+  await api.mailHtml('m2', false);
+  expect(seen).toEqual(['/api/v1/mail/messages/m%201/html?images=1', '/api/v1/mail/messages/m2/html?images=0']);
+});

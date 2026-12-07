@@ -179,4 +179,31 @@ describe('Mail page', () => {
     await waitFor(() => expect(api.mailDeleteDraft).toHaveBeenCalledWith('d1'));
     await waitFor(() => expect(s.queryByRole('dialog')).toBeNull());
   });
+
+  test('card 25: HTML messages render in a locked frame, older messages stay folded until clicked; Display sets Images and colors', async () => {
+    const { api, props } = fake();
+    localStorage.clear();
+    const m = (id: string, hasHtml: boolean, bodyText: string) => ({ id, threadId: 'n1', from: { name: 'Northwind', email: 'deals@northwind.example' }, to: [], cc: [],
+      subject: 'Weekly digest', snippet: `${id} snippet`, date: '2026-12-01T10:00:00Z', bodyText, labelIds: [], unread: false, hasHtml });
+    api.mailThread.mockImplementation((async (id: string) => ({ id, accountId: 'acc', subject: 'Weekly digest', kind: 'newsletter', labels: [],
+      messages: [m('old', true, 'Older issue text'), m('new', true, 'Newest issue text')] })) as never);
+    const html = mock(async (_id: string, _images: boolean) => ({ html: '<table width="600"><tr><td>Issue</td></tr></table>', tooBig: false, images: 2 }));
+    Object.assign(api, { mailHtml: html });
+    const s = render(<MailPage {...props} open="n1" onOpen={() => {}} />);
+    await waitFor(() => expect(s.container.querySelectorAll('.btd-mail-thread iframe').length).toBe(1));
+    expect(html).toHaveBeenCalledTimes(1);
+    expect(html).toHaveBeenCalledWith('new', true);
+    expect(s.queryByText('Newest issue text')).toBeNull();
+    fireEvent.click(s.getByRole('button', { name: /old snippet/ }));
+    await waitFor(() => expect(s.container.querySelectorAll('.btd-mail-thread iframe').length).toBe(2));
+    expect(html).toHaveBeenCalledWith('old', true);
+    fireEvent.click(s.getByRole('button', { name: 'Display' }));
+    const menu = await s.findByRole('menu', { name: 'Display' });
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Ask first' }));
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Original' }));
+    expect(JSON.parse(localStorage.getItem('btd.mail.html.v1')!)).toEqual({ images: 'ask', colors: 'original' });
+    await waitFor(() => expect(html).toHaveBeenCalledWith('new', false));
+    await waitFor(() => expect(s.getAllByText('Images hidden').length).toBe(2));
+    localStorage.clear();
+  });
 });

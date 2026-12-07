@@ -97,6 +97,7 @@ describe('OpenAPI', () => {
     if (source.includes('const linkPath = path.match(')) served.add('/api/v1/calendar/booking-links/{linkId}');
     if (source.includes('const bookApi = path.match(')) served.add('/api/public/book/{slug}');
     if (source.includes('const bookingApi = path.match(')) served.add('/api/public/booking/{token}');
+    if (source.includes('const mailHtmlPath = path.match(')) served.add('/api/v1/mail/messages/{messageId}/html');
     if (source.includes('const bookingPath = path.match(')) for (const action of ['approve', 'decline']) served.add(`/api/v1/calendar/bookings/{bookingId}/${action}`);
     const documented = new Set(ROUTES.map((r) => r.path));
     expect([...served].filter((p) => !documented.has(p))).toEqual([]);

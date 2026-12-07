@@ -162,6 +162,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         }
         throw new HttpError(404, 'Not found');
       }
+      // Card 24: mail images load in the browser with no token (btd has no session cookie); only URLs btd signed are fetched (mail/imageProxy.ts).
+      if (path === '/api/v1/mail/image' && request.method === 'GET') return await mail.image(url.searchParams);
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       const via = (kind: string, scopes: string[]): TokenVia => kind === 'session' ? 'web' : path === '/api/mcp' ? 'mcp'
         : RECORDER_ROUTES.has(request.method + ' ' + path) && scopes.includes('recorder') ? 'recorder' : 'api';
@@ -356,6 +358,8 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         await mail.sendDue(); await mail.wakeSnoozed();
         return json({ now: store.now().toISOString() });
       }
+      const mailHtmlPath = path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/html$/);
+      if (mailHtmlPath && request.method === 'GET') return json(await mail.html(owner, decodeURIComponent(mailHtmlPath[1]!), url.searchParams.get('images') !== '0'));
       if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
       if (path === '/api/v1/mail/sync' && request.method === 'POST') {
         z.object({}).strict().parse(await body(request));

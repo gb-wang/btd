@@ -42,7 +42,9 @@ export const MessageSchema = z.object({
   subject: z.string(),
   snippet: z.string(),
   bodyText: z.string(),
-  // btd keeps plain text only: HTML bodies become text on sync and are never stored or served.
+  // bodyText is always plain text. Card 24: hasHtml says the mail has an HTML part, which btd keeps sanitized and serves
+  // only from GET /api/v1/mail/messages/:id/html (never over MCP).
+  hasHtml: z.boolean(),
   date: isoDate,
   labelIds: z.array(z.string()),
   unread: z.boolean(),

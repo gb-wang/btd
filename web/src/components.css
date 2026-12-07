@@ -1257,6 +1257,18 @@ footer.btd-mail-compose-bar { border-bottom: 0; border-top: 1px solid var(--geis
 .btd-mail-message { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--geist-gray-400); }
 .btd-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 22px; color: var(--txt-primary); }
 .btd-mail-text a { text-decoration: underline; text-underline-offset: 2px; }
+/* Card 25: HTML mail in a locked frame, sitting on btd's dark background (no white card); Original colors puts it on its own or a white page. */
+.btd-mail-thread-body { grid-template-columns: minmax(0, 1fr); }
+.btd-mail-message, .btd-mail-html-wrap { min-width: 0; }
+.btd-mail-html-wrap { display: grid; gap: 4px; }
+.btd-mail-html-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-top: -4px; }
+.btd-mail-images { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.btd-mail-html { position: relative; width: 100%; min-height: 24px; overflow: hidden; }
+.btd-mail-html iframe { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 0; border: 0; transform-origin: 0 0; color-scheme: dark; background: transparent; opacity: 0; }
+.btd-mail-html iframe[data-ready] { opacity: 1; }
+.btd-mail-html[data-colors="original"] iframe { color-scheme: light; background: #fff; }
+.btd-mail-folded { display: grid; gap: 2px; min-width: 0; width: 100%; text-align: left; border-radius: var(--btd-radius-control); }
+.btd-mail-folded:hover, .btd-mail-folded:focus-visible { background: var(--geist-gray-100); outline: none; }
 .btd-mail-close { display: none; }
 .btd-mail-toast { position: fixed; left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; font-size: 14px; }
 .btd-mail-toast > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
