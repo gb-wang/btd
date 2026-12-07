@@ -13,7 +13,10 @@ export type InboxResponse = { pinned: InboxRow[]; people: InboxRow[]; newsletter
 export type MailMessage = { id: string; threadId: string; from: Address; to: Address[]; cc: Address[]; subject: string; snippet: string
   bodyText: string; date: string; labelIds: string[]; unread: boolean
   /** Card 24: an HTML part is kept, sanitized, at /api/v1/mail/messages/:id/html. Optional for older servers. */
-  hasHtml?: boolean };
+  hasHtml?: boolean
+  /** Card 26: the message's files; url is the signed route (no token), &inline=1 shows it. */
+  attachments?: MailAttachment[] };
+export type MailAttachment = { id: string; name: string; type: string; size: number; inline: boolean; cid: string | null; url?: string };
 export type ThreadResponse = { id: string; accountId: string; subject: string; kind: MailKind; labels: string[]; messages: MailMessage[]
   starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
 export type MailStatus = { connected: boolean; email: string | null; syncedAt: string | null; error: string | null; threads: number; unread: number
@@ -30,8 +33,12 @@ export type MailFolder = 'inbox' | 'starred' | 'snoozed' | 'scheduled' | 'drafts
 export const FOLDERS: { id: MailFolder; label: string }[] = [{ id: 'inbox', label: 'Inbox' }, { id: 'starred', label: 'Starred' }, { id: 'snoozed', label: 'Snoozed' },
   { id: 'scheduled', label: 'Scheduled' }, { id: 'drafts', label: 'Drafts' }, { id: 'sent', label: 'Sent' }, { id: 'archive', label: 'Archive' }, { id: 'trash', label: 'Trash' }];
 /** What the client sends to save a draft or send (cards/19.md C and D). */
-export type DraftInput = { id?: string; threadId?: string; replyTo?: string; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string };
-export type MailDraft = DraftInput & { id: string; updatedAt?: string };
+export type DraftInput = { id?: string; threadId?: string; replyTo?: string; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string
+  /** Card 26 E: rich text (sanitized again by the server), upload ids and files of a message btd holds. */
+  html?: string; attachments?: string[]; forwardAttachments?: { messageId: string; attId: string }[] };
+export type MailDraft = Omit<DraftInput, 'html' | 'attachments'> & { id: string; updatedAt?: string; html?: string | null; messageId?: string | null; attachments?: MailAttachment[] };
+export type MailUpload = { id: string; name: string; type: string; size: number };
+export type MailContact = { name: string | null; email: string; count: number; lastAt: string };
 export type OutboxItem = { id: string; sendAt: string; status: string; error?: string | null; to: Address[]; cc?: Address[]; bcc?: Address[]; subject: string
   body?: string; threadId?: string | null; replyTo?: string | null; draftId?: string | null };
 export type MailChanges = { changed: string[]; removed: string[]; cursor: string };

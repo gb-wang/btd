@@ -8,7 +8,13 @@ import type { InboxResponse, InboxRow, MailStatus } from './model';
 
 useDom();
 /** React here sees a value change on the next key event (its input event fallback), as in a browser while typing. */
-function typeInto(el: HTMLElement, value: string) { el.focus(); fireEvent.change(el, { target: { value } }); fireEvent.keyUp(el, { key: 'Shift' }); }
+function typeInto(el: HTMLElement, value: string) {
+  el.focus();
+  // Card 27: the message is a Tiptap editor (its DOM node carries it); other fields are inputs.
+  const editor = (el as HTMLElement & { editor?: { commands: { setContent: (html: string) => void } } }).editor;
+  if (editor) { act(() => { editor.commands.setContent(`<p>${value}</p>`); }); return; }
+  fireEvent.change(el, { target: { value } }); fireEvent.keyUp(el, { key: 'Shift' });
+}
 const row = (id: string, kind: InboxRow['kind'], subject: string): InboxRow => ({ id, accountId: 'acc', from: { name: `Syn ${id}`, email: `${id}@example.test` },
   subject, snippet: 'synthetic snippet', time: '2026-12-01T10:00:00Z', count: 1, labels: [], unread: true, pinned: false, kind });
 const inbox = (): InboxResponse => ({ pinned: [row('p1', 'people', 'Pinned note')], people: [row('a1', 'people', 'Lunch plan'), row('a2', 'people', 'Draft review')],
@@ -23,6 +29,9 @@ function fake(status: Partial<MailStatus> = {}) {
     mailFolder: mock(async () => [row('z1', 'people', 'Old receipt')]), mailDrafts: mock(async () => []),
     mailOutbox: mock(async () => [{ id: 'o1', sendAt: '2026-12-08T13:00:00Z', status: 'scheduled', error: null, to: [{ email: 'ada@example.test' }], subject: 'Later note' }]),
     mailSaveDraft: mock(async (d: object) => ({ ...d, id: 'd1' })), mailDeleteDraft: mock(async () => ({})),
+    mailSignature: mock(async () => ({ html: '' })), mailSetSignature: mock(async (html: string) => ({ html })), mailContacts: mock(async () => []),
+    mailUpload: mock(async () => ({ id: 'u1', name: 'x', type: 'text/plain', size: 1 })), mailDeleteUpload: mock(async () => ({ ok: true })),
+    url: (path: string) => `http://localhost${path}`,
     mailSend: mock(async (_input: object) => ({ outboxId: 'o2', sendAt: new Date(Date.now() + 10_000).toISOString() })), mailCancelSend: mock(async () => ({})),
     mailThread: mock(async (id: string) => ({ id, accountId: 'acc', subject: 'Lunch plan', kind: 'people', labels: [],
       messages: [{ id: 'm1', threadId: id, from: { email: 'a1@example.test' }, to: [], cc: [], subject: 'Lunch plan', snippet: '', date: '2026-12-01T10:00:00Z',
@@ -166,13 +175,14 @@ describe('Mail page', () => {
     fireEvent.keyDown(window, { key: 'r' });
     const editor = await s.findByRole('dialog', { name: 'Reply' });
     typeInto(within(editor).getByLabelText('Message'), 'Kept text');
+    await waitFor(() => expect(within(editor).getByLabelText('Message').textContent).toBe('Kept text'));
     await act(async () => { fireEvent.click(within(editor).getByRole('button', { name: 'Close and keep the draft' })); });
     await waitFor(() => expect(api.mailSaveDraft).toHaveBeenCalled());
     await waitFor(() => expect(s.queryByRole('dialog')).toBeNull());
     fireEvent.click(s.getByRole('button', { name: 'Drafts' }));
     fireEvent.click(await s.findByRole('button', { name: /Re: Lunch plan/ }));
     const again = await s.findByRole('dialog');
-    expect((within(again).getByLabelText('Message') as HTMLTextAreaElement).value).toBe('Kept text');
+    expect(within(again).getByLabelText('Message').textContent).toBe('Kept text');
     fireEvent.click(within(again).getByRole('button', { name: 'Discard' }));
     expect(within(again).getByText('Discard this draft?')).toBeTruthy();
     await act(async () => { fireEvent.click(within(again).getByRole('button', { name: 'Discard draft' })); });
@@ -205,5 +215,75 @@ describe('Mail page', () => {
     await waitFor(() => expect(html).toHaveBeenCalledWith('new', false));
     await waitFor(() => expect(s.getAllByText('Images hidden').length).toBe(2));
     localStorage.clear();
+  });
+  test('card 27: Reply opens inline under the thread; older messages fold behind one line; details show the headers', async () => {
+    const { api, props } = fake();
+    const m = (id: string, unread = false) => ({ id, threadId: 'a1', from: { name: 'Syn Ada', email: 'ada@example.test' }, to: [{ email: 'owner@example.test' }], cc: [{ email: 'cy@example.test' }],
+      subject: 'Long thread', snippet: `${id} snippet`, date: '2026-12-01T10:00:00Z', bodyText: `${id} body`, labelIds: ['INBOX'], unread, attachments: [] });
+    api.mailThread.mockImplementation((async (id: string) => ({ id, accountId: 'acc', subject: 'Long thread', kind: 'people', labels: [],
+      messages: [m('m1'), m('m2', true), m('m3'), m('m4'), m('m5')] })) as never);
+    const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);
+    const fold = await s.findByRole('button', { name: '2 older messages' });
+    expect(s.queryByText('m1 snippet')).toBeNull();
+    expect(s.getByText('m2 body')).toBeTruthy();
+    expect(s.getByText('m5 body')).toBeTruthy();
+    fireEvent.click(fold);
+    expect(s.getByText('m1 snippet')).toBeTruthy();
+    const article = s.getByText('m5 body').closest('article')!;
+    fireEvent.click(within(article).getByRole('button', { name: 'Details' }));
+    const table = within(article).getByRole('table');
+    expect(within(table).getByText('cy@example.test')).toBeTruthy();
+    expect(within(table).getByText('INBOX')).toBeTruthy();
+    fireEvent.click(s.getByRole('button', { name: 'Reply' }));
+    const editor = await s.findByRole('dialog', { name: 'Reply' });
+    expect(editor.closest('.btd-mail-thread')).not.toBeNull();
+    expect(editor.getAttribute('data-inline')).toBe('');
+    fireEvent.click(s.getByRole('button', { name: 'Compose' }));
+    await waitFor(() => expect(s.getByRole('dialog', { name: 'New message' }).closest('.btd-mail-thread')).toBeNull());
+    expect(api.mailSignature).toHaveBeenCalled();
+  });
+
+  test('card 27: attachment chips; images and PDFs preview in a layer with arrows and Escape; other files download', async () => {
+    const { api, props } = fake();
+    const att = (id: string, name: string, type: string) => ({ id, name, type, size: 2048, inline: false, cid: null, url: `/api/v1/mail/messages/m1/attachments/${id}?s=sig` });
+    api.mailThread.mockImplementation((async (id: string) => ({ id, accountId: 'acc', subject: 'Files', kind: 'people', labels: [],
+      messages: [{ id: 'm1', threadId: id, from: { email: 'ada@example.test' }, to: [], cc: [], subject: 'Files', snippet: '', date: '2026-12-01T10:00:00Z', bodyText: 'See files',
+        labelIds: [], unread: false, attachments: [att('p1', 'report.pdf', 'application/pdf'), att('p2', 'photo.png', 'image/png'), att('p3', 'bundle.zip', 'application/zip'),
+          { ...att('p4', '', 'image/png'), inline: true, cid: 'logo' }] }] })) as never);
+    const onOpen = mock();
+    const s = render(<MailPage {...props} open="a1" onOpen={onOpen} />);
+    const chips = await s.findByRole('list', { name: 'Files' });
+    expect(within(chips).getAllByRole('listitem').length).toBe(3);
+    expect(within(chips).getByRole('link', { name: 'Download bundle.zip' }).getAttribute('href')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p3?s=sig');
+    expect((within(chips).getByRole('img', { name: 'photo.png' }) as HTMLImageElement).getAttribute('src')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p2?s=sig&inline=1');
+    expect(within(chips).queryByRole('button', { name: 'Preview bundle.zip' })).toBeNull();
+    fireEvent.click(within(chips).getByRole('button', { name: 'Preview report.pdf' }));
+    const layer = s.getByRole('dialog', { name: 'report.pdf' });
+    const frame = layer.querySelector('iframe')!;
+    expect(frame.getAttribute('sandbox')).toBe('');
+    expect(frame.getAttribute('src')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p1?s=sig&inline=1');
+    fireEvent.keyDown(layer, { key: 'ArrowRight' });
+    expect(s.getByRole('dialog', { name: 'photo.png' }).querySelector('img')).not.toBeNull();
+    fireEvent.keyDown(s.getByRole('dialog', { name: 'photo.png' }), { key: 'ArrowLeft' });
+    expect(s.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
+    fireEvent.keyDown(s.getByRole('dialog', { name: 'report.pdf' }), { key: 'Escape' });
+    expect(s.queryByRole('dialog', { name: 'report.pdf' })).toBeNull();
+    expect(onOpen).not.toHaveBeenCalledWith(null);
+    fireEvent.keyDown(window, { key: 'f' });
+    const editor = await s.findByRole('dialog', { name: 'Forward' });
+    expect(within(within(editor).getByRole('list', { name: 'Attachments' })).getAllByRole('listitem').length).toBe(3);
+  });
+
+  test('card 27: the signature is set in the Display menu', async () => {
+    const { api, props } = fake();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByText('Lunch plan')).toBeTruthy());
+    fireEvent.click(s.getByRole('button', { name: 'Display' }));
+    fireEvent.click(within(await s.findByRole('menu', { name: 'Display' })).getByRole('menuitem', { name: 'Signature…' }));
+    const box = await s.findByRole('dialog', { name: 'Signature' });
+    const pm = box.querySelector('.ProseMirror') as HTMLElement & { editor: { commands: { setContent: (h: string) => void } } };
+    act(() => { pm.editor.commands.setContent('<p>Syn Owner</p>'); });
+    await act(async () => { fireEvent.click(within(box).getByRole('button', { name: 'Save signature' })); });
+    expect(api.mailSetSignature).toHaveBeenCalledWith('<p>Syn Owner</p>');
   });
 });

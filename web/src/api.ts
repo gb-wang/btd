@@ -24,7 +24,7 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
-import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, OutboxItem, ThreadResponse } from './ui/mail/model';
+import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailContact, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, MailUpload, OutboxItem, ThreadResponse } from './ui/mail/model';
 /** A list route may answer with the array or with it under a key. */
 const listOf = <T>(value: unknown, key: string): T[] => Array.isArray(value) ? value as T[] : ((value as Record<string, T[]> | null)?.[key] ?? []);
 export type TokenActivity = { at: string; via: string; action: string; status: number };
@@ -277,6 +277,28 @@ export class BtdClient {
   mailSend(input: Partial<DraftInput> & { draftId?: string; sendAt?: string }): Promise<{ outboxId: string; sendAt: string }> { return this.post('/api/v1/mail/send', input); }
   mailCancelSend(outboxId: string): Promise<unknown> { return this.post('/api/v1/mail/send/cancel', { outboxId }); }
   async mailOutbox(): Promise<OutboxItem[]> { return listOf<OutboxItem>(await this.request('/api/v1/mail/outbox'), 'items'); }
+  // ── Card 26: files, signature and recipient suggestions ──
+  /** One file per call; XHR so the chip can show upload progress (0 to 1). */
+  mailUpload(file: File, progress?: (done: number) => void): Promise<MailUpload> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', this.url('/api/v1/mail/uploads'));
+      xhr.setRequestHeader('X-Btd-Platform', BTD_PLATFORM);
+      if (this.token) xhr.setRequestHeader('Authorization', `Bearer ${this.token}`);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) progress?.(e.loaded / e.total); };
+      xhr.onerror = () => reject(new BtdApiError(0, 'The upload failed. Check the connection.'));
+      xhr.onload = () => {
+        let body: { error?: string } & Partial<MailUpload> = {};
+        try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body as MailUpload); else reject(new BtdApiError(xhr.status, body.error ?? `${xhr.status} ${xhr.statusText}`));
+      };
+      const form = new FormData(); form.append('file', file); xhr.send(form);
+    });
+  }
+  mailDeleteUpload(id: string): Promise<unknown> { return this.post('/api/v1/mail/uploads/delete', { id }); }
+  mailSignature(): Promise<{ html: string }> { return this.request('/api/v1/mail/signature'); }
+  mailSetSignature(html: string): Promise<{ html: string }> { return this.request('/api/v1/mail/signature', { method: 'PUT', body: JSON.stringify({ html }) }); }
+  async mailContacts(q: string): Promise<MailContact[]> { return listOf<MailContact>(await this.request('/api/v1/mail/contacts', { query: { q } }), 'contacts'); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
   mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }

@@ -3,7 +3,9 @@
  * with Gmail's actions (cards/20.md): archive, read, star, labels, trash, snooze, folders, one
  * editor for new mail and replies, undo send and send later. A thread opens beside the list, or
  * full screen on a phone. Every change goes to Gmail through gmail.modify; a readonly grant reads
- * only and shows one Reconnect step.
+ * only and shows one Reconnect step. Card 27: files under each message with a preview layer, a
+ * signature (set in the Display menu), replies inline under the thread on wide screens, older
+ * messages folded behind one line and a details table per message.
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkItemFeed } from '@btd/shared/work-items';
@@ -12,12 +14,15 @@ import type { ItemsStore } from '../items/store';
 import { PageHeader } from '../PageHeader';
 import { Badge, Banner } from '../geist';
 import { Button, EmptyState, SearchField, Select } from '../primitives';
+import { FileChips, Preview } from './Attachments';
 import { Compose, type ComposeState } from './Compose';
+import { RichEditor } from './Editor';
+import { chipsShown, type FileInfo } from './rich';
 import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
 import { htmlPrefs, setHtmlPrefs, type HtmlPrefs } from './html';
 import { MailHtml, PlainBody } from './MailHtml';
 import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, mailAction, sections, taskDescription, without,
-  type InboxResponse, type InboxRow, type MailDraft, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
+  type InboxResponse, type InboxRow, type MailDraft, type MailMessage, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
@@ -26,6 +31,7 @@ const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
 type Menu = { kind: 'labels' | 'snooze'; row: InboxRow } | { kind: 'display'; row?: undefined };
+const WIDE = '(min-width: 768px)';
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
 const CONNECT = '?settings=connections&section=overview#settings';
 const GOOGLE = '?settings=calendar&section=google#settings';
@@ -62,6 +68,12 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   /** Card 25: older messages of the open thread stay folded until clicked; the newest is open. */
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const [prefs, setPrefs] = useState(htmlPrefs);
+  const [signature, setSignature] = useState('');
+  const [sigDraft, setSigDraft] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ files: FileInfo[]; index: number } | null>(null);
+  const [details, setDetails] = useState<Set<string>>(new Set());
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => { const m = matchMedia(WIDE); const on = () => setWide(m.matches); m.addEventListener?.('change', on); return () => m.removeEventListener?.('change', on); }, []);
   const setPref = (p: Partial<HtmlPrefs>) => { setHtmlPrefs(p); setPrefs(htmlPrefs()); };
   const rows = useRef(new Map<string, HTMLDivElement>());
   const search = useRef<HTMLDivElement>(null);
@@ -94,6 +106,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   }, [status]);
   useEffect(() => { if (!status?.connected) return; const t = setTimeout(() => void load(), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { if (status?.connected) api.mailLabels().then(setLabels, () => {}); }, [status?.connected]);
+  useEffect(() => { if (status?.connected) api.mailSignature().then((s) => setSignature(s.html), () => {}); }, [status?.connected]);
   useEffect(() => {
     const again = () => void load();
     addEventListener('btd:dirty', again); addEventListener('focus', again);
@@ -118,7 +131,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   // The open thread; opening an unread one marks it read in Gmail.
   useEffect(() => {
-    setUnfolded(new Set());
+    setUnfolded(new Set()); setDetails(new Set()); setPreview(null);
     if (!open) { setThread(null); return; }
     let live = true; setThread(null); setThreadError(null);
     api.mailThread(open).then((t) => live && setThread(t), (e) => live && setThreadError(message(e)));
@@ -193,10 +206,14 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     if (mode === 'new' || !id) { setCompose({ mode: 'new', fields: draftFor('new', null, '') }); return; }
     try {
       const t = thread?.id === id ? thread : await api.mailThread(id);
-      setCompose({ mode, fields: draftFor(mode, t.messages.at(-1) ?? null, status?.email ?? '') });
+      const last = t.messages.at(-1) ?? null;
+      // A forward keeps the original's files (card 26 E); each chip can be removed.
+      const files = mode === 'forward' && last ? chipsShown(last.attachments).map((attachment) => ({ messageId: last.id, attachment })) : [];
+      setCompose({ mode, fields: draftFor(mode, last, status?.email ?? ''), anchor: id, files });
     } catch (e) { setError(message(e)); }
   };
-  const openDraft = (d: MailDraft) => setCompose({ mode: d.threadId ? 'reply' : 'new', draftId: d.id,
+  const openDraft = (d: MailDraft) => setCompose({ mode: d.threadId ? 'reply' : 'new', draftId: d.id, html: d.html ?? undefined,
+    files: d.messageId ? (d.attachments ?? []).map((attachment) => ({ messageId: d.messageId!, attachment })) : [],
     fields: { to: (d.to ?? []).map(sender), cc: (d.cc ?? []).map(sender), bcc: (d.bcc ?? []).map(sender), subject: d.subject ?? '', body: d.body ?? '', quote: '', threadId: d.threadId, replyTo: d.replyTo } });
   const cancelSend = async (item: { id: string; subject: string }) => {
     try { await api.mailCancelSend(item.id); setOutbox((o) => o && o.filter((x) => x.id !== item.id)); setToast({ text: `Cancelled: ${subjectOf(item)}` }); }
@@ -228,6 +245,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       if (compose && action !== 'close') return;
       const row = openRow ?? current ?? list[0];
       if (action === 'search') { e.preventDefault(); search.current?.querySelector('input')?.focus(); return; }
+      if (preview || sigDraft !== null) return;
       if (action === 'close') { if (menu) { e.preventDefault(); setMenu(null); } else if (open && !compose) { e.preventDefault(); onOpen(null); setTimeout(() => focusRow(open)); } return; }
       if (action === 'compose') { e.preventDefault(); void write('new'); return; }
       e.preventDefault();
@@ -277,6 +295,14 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
         <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Snooze: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); setMenu({ kind: 'snooze', row: r }); }}>Snooze</Button>
       </>}
   </span>;
+
+  // Card 27: on wide screens a reply, reply all or forward of the open thread sits under it; new mail and phones keep the panel.
+  const inlineCompose = !!compose && wide && compose.mode !== 'new' && !!compose.anchor && compose.anchor === open && !!thread;
+  const editor = (inline: boolean) => <Compose key={inline ? 'inline' : 'panel'} api={api} state={compose!} blocked={blocked} signature={signature} inline={inline}
+    onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
+    onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending({ outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }); }}
+    onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
+  const fileUrl = (id: string) => (f: FileInfo) => api.url(f.url ?? `/api/v1/mail/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(f.id)}`);
 
   return <div className="btd-mail-page" data-open={open ? '' : undefined}>
     {header}
@@ -356,15 +382,26 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
               <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
             </div>
-            {thread.messages.map((m, i) => {
-              const folded = i < thread.messages.length - 1 && !unfolded.has(m.id);
+            {thread.messages.map((m, i, all) => {
+              // Card 27: the newest two and unread messages show; the rest fold behind one line until asked.
+              const shown = i >= all.length - 2 || m.unread || unfolded.has('*older');
+              const hidden = all.filter((x, j) => !(j >= all.length - 2 || x.unread)).length;
+              if (!shown) return i === all.findIndex((x, j) => !(j >= all.length - 2 || x.unread))
+                ? <button key="older" type="button" className="btd-mail-older" onClick={() => setUnfolded((u) => new Set(u).add('*older'))}>{hidden} older message{hidden === 1 ? '' : 's'}</button> : null;
+              const folded = i < all.length - 1 && !m.unread && !unfolded.has(m.id);
               const head = <p className="text-caption-sm-regular text-secondary"><span className="text-primary">{m.from.name ?? m.from.email}</span> · <time dateTime={m.date}>{formatTime(m.date)}</time></p>;
+              const files = chipsShown(m.attachments);
               return <article key={m.id} className="btd-mail-message">
                 {folded ? <button type="button" className="btd-mail-folded" onClick={() => setUnfolded((u) => new Set(u).add(m.id))}>
                   {head}<span className="truncate text-caption-sm-regular text-tertiary">{m.snippet || m.bodyText.slice(0, 140)}</span></button>
-                  : <>{head}
+                  : <>
+                    <div className="flex items-center gap-2">{head}
+                      <Button tone="quiet" aria-expanded={details.has(m.id)} onClick={() => setDetails((d) => { const n = new Set(d); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })}>Details</Button></div>
+                    {details.has(m.id) && <MessageDetails m={m} />}
                     {/* Plain text mail: no markup, no image. HTML mail: a locked frame (MailHtml, card 25). */}
-                    {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} /> : <PlainBody message={m} />}</>}
+                    {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} /> : <PlainBody message={m} />}
+                    <FileChips files={files} href={fileUrl(m.id)} onPreview={(index) => setPreview({ files, index })} />
+                  </>}
               </article>;
             })}
             <div className="flex flex-wrap gap-2">
@@ -372,6 +409,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
               <Button disabled={blocked} title={tip} onClick={() => void write('replyAll', thread.id)}>Reply all</Button>
               <Button disabled={blocked} title={tip} onClick={() => void write('forward', thread.id)}>Forward</Button>
             </div>
+            {inlineCompose && editor(true)}
           </>}
         </div>
       </section>}
@@ -383,6 +421,9 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
         {menu.kind === 'display' ? <>
           {([['show', 'Show, loaded through btd'], ['ask', 'Ask first']] as const).map(([v, label], i) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.images === v}
             autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => setPref({ images: v })}><span className="btd-mail-check" aria-hidden>{prefs.images === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
+          <p className="btd-mail-menu-title">Writing</p>
+          <button type="button" role="menuitem" className="btd-mail-menu-item" onClick={() => { setMenu(null); setSigDraft(signature); }}>
+            <span className="btd-mail-check" aria-hidden /><span className="flex-1">Signature…</span></button>
           <p className="btd-mail-menu-title">HTML mail colors</p>
           {([['dark', 'Dark'], ['original', 'Original']] as const).map(([v, label]) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.colors === v}
             className="btd-mail-menu-item" onClick={() => setPref({ colors: v })}><span className="btd-mail-check" aria-hidden>{prefs.colors === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
@@ -401,9 +442,19 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
           </>}
       </div>
     </div>}
-    {compose && <Compose api={api} state={compose} blocked={blocked} onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
-      onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending({ outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }); }}
-      onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />}
+    {compose && !inlineCompose && editor(false)}
+    {preview && <Preview files={preview.files} index={preview.index} href={(f) => api.url(f.url ?? '')} onIndex={(index) => setPreview({ ...preview, index })} onClose={() => setPreview(null)} />}
+    {sigDraft !== null && <div className="btd-mail-menu-scrim" onClick={() => setSigDraft(null)}>
+      <section role="dialog" aria-label="Signature" className="btd-popover btd-mail-menu btd-mail-signature-box" data-sheet="" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setSigDraft(null); } }}>
+        <p className="btd-mail-menu-title">Signature, added to new mail and above the quoted text of replies</p>
+        <RichEditor initial={signature} label="Signature text" barOpen onChange={setSigDraft} />
+        <div className="btd-mail-menu-pick">
+          <Button tone="quiet" onClick={() => setSigDraft(null)}>Cancel</Button>
+          <Button tone="primary" onClick={() => void api.mailSetSignature(sigDraft).then((s) => { setSignature(s.html); setSigDraft(null); setToast({ text: 'Signature saved' }); }, (e) => setError(message(e)))}>Save signature</Button>
+        </div>
+      </section>
+    </div>}
     {sending ? <div role="status" className="btd-toast btd-mail-toast">
       <span>Sending in {countdown(sending.sendAt, now).seconds} s</span>
       <Button tone="quiet" onClick={() => void undoSend()}>Undo</Button>
@@ -413,4 +464,11 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       {toast.href && <a className="btd-button btd-button-quiet" href={toast.href}>{toast.link}</a>}
     </div>}
   </div>;
+}
+
+/** Card 27: who a message was from and to, when, and its labels. */
+function MessageDetails({ m }: { m: MailMessage }) {
+  const rows: [string, string][] = [['From', sender(m.from)], ['To', m.to.map(sender).join(', ')], ...(m.cc.length ? [['Cc', m.cc.map(sender).join(', ')] as [string, string]] : []),
+    ['Date', new Date(m.date).toLocaleString()], ...(m.labelIds.length ? [['Labels', m.labelIds.join(', ')] as [string, string]] : [])];
+  return <table className="btd-mail-details"><tbody>{rows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody></table>;
 }
