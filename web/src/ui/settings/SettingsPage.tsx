@@ -30,16 +30,22 @@ const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'ar
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
 const STORAGE = 'btd.settings.category';
-const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], about: ['about', ''] };
+const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], reports: ['calendar', 'timezone'], about: ['about', ''] };
+
+/** The category and section an address opens; an old name in `?settings=` (brief, reports) maps like a saved one. */
+export function settingsTarget(settings: string | null, section: string | null, initial: readonly [string, string]): [string, string] {
+  const old = settings && !CATEGORIES.some((c) => c.id === settings) ? LEGACY[settings] : undefined;
+  if (old) return [old[0], old[1]];
+  return [settings ?? initial[0], section ?? initial[1]];
+}
 
 export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
   const [params, setParams] = useSearchParams();
   const [initial] = useState(() => {
     try { const saved = localStorage.getItem(STORAGE) ?? 'account'; return LEGACY[saved] ?? [saved as Category, '']; } catch { return ['general', 'account'] as const; }
   });
-  const candidate = params.get('settings') ?? initial[0];
+  const [candidate, section] = settingsTarget(params.get('settings'), params.get('section'), initial);
   const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
-  const section = params.get('section') ?? initial[1];
   const tabs = item.tabs;
   const tab = tabs.find((t) => t.value === section)?.value ?? tabs[0]?.value ?? '';
   const current = tabs.length > 1 ? tabs.find((t) => t.value === tab) ?? null : null;
