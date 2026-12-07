@@ -403,8 +403,11 @@ export class MailService {
     if (!local) throw new HttpError(404, 'No such mail message');
     const h = await provider.headers(replyTo);
     const base = subject.trim() || (JSON.parse(local.json) as Message).subject;
-    return { threadId: local.thread_id, subject: /^re:/i.test(base) ? base : `Re: ${base}`, inReplyTo: h['message-id'],
-      references: [h['references'] ?? h['in-reply-to'], h['message-id']].filter(Boolean).join(' ') || undefined };
+    // Only well formed msg-id tokens from the incoming headers: a CR, LF or other control character there must not add headers to the reply.
+    const ids = (v: string | undefined) => (v ?? '').match(/<[^<>\s\x00-\x1f\x7f]+>/g) ?? [];
+    const own = ids(h['message-id'])[0];
+    const references = [...ids(h['references'] ?? h['in-reply-to']), ...(own ? [own] : [])].slice(-50);
+    return { threadId: local.thread_id, subject: /^re:/i.test(base) ? base : `Re: ${base}`, inReplyTo: own, references: references.join(' ') || undefined };
   }
   private async compose(account: number, provider: GmailProvider, input: MessageIn) {
     const reply = await this.replyHeaders(account, provider, input.replyTo, input.subject);

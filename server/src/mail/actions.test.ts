@@ -266,6 +266,24 @@ describe('D: sending', () => {
     expect((await call('/api/v1/mail/thread?id=t-m3')).body.messages).toHaveLength(3);
   });
 
+  test('a hostile Message-ID or References on the message replied to adds no header', async () => {
+    const m = fake.addMessage('home', { id: 'hx', kind: 'people', account: 'home', from: 'Hostile', email: 'h@hostile.example', subject: 'Reply to me', body: ['hi'], minutesAgo: 1 });
+    m.payload.headers.find((h) => h.name === 'Message-ID')!.value = '<hx.0@hostile.example>\r\nBcc: evil@attacker.example';
+    m.payload.headers.push({ name: 'References', value: '<r1@hostile.example>\nX-Injected: evil@attacker.example' });
+    await mail.sync(1);
+    await call('/api/v1/mail/drafts', 'sk-all', { replyTo: m.id, to: ['h@hostile.example'], body: 'ok' });
+    await call('/api/v1/mail/send', 'sk-all', { replyTo: m.id, to: ['h@hostile.example'], body: 'ok' });
+    later(SEND_UNDO_MS); await mail.sendDue();
+    const raws = [...fake.sent('home'), ...fake.drafts('home')].map((x) => x.raw);
+    expect(raws).toHaveLength(2);
+    for (const raw of raws) {
+      const names = raw.split('\r\n\r\n')[0]!.split('\r\n').map((l) => l.slice(0, l.indexOf(':')).toLowerCase());
+      expect(names.filter((n) => n === 'bcc' || n === 'x-injected')).toEqual([]);
+      expect(header(raw, 'In-Reply-To')).toBe('<hx.0@hostile.example>');
+      expect(header(raw, 'References')).toBe('<r1@hostile.example> <hx.0@hostile.example>');
+    }
+  });
+
   test('undo within 10 s: Gmail never receives it', async () => {
     const { outboxId } = (await call('/api/v1/mail/send', 'sk-all', { to: ['a@synthetic.example'], subject: 'Oops', body: 'no' })).body;
     later(9_000);
