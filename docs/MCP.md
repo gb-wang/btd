@@ -73,7 +73,7 @@ reviews and sends it from the Mail page.
 | Tool | Scope | |
 | --- | --- | --- |
 | `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications, or the folders archive, starred, snoozed, drafts), optional `q` and `limit` (25, at most 100); archived threads are left out of the sections. Rows carry `starred`, `snoozedUntil` and `labelIds` |
-| `get_mail_thread` | mail | One thread by `id`, with every message: from, to, date and text body |
+| `get_mail_thread` | mail | One thread by `id`, with every message: from, to, date, text body and its attachments by name, type and size (no download tool) |
 | `search_mail` | mail | Threads whose subject, sender or text holds `q`, archived ones included; `limit` 20 by default |
 | `archive_mail` | mail write | Archive a thread (this is done in btd); `archived: false` puts it back in the Inbox |
 | `mark_mail_read` | mail write | Mark read, or unread with `read: false` |

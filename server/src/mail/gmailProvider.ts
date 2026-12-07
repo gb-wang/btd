@@ -3,6 +3,7 @@
 import type { Address, Changes, Label, MailKind, MailProvider, Message, SyncCursor, Thread, ThreadIdPage } from '../../../shared/lib/mail';
 import type { Fetch } from '../google';
 import type { GmailMessage, GmailPart } from './fixtures';
+import { attachmentsOf } from './attachments';
 
 export const GMAIL_BASE_URL = 'https://gmail.googleapis.com';
 
@@ -39,6 +40,8 @@ export function gmailCost(method: string, path: string, format?: string) {
 /** Backoff between tries, in seconds; at most GMAIL_TRIES tries per call. */
 const BACKOFF = [1, 2, 4, 8, 16];
 export const GMAIL_TRIES = 5;
+/** Card 26: a raw message over this goes through Gmail's multipart upload endpoint (the uploads guide suggests simple requests up to about 5 MB). */
+export const GMAIL_UPLOAD_OVER = 4 * 1024 * 1024;
 export class HistoryExpiredError extends Error {
   override name = 'HistoryExpiredError';
 }
@@ -103,6 +106,7 @@ export function mapMessage(m: GmailMessage): Message {
     labelIds: m.labelIds,
     unread: m.labelIds.includes('UNREAD'),
     hasHtml: html !== null,
+    attachments: attachmentsOf(m.payload),
   };
 }
 
@@ -117,22 +121,26 @@ export function kindOf(messages: GmailMessage[]): MailKind {
 
 export class GmailProvider implements MailProvider {
   private readonly base: string;
+  private readonly uploadBase: string;
   /** Card 23: charges each call's units to the account's budget (mail.ts); a sync's meter waits for room. */
   meter: ((units: number) => Promise<void>) | null = null;
   constructor(private readonly opts: GmailProviderOptions) {
     this.base = `${opts.baseUrl ?? GMAIL_BASE_URL}/gmail/v1/users/me/`;
+    this.uploadBase = `${opts.baseUrl ?? GMAIL_BASE_URL}/upload/gmail/v1/users/me/`;
   }
 
-  private async call<T>(path: string, params: Record<string, string | string[] | undefined> = {}, method = 'GET', payload?: unknown): Promise<T> {
-    const url = new URL(path, this.base);
+  /** media: a multipart/related body for Gmail's upload endpoint (card 26), instead of a JSON payload. */
+  private async call<T>(path: string, params: Record<string, string | string[] | undefined> = {}, method = 'GET', payload?: unknown, media?: { type: string; body: Uint8Array }): Promise<T> {
+    const url = new URL(path, media ? this.uploadBase : this.base);
+    if (media) url.searchParams.set('uploadType', 'multipart');
     for (const [k, v] of Object.entries(params)) for (const one of [v].flat()) if (one !== undefined) url.searchParams.append(k, one);
     // A send or a new draft Gmail may have taken on a 5xx is not tried again; the outbox has its own tries.
     const once = method === 'POST' && (path === 'messages/send' || path === 'drafts');
     for (let attempt = 1; ; attempt++) {
       await this.meter?.(gmailCost(method, path, typeof params.format === 'string' ? params.format : undefined));
       const res = await (this.opts.fetcher ?? fetch)(url.toString(), { method, signal: AbortSignal.timeout(20_000),
-        headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
-        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
+        headers: { authorization: `Bearer ${await this.opts.getToken()}`, ...(media ? { 'content-type': media.type } : payload === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(media ? { body: media.body as BodyInit } : payload === undefined ? {} : { body: JSON.stringify(payload) }) });
       if (res.status === 204) return {} as T;
       type GoogleError = { message?: string; status?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] };
       const body = (await res.json().catch(() => ({}))) as T & { error?: GoogleError };
@@ -218,15 +226,35 @@ export class GmailProvider implements MailProvider {
     const m = await this.call<GmailMessage>(`messages/${encodeURIComponent(id)}`, { format: 'metadata' });
     return Object.fromEntries(m.payload.headers.map((h) => [h.name.toLowerCase(), h.value])) as Record<string, string>;
   }
-  /** `raw` is base64url RFC 2822. Returns the draft id and the thread it sits in. */
+  /** A raw message over GMAIL_UPLOAD_OVER as Gmail's multipart upload: the JSON metadata first, then the message as message/rfc822. */
+  private media(meta: unknown, raw: string) {
+    if (raw.length * 3 / 4 <= GMAIL_UPLOAD_OVER) return undefined;
+    const b = `btd-${crypto.randomUUID()}`;
+    return { type: `multipart/related; boundary=${b}`, body: Buffer.concat([Buffer.from(`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: message/rfc822\r\n\r\n`),
+      Buffer.from(raw, 'base64url'), Buffer.from(`\r\n--${b}--`)]) };
+  }
+  /** `raw` is base64url RFC 2822. Returns the draft id, the thread it sits in and the Gmail message that holds it. */
   async saveDraft(raw: string, threadId: string | null, id?: string) {
-    const message = { raw, ...(threadId ? { threadId } : {}) };
-    const d = id ? await this.call<{ id: string; message: { threadId: string } }>(`drafts/${encodeURIComponent(id)}`, {}, 'PUT', { id, message })
-      : await this.call<{ id: string; message: { threadId: string } }>('drafts', {}, 'POST', { message });
-    return { id: d.id, threadId: d.message.threadId };
+    const message = { raw, ...(threadId ? { threadId } : {}) }, meta = { ...(id ? { id } : {}), message: threadId ? { threadId } : {} };
+    type Saved = { id: string; message: { id: string; threadId: string } };
+    const d = id ? await this.call<Saved>(`drafts/${encodeURIComponent(id)}`, {}, 'PUT', { id, message }, this.media(meta, raw))
+      : await this.call<Saved>('drafts', {}, 'POST', { message }, this.media(meta, raw));
+    return { id: d.id, threadId: d.message.threadId, messageId: d.message.id ?? null };
   }
   async deleteDraft(id: string) { await this.call(`drafts/${encodeURIComponent(id)}`, {}, 'DELETE'); }
   async send(raw: string, threadId: string | null) {
-    return this.call<{ id: string; threadId: string }>('messages/send', {}, 'POST', { raw, ...(threadId ? { threadId } : {}) });
+    const meta = threadId ? { threadId } : {};
+    return this.call<{ id: string; threadId: string }>('messages/send', {}, 'POST', { raw, ...meta }, this.media(meta, raw));
+  }
+  /** Card 26: one file's bytes by btd's part id (p plus Gmail's partId): messages.get full (60 units) finds the part; a file Gmail did not
+   * inline in body.data then comes from messages.attachments.get (20 units). Gmail's attachmentIds change between fetches, so none is kept. */
+  async attachment(messageId: string, partId: string) {
+    const m = await this.call<GmailMessage>(`messages/${encodeURIComponent(messageId)}`, { format: 'full' });
+    const find = (p: GmailPart): GmailPart | undefined => p.partId === partId ? p : p.parts?.map(find).find(Boolean);
+    const part = find(m.payload);
+    if (!part) throw new GmailApiError(404, 'No such attachment');
+    if (part.body.data || !part.body.attachmentId) return Buffer.from(part.body.data ?? '', 'base64url');
+    const a = await this.call<{ data?: string }>(`messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(part.body.attachmentId)}`);
+    return Buffer.from(a.data ?? '', 'base64url');
   }
 }

@@ -8,7 +8,8 @@ export interface GmailPart {
   mimeType: string;
   filename: string;
   headers: GmailHeader[];
-  body: { size: number; data?: string };
+  /** Gmail gives attachmentId for a file and leaves data out; fake Gmail keeps data beside it and strips it when serving. */
+  body: { size: number; data?: string; attachmentId?: string };
   parts?: GmailPart[];
 }
 export interface GmailMessage {
@@ -43,10 +44,22 @@ export interface Seed {
   oneClick?: boolean;
   /** Card 24: the text/html part as written ({{IMAGES}} is the fake's image host); else one <p> per paragraph. */
   html?: () => string;
+  /** Card 26: files after the text, in a multipart/mixed message. small: in body.data, as Gmail inlines small parts. */
+  files?: { name: string; type: string; data: Buffer; cid?: string; small?: boolean }[];
   /** Joins the thread of another seed. */
   thread?: string;
   minutesAgo: number;
 }
+
+/** Card 26: synthetic file bytes. fakePng is HTML declared as image/png. */
+export const FILES = {
+  pdf: Buffer.from("%PDF-1.4\n% synthetic btd fixture\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+  png: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"),
+  zip: Buffer.from("504b0506" + "00".repeat(18), "hex"),
+  html: Buffer.from("<html><body><script>parent.alert(1)</script><p>hostile</p></body></html>"),
+  svg: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><circle r="4"/></svg>'),
+  fakePng: Buffer.from("<html><script>alert(document.domain)</script></html>"),
+};
 
 export const SEEDS: Seed[] = [
   { id: "m1", kind: "people", account: "work", pinned: true, unread: true, count: 3, from: "Maya Okafor", email: "maya@okafor.example", minutesAgo: 30,
@@ -95,6 +108,18 @@ export const SEEDS: Seed[] = [
     subject: "You have won (hostile HTML test mail)", body: ["Claim your prize."], html: () => HOSTILE_HTML },
   { id: "h3", kind: "news", account: "home", from: "Nightjar Notes", email: "notes@nightjar.example", minutesAgo: 270,
     subject: "Night mode issue: stars over the bay", body: ["This mail has its own dark look."], html: () => DARK_HTML },
+];
+
+/** Card 26: mails with files, in fake Gmail only with startFakeGmail({ files: true }) (the card 26 tests and the local demo). */
+export const FILE_SEEDS: Seed[] = [
+  { id: "a1", kind: "people", account: "home", unread: true, from: "Ines Duarte", email: "ines@duarte.example", minutesAgo: 280,
+    subject: "Signed contract and photos", body: ["Here are the signed contract, a photo of the lake and the notes."],
+    files: [{ name: "Facture été.pdf", type: "application/pdf", data: FILES.pdf }, { name: "lake.png", type: "image/png", data: FILES.png }, { name: "notes.zip", type: "application/zip", data: FILES.zip, small: true }] },
+  { id: "a2", kind: "people", account: "home", from: "Mira Sato", email: "mira@sato.example", minutesAgo: 290, subject: "Our new logo", body: ["Our new logo is in this mail."],
+    html: () => '<p>Our new logo:</p><img src="cid:logo@sato.example" width="64" height="64" alt="Sato logo">',
+    files: [{ name: "logo.png", type: "image/png", data: FILES.png, cid: "logo@sato.example" }] },
+  { id: "a3", kind: "people", account: "home", from: "Files Desk", email: "files@hostile.example", minutesAgo: 300, subject: "Hostile attachments (test mail)", body: ["Three files that must never run."],
+    files: [{ name: "hostile.html", type: "text/html", data: FILES.html }, { name: "evil.svg", type: "image/svg+xml", data: FILES.svg }, { name: "photo.png", type: "image/png", data: FILES.fakePng }] },
 ];
 
 /** Card 24 F: a dark aware mail, with a color-scheme meta and its own dark rule. Synthetic. */
@@ -166,22 +191,24 @@ export function seedToMessages(seed: Seed, historyId: number, images = "http://1
     const labelIds = fromSender ? ["INBOX", category] : ["SENT"];
     if (fromSender && last && seed.unread) labelIds.push("UNREAD");
     if (fromSender && seed.pinned) labelIds.push("STARRED");
+    const id = count === 1 ? seed.id : `${seed.id}-${i + 1}`;
+    const alternative: GmailPart = { partId: "", mimeType: "multipart/alternative", filename: "", headers, body: { size: 0 }, parts: [textPart("0", "text/plain", text), textPart("1", "text/html", html)] };
+    const files = last ? seed.files ?? [] : [];
+    const payload: GmailPart = !files.length ? alternative : { partId: "", mimeType: "multipart/mixed", filename: "", headers, body: { size: 0 }, parts: [
+      { ...alternative, partId: "0", headers: [], parts: alternative.parts!.map((p) => ({ ...p, partId: `0.${p.partId}` })) },
+      ...files.map((f, n): GmailPart => ({ partId: String(n + 1), mimeType: f.type, filename: f.name,
+        headers: [{ name: "Content-Type", value: `${f.type}; name="${f.name}"` }, { name: "Content-Disposition", value: `${f.cid ? "inline" : "attachment"}; filename="${f.name}"` },
+          ...(f.cid ? [{ name: "Content-ID", value: `<${f.cid}>` }] : [])],
+        body: { size: f.data.length, data: f.data.toString("base64url"), ...(f.small ? {} : { attachmentId: `att-${id}-${n + 1}` }) } }))] };
     out.push({
-      id: count === 1 ? seed.id : `${seed.id}-${i + 1}`,
+      id,
       threadId: `t-${seed.thread ?? seed.id}`,
       labelIds,
       snippet: text.slice(0, 100),
       historyId: String(historyId),
       internalDate: String(at),
       sizeEstimate: text.length + html.length,
-      payload: {
-        partId: "",
-        mimeType: "multipart/alternative",
-        filename: "",
-        headers,
-        body: { size: 0 },
-        parts: [textPart("0", "text/plain", text), textPart("1", "text/html", html)],
-      },
+      payload,
     });
   }
   return out;

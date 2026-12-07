@@ -3,7 +3,8 @@
 // Each account is its own mailbox, chosen by the bearer token.
 // Card 19: it also changes labels, trashes, keeps drafts and sends (recording the raw message), as gmail.modify allows.
 import { deflateSync } from "node:zlib";
-import { FIXTURE_ACCOUNTS, SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type Seed } from "./fixtures";
+import { FILE_SEEDS, FIXTURE_ACCOUNTS, SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type GmailPart, type Seed } from "./fixtures";
+import { parseMime, type MimeNode } from "./mime";
 
 const SYSTEM_LABELS = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "SPAM", "TRASH",
   "CATEGORY_PERSONAL", "CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
@@ -24,16 +25,25 @@ interface Mailbox {
   sendAttempts: number;
 }
 
-/** A raw RFC 2822 message (base64url) as Gmail stores it: headers decoded, the body as one text/plain part. */
+/** A raw message (base64url) as Gmail stores it: headers decoded, MIME parts as Gmail's part tree; files get an attachmentId (card 26). */
 function fromRaw(raw: string, id: string, threadId: string, labelIds: string[], historyId: number, at: number): GmailMessage {
-  const text = Buffer.from(raw, "base64url").toString("utf8");
-  const [head, ...rest] = text.split("\r\n\r\n");
+  const text = Buffer.from(raw, "base64url").toString("latin1"), root = parseMime(text);
   const decode = (v: string) => v.replace(/=\?UTF-8\?B\?([^?]*)\?=/gi, (_, b) => Buffer.from(b, "base64").toString("utf8"));
-  const headers = head!.split("\r\n").map((l) => ({ name: l.slice(0, l.indexOf(":")), value: decode(l.slice(l.indexOf(":") + 1).trim()) }));
-  const body = Buffer.from(rest.join("\r\n\r\n").replace(/\s+/g, ""), "base64").toString("utf8");
-  return { id, threadId, labelIds, snippet: body.slice(0, 100), historyId: String(historyId), internalDate: String(at), sizeEstimate: body.length,
-    payload: { partId: "", mimeType: "text/plain", filename: "", headers, body: { size: body.length, data: Buffer.from(body).toString("base64url") } } };
+  const part = (n: MimeNode, partId: string): GmailPart => {
+    const headers = Object.entries(n.headers).map(([name, value]) => ({ name, value: decode(value) }));
+    if (n.parts.length) return { partId, mimeType: n.type, filename: "", headers, body: { size: 0 }, parts: n.parts.map((c, i) => part(c, partId ? `${partId}.${i}` : String(i))) };
+    return { partId, mimeType: n.type, filename: n.filename ?? "", headers, body: { size: n.body.length, data: n.body.toString("base64url"), ...(n.filename ? { attachmentId: `att-${id}-${partId}` } : {}) } };
+  };
+  const leaves = (n: MimeNode): MimeNode[] => n.parts.length ? n.parts.flatMap(leaves) : [n];
+  const body = leaves(root).find((n) => n.type === "text/plain" && !n.filename)?.body.toString("utf8") ?? "";
+  return { id, threadId, labelIds, snippet: body.slice(0, 100), historyId: String(historyId), internalDate: String(at), sizeEstimate: text.length, payload: part(root, "") };
 }
+/** As Gmail answers: a file part has its attachmentId and no data. */
+const served = (m: GmailMessage): GmailMessage => {
+  const strip = (p: GmailPart): GmailPart => ({ ...p, body: p.body.attachmentId ? { size: p.body.size, attachmentId: p.body.attachmentId } : p.body, ...(p.parts ? { parts: p.parts.map(strip) } : {}) });
+  return { ...m, payload: strip(m.payload) };
+};
+const findAttachment = (p: GmailPart, id: string): GmailPart | undefined => p.body.attachmentId === id ? p : p.parts?.map((c) => findAttachment(c, id)).find(Boolean);
 
 export interface FakeGmail {
   url: string;
@@ -75,7 +85,8 @@ function pixel(name: string) {
 const err = (code: number, status: string, message: string) =>
   Response.json({ error: { code, message, status, errors: [{ message, domain: "global", reason: status.toLowerCase() }] } }, { status: code });
 
-export function startFakeGmail(): FakeGmail {
+/** files: also the card 26 mails with attachments (FILE_SEEDS). */
+export function startFakeGmail(opts: { files?: boolean } = {}): FakeGmail {
   const boxes = new Map<string, Mailbox>();
   const sorted = (box: Mailbox) => [...box.messages].sort((x, y) => Number(y.internalDate) - Number(x.internalDate));
 
@@ -174,18 +185,21 @@ export function startFakeGmail(): FakeGmail {
       const { items, next } = page(ids);
       return Response.json({ threads: items.map((id) => ({ id, historyId: threadHistory(box, id) })), nextPageToken: next, resultSizeEstimate: ids.length });
     }
+    const att = path.match(/^messages\/([^/]+)\/attachments\/([^/]+)$/);
+    const part = att ? box.messages.find((x) => x.id === att[1]) : undefined, file = part && findAttachment(part.payload, att![2]!);
+    if (att) return file ? Response.json({ size: file.body.size, data: file.body.data }) : err(404, "NOT_FOUND", "Requested entity was not found.");
     let match = path.match(/^messages\/([^/]+)$/);
     if (match) {
       const m = box.messages.find((x) => x.id === match![1]);
       if (!m) return err(404, "NOT_FOUND", "Requested entity was not found.");
-      return Response.json(q.get("format") === "metadata" ? metadataOnly(m) : m);
+      return Response.json(q.get("format") === "metadata" ? metadataOnly(m) : served(m));
     }
     match = path.match(/^threads\/([^/]+)$/);
     if (match) {
       const msgs = box.messages.filter((x) => x.threadId === match![1]);
       if (!msgs.length) return err(404, "NOT_FOUND", "Requested entity was not found.");
       msgs.sort((x, y) => Number(x.internalDate) - Number(y.internalDate));
-      return Response.json({ id: match[1], historyId: threadHistory(box, match[1]!), messages: q.get("format") === "metadata" ? msgs.map(metadataOnly) : msgs });
+      return Response.json({ id: match[1], historyId: threadHistory(box, match[1]!), messages: q.get("format") === "metadata" ? msgs.map(metadataOnly) : msgs.map(served) });
     }
     if (path === "history") {
       const start = Number(q.get("startHistoryId"));
@@ -207,13 +221,14 @@ export function startFakeGmail(): FakeGmail {
       // Card 24: the HTML fixtures' remote images, served on this loopback host without a token, as a sender's server would.
       const image = url.pathname.match(/^\/images\/(\w+)\.(png|gif)$/);
       if (image && req.method === "GET") { hits.push(url.pathname.slice(1)); return new Response(pixel(image[1]!), { headers: { "content-type": `image/${image[2]}` } }); }
-      const prefix = "/gmail/v1/users/me/";
+      // Card 26: big messages come through Gmail's multipart upload (JSON metadata, then message/rfc822).
+      const upload = url.pathname.startsWith("/upload/gmail/v1/users/me/"), prefix = upload ? "/upload/gmail/v1/users/me/" : "/gmail/v1/users/me/";
       if (!url.pathname.startsWith(prefix)) return err(404, "NOT_FOUND", "Unknown method.");
       const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
       const box = token ? boxes.get(token) : undefined;
       if (!box) return err(401, "UNAUTHENTICATED", "Request is missing valid authentication credential.");
       const path = url.pathname.slice(prefix.length);
-      hits.push(path);
+      hits.push(upload ? `upload:${path}` : path);
       const f = failures.find((x) => path.startsWith(x.prefix) && (x.skip > 0 || x.answers.length > 0));
       if (f && f.skip > 0) f.skip--;
       else if (f?.answers.length) {
@@ -223,14 +238,20 @@ export function startFakeGmail(): FakeGmail {
       }
       if (req.method === "GET" && path === "drafts") return Response.json({ drafts: box.drafts.map(draftJson) });
       if (req.method === "GET") return route(box, path, url.searchParams);
-      return change(box, req.method, path, req.method === "DELETE" ? null : await req.json().catch(() => null)) ?? err(404, "NOT_FOUND", "Unknown method.");
+      let payload: any = req.method === "DELETE" || upload ? null : await req.json().catch(() => null);
+      if (upload) {
+        const [meta, message] = parseMime(`Content-Type: ${req.headers.get("content-type")}\r\n\r\n${Buffer.from(await req.arrayBuffer()).toString("latin1")}`).parts;
+        const m = JSON.parse(meta!.body.toString()), raw = message!.body.toString("base64url");
+        payload = path === "messages/send" ? { ...m, raw } : { ...m, message: { ...m.message, raw } };
+      }
+      return change(box, req.method, path, payload) ?? err(404, "NOT_FOUND", "Unknown method.");
     },
   });
 
   const base = `http://127.0.0.1:${server.port}`;
   for (const a of FIXTURE_ACCOUNTS) {
     const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [], drafts: [], sent: [], sendAttempts: 0 };
-    for (const seed of SEEDS.filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId, base));
+    for (const seed of [...SEEDS, ...(opts.files ? FILE_SEEDS : [])].filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId, base));
     boxes.set(`fake-token-${a.id}`, box);
   }
 

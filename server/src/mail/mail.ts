@@ -1,16 +1,22 @@
 // btd's copy of Gmail: store, incremental sync and the inbox. Ported from pigeon's store, sync and loop, from pigeon, same owner.
 // Card 19: with gmail.modify btd archives (done), marks read, stars, labels, trashes, snoozes, drafts and sends; pinned senders stay btd's own.
 // bodyText is plain text. Card 24: the HTML part is kept sanitized in mail_html, apart from the message json, and its remote images
-// load only through btd's signed proxy (imageProxy.ts). Nothing here deletes mail for good.
-import { createHmac, randomUUID } from 'node:crypto';
+// load only through btd's signed proxy (imageProxy.ts). Card 26: attachments both ways (attachments.ts), rich MIME (mime.ts), signature and
+// contact suggestions (contacts.ts). Nothing here deletes mail for good.
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { classify } from '../../../shared/lib/classify';
-import { MAIL_FOLDERS, type Address, type Draft, type InboxResponse, type InboxRow, type Label, type MailKind, type Message, type OutboxItem, type Thread, type ThreadResponse } from '../../../shared/lib/mail';
+import { MAIL_FOLDERS, type Address, type Attachment, type Draft, type InboxResponse, type InboxRow, type Label, type MailKind, type Message, type OutboxItem, type Thread, type ThreadResponse } from '../../../shared/lib/mail';
 import { HttpError } from '../contract';
 import type { GoogleCalendar } from '../google';
 import type { TaskDatabase } from '../store';
 import type { FakeGmail } from './fakeGmail';
-import { GmailApiError, GmailProvider, HistoryExpiredError } from './gmailProvider';
+import { GmailApiError, GmailProvider, HistoryExpiredError, htmlToText } from './gmailProvider';
+import { ATTACH_MAX, attachmentError, attachmentResponse, OVER_LIMIT, Uploads } from './attachments';
+import { suggest } from './contacts';
+import { buildMime, type OutFile } from './mime';
 import { imagePath, proxyImage } from './imageProxy';
 import { PROXIED, sanitizeHtml, withoutImages } from './sanitize';
 import { loadSecretKey } from '../secretBox';
@@ -20,7 +26,7 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
@@ -90,23 +96,16 @@ const oneLine = /^[^\r\n]*$/;
 const address = z.union([z.string().trim().email().max(320).transform((email): Address => ({ email })),
   z.object({ name: z.string().trim().max(200).regex(oneLine).optional(), email: z.string().trim().email().max(320) }).strict()]);
 const addresses = z.array(address).max(100).default([]);
+const fileRef = z.object({ messageId: threadId, attId: z.string().min(1).max(200) }).strict();
+/** Card 26: html is sanitized again here (card 24's sanitizer, remote images left as they are); attachments are upload ids; forwardAttachments
+ * are files of a message btd holds (a forward, or a draft's kept files). */
 const MessageInput = z.object({ threadId: threadId.optional(), replyTo: threadId.optional(), to: addresses, cc: addresses, bcc: addresses,
-  subject: z.string().max(900).regex(oneLine).default(''), body: z.string().max(500_000).default('') }).strict();
-type MessageFields = { to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string };
-type MessageIn = MessageFields & { threadId?: string; replyTo?: string };
-
-/** RFC 2047 for anything outside printable ASCII. */
-const word = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=`;
-const mailbox = (a: Address) => !a.name ? a.email : /^[\x20-\x7e]*$/.test(a.name) ? `"${a.name.replace(/["\\]/g, '\\$&')}" <${a.email}>` : `${word(a.name)} <${a.email}>`;
-/** A text/plain; charset=UTF-8 RFC 2822 message as Gmail's raw (base64url). Gmail reads Bcc and leaves it out of what it delivers. */
-export function rfc2822(m: MessageFields & { from: string | null; inReplyTo?: string; references?: string }) {
-  const list = (a: Address[]) => a.map(mailbox).join(', ');
-  const headers = [m.from ? `From: ${m.from}` : '', m.to.length ? `To: ${list(m.to)}` : '', m.cc.length ? `Cc: ${list(m.cc)}` : '', m.bcc.length ? `Bcc: ${list(m.bcc)}` : '',
-    `Subject: ${word(m.subject)}`, m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}` : '', m.references ? `References: ${m.references}` : '',
-    'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'].filter(Boolean);
-  const body = Buffer.from(m.body.replace(/\r?\n/g, '\r\n')).toString('base64').replace(/.{76}(?!$)/g, '$&\r\n');
-  return Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}`).toString('base64url');
-}
+  subject: z.string().max(900).regex(oneLine).default(''), body: z.string().max(500_000).default(''), html: z.string().max(1_000_000).optional(),
+  attachments: z.array(z.string().min(1).max(100)).max(50).default([]), forwardAttachments: z.array(fileRef).max(100).default([]) }).strict();
+type MessageFields = { to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string; html?: string | null };
+type MessageIn = MessageFields & { threadId?: string; replyTo?: string; attachments?: string[]; forwardAttachments?: { messageId: string; attId: string }[] };
+/** Card 26: the signature, kept in settings (so Export carries it), sanitized, at most this many bytes. */
+export const SIGNATURE_MAX = 10 * 1024;
 export const GMAIL_API_CONSOLE = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
 export type GmailHintKind = 'disabled' | 'permission' | 'rateLimit' | 'other';
 /** What a failed sync stores in mail_sync.error (JSON) and status shows as lastError. */
@@ -138,11 +137,16 @@ export class MailService {
   private readonly lazy = new Map<string, Promise<void>>();
   /** Signs image proxy URLs: derived from the secretBox key (BTD_SECRET_KEY, else secret.key beside the database). */
   private readonly imageKey: Buffer;
+  /** Signs attachment URLs (card 26): img tags, the PDF frame and download links carry no token, so the signature is the gate. */
+  private readonly fileKey: Buffer;
   private readonly demoOrigin: string | null;
   /** unitsPerMinute: a budget for every source (tests); by default only real Gmail (metered) has one. wake: a timer resumes a paused sync at retry_at. */
-  constructor(private readonly store: TaskDatabase, source: MailSource, private readonly options: { unitsPerMinute?: number; sleep?: (ms: number) => Promise<void>; wake?: boolean; secretKey?: Buffer } = {}) {
+  /** Card 26: files waiting to be sent, in the data directory's uploads folder (uploadsDir in tests). */
+  readonly uploads: Uploads;
+  constructor(private readonly store: TaskDatabase, source: MailSource, private readonly options: { unitsPerMinute?: number; sleep?: (ms: number) => Promise<void>; wake?: boolean; secretKey?: Buffer; uploadsDir?: string } = {}) {
     const secret = options.secretKey ?? loadSecretKey(store.db.filename || ':memory:', process.env, () => {});
     this.imageKey = createHmac('sha256', secret).update('btd mail image proxy v1').digest();
+    this.fileKey = createHmac('sha256', secret).update('btd mail attachment v1').digest();
     this.demoOrigin = source.demoOrigin ?? null;
     this.source = (account) => {
       const s = source(account), budget = s && this.budget(account, s.metered);
@@ -169,6 +173,11 @@ export class MailService {
     const syncColumns = (store.db.query('PRAGMA table_info(mail_sync)').all() as { name: string }[]).map((c) => c.name);
     if (!syncColumns.includes('retry_at')) store.db.exec('ALTER TABLE mail_sync ADD COLUMN retry_at TEXT; ALTER TABLE mail_sync ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0');
     store.db.query("UPDATE mail_outbox SET status='failed',error=? WHERE status='sending'").run(CUT_OFF);
+    // Card 26: the Gmail message holding a draft (its files), and the uploads a send deletes once it went.
+    if (!(store.db.query('PRAGMA table_info(mail_drafts)').all() as { name: string }[]).some((c) => c.name === 'message_id')) store.db.exec('ALTER TABLE mail_drafts ADD COLUMN message_id TEXT');
+    if (!(store.db.query('PRAGMA table_info(mail_outbox)').all() as { name: string }[]).some((c) => c.name === 'uploads')) store.db.exec("ALTER TABLE mail_outbox ADD COLUMN uploads TEXT NOT NULL DEFAULT '[]'");
+    const file = store.db.filename && store.db.filename !== ':memory:' ? store.db.filename : null;
+    this.uploads = new Uploads(store.db, options.uploadsDir ?? (file ? join(dirname(file), 'uploads') : join(tmpdir(), `btd-uploads-${randomUUID()}`)), () => store.now().valueOf());
   }
   private sendRun: Promise<void> | null = null;
   private wakeRun: Promise<void> | null = null;
@@ -336,7 +345,7 @@ export class MailService {
       for (const { hasHtml: _, ...m } of t.messages) {
         writes += this.db.query(`INSERT INTO mail_messages VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET date=excluded.date,unread=excluded.unread,json=excluded.json WHERE json IS NOT excluded.json`)
           .run(account, m.id, t.id, m.date, m.unread ? 1 : 0, JSON.stringify(m)).changes;
-        if (html && m.id in html) this.keepHtml(account, m.id, html[m.id]!);
+        if (html && m.id in html) this.keepHtml(account, m.id, html[m.id]!, m.attachments);
       }
       // Messages Gmail no longer has in the thread (a replaced draft, a deleted message) leave too.
       const keep = new Set(t.messages.map((m) => m.id));
@@ -351,9 +360,10 @@ export class MailService {
     })();
   }
 
-  /** Sanitized, with remote images through the proxy; over MAIL_HTML_MAX it is not kept (tooBig). */
-  private keepHtml(account: number, id: string, raw: string | null) {
-    const html = raw === null ? null : sanitizeHtml(raw, (url) => imagePath(this.imageKey, url));
+  /** Sanitized, with remote images through the proxy and cid: images at the message's inline part (card 26); over MAIL_HTML_MAX it is not kept (tooBig). */
+  private keepHtml(account: number, id: string, raw: string | null, files: Attachment[] = []) {
+    const cids = new Map(files.filter((a) => a.cid).map((a) => [a.cid!.toLowerCase(), `${this.fileUrl(account, id, a.id)}&inline=1`]));
+    const html = raw === null ? null : sanitizeHtml(raw, (url) => imagePath(this.imageKey, url), (cid) => cids.get(cid.toLowerCase()) ?? null);
     const big = html !== null && Buffer.byteLength(html) > MAIL_HTML_MAX;
     this.db.query('INSERT INTO mail_html VALUES (?,?,?,?,?) ON CONFLICT(account,message_id) DO UPDATE SET html=excluded.html,too_big=excluded.too_big,checked_at=excluded.checked_at')
       .run(account, id, big ? null : html, big ? 1 : 0, this.store.now().toISOString());
@@ -362,7 +372,7 @@ export class MailService {
   private messages(account: number, threadId: string) {
     return (this.db.query(`SELECT m.json, h.message_id IS NULL AS unknown, (h.html IS NOT NULL OR h.too_big=1) AS has FROM mail_messages m
       LEFT JOIN mail_html h ON h.account=m.account AND h.message_id=m.id WHERE m.account=? AND m.thread_id=? ORDER BY m.date`).all(account, threadId) as { json: string; unknown: number; has: number }[])
-      .map((r) => ({ ...JSON.parse(r.json), hasHtml: !!(r.unknown || r.has) }) as Message);
+      .map((r) => { const m = JSON.parse(r.json) as Message; return { ...m, hasHtml: !!(r.unknown || r.has), attachments: this.withUrls(account, m.id, m.attachments ?? []) }; });
   }
   /** GET /api/v1/mail/messages/:id/html. A message without a mail_html row (synced before card 24) refreshes its one thread from Gmail first,
    * as an owner call: charged to the budget, never waiting. There is no bulk backfill. images=false blanks the proxied images. */
@@ -379,6 +389,87 @@ export class MailService {
     }
     const r = row(), html = r?.html ?? null;
     return { html: html !== null && !images ? withoutImages(html) : html, tooBig: !!r?.too_big, images: html?.match(PROXIED)?.length ?? 0 };
+  }
+  /** The thread route (and MCP's get_mail_thread): a thread with a message synced before card 26 (no attachments field) refreshes once,
+   * charged and never waiting, as card 24's lazy rule. A Gmail failure answers what btd holds (attachments []). */
+  async openThread(account: number, id: string): Promise<ThreadResponse> {
+    const old = this.db.query("SELECT 1 FROM mail_messages WHERE account=? AND thread_id=? AND json_extract(json,'$.attachments') IS NULL").get(account, id);
+    const source = old ? this.source(account) : null;
+    if (source) {
+      const key = `${account}:${id}`;
+      let run = this.lazy.get(key);
+      if (!run) this.lazy.set(key, run = this.refresh(account, source.provider, id).finally(() => this.lazy.delete(key)));
+      await run.catch(() => console.error('btd mail thread refresh failed'));
+    }
+    return this.thread(account, id);
+  }
+  /** A file's metadata on a message the account holds; 404 otherwise. */
+  private fileOf(account: number, messageId: string, attId: string) {
+    const row = this.db.query('SELECT json FROM mail_messages WHERE account=? AND id=?').get(account, messageId) as { json: string } | null;
+    const file = row && (JSON.parse(row.json) as Message).attachments?.find((a) => a.id === attId);
+    if (!file) throw new HttpError(404, 'No such attachment');
+    return file;
+  }
+  private async fileBytes(provider: GmailProvider, messageId: string, file: Attachment) {
+    try { return await provider.attachment(messageId, file.id.slice(1)); }
+    catch (e) { throw e instanceof GmailApiError && e.status === 404 ? new HttpError(404, 'No such attachment') : gmailError(e); }
+  }
+  private fileSig(account: number, messageId: string, attId: string) {
+    return createHmac('sha256', this.fileKey).update(`${account}\n${messageId}\n${attId}`).digest('base64url');
+  }
+  /** The attachment route with ?s=, which works without Authorization; the web adds &inline=1 (not signed). */
+  private fileUrl(account: number, messageId: string, attId: string) {
+    return `/api/v1/mail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attId)}?s=${this.fileSig(account, messageId, attId)}`;
+  }
+  private withUrls(account: number, messageId: string, files: Attachment[]): Attachment[] {
+    return files.map((a) => ({ ...a, url: this.fileUrl(account, messageId, a.id) }));
+  }
+  /** The signed form of the attachment route, before any token check: the account is the one whose signature matches; 403 otherwise. */
+  async signedAttachment(messageId: string, attId: string, sig: string, inline: boolean) {
+    const accounts = this.db.query('SELECT account FROM mail_messages WHERE id=?').all(messageId) as { account: number }[];
+    const got = Buffer.from(sig), owner = accounts.find(({ account }) => {
+      const want = Buffer.from(this.fileSig(account, messageId, attId));
+      return want.length === got.length && timingSafeEqual(want, got);
+    });
+    if (!owner) return attachmentError(new HttpError(403, 'Bad attachment signature'));
+    return this.attachment(owner.account, messageId, attId, inline);
+  }
+  /** GET /api/v1/mail/messages/:id/attachments/:attId[?inline=1]: the bytes from Gmail, an owner call (charged, never waiting). */
+  async attachment(account: number, messageId: string, attId: string, inline: boolean) {
+    try {
+      const file = this.fileOf(account, messageId, attId), source = this.source(account);
+      if (!source) throw new HttpError(409, 'Gmail is not connected');
+      return attachmentResponse(await this.fileBytes(source.provider, messageId, file), file, inline);
+    } catch (e) { if (e instanceof HttpError) return attachmentError(e); throw e; }
+  }
+  /** POST /api/v1/mail/uploads: one multipart file per call. */
+  async upload(account: number, request: Request) {
+    if (Number(request.headers.get('content-length') ?? 0) > ATTACH_MAX + 64 * 1024) throw new HttpError(413, OVER_LIMIT);
+    const file = (await request.formData().catch(() => null))?.get('file');
+    if (!(file instanceof File)) throw new HttpError(400, 'Send one file in the form field "file"');
+    return this.uploads.add(account, file);
+  }
+  deleteUpload(account: number, value: unknown) {
+    const { id } = z.object({ id: z.string().min(1).max(100) }).strict().parse(value);
+    this.uploads.remove(account, id);
+    return { ok: true as const, id };
+  }
+  /** index.ts runs this hourly: uploads older than 24 h go. */
+  sweepUploads() { this.uploads.sweep(); }
+  signature(account: number) {
+    const row = this.db.query("SELECT value FROM settings WHERE account=? AND key='mail-signature'").get(account) as { value: string } | null;
+    return { html: row ? (JSON.parse(row.value) as { html: string }).html : '' };
+  }
+  setSignature(account: number, value: unknown) {
+    const { html } = z.object({ html: z.string() }).strict().parse(value);
+    if (Buffer.byteLength(html) > SIGNATURE_MAX) throw new HttpError(400, 'The signature is over 10 KB');
+    this.db.query("INSERT INTO settings VALUES (?,'mail-signature',?) ON CONFLICT(account,key) DO UPDATE SET value=excluded.value").run(account, JSON.stringify({ html: sanitizeHtml(html, (u) => u) }));
+    return this.signature(account);
+  }
+  /** GET /api/v1/mail/contacts?q=: from the addresses in the account's own mail. */
+  contacts(account: number, q: string) {
+    const mail = (this.db.query('SELECT json FROM mail_messages WHERE account=?').all(account) as { json: string }[]).map((r) => JSON.parse(r.json) as Message);
+    return suggest(mail, [this.email(account) ?? ''], q.slice(0, 200));
   }
   /** GET /api/v1/mail/image: only URLs btd signed; the demo's fake Gmail host only with BTD_LOCAL_DEMO=1. */
   image(params: URLSearchParams) { return proxyImage(params, { key: this.imageKey, demoOrigin: this.demoOrigin, env: process.env }); }
@@ -570,15 +661,31 @@ export class MailService {
     const references = [...ids(h['references'] ?? h['in-reply-to']), ...(own ? [own] : [])].slice(-50);
     return { threadId: local.thread_id, subject: /^re:/i.test(base) ? base : `Re: ${base}`, inReplyTo: own, references: references.join(' ') || undefined };
   }
+  /** Uploads and kept files: 413 over 25 MB in total (checked before any is read), then their bytes. */
+  private async files(account: number, provider: GmailProvider, uploads: string[], kept: { messageId: string; attId: string }[]): Promise<OutFile[]> {
+    const ups = uploads.map((id) => this.uploads.get(account, id)), old = kept.map((k) => ({ messageId: k.messageId, file: this.fileOf(account, k.messageId, k.attId) }));
+    if ([...ups, ...old.map((o) => o.file)].reduce((n, f) => n + f.size, 0) > ATTACH_MAX) throw new HttpError(413, OVER_LIMIT);
+    const out: OutFile[] = ups.map((u) => ({ name: u.name, type: u.type, data: this.uploads.read(u) }));
+    for (const o of old) out.push({ name: o.file.name, type: o.file.type, data: await this.fileBytes(provider, o.messageId, o.file) });
+    return out;
+  }
   private async compose(account: number, provider: GmailProvider, input: MessageIn) {
+    const files = await this.files(account, provider, input.attachments ?? [], input.forwardAttachments ?? []);
     const reply = await this.replyHeaders(account, provider, input.replyTo, input.subject);
-    const fields: MessageFields = { to: input.to, cc: input.cc, bcc: input.bcc, subject: reply.subject, body: input.body };
-    return { fields, threadId: reply.threadId ?? input.threadId ?? null, raw: rfc2822({ ...fields, from: this.email(account), inReplyTo: reply.inReplyTo, references: reply.references }) };
+    const html = input.html ? sanitizeHtml(input.html, (u) => u) : null;
+    const fields: MessageFields = { to: input.to, cc: input.cc, bcc: input.bcc, subject: reply.subject, body: html !== null ? htmlToText(html) : input.body, html };
+    return { fields, threadId: reply.threadId ?? input.threadId ?? null,
+      raw: buildMime({ ...fields, text: fields.body, files, from: this.email(account), inReplyTo: reply.inReplyTo, references: reply.references }) };
   }
   private draftRows(account: number, id?: string): Draft[] {
-    const rows = this.db.query(`SELECT id,thread_id,reply_to,fields,updated_at FROM mail_drafts WHERE account=? ${id ? 'AND id=?' : ''} ORDER BY updated_at DESC`)
-      .all(...(id ? [account, id] : [account])) as { id: string; thread_id: string | null; reply_to: string | null; fields: string; updated_at: string }[];
-    return rows.map((r) => ({ id: r.id, threadId: r.thread_id, replyTo: r.reply_to, ...(JSON.parse(r.fields) as MessageFields), updatedAt: r.updated_at }));
+    const rows = this.db.query(`SELECT id,thread_id,reply_to,message_id,fields,updated_at FROM mail_drafts WHERE account=? ${id ? 'AND id=?' : ''} ORDER BY updated_at DESC`)
+      .all(...(id ? [account, id] : [account])) as { id: string; thread_id: string | null; reply_to: string | null; message_id: string | null; fields: string; updated_at: string }[];
+    const files = (messageId: string | null) => {
+      const row = messageId ? this.db.query('SELECT json FROM mail_messages WHERE account=? AND id=?').get(account, messageId) as { json: string } | null : null;
+      return row ? this.withUrls(account, messageId!, (JSON.parse(row.json) as Message).attachments ?? []) : [];
+    };
+    return rows.map((r) => ({ id: r.id, threadId: r.thread_id, replyTo: r.reply_to, html: null, ...(JSON.parse(r.fields) as MessageFields), messageId: r.message_id,
+      attachments: files(r.message_id), updatedAt: r.updated_at }) as Draft);
   }
   private storedDraft(account: number, id: string) {
     const [draft] = this.draftRows(account, id);
@@ -596,8 +703,9 @@ export class MailService {
     try {
       const { fields, threadId, raw } = await this.compose(account, provider, merged);
       const saved = await provider.saveDraft(raw, threadId, input.id);
-      this.db.query('INSERT INTO mail_drafts VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET thread_id=excluded.thread_id,reply_to=excluded.reply_to,fields=excluded.fields,updated_at=excluded.updated_at')
-        .run(account, saved.id, saved.threadId, merged.replyTo ?? null, JSON.stringify(fields), this.store.now().toISOString());
+      this.db.query(`INSERT INTO mail_drafts(account,id,thread_id,reply_to,fields,updated_at,message_id) VALUES (?,?,?,?,?,?,?) ON CONFLICT(account,id)
+        DO UPDATE SET thread_id=excluded.thread_id,reply_to=excluded.reply_to,fields=excluded.fields,updated_at=excluded.updated_at,message_id=excluded.message_id`)
+        .run(account, saved.id, saved.threadId, merged.replyTo ?? null, JSON.stringify(fields), this.store.now().toISOString(), saved.messageId);
       await this.refresh(account, provider, saved.threadId);
       if (before?.threadId && before.threadId !== saved.threadId) await this.refresh(account, provider, before.threadId);
       this.store.publishChange(account);
@@ -624,12 +732,15 @@ export class MailService {
     const now = this.store.now().valueOf();
     if (input.sendAt && Date.parse(input.sendAt) <= now) throw new HttpError(400, 'sendAt must be in the future');
     const draft = input.draftId ? this.storedDraft(account, input.draftId) : null;
-    const message: MessageIn = draft ? { ...draft, replyTo: draft.replyTo ?? undefined, threadId: draft.threadId ?? undefined } : input;
+    // A draft sends with the files it keeps in Gmail.
+    const message: MessageIn = draft ? { to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: draft.body, html: draft.html,
+      replyTo: draft.replyTo ?? undefined, threadId: draft.threadId ?? undefined,
+      forwardAttachments: draft.messageId ? draft.attachments.map((a) => ({ messageId: draft.messageId!, attId: a.id })) : [] } : input;
     if (!message.to.length && !message.cc.length && !message.bcc.length) throw new HttpError(400, 'Add a recipient');
     const { fields, threadId, raw } = await this.compose(account, provider, message).catch((e) => { throw gmailError(e); });
     const id = randomUUID(), sendAt = input.sendAt ?? new Date(now + SEND_UNDO_MS).toISOString();
-    this.db.query("INSERT INTO mail_outbox(id,account,status,send_at,thread_id,reply_to,draft_id,fields,raw) VALUES (?,?,'scheduled',?,?,?,?,?,?)")
-      .run(id, account, sendAt, threadId, message.replyTo ?? null, draft?.id ?? null, JSON.stringify(fields), raw);
+    this.db.query("INSERT INTO mail_outbox(id,account,status,send_at,thread_id,reply_to,draft_id,fields,raw,uploads) VALUES (?,?,'scheduled',?,?,?,?,?,?,?)")
+      .run(id, account, sendAt, threadId, message.replyTo ?? null, draft?.id ?? null, JSON.stringify(fields), raw, JSON.stringify(message.attachments ?? []));
     this.store.publishChange(account);
     return { outboxId: id, sendAt };
   }
@@ -655,8 +766,8 @@ export class MailService {
    */
   sendDue() {
     return this.sendRun ??= (async () => {
-      const due = this.db.query("SELECT id,account,thread_id,draft_id,raw,attempts FROM mail_outbox WHERE status='scheduled' AND send_at<=? ORDER BY send_at")
-        .all(this.store.now().toISOString()) as { id: string; account: number; thread_id: string | null; draft_id: string | null; raw: string; attempts: number }[];
+      const due = this.db.query("SELECT id,account,thread_id,draft_id,raw,attempts,uploads FROM mail_outbox WHERE status='scheduled' AND send_at<=? ORDER BY send_at")
+        .all(this.store.now().toISOString()) as { id: string; account: number; thread_id: string | null; draft_id: string | null; raw: string; attempts: number; uploads: string }[];
       for (const item of due) {
         const source = this.source(item.account);
         if (!source?.canModify) continue;
@@ -671,6 +782,8 @@ export class MailService {
           continue;
         }
         this.db.query("UPDATE mail_outbox SET status='sent',sent_at=?,error=NULL WHERE id=?").run(this.store.now().toISOString(), item.id);
+        // Card 26: its uploads are in Gmail now.
+        for (const up of JSON.parse(item.uploads) as string[]) { try { this.uploads.remove(item.account, up); } catch { /* already gone */ } }
         try {
           if (item.draft_id) {
             const draft = this.draftRows(item.account, item.draft_id)[0];

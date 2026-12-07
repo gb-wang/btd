@@ -11,7 +11,7 @@ import type { BuildInfo } from '../../shared/lib/buildInfo';
  */
 type Param = { name: string; description: string; required?: boolean; example?: string };
 export type RouteDoc = {
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; tag: string; summary: string
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string; tag: string; summary: string
   /** The scope a token needs; null for public routes, 'any' for any valid token. */
   scope: (typeof TOKEN_SCOPES)[number] | 'any' | null
   query?: Param[]; body?: Record<string, unknown>; bodyType?: string; response?: string
@@ -240,11 +240,21 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/mail/inbox', tag: 'Mail', summary: 'The inbox in four sections (pinned, people, newsletters, notifications), newest first; done threads left out', scope: 'mail:read',
     query: [{ name: 'q', description: 'Words in the subject, sender or text' }], response: '{ pinned, people, newsletters, notifications } of { id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind, starred, snoozedUntil, labelIds }' },
   { method: 'GET', path: '/api/v1/mail/thread', tag: 'Mail', summary: 'One thread with every message as plain text; hasHtml on a message says GET messages/{messageId}/html has its HTML', scope: 'mail:read',
-    query: [{ name: 'id', description: 'Thread id', required: true }], response: '{ id, accountId, subject, kind, labels, messages: [{ ..., bodyText, hasHtml }], starred, snoozedUntil, labelIds }' },
+    query: [{ name: 'id', description: 'Thread id', required: true }], response: '{ id, accountId, subject, kind, labels, messages: [{ ..., bodyText, hasHtml, attachments: [{ id, name, type, size, inline, cid, url }] }], starred, snoozedUntil, labelIds }' },
   { method: 'GET', path: '/api/v1/mail/messages/{messageId}/html', tag: 'Mail', summary: "One message's HTML, sanitized by btd (no scripts, frames or forms; links open in a new tab; trackers dropped; remote images through btd's image proxy). html is null without an HTML part, or with tooBig over 1 MB. A message synced before HTML was kept refreshes its thread from Gmail once", scope: 'mail:read',
     query: [{ name: 'images', description: '0 shows a blank in place of each remote image (CSS urls become none); default 1' }], response: '{ html: string | null, tooBig, images: number of proxied images }' },
   { method: 'GET', path: '/api/v1/mail/image', tag: 'Mail', summary: 'A remote mail image, fetched by btd so the sender sees neither your address nor when you open it. Only URLs btd signed in the HTML work (403 otherwise; no token needed, so img tags load it); private addresses answer 404, upstream failures 502. png, gif, jpeg, webp or avif, at most 5 MB', scope: null,
     query: [{ name: 's', description: 'Signature', required: true }, { name: 'u', description: 'Image URL', required: true }], response: 'the image bytes' },
+  // Card 26: attachments both ways, rich text, signature and recipient suggestions (docs/MAIL.md).
+  { method: 'GET', path: '/api/v1/mail/messages/{messageId}/attachments/{attachmentId}', tag: 'Mail', summary: "A received file, streamed from Gmail (btd keeps no copy). A download (Content-Disposition attachment) unless inline=1 and the first bytes show png, gif, jpeg, webp or PDF matching the declared type; SVG, HTML and the rest always download. nosniff and a sandbox CSP on every answer. With s (the attachment's url in thread and draft answers) it needs no token; a wrong signature answers 403, a file not the account's 404", scope: 'mail:read',
+    query: [{ name: 'inline', description: '1 shows an image or PDF in the browser' }, { name: 's', description: 'Signature from the attachment url; replaces the token' }], response: 'the file bytes' },
+  { method: 'POST', path: '/api/v1/mail/uploads', tag: 'Mail', summary: "Upload one file (multipart field file) to attach when sending or saving a draft. Kept on btd's server, tied to this account, removed after the send or after 24 h. Over 25 MB answers 413", scope: 'mail:write',
+    bodyType: 'multipart/form-data', response: '{ id, name, type, size }' },
+  { method: 'POST', path: '/api/v1/mail/uploads/delete', tag: 'Mail', summary: 'Remove an upload before sending', scope: 'mail:write', body: obj({ id: str('Upload id') }, ['id']) },
+  { method: 'GET', path: '/api/v1/mail/signature', tag: 'Mail', summary: 'The signature as sanitized HTML (empty when none). The web inserts it; the server never adds it', scope: 'mail:read', response: '{ html }' },
+  { method: 'PUT', path: '/api/v1/mail/signature', tag: 'Mail', summary: 'Set the signature; sanitized and stored, at most 10 KB', scope: 'mail:write', body: obj({ html: { type: 'string' } }, ['html']), response: '{ html }' },
+  { method: 'GET', path: '/api/v1/mail/contacts', tag: 'Mail', summary: "Recipient suggestions from synced and sent mail, at most 8: people you sent to most first, then most recent. Matches the start of a name or address, ignoring case and accents; never your own address", scope: 'mail:read',
+    query: [{ name: 'q', description: 'What was typed' }], response: '[{ name, email, count, lastAt }]' },
   { method: 'GET', path: '/api/v1/mail/done', tag: 'Mail', summary: 'Archived threads (done), newest first', scope: 'mail:read' },
   { method: 'GET', path: '/api/v1/mail/changes', tag: 'Mail', summary: 'Threads changed or removed after a cursor; send the returned cursor next time', scope: 'mail:read',
     query: [{ name: 'since', description: 'A cursor from the last call; 0 for everything' }], response: '{ changed: [threadId], removed: [threadId], cursor }' },
@@ -257,7 +267,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/mail/folder', tag: 'Mail', summary: 'One folder as rows (like the inbox); scheduled returns the outbox items', scope: 'mail:read',
     query: [{ name: 'name', description: 'trash, archive, starred, sent, drafts, scheduled or snoozed', required: true }] },
   { method: 'GET', path: '/api/v1/mail/drafts', tag: 'Mail', summary: 'Drafts btd saved, newest first', scope: 'mail:read',
-    response: '[{ id, threadId, replyTo, to, cc, bcc, subject, body, updatedAt }]' },
+    response: '[{ id, threadId, replyTo, to, cc, bcc, subject, body, html, messageId, attachments: [{ id, name, type, size, inline, cid, url }], updatedAt }]' },
   { method: 'GET', path: '/api/v1/mail/outbox', tag: 'Mail', summary: 'Messages waiting to send (undo window or send later), sending, or failed with their error', scope: 'mail:read',
     response: '[{ id, status, sendAt, threadId, replyTo, draftId, to, cc, bcc, subject, body, attempts, error }]' },
   { method: 'POST', path: '/api/v1/mail/archive', tag: 'Mail', summary: 'Archive in Gmail (out of the Inbox); returns the row', scope: 'mail:write', body: obj({ id: str('Thread id') }, ['id']) },
@@ -273,13 +283,15 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/mail/snooze', tag: 'Mail', summary: 'Archive now; back in the Inbox, unread, at until (checked every minute, kept across restarts). Returns the row', scope: 'mail:write',
     body: obj({ id: str('Thread id'), until: str('ISO time in the future') }, ['id', 'until']) },
   { method: 'POST', path: '/api/v1/mail/unsnooze', tag: 'Mail', summary: 'End a snooze now: back to the Inbox; returns the row', scope: 'mail:write', body: obj({ id: str('Thread id') }, ['id']) },
-  { method: 'POST', path: '/api/v1/mail/drafts', tag: 'Mail', summary: 'Create (or with id update) a plain text Gmail draft. replyTo, a message id, makes a reply in its thread with In-Reply-To, References and Re: once', scope: 'mail:write',
+  { method: 'POST', path: '/api/v1/mail/drafts', tag: 'Mail', summary: 'Create (or with id update) a Gmail draft: plain text, or html (sanitized; sent as multipart/alternative) with files (uploads and kept files from a message, at most 25 MB in all, else 413). Re-saving a draft drops files not listed again in forwardAttachments. replyTo, a message id, makes a reply in its thread with In-Reply-To, References and Re: once', scope: 'mail:write',
     body: obj({ id: str('Draft id, to update'), threadId: str('Thread id'), replyTo: str('Message id answered'), to: { type: 'array', items: {}, description: 'Addresses: "a@b" or { name, email }' },
-      cc: { type: 'array', items: {} }, bcc: { type: 'array', items: {} }, subject: { type: 'string' }, body: str('Plain text, quoted text included') }), response: '{ id, threadId, replyTo, to, cc, bcc, subject, body, updatedAt }' },
+      cc: { type: 'array', items: {} }, bcc: { type: 'array', items: {} }, subject: { type: 'string' }, body: str('Plain text, quoted text included'), html: str('Rich text; sanitized by btd'), attachments: { type: 'array', items: { type: 'string' }, description: 'Upload ids' },
+      forwardAttachments: { type: 'array', items: obj({ messageId: str('Message id'), attId: str('Attachment id') }, ['messageId', 'attId']), description: 'Files kept from a message (forward, or a draft\'s own)' } }), response: 'The draft, as in GET drafts' },
   { method: 'POST', path: '/api/v1/mail/drafts/delete', tag: 'Mail', summary: 'Delete a draft in Gmail', scope: 'mail:write', body: obj({ id: str('Draft id') }, ['id']) },
   { method: 'POST', path: '/api/v1/mail/send', tag: 'Mail', summary: 'Send as the owner: a draft by draftId, or the message fields as for drafts. Held 10 s for undo, or until sendAt; sent once by the outbox timer', scope: 'mail:send',
     body: obj({ draftId: str('Draft id'), sendAt: str('ISO time in the future, for send later'), threadId: str('Thread id'), replyTo: str('Message id answered'),
-      to: { type: 'array', items: {} }, cc: { type: 'array', items: {} }, bcc: { type: 'array', items: {} }, subject: { type: 'string' }, body: { type: 'string' } }), response: '{ outboxId, sendAt }' },
+      to: { type: 'array', items: {} }, cc: { type: 'array', items: {} }, bcc: { type: 'array', items: {} }, subject: { type: 'string' }, body: { type: 'string' }, html: str('Rich text; sanitized by btd'), attachments: { type: 'array', items: { type: 'string' }, description: 'Upload ids' },
+      forwardAttachments: { type: 'array', items: obj({ messageId: str('Message id'), attId: str('Attachment id') }, ['messageId', 'attId']), description: 'Files kept from a message (forward, or a draft\'s own)' } }), response: '{ outboxId, sendAt }' },
   { method: 'POST', path: '/api/v1/mail/send/cancel', tag: 'Mail', summary: 'Undo send, or cancel a send later or failed item, before it goes; 409 once sent', scope: 'mail:send',
     body: obj({ outboxId: str('From POST send') }, ['outboxId']) },
   { method: 'POST', path: '/api/v1/mail/demo/advance', tag: 'Mail', summary: 'BTD_LOCAL_DEMO only (404 otherwise): move the demo clock forward and run the outbox and snooze timers', scope: 'mail:write',
