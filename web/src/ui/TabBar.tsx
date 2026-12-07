@@ -6,7 +6,7 @@
  * the sidebar (DESIGN.md, One frame).
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
-import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, AgentOutline, AgentFilled, CloseOutline, ChevronUpOutline, ChevronDownOutline } from '@makeplane/propel/icons';
+import { WorkItemsOutline, WorkItemsFilled, DashboardsOutline, DashboardsFilled, MonitorOutline, MonitorFilled, SettingsOutline, SettingsFilled, CalendarLayoutOutline, CalendarLayoutFilled, CloseOutline, ChevronUpOutline, ChevronDownOutline } from '@makeplane/propel/icons';
 import type { WorkItemFeed } from '@btd/shared/work-items';
 import type { ItemsStore } from './items/store';
 import type { TimerStore } from './timer/store';
@@ -20,7 +20,6 @@ const PAGES: Record<TabPage, { label: string; Glyph: Glyph; Active: Glyph }> = {
   calendar: { label: 'Calendar', Glyph: CalendarLayoutOutline, Active: CalendarLayoutFilled },
   items: { label: 'Work items', Glyph: WorkItemsOutline, Active: WorkItemsFilled },
   screentime: { label: 'Screen time', Glyph: MonitorOutline, Active: MonitorFilled },
-  agents: { label: 'Agents', Glyph: AgentOutline, Active: AgentFilled },
   settings: { label: 'Settings', Glyph: SettingsOutline, Active: SettingsFilled },
 };
 

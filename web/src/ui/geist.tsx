@@ -35,8 +35,7 @@ export function GeistToggle({ checked, label, disabled, onChange }: { checked: b
 
 /**
  * Sibling settings views; the selected tab's panel holds `children`. There is one panel, which
- * follows the selected tab, so what it holds stays mounted when the tab changes (Settings ›
- * Agents keeps one rakazo frame across its sections).
+ * follows the selected tab, so what it holds stays mounted when the tab changes.
  */
 export function Tabs({ label, value, options, onChange, children, className }: { label: string; value: string; options: readonly { value: string; label: string }[]; onChange: (value: string) => void; children: ReactNode; className?: string }) {
   return <UiTabs value={value} onValueChange={(next) => { if (next !== null) onChange(next); }} className={className}>

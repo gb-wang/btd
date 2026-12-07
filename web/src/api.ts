@@ -9,9 +9,8 @@ import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/
 import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/shared/plane';
 import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
 /** `due.days` are days before the due date (0 is the day itself), `due.hour` the local hour; null is off. */
-export type NotificationSettings = { due: { days: number[]; hour: number } | null; rakazo: boolean };
+export type NotificationSettings = { due: { days: number[]; hour: number } | null };
 import type { ScreenDayReport } from '@btd/shared/screen-report';
-import type { RakazoStatus } from '@btd/shared/rakazo';
 
 export const BTD_PLATFORM = 'web';
 /** An access token as the server makes them, so a pasted one can be told from a password. */
@@ -19,14 +18,13 @@ export const isAccessToken = (value: string) => /^btd_[0-9a-f-]{32,}$/i.test(val
 
 export type PlaneItemPatch = Partial<{ title: string; due: string | null; start: string | null; priority: PlanePriority; stateId: string; done: boolean }>;
 
-/** `page` is the report redar published for the day on the owner's pages site, once there is one. */
-export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'off'; error: string | null; page?: string | null };
+export type DayReportResponse = { report: ScreenDayReport; status: 'ready' | 'off'; error: string | null };
 
 export type AccessToken = { id: string; preview: string; name: string; kind: 'session' | 'token'; scopes: string[]; createdAt: string | null
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean };
 export type ServerField = { key: string; label: string; help: string; type: 'text' | 'secret' | 'number' | 'toggle' | 'textarea' | 'zone'
   placeholder: string | null; source: 'settings' | 'server' | null; value: string | null; preview: string | null };
-export type ServerSettings = { group: 'google' | 'brief' | 'redar' | 'rakazo'; fields: ServerField[] };
+export type ServerSettings = { group: 'google' | 'owner'; fields: ServerField[] };
 export type GoogleStatus = { configured: boolean; redirectUri: string | null; connected: boolean; email: string | null; syncedAt: string | null; error: string | null
   /** Whether Google granted editing; an account connected read-only must connect again. */
   canWrite?: boolean;
@@ -60,11 +58,6 @@ export type BookingRecord = { id: string; linkId: string; linkTitle: string; eve
 export type Room = { email: string; name: string; building: string | null; floor: string | null; capacity: number | null; features: string[] };
 export type FreeBusy = { from: string; to: string; people: { email: string; busy: { start: string; end: string }[]; unknown?: string }[] };
 export type TaskDraft = { listId?: string; title?: string; notes?: string | null; due?: string | null; done?: boolean };
-/** `GET /api/v1/settings/redar`: `asked` is the last time btd asked redar to write, and for which days. */
-export type RedarStatus = { configured: boolean; briefDate: string; reportDate: string; asked: { at: string; briefDate: string; reportDate: string } | null };
-/** `GET /api/v1/brief`: the day's brief as redar posted it, the address of its page, and the newest day that has one. */
-export type BriefStatus = { timeZone: string; page: string | null; latest: { date: string; receivedAt: string } | null
-  brief?: { date: string; mood_line: string } | null };
 export type OpenApiOperation = { tags: string[]; summary: string; description: string; 'x-btd-scope': string | null
   parameters: { name: string; in: string; required: boolean; description?: string; example?: string }[]
   requestBody?: { content: Record<string, { schema: unknown }> } };
@@ -234,22 +227,18 @@ export class BtdClient {
   }
   revokeToken(id: string): Promise<{ ok: boolean }> { return this.post('/api/v1/btd/tokens/revoke', { id }); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
-  serverSettings(group: 'google' | 'brief' | 'redar' | 'rakazo'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
+  serverSettings(group: 'google' | 'owner'): Promise<ServerSettings> { return this.request('/api/v1/settings/server', { query: { group } }); }
   /** null clears a saved value, so the server environment applies again. */
-  setServerSettings(group: 'google' | 'brief' | 'redar' | 'rakazo', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
+  setServerSettings(group: 'google' | 'owner', values: Record<string, string | boolean | number | null>): Promise<ServerSettings> {
     return this.post('/api/v1/settings/server', { group, values });
   }
-  /** Whether btd can ask redar to write now, and when it last did. */
-  redarStatus(): Promise<RedarStatus> { return this.request('/api/v1/settings/redar'); }
-  /** Asks redar to write yesterday's report and today's brief; the pages arrive on their own when redar publishes them. */
-  askRedar(): Promise<RedarStatus> { return this.post('/api/v1/settings/redar/ask', {}); }
   googleStatus(): Promise<GoogleStatus> { return this.request('/api/v1/google/status'); }
   /** `rooms` also asks for the Workspace room directory. */
   googleConnect(options: { rooms?: boolean } = {}): Promise<{ url: string }> { return this.post('/api/v1/google/connect', options); }
   setGoogleCalendar(id: string, enabled: boolean): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, enabled }); }
   /** The colour btd shows a calendar in; null goes back to Google's. Google itself is not changed. */
   setGoogleCalendarColor(id: string, color: string | null): Promise<GoogleStatus> { return this.post('/api/v1/google/calendars', { id, color }); }
-  /** What the apps notify about besides event reminders: work items close to due, and rakazo's messages. */
+  /** What the apps notify about besides event reminders: work items close to due. */
   notificationSettings(): Promise<NotificationSettings> { return this.request('/api/v1/settings/notifications'); }
   /** Only the fields given change; `due: null` turns due reminders off. */
   setNotificationSettings(patch: Partial<NotificationSettings>): Promise<NotificationSettings> { return this.post('/api/v1/settings/notifications', patch); }
@@ -257,7 +246,6 @@ export class BtdClient {
   setCalendarReminder(minutes: number | null | 'google'): Promise<GoogleStatus> { return this.post('/api/v1/google/reminders', minutes === 'google' ? { google: true } : { minutes }); }
   syncGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/sync', {}); }
   disconnectGoogle(): Promise<GoogleStatus> { return this.post('/api/v1/google/disconnect', {}); }
-  briefStatus(date: string): Promise<BriefStatus> { return this.request('/api/v1/brief', { query: { date } }); }
   /** The server's OpenAPI document; public, so it also loads before sign-in. */
   openApi(): Promise<OpenApiDocument> { return this.request<OpenApiDocument>('/api/openapi.json'); }
 
@@ -315,7 +303,7 @@ export class BtdClient {
     }
   }
 
-  /** Events, weather, screen time and score for each local day in a range (at most 62 days). */
+  /** Events, screen time and score for each local day in a range (at most 62 days). */
   calendarDays(from: string, to: string, timeZone: string): Promise<{ days: import('./ui/calendar/model').CalendarDay[] }> {
     return this.request('/api/v1/calendar/days', { query: { from, to, timeZone } });
   }
@@ -445,7 +433,7 @@ export class BtdClient {
     }
   }
 
-  /** The day report: computed on the server, with the address of the page redar published for the day. */
+  /** The day report: computed on the server. */
   async screenTimeReport(date: string): Promise<DayReportResponse> {
     const value = await this.request<DayReportResponse>('/api/v1/screen-time/report', { query: { date } });
     if (!value?.report || !Array.isArray(value.report.periods) || !Array.isArray(value.report.curve)) throw new BtdApiError(502, 'The report response is invalid.');
@@ -470,11 +458,6 @@ export class BtdClient {
       throw error;
     }
   }
-
-  // ── Agents ──────────────────────────────────────────────────────────────
-
-  /** The rakazo instance the Agents tab frames (server/src/rakazo). */
-  rakazoStatus(): Promise<RakazoStatus> { return this.request('/api/v1/agents/rakazo'); }
 
   // ── Health ─────────────────────────────────────────────────────────────
 

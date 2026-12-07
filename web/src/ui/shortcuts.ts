@@ -6,7 +6,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 export type Combo = { key: string; meta?: boolean; shift?: boolean; alt?: boolean; ctrl?: boolean };
-export type ShortcutId = 'toggleSidebar' | 'search' | 'capture' | 'newItem' | 'today' | 'previous' | 'next' | 'viewMonth' | 'viewWeek' | 'viewFiveDay' | 'viewDay' | 'newEvent' | 'joinMeeting' | 'shareAvailability' | 'shortcutHelp' | 'goCalendar' | 'goItems' | 'goDashboard' | 'goScreenTime' | 'goAgents' | 'startTimer';
+export type ShortcutId = 'toggleSidebar' | 'search' | 'capture' | 'newItem' | 'today' | 'previous' | 'next' | 'viewMonth' | 'viewWeek' | 'viewFiveDay' | 'viewDay' | 'newEvent' | 'joinMeeting' | 'shareAvailability' | 'shortcutHelp' | 'goCalendar' | 'goItems' | 'goDashboard' | 'goScreenTime' | 'startTimer';
 
 export const SHORTCUTS: { id: ShortcutId; label: string; group: string; combo: Combo }[] = [
   { id: 'toggleSidebar', label: 'Fold or unfold the sidebar', group: 'Everywhere', combo: { key: '\\', meta: true } },
@@ -16,7 +16,6 @@ export const SHORTCUTS: { id: ShortcutId; label: string; group: string; combo: C
   { id: 'goItems', label: 'Go to Work items', group: 'Everywhere', combo: { key: '2' } },
   { id: 'goDashboard', label: 'Go to Dashboard', group: 'Everywhere', combo: { key: '3' } },
   { id: 'goScreenTime', label: 'Go to Screen time', group: 'Everywhere', combo: { key: '4' } },
-  { id: 'goAgents', label: 'Go to Agents', group: 'Everywhere', combo: { key: '5' } },
   { id: 'startTimer', label: 'Start, pause or resume the project timer', group: 'Everywhere', combo: { key: 'p' } },
   { id: 'capture', label: 'Add a work item from the task input', group: 'Everywhere', combo: { key: 'c' } },
   { id: 'newItem', label: 'Open Create work item', group: 'Work items', combo: { key: 'n' } },

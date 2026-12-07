@@ -1,5 +1,5 @@
 /**
- * The calendar's days from the server: events, weather, screen time and the day score.
+ * The calendar's days from the server: events, screen time and the day score.
  * A range shows its last copy at once and is fetched again only when that copy is over a
  * minute old, or on an explicit refresh (docs/CALENDAR.md, Loading). Writes waiting in the
  * outbox (offline) are laid over the days, so they show at once (outbox.ts).

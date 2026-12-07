@@ -1,5 +1,5 @@
 /**
- * The calendar: work items, Google Calendar events, the brief's weather and each day's
+ * The calendar: work items, Google Calendar events and each day's
  * screen time on one grid (docs/CALENDAR.md). Month, Week and Day beside a left column
  * with a small month, an add row and the coming days. On a phone the left column is the
  * whole page, as on the iPhone app. Where Google lets btd write, a double-click on empty grid
@@ -51,7 +51,7 @@ import { useItemMenu } from '../items/item-menu';
 import { menu, usePageMenu } from '../menu/ContextMenu';
 import { copyText, groups, type MenuEntries } from '../menu/model';
 import {
-  MEETING_NAMES, MODES, WEATHER_GLYPHS, addDays, allZones, dayRange, hours, itemsByDay, joinable, layoutTimed, monthOf, scoreTone, searchCalendar, step, visibleDays, zoneAbbreviation, zoneCity, zonedClock,
+  MEETING_NAMES, MODES, addDays, allZones, dayRange, hours, itemsByDay, joinable, layoutTimed, monthOf, scoreTone, searchCalendar, step, visibleDays, zoneAbbreviation, zoneCity, zonedClock,
   type CalendarDay, type CalendarEvent, type CalendarMode, type DayItems, type GoogleTask, type SearchHit, type SearchTier,
 } from './model';
 
@@ -759,12 +759,6 @@ function SearchSheet({ ctx, api, query, from, to, view, onClose }: { ctx: Ctx; a
   );
 }
 
-function Weather({ day, quiet }: { day: CalendarDay | undefined; quiet?: boolean }) {
-  const w = day?.weather;
-  if (!w) return null;
-  return <span title={w.headline} className={`text-caption-sm-regular ${w.forecast || quiet ? 'text-tertiary' : 'text-secondary'}`}>{WEATHER_GLYPHS[w.glyph] ?? ''} {w.high}°</span>;
-}
-
 /** Recorded screen time and the day report score, for past days and today. */
 function ScreenFooter({ day }: { day: CalendarDay | undefined }) {
   const total = day?.screenTime?.total;
@@ -850,7 +844,6 @@ function MonthGrid({ ctx, grid, onDay }: { ctx: Ctx; grid: string[]; onDay: (day
                 <span className="flex-1" />
                 {/* Screen time and score share the date row, so every other line holds an entry. */}
                 {day <= ctx.today && <ScreenFooter day={data} />}
-                <Weather day={data} />
               </div>
               {shown}
               {more > 0 && <button type="button" onClick={(e) => { e.stopPropagation(); onDay(day); }} className="btd-month-more">+{more} more</button>}
@@ -942,7 +935,6 @@ function TimeGrid({ ctx, grid }: { ctx: Ctx; grid: string[] }) {
               <button type="button" onClick={() => ctx.select(day)} className="flex w-full items-baseline gap-1.5 text-left">
                 <span className="text-caption-sm-medium text-tertiary">{fmt(day, { weekday: 'short' })}</span>
                 <span className={`btd-time-head-date text-body-sm-medium ${day === ctx.today ? 'is-today' : 'text-primary'}`}>{Number(day.slice(8))}</span>
-                <span className="ml-auto"><Weather day={ctx.days.get(day)} /></span>
               </button>
               {where && <WorkingChip ctx={ctx} event={where} />}
             </div>
@@ -1169,22 +1161,12 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
             </MenuContent>
           </Menu>
         ) : undefined} />
-      {(selectedData?.weather || sun || total > 0 || selectedData?.score != null || selectedData?.briefPage || selectedData?.reportPage) && (
+      {(sun || total > 0 || selectedData?.score != null) && (
         <section aria-label="The selected day" className="btd-day-summary border-b border-subtle px-4 py-3">
-          {/* The weather redar posts with the Daily Brief; its one-line summary of the day stays a tooltip. */}
-          {selectedData?.weather && <p className="btd-day-brief text-caption-sm-regular text-secondary" title={selectedData.mood ? `${selectedData.weather.headline}. ${selectedData.mood}` : selectedData.weather.headline}>
-            <Weather day={selectedData} /> · {selectedData.weather.headline}</p>}
           {sun && <p className="btd-day-sun text-caption-sm-regular text-tertiary">{sun.rise && sun.set
             ? <>Sunrise {sun.rise.toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' })} · Sunset {sun.set.toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' })} · {hours((sun.set.getTime() - sun.rise.getTime()) / 1000)} of daylight</>
             : 'The sun neither rises nor sets today'}</p>}
           {total > 0 && <ScreenTimeSummary total={total} categories={categories} score={selectedData?.score ?? null} />}
-          {/* Pages redar (rakazo) published for the day; in btd's apps they open in the viewer. */}
-          {(selectedData?.briefPage || selectedData?.reportPage) && (
-            <p className="btd-day-pages mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption-sm-medium">
-              {selectedData.briefPage && <a href={selectedData.briefPage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><NewTabArrowOutline className="size-3.5" />Daily Brief</a>}
-              {selectedData.reportPage && <a href={selectedData.reportPage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-accent-primary"><NewTabArrowOutline className="size-3.5" />Day report</a>}
-            </p>
-          )}
         </section>
       )}
       {ctx.tasksAvailable && <GoogleTasksSection ctx={ctx} />}
@@ -1200,7 +1182,6 @@ function SideColumn({ ctx, items, listDays }: { ctx: Ctx; items: ItemsStore; lis
                 <span className={`text-caption-sm-medium ${day === ctx.today ? 'text-accent-primary' : 'text-secondary'}`}>
                   {day === ctx.today ? 'Today' : day === addDays(ctx.today, 1) ? 'Tomorrow' : fmt(day, { weekday: 'long' })}</span>
                 <span className="text-caption-sm-regular text-tertiary">{fmt(day, { month: 'short', day: 'numeric' })}</span>
-                <span className="ml-auto"><Weather day={ctx.days.get(day)} /></span>
               </button>
               {where && <WorkingChip ctx={ctx} event={where} />}
               {events.filter((e) => e.allDay).map((e) => <EventLine key={e.id} ctx={ctx} event={e} compact />)}

@@ -1,13 +1,13 @@
 /**
- * Settings › General › Notifications: work items close to their due date, and rakazo's
- * messages. The server keeps the choice for every device (`/api/v1/settings/notifications`);
+ * Settings › General › Notifications: work items close to their due date.
+ * The server keeps the choice for every device (`/api/v1/settings/notifications`);
  * the page schedules the due reminders with the system (web/src/ui/calendar/reminders.ts).
  * Event reminders stay with the calendar, in Settings › Calendar.
  */
 import { useEffect, useState } from 'react';
 import type { NotificationSettings as Settings } from '../../api';
 import type { Store } from '../../store';
-import { askBrowserPermission, nativeNotifications, setRakazoNotifications, watchSystemPermission, type SystemPermission } from '../../notifications';
+import { askBrowserPermission, nativeNotifications, watchSystemPermission, type SystemPermission } from '../../notifications';
 import { Select } from '../primitives';
 import { Button, Group, message, Note, Row, Toggle } from './parts';
 
@@ -39,7 +39,6 @@ export function NotificationSettings({ store }: { store: Store }) {
     try {
       const next = await store.api.setNotificationSettings(patch);
       setSettings(next);
-      setRakazoNotifications(next.rakazo);
       dispatchEvent(new Event('btd:reminders-changed'));
     } catch (e) { setError(message(e)); }
   };
@@ -68,12 +67,6 @@ export function NotificationSettings({ store }: { store: Store }) {
           {(HOURS.includes(hour) ? HOURS : [...HOURS, hour].sort((a, b) => a - b)).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
         </Select>
       </Row>}
-    </Group>
-    <Group title="Agents">
-      <Row label="Notify about rakazo's messages"
-        help={`Bot replies and messages in other chats, ${where}. Rakazo leaves out the chat you are reading and snoozed chats. On the iPhone they arrive while btd is open or just put away.`}>
-        <Toggle checked={settings?.rakazo ?? true} disabled={!settings} label="Notify about rakazo's messages" onChange={(rakazo) => void change({ rakazo })} />
-      </Row>
     </Group>
     <Note text={error} tone="error" />
   </>;

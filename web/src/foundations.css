@@ -85,8 +85,7 @@
   --btd-radius-panel: 12px;
   /*
    * The two side columns every page shares: the list on the left (Calendar's days, Settings'
-   * categories) and the panel on the right (Dashboard's day, Calendar's event). They are
-   * rakazo's own defaults for its chat list and side panel, so Agents lines up too.
+   * categories) and the panel on the right (Dashboard's day, Calendar's event).
    */
   --btd-list-column: 316px;
   --btd-side-column: 384px;

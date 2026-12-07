@@ -1,7 +1,6 @@
 /**
  * The day report: score, the day's shape as a landscape, period by period, notes and
- * badges. The server computes every number. Redar (rakazo) writes its own report of the day
- * as a page; when there is one the header links to it, and it opens in btd's viewer.
+ * badges. The server computes every number.
  * Opens on a day and steps to the days around it.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -11,7 +10,7 @@ import type { DayReportResponse } from '../../api';
 import type { Store } from '../../store';
 import { CATEGORY_COLORS } from '../screen/colors';
 import { addDays } from '../calendar/model';
-import { ChevronLeftOutline, ChevronRightOutline, CloseOutline, NewTabArrowOutline } from '@makeplane/propel/icons';
+import { ChevronLeftOutline, ChevronRightOutline, CloseOutline } from '@makeplane/propel/icons';
 import { EmptyState, IconButton, Metric } from '../primitives';
 
 const scoreColor = (score: number) => score >= 70 ? '#45a557' : score >= 45 ? '#ffb224' : '#e5484d';
@@ -49,7 +48,6 @@ export function ReportDialog({ store, date, onClose }: { store: Store; date: str
           <h2 className="text-body-sm-medium">Day report · {new Date(day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
           <IconButton label="Next day" onClick={() => setDay(addDays(day, 1))}><ChevronRightOutline /></IconButton>
           <span className="flex-1" />
-          {response?.page && <a href={response.page} target="_blank" rel="noopener noreferrer" className="btd-button btd-button-secondary"><NewTabArrowOutline className="size-3.5" />Redar's report</a>}
           <IconButton label="Close report" onClick={close}><CloseOutline /></IconButton>
         </header>
         <div className="space-y-8 overflow-y-auto p-5 md:p-8">
@@ -118,7 +116,7 @@ function Body({ response, report }: { response: DayReportResponse; report: Scree
     </section>
     <footer className="border-t border-subtle pt-3 text-caption-sm-regular text-tertiary">{report.writtenBy
       ? `Written by ${report.writtenBy}${report.writtenAt ? ' · ' + new Date(report.writtenAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}. Scores and badges are computed.`
-      : REPORT_AUTHOR + (response.page ? '' : " Redar's written report appears here as a link once it is published.")}</footer>
+      : REPORT_AUTHOR}</footer>
   </>);
 }
 

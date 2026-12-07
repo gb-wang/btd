@@ -1,6 +1,5 @@
 /**
- * Server settings: day reports and the Daily Brief (both written by redar on rakazo; btd shows
- * their status and makes redar's token), and Calendar (the Google OAuth client and connection). Values saved here win
+ * Server settings: the owner's time zone, and Calendar (the Google OAuth client and connection). Values saved here win
  * over config/server.env; clearing one falls back to it. Secrets are write only: the page
  * says whether one is set and how it ends.
  */
@@ -8,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { confirmAction } from '../banners';
 import { CopyButton } from '../geist';
 import { ColorPicker } from '../ColorPicker';
-import type { BriefStatus, GoogleStatus, RedarStatus, ServerField, ServerSettings } from '../../api';
+import type { GoogleStatus, ServerField, ServerSettings } from '../../api';
 import { NewTabArrowOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
@@ -19,7 +18,7 @@ import { CalendarFiles, SunPlace } from './CalendarFiles';
 // ── One server setting ───────────────────────────────────────────────────
 
 type Save = (values: Record<string, string | boolean | number | null>) => Promise<boolean>;
-export function useFields(store: Store, group: 'google' | 'brief' | 'redar' | 'rakazo', changed: () => void = () => {}) {
+export function useFields(store: Store, group: 'google' | 'owner', changed: () => void = () => {}) {
   const [fields, setFields] = useState<Map<string, ServerField> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = (settings: ServerSettings) => setFields(new Map(settings.fields.map((f) => [f.key, f])));
@@ -73,92 +72,6 @@ export function Field({ field, save }: { field: ServerField | undefined; save: S
 }
 
 // ── Day reports ──────────────────────────────────────────────────────────
-
-/** What redar's token may do: read a day's facts, post the brief's weather and link its pages. Nothing else. */
-const REDAR_SCOPES = ['screentime:read', 'brief:write', 'pages:write'];
-
-const longDay = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-const pageLink = 'btd-button btd-button-secondary';
-/** How long after a request the page keeps looking for redar's pages. */
-const WRITING_MS = 20 * 60_000;
-
-/**
- * Yesterday's report and today's brief in one place: open each in btd's viewer, or ask redar to
- * write both now. btd only sends the request (server/src/redar.ts); the pages show up here when
- * redar has published and linked them. `version` changes when the webhook settings do.
- */
-export function RedarPages({ store, version = 0 }: { store: Store; version?: number }) {
-  const [redar, setRedar] = useState<RedarStatus | null>(null);
-  const [report, setReport] = useState<string | null | undefined>(undefined);
-  const [brief, setBrief] = useState<BriefStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const pages = (status: RedarStatus) => Promise.all([
-    // A day with nothing recorded has no report and no page.
-    store.api.screenTimeReport(status.reportDate).then((r) => r.page ?? null, () => null).then(setReport),
-    store.api.briefStatus(status.briefDate).then(setBrief),
-  ]);
-  const load = () => store.api.redarStatus().then((status) => { setRedar(status); return pages(status); }).catch((e) => setError(message(e)));
-  useEffect(() => { void load(); }, [store, version]);
-  const askedAt = redar?.asked ? Date.parse(redar.asked.at) : 0;
-  const writing = !!redar?.asked && Date.now() - askedAt < WRITING_MS && !(report && brief?.page);
-  // While redar writes, look again every 20 seconds; the pages arrive on their own.
-  useEffect(() => {
-    if (!writing) return;
-    const timer = setInterval(() => void load(), 20_000);
-    return () => clearInterval(timer);
-  }, [writing, store]);
-  const ask = async () => {
-    setBusy(true); setError(null);
-    try { setRedar(await store.api.askRedar()); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  const noBrief = brief?.latest ? `Not here yet. The last brief was for ${longDay(brief.latest.date)}.` : 'Not here yet.';
-  return (<>
-    <Group title="Written by redar">
-      <Row label="Day report" help={!redar || report === undefined ? 'Checking…' : `${longDay(redar.reportDate)}. ${report ? 'Published.' : 'Not published yet.'}`}>
-        {report && <a href={report} target="_blank" rel="noopener noreferrer" className={pageLink}><NewTabArrowOutline className="size-3.5" />Open report</a>}
-      </Row>
-      <Row label="Daily Brief" help={!redar || !brief ? 'Checking…' : `${longDay(redar.briefDate)}. ${brief.brief?.mood_line ?? noBrief}`}>
-        {brief?.page && <a href={brief.page} target="_blank" rel="noopener noreferrer" className={pageLink}><NewTabArrowOutline className="size-3.5" />Open brief</a>}
-      </Row>
-      <Row label="Write them now" help={!redar ? 'Checking…'
-        : !redar.configured ? 'Add redar\'s webhook under Day reports › Redar\'s access, and btd can ask redar to write both.'
-        : writing ? `Asked at ${new Date(askedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}. Redar is writing; each page appears here once it is published, usually within a few minutes.`
-        : 'Asks redar to write yesterday\'s report and today\'s brief now. btd writes nothing itself.'}>
-        <Button tone="primary" busy={busy} disabled={!redar?.configured} onClick={() => void ask()}>Generate both</Button>
-      </Row>
-    </Group>
-    <Note text={error} tone="error" />
-  </>);
-}
-
-export function DayReports({ store }: { store: Store }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
-  const { fields, save, error: fieldError } = useFields(store, 'redar', () => setVersion((v) => v + 1));
-  return (<>
-    <RedarPages store={store} version={version} />
-    <Group title="What btd computes">
-      <Row label="The numbers" help="The score, periods, badges and notes in btd's own report come from the recorded day. No AI runs on this server; redar's page is its own reading of the same facts. Any day's report in btd links to redar's page in its header." />
-    </Group>
-    <Group title="Redar's access">
-      <Row wide label="Access token" help="Redar reads a finished day's facts, posts the Daily Brief's weather and links its pages with this token. It cannot change tasks, settings or recorded time. The token is shown once; give it to redar in rakazo, and revoke it under Access & API.">
-        {token
-          ? <><code className="min-w-0 flex-1 truncate rounded bg-layer-2 px-2 py-1 font-mono text-caption-sm-regular text-primary">{token}</code><CopyButton value={token} label="Copy token" /></>
-          : <Button disabled={busy} onClick={async () => {
-              setBusy(true); setError(null);
-              try { setToken((await store.api.createToken({ name: 'redar (rakazo)', scopes: REDAR_SCOPES, expiresInDays: null })).token); }
-              catch (e) { setError(message(e)); } finally { setBusy(false); }
-            }}>{busy ? 'Creating…' : 'Create a token for redar'}</Button>}
-      </Row>
-      <Field field={fields?.get('webhook')} save={save} />
-      <Field field={fields?.get('webhookKey')} save={save} />
-    </Group>
-    <Note text={error ?? fieldError} tone="error" />
-  </>);
-}
 
 // ── Calendar ─────────────────────────────────────────────────────────────
 
@@ -265,18 +178,13 @@ export function CalendarSettings({ store }: { store: Store }) {
   </>);
 }
 
-// ── Daily Brief ──────────────────────────────────────────────────────────
+// ── Time zone ────────────────────────────────────────────────────────────
 
-export function BriefSettings({ store }: { store: Store }) {
-  const [version, setVersion] = useState(0);
-  const { fields, save, error } = useFields(store, 'brief', () => setVersion((v) => v + 1));
+/** The owner's time zone: which day is today for the calendar, MCP and reports. */
+export function TimeZoneSetting({ store }: { store: Store }) {
+  const { fields, save, error } = useFields(store, 'owner');
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } })();
   return (<>
-    {/* The time zone decides which day is today, so the pages are read again when it changes. */}
-    <RedarPages store={store} version={version} />
-    <Group title="In the calendar">
-      <Row label="Weather and pages" help="Each day shows the brief's weather, and the selected day links to its brief and its report. Redar uses the token under Day reports." />
-    </Group>
     <Note text={error} tone="error" />
     <datalist id="btd-time-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
     {fields && <Group title="Days"><Field field={fields.get('timeZone')} save={save} /></Group>}

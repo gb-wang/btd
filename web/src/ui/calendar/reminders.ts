@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isClosedGroup, type WorkItemFeed } from '@btd/shared/work-items';
 import type { BtdClient, NotificationSettings } from '../../api';
-import { scheduleReminders, setRakazoNotifications, type Reminder } from '../../notifications';
+import { scheduleReminders, type Reminder } from '../../notifications';
 import { localDay } from '../items/model';
 import { addDays, type CalendarEvent } from './model';
 import { applySnoozes, snoozes } from './snoozes';
@@ -118,7 +118,7 @@ export function useReminders(api: () => BtdClient, enabled: boolean, feed: WorkI
         api().calendarEvents(addDays(today, -1), addDays(today, 7))
           .then(({ events, reminderMinutes, reminderSource }) => { if (live) setEvents({ events, minutes: reminderMinutes === undefined ? 15 : reminderMinutes, source: reminderSource ?? 'btd' }); }).catch(() => {}),
         api().notificationSettings()
-          .then((next) => { if (live) { setSettings(next); setRakazoNotifications(next.rakazo); } }).catch(() => {}),
+          .then((next) => { if (live) setSettings(next); }).catch(() => {}),
       ]);
       running = false;
     };

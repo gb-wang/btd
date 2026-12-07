@@ -1,6 +1,5 @@
 /**
- * Settings › General › Downloads. The Mac shell saves every download, including files and
- * Markdown from the Agents tab, straight to one folder without asking: ~/Downloads unless the
+ * Settings › General › Downloads. The Mac shell saves every download straight to one folder without asking: ~/Downloads unless the
  * owner picks another here. The shell keeps the choice; the page asks for it with
  * btd-shell://downloads links and hears back through the `btd:downloads` event
  * (shell/src-tauri/src/downloads.rs). A browser decides for itself where downloads go.
@@ -33,7 +32,7 @@ export function DownloadSettings() {
     <Row label="Save downloads to" help="In a browser, downloads go where the browser saves them. The btd app for the Mac saves to ~/Downloads, or a folder you choose here." />
   </Group>;
   return <Group title="Downloads">
-    <Row label="Save downloads to" help="Files and Markdown from Agents save here straight away, without asking each time. A name that is taken gets a number."
+    <Row label="Save downloads to" help="Files save here straight away, without asking each time. A name that is taken gets a number."
       badge={state && !state.custom ? 'Default' : null}>
       <span className="font-mono text-caption-sm-regular text-secondary" title={state?.folder}>{state ? shown(state.folder, state.defaultFolder) : 'Checking'}</span>
       <Button onClick={() => ask('?choose')}>Choose…</Button>

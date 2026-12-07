@@ -23,12 +23,9 @@ export type CalendarEvent = { id: string; calendarId: string; title: string; sta
   pending?: boolean };
 /** A Google Task, as `GET /api/v1/calendar/tasks` sends it. */
 export type GoogleTask = { id: string; listId: string; title: string; notes: string | null; due: string | null; done: boolean; completedAt: string | null; link: string | null; parent: string | null; position: string; pending?: boolean };
-export type DayWeather = { glyph: string; high: number; low: number; headline: string; forecast: boolean; alerts: number };
 /** One day from `GET /api/v1/calendar/days`; each part is present only when the token may read it. */
-export type CalendarDay = { date: string; events?: CalendarEvent[]; weather?: DayWeather | null; mood?: string | null;
-  screenTime?: { total: number; categories: Record<string, number> } | null; score?: number | null;
-  /** Pages redar published for the day: the Daily Brief and the screen time report. */
-  briefPage?: string | null; reportPage?: string | null };
+export type CalendarDay = { date: string; events?: CalendarEvent[];
+  screenTime?: { total: number; categories: Record<string, number> } | null; score?: number | null };
 
 const DAY = 86_400_000;
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
@@ -218,7 +215,6 @@ export function layoutTimed(events: CalendarEvent[], day: string, timeZone: stri
   return blocks;
 }
 
-export const WEATHER_GLYPHS: Record<string, string> = { sun: '☀︎', partly: '⛅︎', cloud: '☁︎', rain: '☂︎', snow: '❄︎', storm: 'ϟ', fog: '≋' };
 /** Day report score colours: green from 70, yellow from 45, orange below. */
 export const scoreTone = (score: number) => score >= 70 ? 'text-success-primary' : score >= 45 ? 'text-icon-warning-primary' : 'text-icon-warning-secondary';
 export const hours = (seconds: number) => {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Measures the mobile problems (GOAL.md checks 1 and 3). Tagged @audit: expected to fail until the fixes land.
-const pages = ['calendar', 'items', 'dashboard', 'screentime', 'settings', 'agents'] as const;
+const pages = ['calendar', 'items', 'dashboard', 'screentime', 'settings'] as const;
 type Finding = { page: string; width: number; selector: string; detail: string };
 
 async function signIn(page: Page) {

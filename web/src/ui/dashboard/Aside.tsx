@@ -1,5 +1,5 @@
 /**
- * The dashboard's right column, as rakazo's list column and the calendar's day column: the rest
+ * The dashboard's right column, as the calendar's day column: the rest
  * of the day beside the feed (docs/DESIGN.md#dashboard). Today's events, today's screen time with
  * its report, this week's time by project, and the tags on open work items, each a way into its
  * page. It gives way to the work item panel, so the page keeps three panels at most.

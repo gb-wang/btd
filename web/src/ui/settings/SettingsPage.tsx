@@ -1,7 +1,6 @@
 /** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
-import { AgentOutline, BriefsOutline, CalendarOutline, InfoOutline, KeyOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
-import { AgentsSettingsPage } from './Agents';
+import { CalendarOutline, InfoOutline, KeyOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { daysLeft, SESSION_DAYS } from '../../session';
 import { WEB_BUILD, type BuildInfo } from '../../updates';
@@ -20,21 +19,18 @@ import { SearchField, Select, useSwitched } from '../primitives';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
 import { BookingLinks } from './BookingLinks';
-import { BriefSettings, CalendarSettings, DayReports } from './Server';
-import { RakazoSettingsFrame, rakazoTab, useRakazoReady, useRakazoSections } from './RakazoSettings';
+import { CalendarSettings, TimeZoneSetting } from './Server';
 
-type Category = 'general' | 'projects' | 'calendar' | 'reports' | 'agents' | 'access' | 'about';
+type Category = 'general' | 'projects' | 'calendar' | 'access' | 'about';
 const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>; label: string; detail: string; keywords: string; tabs: { value: string; label: string }[] }[] = [
-  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, notifications, downloads and keyboard preferences.', keywords: 'account sign out session notifications reminders due date work items rakazo messages alerts downloads folder save files shortcuts keyboard capture search export backup zip data download', tabs: [{ value: 'account', label: 'Account' }, { value: 'notifications', label: 'Notifications' }, { value: 'downloads', label: 'Downloads' }, { value: 'export', label: 'Export data' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
+  { id: 'general', Glyph: UserCircleOutline, label: 'General', detail: 'Your account, browser session, notifications, downloads and keyboard preferences.', keywords: 'account sign out session notifications reminders due date work items alerts downloads folder save files shortcuts keyboard capture search export backup zip data download', tabs: [{ value: 'account', label: 'Account' }, { value: 'notifications', label: 'Notifications' }, { value: 'downloads', label: 'Downloads' }, { value: 'export', label: 'Export data' }, { value: 'shortcuts', label: 'Keyboard shortcuts' }] },
   { id: 'projects', Glyph: TimeTrackingOutline, label: 'Projects & time', detail: 'Organize work into projects and choose where recorded time belongs.', keywords: 'projects color rename archive rules attribution screen time mac recorder recording window titles websites accessibility', tabs: [{ value: 'projects', label: 'Projects' }, { value: 'rules', label: 'Time attribution' }, { value: 'recorder', label: 'Mac recorder' }] },
-  { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar, choose which calendars appear in your day, and share booking links.', keywords: 'google oauth connection client secret events sync calendars booking links availability schedule calendly share', tabs: [{ value: 'google', label: 'Google Calendar' }, { value: 'booking', label: 'Booking links' }] },
-  { id: 'reports', Glyph: BriefsOutline, label: 'Reports & brief', detail: 'Redar writes the day report and the Daily Brief; open them, ask redar to write both now and give redar access.', keywords: 'redar rakazo token generate webhook open daily reports day report weather morning brief daily brief pages', tabs: [{ value: 'reports', label: 'Day reports' }, { value: 'brief', label: 'Daily Brief' }] },
-  { id: 'agents', Glyph: AgentOutline, label: 'Agents', detail: 'Rakazo\'s own settings, and the instance btd shows.', keywords: 'rakazo agents bots chat instance build skin models approvals vault memory voice usage organization', tabs: [] },
+  { id: 'calendar', Glyph: CalendarOutline, label: 'Calendar', detail: 'Connect Google Calendar, choose which calendars appear in your day, set your time zone, and share booking links.', keywords: 'time zone timezone today google oauth connection client secret events sync calendars booking links availability schedule calendly share', tabs: [{ value: 'google', label: 'Google Calendar' }, { value: 'timezone', label: 'Time zone' }, { value: 'booking', label: 'Booking links' }] },
   { id: 'access', Glyph: KeyOutline, label: 'Access & API', detail: 'Manage access for your devices and scripts, and explore the API.', keywords: 'security tokens scopes devices mac iphone api docs endpoints', tabs: [{ value: 'tokens', label: 'Access tokens' }, { value: 'docs', label: 'API reference' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
 const STORAGE = 'btd.settings.category';
-const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], reports: ['reports', 'reports'], calendar: ['calendar', 'google'], brief: ['reports', 'brief'], about: ['about', ''] };
+const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['access', 'tokens'], docs: ['access', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], about: ['about', ''] };
 
 export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
   const [params, setParams] = useSearchParams();
@@ -44,16 +40,9 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const candidate = params.get('settings') ?? initial[0];
   const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
   const section = params.get('section') ?? initial[1];
-  // Agents' tabs are rakazo's settings sections, as its live nav reports them, then the instance.
-  const rakazo = useRakazoReady(store);
-  const rakazoSections = useRakazoSections();
-  const tabs = item.id === 'agents'
-    ? [...(rakazo ? rakazoSections.map((s) => ({ value: s.id, label: s.label })) : []), { value: 'instance', label: 'Instance' }]
-    : item.tabs;
-  const tab = tabs.find((t) => t.value === rakazoTab(section))?.value ?? tabs[0]?.value ?? '';
-  const framed = item.id === 'agents' && tab !== 'instance' && rakazo;
+  const tabs = item.tabs;
+  const tab = tabs.find((t) => t.value === section)?.value ?? tabs[0]?.value ?? '';
   const current = tabs.length > 1 ? tabs.find((t) => t.value === tab) ?? null : null;
-  const asking = item.id === 'agents' && rakazo === undefined;
   const [search, setSearch] = useState('');
   const switchedCategory = useSwitched(item.id);
   // A section fades in when its tab changes; a new category fades in as a whole instead.
@@ -81,15 +70,10 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
   const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'export' ? <ExportSettings store={store} /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
     : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
-    : item.id === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : <CalendarSettings store={store} />)
-    : item.id === 'reports' ? (tab === 'brief' ? <BriefSettings store={store} /> : <DayReports store={store} />)
-    : item.id === 'agents' ? (framed ? <RakazoSettingsFrame front={framed.url!} section={section === 'space' ? 'space' : tab} space={params.get('space')}
-        onSection={(next, space) => { if (next !== section || (space ?? null) !== params.get('space')) select('agents', next, space); }} /> : <AgentsSettingsPage store={store} />)
+    : item.id === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : tab === 'timezone' ? <TimeZoneSetting store={store} /> : <CalendarSettings store={store} />)
     : item.id === 'access' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('access', 'tokens')} /> : <Tokens store={store} />)
     : <About store={store} />;
-  // One frame for every rakazo section, kept across sections, so a section opens without a reload.
-  const body = asking ? null : framed ? content
-    : <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
+  const body = <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
   return <div className="btd-settings-page">
     <div className="btd-settings-workspace">
       <PageHeader title="Settings" className="btd-settings-toolbar" context={current
@@ -113,7 +97,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
           </div>
         </nav>
         <div className="btd-settings-content btd-section" key={item.id} data-enter={switchedCategory || undefined}>
-          <div className="btd-settings-content-inner" data-frame={framed ? '' : undefined}>
+          <div className="btd-settings-content-inner">
 
             {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
               <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>

@@ -127,12 +127,6 @@ test.describe('every feature by touch at 390 wide', () => {
     await expect(page.getByRole('tablist', { name: /Calendar/ })).toBeVisible();
   });
 
-  test('open a page that is not in the tab bar from More', async ({ page }) => {
-    await (await openMore(page)).getByRole('link', { name: 'Agents' }).tap();
-    await expect(page).toHaveURL(/#agents/);
-    await expect(page.getByRole('heading', { name: /Agents/, level: 1 })).toBeVisible();
-  });
-
   test('move between pages with the tab bar', async ({ page }) => {
     const tabs = page.getByRole('navigation', { name: 'Main' });
     for (const [name, hash] of [['Dashboard', 'dashboard'], ['Calendar', 'calendar'], ['Screen time', 'screentime'], ['Work items', 'items']]) {

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { allReminders, dueRemindersFor, reminderText, remindersFor } from './reminders';
 import type { State, WorkItem, WorkItemFeed } from '@btd/shared/work-items';
-import { rakazoNotification } from '../agents/RakazoTab';
 import type { CalendarEvent } from './model';
 
 const event = (id: string, start: string, fields: Partial<CalendarEvent> = {}): CalendarEvent =>
@@ -28,12 +27,6 @@ describe('event reminders', () => {
   });
   test('the lead time in words', () => {
     expect([0, 5, 60, 120, 90, 1440].map(reminderText)).toEqual(['Starting now', 'In 5 min', 'In 1 hour', 'In 2 hours', 'In 90 min', 'In 24 hours']);
-  });
-  test('only well-formed notifications from the rakazo frame are taken', () => {
-    expect(rakazoNotification({ source: 'btd-rakazo', notification: { id: '1', title: 'Chief', body: 'Hi' } })).toEqual({ id: '1', title: 'Chief', body: 'Hi' });
-    expect(rakazoNotification({ source: 'btd-rakazo', path: '/app' })).toBeNull();
-    expect(rakazoNotification({ source: 'other', notification: { id: '1', title: 'x' } })).toBeNull();
-    expect(rakazoNotification({ source: 'btd-rakazo', notification: { id: 1, title: 'x' } })).toBeNull();
   });
 });
 

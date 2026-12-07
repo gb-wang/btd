@@ -1,5 +1,5 @@
 /**
- * System notifications: event reminders, work items close to due, and rakazo's messages.
+ * System notifications: event reminders and work items close to due.
  *
  * In btd's Mac and iOS shells the page asks the shell with btd-shell://notify links
  * (shell/src-tauri/src/notify.rs), which posts them through the system's notification centre.
@@ -85,11 +85,6 @@ export function watchSystemPermission(listener: (permission: SystemPermission) =
   send('status', 1);
   return () => { clearTimeout(silent); removeEventListener('btd:notification-status', heard); };
 }
-
-// Settings › General › Notifications can mute rakazo's messages; on until the setting is known.
-let rakazoOn = true;
-export function setRakazoNotifications(on: boolean) { rakazoOn = on; }
-export const rakazoNotificationsOn = () => rakazoOn;
 
 /** Asks the browser once, from a click; the shells ask the system themselves. */
 export function askBrowserPermission() {
