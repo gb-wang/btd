@@ -79,12 +79,17 @@ function findPart(p: GmailPart, mime: string): GmailPart | undefined {
   }
 }
 
-/** Gmail's message as btd keeps it: headers, plain text body, snippet, labels and date. Never HTML. */
+/** The text/html part as Gmail sent it, or null; mail.ts sanitizes it (sanitize.ts) before keeping it. */
+export function rawHtml(m: GmailMessage) {
+  const html = findPart(m.payload, 'text/html');
+  return html?.body.data ? decodeBase64Url(html.body.data) : null;
+}
+/** Gmail's message as btd keeps it: headers, plain text body, snippet, labels and date. Its HTML comes from rawHtml. */
 export function mapMessage(m: GmailMessage): Message {
   const header = (name: string) => m.payload.headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
   const plain = findPart(m.payload, 'text/plain');
-  const html = findPart(m.payload, 'text/html');
-  const bodyText = plain?.body.data ? decodeBase64Url(plain.body.data) : html?.body.data ? htmlToText(decodeBase64Url(html.body.data)) : '';
+  const html = rawHtml(m);
+  const bodyText = plain?.body.data ? decodeBase64Url(plain.body.data) : html ? htmlToText(html) : '';
   return {
     id: m.id,
     threadId: m.threadId,
@@ -97,6 +102,7 @@ export function mapMessage(m: GmailMessage): Message {
     date: new Date(Number(m.internalDate)).toISOString(),
     labelIds: m.labelIds,
     unread: m.labelIds.includes('UNREAD'),
+    hasHtml: html !== null,
   };
 }
 
@@ -154,17 +160,19 @@ export class GmailProvider implements MailProvider {
     return { ids: (r.threads ?? []).map((t) => t.id), historyIds, ...(r.nextPageToken ? { nextPageToken: r.nextPageToken } : {}) };
   }
 
-  async getThread(id: string): Promise<Thread> {
+  async getThread(id: string): Promise<Thread> { return (await this.getThreadWithHtml(id)).thread; }
+  /** Card 24: the thread plus each message's raw text/html part by message id (null without one), for mail.ts to sanitize and keep apart. */
+  async getThreadWithHtml(id: string): Promise<{ thread: Thread; html: Record<string, string | null> }> {
     const { messages } = await this.call<{ messages: GmailMessage[] }>(`threads/${encodeURIComponent(id)}`, { format: 'full' });
     const mapped = messages.map(mapMessage);
-    return {
+    return { html: Object.fromEntries(messages.map((m) => [m.id, rawHtml(m)])), thread: {
       id,
       accountId: this.opts.accountId,
       subject: mapped[0]!.subject.replace(/^(re|fwd?):\s*/i, ''),
       kind: kindOf(messages),
       labelIds: [...new Set(messages.flatMap((m) => m.labelIds))],
       messages: mapped,
-    };
+    } };
   }
 
   /** The mailbox's address and its history point now. */

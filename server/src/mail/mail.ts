@@ -1,7 +1,8 @@
 // btd's copy of Gmail: store, incremental sync and the inbox. Ported from pigeon's store, sync and loop, from pigeon, same owner.
 // Card 19: with gmail.modify btd archives (done), marks read, stars, labels, trashes, snoozes, drafts and sends; pinned senders stay btd's own.
-// Bodies are plain text; nothing remote is fetched or kept. Nothing here deletes mail for good.
-import { randomUUID } from 'node:crypto';
+// bodyText is plain text. Card 24: the HTML part is kept sanitized in mail_html, apart from the message json, and its remote images
+// load only through btd's signed proxy (imageProxy.ts). Nothing here deletes mail for good.
+import { createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { classify } from '../../../shared/lib/classify';
 import { MAIL_FOLDERS, type Address, type Draft, type InboxResponse, type InboxRow, type Label, type MailKind, type Message, type OutboxItem, type Thread, type ThreadResponse } from '../../../shared/lib/mail';
@@ -10,13 +11,18 @@ import type { GoogleCalendar } from '../google';
 import type { TaskDatabase } from '../store';
 import type { FakeGmail } from './fakeGmail';
 import { GmailApiError, GmailProvider, HistoryExpiredError } from './gmailProvider';
+import { imagePath, proxyImage } from './imageProxy';
+import { PROXIED, sanitizeHtml, withoutImages } from './sanitize';
+import { loadSecretKey } from '../secretBox';
 
 /** The first sync pulls this many days of INBOX threads; later syncs follow Gmail's history. */
 export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html'] as const;
+/** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
+export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
 export const SEND_UNDO_MS = 10_000;
 /** The outbox timer (index.ts); snoozes are checked every minute. */
@@ -35,7 +41,8 @@ export const MAIL_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications'
 export const MAIL_LIST_FOLDERS = ['archive', 'starred', 'snoozed', 'drafts'] as const;
 
 /** Where a btd account's mail comes from, or null when Gmail is not connected. canModify: gmail.modify was granted. */
-export type MailSource = (account: number) => { provider: GmailProvider; canModify: boolean; metered?: boolean } | null;
+/** demoOrigin: the fake Gmail's origin, whose loopback images the proxy allows with BTD_LOCAL_DEMO=1 only. */
+export type MailSource = ((account: number) => { provider: GmailProvider; canModify: boolean; metered?: boolean } | null) & { demoOrigin?: string };
 
 /** Gmail through btd's Google connection, once the owner granted gmail.modify (or run 7's gmail.readonly, which only reads). */
 export const googleMailSource = (google: GoogleCalendar, options: { baseUrl?: string } = {}): MailSource => (account) => google.gmailGranted(account)
@@ -72,8 +79,8 @@ export class GmailBudget {
   }
 }
 /** BTD_LOCAL_DEMO: pigeon's fake Gmail and its synthetic fixtures. */
-export const fakeGmailSource = (fake: FakeGmail, mailbox: 'home' | 'work' = 'home'): MailSource => () =>
-  ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }), canModify: true });
+export const fakeGmailSource = (fake: FakeGmail, mailbox: 'home' | 'work' = 'home'): MailSource => Object.assign(() =>
+  ({ provider: new GmailProvider({ accountId: 'gmail', baseUrl: fake.url, getToken: async () => fake.tokenFor(mailbox) }), canModify: true }), { demoOrigin: fake.url });
 
 type Row = { id: string; subject: string; kind: MailKind; latest_at: string; labels: string };
 const lower = (s: string) => s.toLowerCase();
@@ -128,8 +135,15 @@ export class MailService {
   private readonly budgets = new Map<number, GmailBudget>();
   private readonly progressOf = new Map<number, { done: number; total: number }>();
   private readonly wakers = new Map<number, ReturnType<typeof setTimeout>>();
+  private readonly lazy = new Map<string, Promise<void>>();
+  /** Signs image proxy URLs: derived from the secretBox key (BTD_SECRET_KEY, else secret.key beside the database). */
+  private readonly imageKey: Buffer;
+  private readonly demoOrigin: string | null;
   /** unitsPerMinute: a budget for every source (tests); by default only real Gmail (metered) has one. wake: a timer resumes a paused sync at retry_at. */
-  constructor(private readonly store: TaskDatabase, source: MailSource, private readonly options: { unitsPerMinute?: number; sleep?: (ms: number) => Promise<void>; wake?: boolean } = {}) {
+  constructor(private readonly store: TaskDatabase, source: MailSource, private readonly options: { unitsPerMinute?: number; sleep?: (ms: number) => Promise<void>; wake?: boolean; secretKey?: Buffer } = {}) {
+    const secret = options.secretKey ?? loadSecretKey(store.db.filename || ':memory:', process.env, () => {});
+    this.imageKey = createHmac('sha256', secret).update('btd mail image proxy v1').digest();
+    this.demoOrigin = source.demoOrigin ?? null;
     this.source = (account) => {
       const s = source(account), budget = s && this.budget(account, s.metered);
       if (s && budget) s.provider.meter = async (units) => budget.charge(units);
@@ -146,7 +160,8 @@ export class MailService {
       CREATE TABLE IF NOT EXISTS mail_snooze(account INTEGER NOT NULL,thread_id TEXT NOT NULL,until TEXT NOT NULL,PRIMARY KEY(account,thread_id));
       CREATE TABLE IF NOT EXISTS mail_drafts(account INTEGER NOT NULL,id TEXT NOT NULL,thread_id TEXT,reply_to TEXT,fields TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE TABLE IF NOT EXISTS mail_outbox(id TEXT PRIMARY KEY,account INTEGER NOT NULL,status TEXT NOT NULL,send_at TEXT NOT NULL,thread_id TEXT,reply_to TEXT,draft_id TEXT,
-        fields TEXT NOT NULL,raw TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,error TEXT,sent_at TEXT);`);
+        fields TEXT NOT NULL,raw TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,error TEXT,sent_at TEXT);
+      CREATE TABLE IF NOT EXISTS mail_html(account INTEGER NOT NULL,message_id TEXT NOT NULL,html TEXT,too_big INTEGER NOT NULL DEFAULT 0,checked_at TEXT NOT NULL,PRIMARY KEY(account,message_id));`);
     // A send cut off by a stop may have reached Gmail: it is never sent again, and shows as failed.
     // Card 22: each thread's Gmail historyId, so a full sync skips what it already holds unchanged.
     if (!(store.db.query('PRAGMA table_info(mail_threads)').all() as { name: string }[]).some((c) => c.name === 'history_id')) store.db.exec('ALTER TABLE mail_threads ADD COLUMN history_id TEXT');
@@ -286,10 +301,10 @@ export class MailService {
     for (const id of ids) {
       // Resume: a thread btd holds at Gmail's current historyId is not fetched again.
       if (history[id] && held.get(id) === history[id]) { kept.push(id); progress.done++; continue; }
-      const thread = await provider.getThread(id);
+      const { thread, html } = await provider.getThreadWithHtml(id);
       progress.done++;
       if (Math.max(...thread.messages.map((m) => Date.parse(m.date))) < since) continue;
-      this.save(account, email, thread, history[id] ?? null);
+      this.save(account, email, thread, history[id] ?? null, html);
       kept.push(id);
     }
     const keep = new Set(kept);
@@ -302,29 +317,33 @@ export class MailService {
     return kept;
   }
   private remove(account: number, id: string) {
+    this.db.query('DELETE FROM mail_html WHERE account=? AND message_id IN (SELECT id FROM mail_messages WHERE account=? AND thread_id=?)').run(account, account, id);
     for (const table of ['mail_threads WHERE account=? AND id=?', 'mail_messages WHERE account=? AND thread_id=?', 'mail_state WHERE account=? AND thread_id=?']) this.db.query(`DELETE FROM ${table}`).run(account, id);
     this.changed(account, id, true);
   }
   /** The thread as Gmail has it now; one Gmail no longer has (deleted, or a discarded draft) leaves the copy. */
   private async refresh(account: number, provider: GmailProvider, id: string, email = this.email(account) ?? 'gmail') {
-    try { this.save(account, email, await provider.getThread(id)); }
+    try { const { thread, html } = await provider.getThreadWithHtml(id); this.save(account, email, thread, null, html); }
     catch (e) { if (e instanceof GmailApiError && e.status === 404) this.remove(account, id); else throw e; }
   }
   /** Writes only what changed, so a repeat sync writes nothing and records no change. */
-  private save(account: number, email: string, t: Thread, historyId: string | null = null) {
+  private save(account: number, email: string, t: Thread, historyId: string | null = null, html?: Record<string, string | null>) {
     const kind = classify(t, { categoryLabels: CATEGORY_LABELS, listUnsubscribe: t.kind === 'newsletter', selfEmails: [email] });
     const latest = t.messages.map((m) => m.date).sort().at(-1)!;
     this.db.transaction(() => {
       let writes = this.db.query(`INSERT INTO mail_threads(account,id,subject,kind,latest_at,labels) VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET subject=excluded.subject,kind=excluded.kind,latest_at=excluded.latest_at,labels=excluded.labels
         WHERE (subject,kind,latest_at,labels) IS NOT (excluded.subject,excluded.kind,excluded.latest_at,excluded.labels)`).run(account, t.id, t.subject, kind, latest, JSON.stringify(t.labelIds)).changes;
-      for (const m of t.messages) {
+      for (const { hasHtml: _, ...m } of t.messages) {
         writes += this.db.query(`INSERT INTO mail_messages VALUES (?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET date=excluded.date,unread=excluded.unread,json=excluded.json WHERE json IS NOT excluded.json`)
           .run(account, m.id, t.id, m.date, m.unread ? 1 : 0, JSON.stringify(m)).changes;
+        if (html && m.id in html) this.keepHtml(account, m.id, html[m.id]!);
       }
       // Messages Gmail no longer has in the thread (a replaced draft, a deleted message) leave too.
       const keep = new Set(t.messages.map((m) => m.id));
       for (const { id } of this.db.query('SELECT id FROM mail_messages WHERE account=? AND thread_id=?').all(account, t.id) as { id: string }[]) {
-        if (!keep.has(id)) writes += this.db.query('DELETE FROM mail_messages WHERE account=? AND id=?').run(account, id).changes;
+        if (keep.has(id)) continue;
+        writes += this.db.query('DELETE FROM mail_messages WHERE account=? AND id=?').run(account, id).changes;
+        this.db.query('DELETE FROM mail_html WHERE account=? AND message_id=?').run(account, id);
       }
       if (writes) this.changed(account, t.id);
       // Not a change for clients; an incremental refresh clears it, so a later full sync fetches the thread again.
@@ -332,9 +351,37 @@ export class MailService {
     })();
   }
 
-  private messages(account: number, threadId: string) {
-    return (this.db.query('SELECT json FROM mail_messages WHERE account=? AND thread_id=? ORDER BY date').all(account, threadId) as { json: string }[]).map((r) => JSON.parse(r.json) as Message);
+  /** Sanitized, with remote images through the proxy; over MAIL_HTML_MAX it is not kept (tooBig). */
+  private keepHtml(account: number, id: string, raw: string | null) {
+    const html = raw === null ? null : sanitizeHtml(raw, (url) => imagePath(this.imageKey, url));
+    const big = html !== null && Buffer.byteLength(html) > MAIL_HTML_MAX;
+    this.db.query('INSERT INTO mail_html VALUES (?,?,?,?,?) ON CONFLICT(account,message_id) DO UPDATE SET html=excluded.html,too_big=excluded.too_big,checked_at=excluded.checked_at')
+      .run(account, id, big ? null : html, big ? 1 : 0, this.store.now().toISOString());
   }
+  /** hasHtml: from mail_html; a message synced before card 24 has no row yet and counts as having HTML until it is asked for. */
+  private messages(account: number, threadId: string) {
+    return (this.db.query(`SELECT m.json, h.message_id IS NULL AS unknown, (h.html IS NOT NULL OR h.too_big=1) AS has FROM mail_messages m
+      LEFT JOIN mail_html h ON h.account=m.account AND h.message_id=m.id WHERE m.account=? AND m.thread_id=? ORDER BY m.date`).all(account, threadId) as { json: string; unknown: number; has: number }[])
+      .map((r) => ({ ...JSON.parse(r.json), hasHtml: !!(r.unknown || r.has) }) as Message);
+  }
+  /** GET /api/v1/mail/messages/:id/html. A message without a mail_html row (synced before card 24) refreshes its one thread from Gmail first,
+   * as an owner call: charged to the budget, never waiting. There is no bulk backfill. images=false blanks the proxied images. */
+  async html(account: number, id: string, images = true) {
+    const msg = this.db.query('SELECT thread_id FROM mail_messages WHERE account=? AND id=?').get(account, id) as { thread_id: string } | null;
+    if (!msg) throw new HttpError(404, 'No such mail message');
+    const row = () => this.db.query('SELECT html,too_big FROM mail_html WHERE account=? AND message_id=?').get(account, id) as { html: string | null; too_big: number } | null;
+    const source = row() ? null : this.source(account);
+    if (source) {
+      const key = `${account}:${msg.thread_id}`;
+      let run = this.lazy.get(key);
+      if (!run) this.lazy.set(key, run = this.refresh(account, source.provider, msg.thread_id).finally(() => this.lazy.delete(key)));
+      await run.catch((e) => { throw gmailError(e); });
+    }
+    const r = row(), html = r?.html ?? null;
+    return { html: html !== null && !images ? withoutImages(html) : html, tooBig: !!r?.too_big, images: html?.match(PROXIED)?.length ?? 0 };
+  }
+  /** GET /api/v1/mail/image: only URLs btd signed; the demo's fake Gmail host only with BTD_LOCAL_DEMO=1. */
+  image(params: URLSearchParams) { return proxyImage(params, { key: this.imageKey, demoOrigin: this.demoOrigin, env: process.env }); }
   /** Every Gmail label (system ones too), with colours, as of the last sync. */
   private allLabels(account: number) {
     return JSON.parse((this.db.query('SELECT labels FROM mail_accounts WHERE account=?').get(account) as { labels: string } | null)?.labels ?? '[]') as Label[];

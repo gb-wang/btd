@@ -92,7 +92,7 @@ describe('A: Gmail in the Google connection', () => {
     await connectGmail();
     await call('/api/v1/mail/sync', 'sk-all', {});
     const status = (await call('/api/v1/google/status')).body;
-    expect(status).toMatchObject({ connected: true, gmail: { granted: true, error: null, threads: 9, syncedAt: now.toISOString() } });
+    expect(status).toMatchObject({ connected: true, gmail: { granted: true, error: null, threads: 11, syncedAt: now.toISOString() } });
     // Gmail stays in the consent once granted.
     expect(new URL((await call('/api/v1/google/connect', 'sk-all', {})).body.url).searchParams.get('scope')).toContain(GMAIL_SCOPE);
   });
@@ -132,7 +132,7 @@ describe('B: secrets', () => {
     build();
     expect(JSON.parse(stored()).refreshToken).toMatch(/^v1\./);
     expect(open(key, JSON.parse(stored()).refreshToken)).toBe(REFRESH);
-    expect((await call('/api/v1/mail/sync', 'sk-all', {})).body).toMatchObject({ connected: true, threads: 9, error: null });
+    expect((await call('/api/v1/mail/sync', 'sk-all', {})).body).toMatchObject({ connected: true, threads: 11, error: null });
   });
 
   test('a wrong key fails closed: the connection shows an error and nothing crashes', async () => {
@@ -151,7 +151,7 @@ describe('C and D: store and sync', () => {
     expect(await mail.sync(1)).toMatchObject({ mode: 'full' });
     const box = InboxResponseSchema.parse((await call('/api/v1/mail/inbox')).body);
     expect(ids(box.people)).toEqual(['t-m2', 't-m3', 't-m5']);
-    expect(ids(box.newsletters)).toEqual(['t-n1', 't-n2', 't-n3']);
+    expect(ids(box.newsletters)).toEqual(['t-h1', 't-h2', 't-n1', 't-n2', 't-n3']);
     expect(ids(box.notifications)).toEqual(['t-u1', 't-u2', 't-u4']);
     expect(box.pinned).toEqual([]);
     expect(box.people.find((r) => r.id === 't-m3')).toMatchObject({ accountId: 'me@home.example', from: { email: 'theo@lindqvist.example' }, count: 2, unread: true, pinned: false, kind: 'people', labels: [] });
@@ -160,7 +160,7 @@ describe('C and D: store and sync', () => {
     expect((await call('/api/v1/mail/thread?id=t-m3')).body.messages).toHaveLength(3);
     store.db.query('UPDATE mail_sync SET cursor=? WHERE account=1').run('5');
     expect(await mail.sync(1)).toMatchObject({ mode: 'full' });
-    expect((await call('/api/v1/mail/status')).body).toMatchObject({ connected: true, email: 'me@home.example', threads: 9, error: null });
+    expect((await call('/api/v1/mail/status')).body).toMatchObject({ connected: true, email: 'me@home.example', threads: 11, error: null });
   });
 
   test(`the first sync keeps only the last ${MAIL_WINDOW_DAYS} days; the timer runs every 5 minutes`, async () => {
@@ -217,7 +217,7 @@ describe('E: REST routes', () => {
 
   test('changes since a cursor', async () => {
     const all = (await call('/api/v1/mail/changes?since=0')).body;
-    expect(all.changed).toHaveLength(9);
+    expect(all.changed).toHaveLength(11);
     await call('/api/v1/mail/done', 'sk-all', { id: 't-m2' });
     const next = (await call(`/api/v1/mail/changes?since=${all.cursor}`)).body;
     expect(next).toEqual({ changed: ['t-m2'], removed: [], cursor: expect.any(String) });
@@ -256,7 +256,7 @@ describe('G: MCP mail tools and search', () => {
     expect(names(await rpc('sk-mail-read', 'tools/list'))).toEqual(expect.arrayContaining(['list_mail_threads', 'get_mail_thread', 'search_mail']));
     const listed = (await rpc('sk-mail-read', 'tools/list')).result.tools.find((t: any) => t.name === 'get_mail_thread');
     expect(listed.annotations.readOnlyHint).toBe(true);
-    expect((await tool('list_mail_threads', { section: 'newsletters' }, 'sk-mail-read')).structuredContent.threads.map((t: any) => t.id).sort()).toEqual(['t-n1', 't-n2', 't-n3']);
+    expect((await tool('list_mail_threads', { section: 'newsletters' }, 'sk-mail-read')).structuredContent.threads.map((t: any) => t.id).sort()).toEqual(['t-h1', 't-h2', 't-n1', 't-n2', 't-n3']);
     expect((await tool('list_mail_threads', { limit: 2 }, 'sk-mail-read')).structuredContent.threads).toHaveLength(2);
     expect((await tool('get_mail_thread', { id: 't-m3' }, 'sk-mail-read')).structuredContent.messages).toHaveLength(2);
     expect((await tool('search_mail', { q: 'rye' }, 'sk-mail-read')).structuredContent.threads.map((t: any) => t.id)).toEqual(['t-n3']);
@@ -276,8 +276,8 @@ describe('I and J: data summary, Export, no token anywhere, local demo', () => {
     expect((await call('/api/v1/data/summary')).body.kinds.map((k: any) => k.kind)).not.toContain('mail_threads');
     await connectGmail(); await mail.sync(1);
     const kinds = (await call('/api/v1/data/summary')).body.kinds;
-    expect(kinds.find((k: any) => k.kind === 'mail_threads')).toEqual({ kind: 'mail_threads', label: 'Mail threads (copy of Gmail)', count: 9, newest: expect.any(String), api: true, mcp: true });
-    expect(kinds.find((k: any) => k.kind === 'mail_messages')).toMatchObject({ label: 'Mail messages (copy of Gmail)', count: 10, api: true, mcp: true });
+    expect(kinds.find((k: any) => k.kind === 'mail_threads')).toEqual({ kind: 'mail_threads', label: 'Mail threads (copy of Gmail)', count: 11, newest: expect.any(String), api: true, mcp: true });
+    expect(kinds.find((k: any) => k.kind === 'mail_messages')).toMatchObject({ label: 'Mail messages (copy of Gmail)', count: 12, api: true, mcp: true });
     for (const table of ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes']) expect(EXCLUDED_TABLES[table]).toContain('Gmail');
     const zip = await (await app(new Request('http://127.0.0.1/api/v1/export', { headers: { Authorization: 'Bearer sk-all' } }))).text();
     const sealed = JSON.parse((store.db.query("SELECT value FROM settings WHERE key='google'").get() as { value: string }).value).refreshToken;
@@ -290,14 +290,14 @@ describe('I and J: data summary, Export, no token anywhere, local demo', () => {
     mail = new MailService(store, fakeGmailSource(fake));
     app = application(store, { google: new GoogleCalendar(store, null, fakeGoogle, null, key), mail });
     expect((await call('/api/v1/google/status')).body.gmail.granted).toBe(true);
-    expect((await call('/api/v1/mail/sync', 'sk-all', {})).body).toMatchObject({ connected: true, email: 'me@home.example', threads: 9 });
+    expect((await call('/api/v1/mail/sync', 'sk-all', {})).body).toMatchObject({ connected: true, email: 'me@home.example', threads: 11 });
   });
 });
 
 describe('ported from pigeon', () => {
   test('classify: list header, no-reply sender and category labels', () => {
     const thread = (email: string, labelIds: string[]) => ({ id: 't', accountId: 'a', subject: 's', kind: 'people' as const, labelIds,
-      messages: [{ id: 'm', threadId: 't', from: { email }, to: [], cc: [], subject: 's', snippet: '', bodyText: '', date: '2026-12-01T09:00:00.000Z', labelIds, unread: false }] });
+      messages: [{ id: 'm', threadId: 't', from: { email }, to: [], cc: [], subject: 's', snippet: '', bodyText: '', hasHtml: false, date: '2026-12-01T09:00:00.000Z', labelIds, unread: false }] });
     expect(classify(thread('no-reply@bank.example', []))).toBe('notification');
     expect(classify(thread('hello@fieldnotes.example', []), { listUnsubscribe: true })).toBe('newsletter');
     expect(classify(thread('sam@ortiz.example', ['C']), { categoryLabels: { C: 'notification' } })).toBe('people');
