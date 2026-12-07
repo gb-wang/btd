@@ -257,6 +257,10 @@ export class BtdClient {
   mailPin(email: string, pinned: boolean): Promise<unknown> { return this.post('/api/v1/mail/pin', { email, pinned }); }
   mailSync(): Promise<unknown> { return this.post('/api/v1/mail/sync', {}); }
   mailChanges(since: string): Promise<MailChanges> { return this.request('/api/v1/mail/changes', { query: { since } }); }
+  /** Card 24 D: one message's sanitized HTML; images=0 swaps proxied images for a blank GIF (card 25 Ask first). */
+  mailHtml(id: string, images: boolean): Promise<{ html: string | null; tooBig: boolean; images: number }> {
+    return this.request(`/api/v1/mail/messages/${encodeURIComponent(id)}/html`, { query: { images: images ? '1' : '0' } });
+  }
   // ── Mail changes in Gmail (cards/19.md B to D); each answers the updated row or thread ──
   mailArchive(id: string, archived = true): Promise<unknown> { return this.post(`/api/v1/mail/${archived ? 'archive' : 'unarchive'}`, { id }); }
   mailRead(id: string, read: boolean): Promise<unknown> { return this.post('/api/v1/mail/read', { id, read }); }

@@ -11,7 +11,9 @@ export type InboxRow = { id: string; accountId: string; from: Address; subject: 
   starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
 export type InboxResponse = { pinned: InboxRow[]; people: InboxRow[]; newsletters: InboxRow[]; notifications: InboxRow[] };
 export type MailMessage = { id: string; threadId: string; from: Address; to: Address[]; cc: Address[]; subject: string; snippet: string
-  bodyText: string; date: string; labelIds: string[]; unread: boolean };
+  bodyText: string; date: string; labelIds: string[]; unread: boolean
+  /** Card 24: an HTML part is kept, sanitized, at /api/v1/mail/messages/:id/html. Optional for older servers. */
+  hasHtml?: boolean };
 export type ThreadResponse = { id: string; accountId: string; subject: string; kind: MailKind; labels: string[]; messages: MailMessage[]
   starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
 export type MailStatus = { connected: boolean; email: string | null; syncedAt: string | null; error: string | null; threads: number; unread: number

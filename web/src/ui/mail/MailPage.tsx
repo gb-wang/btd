@@ -14,7 +14,9 @@ import { Badge, Banner } from '../geist';
 import { Button, EmptyState, SearchField, Select } from '../primitives';
 import { Compose, type ComposeState } from './Compose';
 import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
-import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, linkParts, mailAction, sections, taskDescription, without,
+import { htmlPrefs, setHtmlPrefs, type HtmlPrefs } from './html';
+import { MailHtml, PlainBody } from './MailHtml';
+import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, mailAction, sections, taskDescription, without,
   type InboxResponse, type InboxRow, type MailDraft, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -23,7 +25,7 @@ const COLLAPSE_MS = 200;
 const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
-type Menu = { kind: 'labels' | 'snooze'; row: InboxRow };
+type Menu = { kind: 'labels' | 'snooze'; row: InboxRow } | { kind: 'display'; row?: undefined };
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
 const CONNECT = '?settings=connections&section=overview#settings';
 const GOOGLE = '?settings=calendar&section=google#settings';
@@ -57,6 +59,10 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pick, setPick] = useState('');
   const [project, setProject] = useState('');
+  /** Card 25: older messages of the open thread stay folded until clicked; the newest is open. */
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
+  const [prefs, setPrefs] = useState(htmlPrefs);
+  const setPref = (p: Partial<HtmlPrefs>) => { setHtmlPrefs(p); setPrefs(htmlPrefs()); };
   const rows = useRef(new Map<string, HTMLDivElement>());
   const search = useRef<HTMLDivElement>(null);
   const query = useRef(q); query.current = q;
@@ -112,6 +118,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   // The open thread; opening an unread one marks it read in Gmail.
   useEffect(() => {
+    setUnfolded(new Set());
     if (!open) { setThread(null); return; }
     let live = true; setThread(null); setThreadError(null);
     api.mailThread(open).then((t) => live && setThread(t), (e) => live && setThreadError(message(e)));
@@ -169,7 +176,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     try {
       await api.mailLabel(row.id, on ? [id] : [], on ? [] : [id]);
       const next = on ? [...(row.labelIds ?? []), id] : (row.labelIds ?? []).filter((x) => x !== id);
-      patch(row.id, { labelIds: next }); setMenu((m) => m && { ...m, row: { ...m.row, labelIds: next } });
+      patch(row.id, { labelIds: next }); setMenu((m) => m?.row ? { ...m, row: { ...m.row, labelIds: next } } : m);
     } catch (e) { setError(message(e)); }
   };
   const pin = async (row: InboxRow) => {
@@ -243,6 +250,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const header = <PageHeader title="Mail" context={status?.email ? `${status.email}${status.syncedAt ? ` · synced ${formatTime(status.syncedAt)}` : ''}` : undefined}>
     {status?.connected && <div ref={search}><SearchField label="Search mail" value={q} onChange={setQ} /></div>}
     {status?.connected && <Button busy={syncing} onClick={() => void sync()}>Sync</Button>}
+    {status?.connected && <Button tone="quiet" aria-haspopup="menu" onClick={() => setMenu({ kind: 'display' })}>Display</Button>}
     {status?.connected && <Button tone="primary" disabled={blocked} title={tip} onClick={() => void write('new')}>Compose</Button>}
   </PageHeader>;
 
@@ -348,12 +356,17 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
               <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
             </div>
-            {thread.messages.map((m) => <article key={m.id} className="btd-mail-message">
-              <p className="text-caption-sm-regular text-secondary"><span className="text-primary">{m.from.name ?? m.from.email}</span> · <time dateTime={m.date}>{formatTime(m.date)}</time></p>
-              {/* Plain text only: no HTML is rendered and no image is loaded. */}
-              <div className="btd-mail-text">{linkParts(m.bodyText).map((p, i) => p.href
-                ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a> : <span key={i}>{p.text}</span>)}</div>
-            </article>)}
+            {thread.messages.map((m, i) => {
+              const folded = i < thread.messages.length - 1 && !unfolded.has(m.id);
+              const head = <p className="text-caption-sm-regular text-secondary"><span className="text-primary">{m.from.name ?? m.from.email}</span> · <time dateTime={m.date}>{formatTime(m.date)}</time></p>;
+              return <article key={m.id} className="btd-mail-message">
+                {folded ? <button type="button" className="btd-mail-folded" onClick={() => setUnfolded((u) => new Set(u).add(m.id))}>
+                  {head}<span className="truncate text-caption-sm-regular text-tertiary">{m.snippet || m.bodyText.slice(0, 140)}</span></button>
+                  : <>{head}
+                    {/* Plain text mail: no markup, no image. HTML mail: a locked frame (MailHtml, card 25). */}
+                    {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} /> : <PlainBody message={m} />}</>}
+              </article>;
+            })}
             <div className="flex flex-wrap gap-2">
               <Button disabled={blocked} title={tip} onClick={() => void write('reply', thread.id)}>Reply</Button>
               <Button disabled={blocked} title={tip} onClick={() => void write('replyAll', thread.id)}>Reply all</Button>
@@ -364,10 +377,16 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       </section>}
     </div>
     {menu && <div className="btd-mail-menu-scrim" onClick={() => setMenu(null)}>
-      <div role="menu" aria-label={menu.kind === 'labels' ? 'Labels' : 'Snooze until'} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
+      <div role="menu" aria-label={menu.kind === 'labels' ? 'Labels' : menu.kind === 'display' ? 'Display' : 'Snooze until'} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }}>
-        <p className="btd-mail-menu-title">{menu.kind === 'labels' ? 'Labels' : 'Snooze until'}</p>
-        {menu.kind === 'labels' ? (userLabels.length ? userLabels.map((l, i) => { const on = !!menu.row.labelIds?.includes(l.id);
+        <p className="btd-mail-menu-title">{menu.kind === 'labels' ? 'Labels' : menu.kind === 'display' ? 'Images' : 'Snooze until'}</p>
+        {menu.kind === 'display' ? <>
+          {([['show', 'Show, loaded through btd'], ['ask', 'Ask first']] as const).map(([v, label], i) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.images === v}
+            autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => setPref({ images: v })}><span className="btd-mail-check" aria-hidden>{prefs.images === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
+          <p className="btd-mail-menu-title">HTML mail colors</p>
+          {([['dark', 'Dark'], ['original', 'Original']] as const).map(([v, label]) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.colors === v}
+            className="btd-mail-menu-item" onClick={() => setPref({ colors: v })}><span className="btd-mail-check" aria-hidden>{prefs.colors === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
+        </> : menu.kind === 'labels' ? (userLabels.length ? userLabels.map((l, i) => { const on = !!menu.row.labelIds?.includes(l.id);
           return <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={on} autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => void toggleLabel(menu.row, l.id, !on)}>
             <span className="btd-mail-check" aria-hidden>{on ? '✓' : ''}</span><span className="flex-1">{l.name}</span></button>; })
           : <p className="btd-mail-menu-item text-tertiary">No labels in Gmail yet.</p>)
