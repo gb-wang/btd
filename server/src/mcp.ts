@@ -70,7 +70,10 @@ export type McpProjects = {
  */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
-type Account = { id: number; scopes: string[] };
+/** `record` notes one tools/call in the token's activity: the tool name and an HTTP-like status. */
+type Account = { id: number; scopes: string[]; record?: (action: string, status: number) => void };
+/** One tool as GET /api/v1/mcp/tools lists it. */
+export type McpCatalogEntry = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
 type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
@@ -651,6 +654,11 @@ export class McpServer {
   }
 
   private allowed(account: Account) { return this.tools.filter((t) => may(account, t)); }
+  /** Every tool in tools/list order, whatever the caller may call. */
+  catalog(): McpCatalogEntry[] {
+    return this.tools.map((t) => ({ name: t.name, title: t.title, description: t.description, scope: [t.scope].flat().join(' or '),
+      readOnly: t.annotations.readOnlyHint, destructive: t.annotations.destructiveHint ?? false }));
+  }
 
   /** One JSON-RPC message in, one answer out. Notifications and client responses get 202. */
   async handle(request: Request, account: Account, read: () => Promise<unknown>): Promise<Response> {
@@ -684,17 +692,18 @@ export class McpServer {
       case 'tools/call': {
         const name = String(params.name ?? '');
         const found = this.tools.find((t) => t.name === name);
-        if (!found) return reply(id, { error: { code: -32602, message: `Unknown tool: ${name}` } });
-        const failed = (text: string) => reply(id, { result: { content: [{ type: 'text', text }], isError: true } });
-        if (!may(account, found)) return failed(`This token lacks ${[found.scope].flat().join(' or ')}`);
+        if (!found) { account.record?.('mcp ' + name.slice(0, 80), 404); return reply(id, { error: { code: -32602, message: `Unknown tool: ${name}` } }); }
+        const failed = (text: string, status: number) => { account.record?.('mcp ' + name, status); return reply(id, { result: { content: [{ type: 'text', text }], isError: true } }); };
+        if (!may(account, found)) return failed(`This token lacks ${[found.scope].flat().join(' or ')}`, 403);
         try {
           const result = await found.run(account.id, found.input.parse(params.arguments ?? {}), account.scopes) as Record<string, unknown>;
+          account.record?.('mcp ' + name, 200);
           return reply(id, { result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result } });
         } catch (error) {
-          if (error instanceof z.ZodError) return failed('Invalid arguments: ' + error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '));
-          if (error instanceof HttpError) return failed(error.message);
+          if (error instanceof z.ZodError) return failed('Invalid arguments: ' + error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; '), 400);
+          if (error instanceof HttpError) return failed(error.message, error.status);
           console.error('btd MCP tool failed');
-          return failed('btd could not do that');
+          return failed('btd could not do that', 500);
         }
       }
       default: return reply(id, { error: { code: -32601, message: `Method not found: ${String(method)}` } });

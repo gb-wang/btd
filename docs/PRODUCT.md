@@ -9,9 +9,9 @@ adaptive
 btd is native first: a SwiftUI Mac app and a SwiftUI iPhone app on one shared package
 (`BtdKit`), connected to the owner's server at `btd.gbwang.me`. The Mac is the main
 device and the only one that records. The thin browser client lives in `web/`. Native
-code is in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. Tasks are Plane shaped work
-items on btd's own server, and agents reach btd through its REST API and MCP
-([MCP.md](MCP.md)). This document describes intended behavior; a listed capability is
+code is in `app/BtdKit/`, `app/Mac/` and `app/iOS/`. btd is the owner's personal
+workstation and the online database for all their work data. Its API and MCP
+([MCP.md](MCP.md)) are the main interface: agents and other apps depend on it as context. This document describes intended behavior; a listed capability is
 not an implementation or deployment claim. Status is in [`BTD.md`](BTD.md).
 
 ## Users

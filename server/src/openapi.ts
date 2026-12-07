@@ -15,6 +15,8 @@ export type RouteDoc = {
   /** The scope a token needs; null for public routes, 'any' for any valid token. */
   scope: (typeof TOKEN_SCOPES)[number] | 'any' | null
   query?: Param[]; body?: Record<string, unknown>; bodyType?: string; response?: string
+  /** The JSON response schema, where one is documented. */
+  responseSchema?: Record<string, unknown>
 };
 
 const schema = (value: z.ZodType) => {
@@ -45,13 +47,29 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/user/detail', tag: 'Auth', summary: 'Account id and name', scope: 'any' },
   { method: 'GET', path: '/api/v1/export', tag: 'Auth', summary: 'Everything this account keeps, as one zip (full access sessions only; secrets left out)', scope: 'any', response: 'application/zip' },
   // Access tokens
-  { method: 'GET', path: '/api/v1/btd/tokens', tag: 'Access tokens', summary: 'List sessions and access tokens', scope: 'settings:read' },
+  { method: 'GET', path: '/api/v1/btd/tokens', tag: 'Access tokens', summary: 'List sessions and access tokens', scope: 'settings:read',
+    responseSchema: { type: 'array', items: obj({ id: str('Token id: SHA-256 of the secret, 64 hex'), preview: str('First 8 characters of the id'), name: str('Name'),
+      kind: { enum: ['session', 'token'] }, scopes: { type: 'array', items: { type: 'string' } }, createdAt: { type: ['string', 'null'] }, lastUsedAt: { type: ['string', 'null'] },
+      expiresAt: { type: ['string', 'null'], description: 'null never expires' }, current: { type: 'boolean', description: 'The token making this request' },
+      hint: { type: ['string', 'null'], description: '"btd_…" and the last 4 characters of the secret; null for browser sessions and older tokens' },
+      lastUsedVia: { enum: ['web', 'api', 'mcp', 'recorder', null], description: 'The client of the last recorded use' } }) } },
   { method: 'GET', path: '/api/v1/btd/tokens/scopes', tag: 'Access tokens', summary: 'List token scopes and what each allows', scope: 'any' },
   { method: 'POST', path: '/api/v1/btd/tokens/create', tag: 'Access tokens', summary: 'Create a named access token; the secret is returned once', scope: 'settings:write',
     body: obj({ name: str('Shown in the token list, e.g. "MacBook" or "Raycast"'), scopes: { type: 'array', items: { enum: [...TOKEN_SCOPES] } },
       expiresInDays: { type: ['integer', 'null'], enum: [30, 90, 365, null], description: 'null never expires' } }, ['name', 'scopes']) },
-  { method: 'POST', path: '/api/v1/btd/tokens/revoke', tag: 'Access tokens', summary: 'Revoke a session or access token by id', scope: 'settings:write',
+  { method: 'POST', path: '/api/v1/btd/tokens/revoke', tag: 'Access tokens', summary: 'Revoke a session or access token by id; its activity goes with it', scope: 'settings:write',
     body: obj({ id: str('Token id from the list (64 hex characters)') }, ['id']) },
+  { method: 'POST', path: '/api/v1/btd/tokens/update', tag: 'Access tokens', summary: 'Rename, rescope or re-date an access token (not a browser session); new scopes apply on its next request. A token cannot grant scopes it lacks or outlive itself', scope: 'settings:write',
+    body: obj({ id: str('Token id (64 hex characters)'), name: str('1 to 80 characters'), scopes: { type: 'array', items: { enum: [...TOKEN_SCOPES] }, minItems: 1 },
+      expiresInDays: { type: ['integer', 'null'], enum: [30, 90, 365, null], description: 'From now; null never expires' } }, ['id']), response: 'The token, as in the list' },
+  { method: 'POST', path: '/api/v1/btd/tokens/revoke-sessions', tag: 'Access tokens', summary: 'Sign out every other browser: deletes all browser sessions but the caller\'s (browser sessions only)', scope: 'settings:write',
+    body: obj({}), response: '{ revoked: number }' },
+  { method: 'GET', path: '/api/v1/btd/tokens/activity', tag: 'Access tokens', summary: 'What a token did, newest first: one row per write request (method and path) or MCP tool call, with status; the last 200 are kept', scope: 'settings:read',
+    query: [{ name: 'id', description: 'Token id (64 hex characters)', required: true }, { name: 'limit', description: '1 to 200, default 50' }], response: '{ items: [{ at, via, action, status }] }' },
+  { method: 'GET', path: '/api/v1/data/summary', tag: 'Data', summary: 'What btd holds per kind of data: count, newest change, and whether the API and MCP reach it; plus the database size. Counts only', scope: 'settings:read',
+    response: '{ generatedAt, databaseBytes, kinds: [{ kind, label, count, newest, api, mcp }] }' },
+  { method: 'GET', path: '/api/v1/mcp/tools', tag: 'Work items', summary: 'The MCP address and every MCP tool, in tools/list order, with its scope and whether it only reads or can delete', scope: 'any',
+    response: '{ url, tools: [{ name, title, description, scope, readOnly, destructive }] }' },
   // Settings
   { method: 'GET', path: '/api/v1/settings/server', tag: 'Settings', summary: 'Google Calendar or owner settings (the time zone): values, where each comes from, and secrets only as their last four characters', scope: 'settings:read',
     query: [{ name: 'group', description: 'google or owner', required: true }] },
@@ -240,7 +258,7 @@ export function openApiDocument(build: BuildInfo, server = '/') {
       ],
       ...(route.body || route.bodyType ? { requestBody: { required: true, content: { [route.bodyType ?? 'application/json']: { schema: route.body ?? { type: 'string', format: 'binary' } } } } } : {}),
       responses: {
-        200: { description: route.response ?? 'JSON', content: { [route.response?.includes('/') ? route.response : 'application/json']: {} } },
+        200: { description: route.response ?? 'JSON', content: { [route.response?.includes('/') ? route.response : 'application/json']: route.responseSchema ? { schema: route.responseSchema } : {} } },
         ...(route.scope === null ? {} : { 401: { description: 'Missing, expired or revoked token' }, 403: { description: 'The token lacks this scope' } }),
       },
     };

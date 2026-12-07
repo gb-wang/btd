@@ -18,8 +18,11 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'calendar:write': 'Create Google calendars, and create, edit, move and delete their events.',
   'recorder': 'For the Mac recorder only: upload screen time days and app icons, list known icons and read recorder settings.',
 };
+export type TokenVia = 'web' | 'api' | 'mcp' | 'recorder';
+/** Activity rows kept per token; older ones go on insert. */
+export const ACTIVITY_KEPT = 200;
 /** Tokens that never expire are stored with this date. */
-const NEVER = '9999-12-31T00:00:00.000Z';
+export const NEVER = '9999-12-31T00:00:00.000Z';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const derivePassword = promisify(pbkdf2);
 /**
@@ -51,9 +54,13 @@ export class TaskDatabase {
     const sessionColumns = this.db.query('PRAGMA table_info(sessions)').all() as { name: string }[];
     if (!sessionColumns.some((c) => c.name === 'scopes')) this.db.exec("ALTER TABLE sessions ADD COLUMN scopes TEXT NOT NULL DEFAULT 'all'");
     // Named access tokens: sessions from a web sign-in are kind 'session'.
-    for (const [column, type] of [['name', 'TEXT'], ['kind', "TEXT NOT NULL DEFAULT 'session'"], ['created', 'TEXT'], ['lastUsed', 'TEXT']] as const) {
+    // hint: 'btd_…' and the secret's last four, for tokens made since run 6. lastUsedVia: web, api, mcp or recorder.
+    for (const [column, type] of [['name', 'TEXT'], ['kind', "TEXT NOT NULL DEFAULT 'session'"], ['created', 'TEXT'], ['lastUsed', 'TEXT'], ['hint', 'TEXT'], ['lastUsedVia', 'TEXT']] as const) {
       if (!sessionColumns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE sessions ADD COLUMN ${column} ${type}`);
     }
+    // What each token did: one row per write request or MCP tool call, at most ACTIVITY_KEPT per token.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS token_activity(id INTEGER PRIMARY KEY,token TEXT NOT NULL,at TEXT NOT NULL,via TEXT NOT NULL,action TEXT NOT NULL,status INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS token_activity_token ON token_activity(token,id);`);
     // A project may carry a display name; planeId is left from the Plane mirror and no longer set.
     const projectColumns = this.db.query('PRAGMA table_info(projects)').all() as { name: string }[];
     for (const column of ['name', 'planeId']) if (!projectColumns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE projects ADD COLUMN ${column} TEXT`);
@@ -111,38 +118,79 @@ export class TaskDatabase {
     return this.session({ id, name });
   }
   mint(account: number, token: string, expires = new Date(this.now().valueOf() + 30 * 86400000).toISOString(), scopes: readonly string[] = TOKEN_SCOPES,
-    label: { name?: string; kind?: 'session' | 'token' } = {}) {
-    this.db.query(`INSERT INTO sessions(hash,account,expires,scopes,name,kind,created) VALUES (?,?,?,?,?,?,?)
-      ON CONFLICT(hash) DO UPDATE SET account=excluded.account,expires=excluded.expires,scopes=excluded.scopes,name=excluded.name,kind=excluded.kind`)
-      .run(hash(token), account, expires, JSON.stringify(scopes), label.name ?? null, label.kind ?? 'token', this.now().toISOString());
+    label: { name?: string; kind?: 'session' | 'token'; hint?: string } = {}) {
+    this.db.query(`INSERT INTO sessions(hash,account,expires,scopes,name,kind,created,hint) VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(hash) DO UPDATE SET account=excluded.account,expires=excluded.expires,scopes=excluded.scopes,name=excluded.name,kind=excluded.kind,hint=excluded.hint`)
+      .run(hash(token), account, expires, JSON.stringify(scopes), label.name ?? null, label.kind ?? 'token', this.now().toISOString(), label.hint ?? null);
   }
-  authenticate(token: string) {
+  /** `via` names the client when last use is written: the kind and scopes of the token decide it. */
+  authenticate(token: string, via?: (kind: string, scopes: string[]) => TokenVia) {
     const row = this.db.query('SELECT a.id,a.name,s.hash,s.expires,s.scopes,s.kind,s.lastUsed FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.hash=?').get(hash(token)) as { id: number; name: string; hash: string; expires: string; scopes: string; kind: string; lastUsed: string | null } | null;
     if (!row || Date.parse(row.expires) <= this.now().valueOf()) throw new HttpError(401, 'Sign in again');
     // Last use is coarse (five minutes) so reads do not write on every request.
     const now = this.now();
-    if (!row.lastUsed || now.valueOf() - Date.parse(row.lastUsed) > 300000) this.db.query('UPDATE sessions SET lastUsed=? WHERE hash=?').run(now.toISOString(), row.hash);
     const { hash: _hash, lastUsed: _used, ...account } = row;
     // A browser session is the owner signed in with a password: it holds every scope, including
     // ones added after it was made. Named tokens keep exactly the scopes they were given.
-    return { ...account, scopes: row.kind === 'session' || row.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(row.scopes) as string[] };
+    const scopes = row.kind === 'session' || row.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(row.scopes) as string[];
+    if (!row.lastUsed || now.valueOf() - Date.parse(row.lastUsed) > 300000) {
+      this.db.query('UPDATE sessions SET lastUsed=?,lastUsedVia=COALESCE(?,lastUsedVia) WHERE hash=?').run(now.toISOString(), via?.(row.kind, scopes) ?? null, row.hash);
+    }
+    return { ...account, scopes };
   }
   logout(token: string) { this.db.query('DELETE FROM sessions WHERE hash=?').run(hash(token)); }
   tokens(account: number, current: string) {
-    return (this.db.query('SELECT hash,name,kind,scopes,expires,created,lastUsed FROM sessions WHERE account=? AND expires>? ORDER BY created IS NULL, created, rowid')
-      .all(account, this.now().toISOString()) as { hash: string; name: string | null; kind: string; scopes: string; expires: string; created: string | null; lastUsed: string | null }[])
+    return (this.db.query('SELECT hash,name,kind,scopes,expires,created,lastUsed,hint,lastUsedVia FROM sessions WHERE account=? AND expires>? ORDER BY created IS NULL, created, rowid')
+      .all(account, this.now().toISOString()) as { hash: string; name: string | null; kind: string; scopes: string; expires: string; created: string | null; lastUsed: string | null; hint: string | null; lastUsedVia: TokenVia | null }[])
       .map((r) => ({ id: r.hash, preview: r.hash.slice(0, 8), name: r.name ?? (r.kind === 'session' ? 'Web browser' : 'Access token'), kind: r.kind,
         scopes: r.scopes === 'all' ? [...TOKEN_SCOPES] : JSON.parse(r.scopes) as string[], createdAt: r.created, lastUsedAt: r.lastUsed,
-        expiresAt: r.expires === NEVER ? null : r.expires, current: r.hash === hash(current) }));
+        expiresAt: r.expires === NEVER ? null : r.expires, current: r.hash === hash(current), hint: r.hint, lastUsedVia: r.lastUsedVia }));
   }
-  revoke(account: number, id: string) { this.db.query('DELETE FROM sessions WHERE account=? AND hash=?').run(account,id); return {ok:true}; }
+  revoke(account: number, id: string) {
+    this.db.transaction(() => {
+      if (this.db.query('DELETE FROM sessions WHERE account=? AND hash=?').run(account, id).changes) this.db.query('DELETE FROM token_activity WHERE token=?').run(id);
+    })();
+    return { ok: true };
+  }
+  /** The expiry a new or edited token would get: `days` null never expires. */
+  expiryIn(days: number | null) { return days === null ? NEVER : new Date(this.now().valueOf() + days * 86400000).toISOString(); }
+  /** Rename, rescope or re-date a named token. Checks of what the caller may grant are the route's. */
+  updateToken(account: number, id: string, change: { name?: string; scopes?: readonly string[]; days?: number | null }, current: string) {
+    const row = this.db.query('SELECT kind FROM sessions WHERE account=? AND hash=? AND expires>?').get(account, id, this.now().toISOString()) as { kind: string } | null;
+    if (!row) throw new HttpError(404, 'Token not found');
+    if (row.kind === 'session') throw new HttpError(400, 'Browser sessions cannot be edited');
+    this.db.query('UPDATE sessions SET name=COALESCE(?,name),scopes=COALESCE(?,scopes),expires=COALESCE(?,expires) WHERE hash=?')
+      .run(change.name ?? null, change.scopes ? JSON.stringify([...new Set(change.scopes)]) : null, change.days === undefined ? null : this.expiryIn(change.days), id);
+    return this.tokens(account, current).find((t) => t.id === id)!;
+  }
+  /** Signs out every other browser: deletes the owner's sessions except the caller's. */
+  revokeSessions(account: number, current: string) {
+    return this.db.transaction(() => {
+      const ids = (this.db.query("SELECT hash FROM sessions WHERE account=? AND kind='session' AND hash!=?").all(account, hash(current)) as { hash: string }[]).map((r) => r.hash);
+      for (const id of ids) { this.db.query('DELETE FROM sessions WHERE hash=?').run(id); this.db.query('DELETE FROM token_activity WHERE token=?').run(id); }
+      return { revoked: ids.length };
+    })();
+  }
+  /** One activity row for a token that still exists; the token keeps its newest ACTIVITY_KEPT rows. Never a body or a query string. */
+  recordActivity(token: string, via: TokenVia, action: string, status: number) {
+    const id = hash(token);
+    this.db.transaction(() => {
+      if (!this.db.query('INSERT INTO token_activity(token,at,via,action,status) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sessions WHERE hash=?)')
+        .run(id, this.now().toISOString(), via, action, status, id).changes) return;
+      this.db.query('DELETE FROM token_activity WHERE token=? AND id NOT IN (SELECT id FROM token_activity WHERE token=? ORDER BY id DESC LIMIT ?)').run(id, id, ACTIVITY_KEPT);
+    })();
+  }
+  activity(account: number, id: string, limit: number) {
+    if (!this.db.query('SELECT 1 FROM sessions WHERE account=? AND hash=?').get(account, id)) throw new HttpError(404, 'Token not found');
+    return { items: this.db.query('SELECT at,via,action,status FROM token_activity WHERE token=? ORDER BY id DESC LIMIT ?').all(id, limit) as { at: string; via: TokenVia; action: string; status: number }[] };
+  }
   /** A named access token for an app, a device or a script. `days` null never expires. */
   createToken(account: number, scopes: readonly string[] = TOKEN_SCOPES, options: { name?: string; days?: number | null } = {}) {
     const token = 'btd_' + crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
     const days = options.days === undefined ? 90 : options.days;
-    const expires = days === null ? NEVER : new Date(this.now().valueOf() + days * 86400000).toISOString();
-    this.mint(account, token, expires, scopes, { name: options.name ?? 'Access token', kind: 'token' });
-    return { token, id: hash(token), name: options.name ?? 'Access token', scopes: [...scopes], expiresAt: days === null ? null : expires };
+    const expires = this.expiryIn(days), hint = 'btd_…' + token.slice(-4);
+    this.mint(account, token, expires, scopes, { name: options.name ?? 'Access token', kind: 'token', hint });
+    return { token, id: hash(token), name: options.name ?? 'Access token', scopes: [...scopes], expiresAt: days === null ? null : expires, hint };
   }
   private publish(account: number) { for (const listener of this.listeners.get(account) ?? []) listener(); }
   /** Tells connected clients that something they show changed (for example a work item). */
