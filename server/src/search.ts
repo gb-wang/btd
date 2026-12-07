@@ -3,17 +3,18 @@ import { HttpError } from './contract';
 import type { TaskDatabase } from './store';
 import type { CalendarEvent, GoogleCalendar } from './google';
 import type { WorkItems } from './workItems';
+import type { MailService } from './mail/mail';
 
 /**
- * One search over btd's data: work items (tasks:read) and cached calendar events (calendar:read).
+ * One search over btd's data: work items (tasks:read), cached calendar events (calendar:read) and the mail copy (mail:read).
  * Reads btd's own tables only, never Google. `kind` is the extension point: notes and links
  * join as new members of SearchResult and SEARCH_KINDS, each behind its own scope.
  */
-export const SEARCH_KINDS = ['work_item', 'event'] as const;
+export const SEARCH_KINDS = ['work_item', 'event', 'mail'] as const;
 export type SearchKind = typeof SEARCH_KINDS[number];
 type Base = { ref: string; title: string; snippet: string; day: string | null };
-export type SearchResult = (Base & { kind: 'work_item' }) | (Base & { kind: 'event' });
-const KIND_SCOPE: Record<SearchKind, string> = { work_item: 'tasks:read', event: 'calendar:read' };
+export type SearchResult = (Base & { kind: 'work_item' }) | (Base & { kind: 'event' }) | (Base & { kind: 'mail' });
+const KIND_SCOPE: Record<SearchKind, string> = { work_item: 'tasks:read', event: 'calendar:read', mail: 'mail:read' };
 
 export const searchInput = z.object({
   q: z.string().trim().min(1, 'q must not be empty').max(200),
@@ -37,7 +38,7 @@ const snippet = (text: string, at: number, length: number) => {
   return (start > 0 ? '…' : '') + text.slice(start, end).replace(/\s+/g, ' ').trim() + (end < text.length ? '…' : '');
 };
 
-export function search(parts: { store: TaskDatabase; work: WorkItems; google: GoogleCalendar }, account: number, scopes: string[], input: SearchInput) {
+export function search(parts: { store: TaskDatabase; work: WorkItems; google: GoogleCalendar; mail?: MailService }, account: number, scopes: string[], input: SearchInput) {
   const q = input.q.toLowerCase(), kinds = (input.kinds ?? SEARCH_KINDS).filter((k) => scopes.includes(KIND_SCOPE[k]));
   const found: (SearchResult & { rank: number })[] = [];
   const match = (title: string, bodies: (string | null | undefined)[]) => {
@@ -63,6 +64,13 @@ export function search(parts: { store: TaskDatabase; work: WorkItems; google: Go
       if (!enabled.has(e.calendarId)) continue;
       const hit = match(e.title, [e.location, e.description]);
       if (hit) found.push({ kind: 'event', ref: `${e.calendarId}/${e.id}`, title: e.title, snippet: hit.snippet, day: e.start.slice(0, 10), rank: hit.rank });
+    }
+  }
+  // Mail: btd's copy of Gmail (subject, sender and text); ref is the thread id.
+  if (kinds.includes('mail') && parts.mail) {
+    for (const row of parts.mail.search(account, input.q, 100)) {
+      const hit = match(row.subject, [row.from.name, row.from.email, row.snippet]) ?? { rank: 1, snippet: row.snippet };
+      found.push({ kind: 'mail', ref: row.id, title: row.subject, snippet: hit.snippet, day: row.time.slice(0, 10), rank: hit.rank });
     }
   }
   const today = Date.parse(parts.store.now().toISOString().slice(0, 10));

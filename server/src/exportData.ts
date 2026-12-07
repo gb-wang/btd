@@ -5,6 +5,7 @@
  * Stored zip (no compression) so it needs no dependency; CRC32 comes from Bun.
  */
 import type { TaskDatabase } from './store';
+import { MAIL_TABLES } from './mail/mail';
 
 /** Every table that goes in the zip. tasks and projectTaskChoices exist only in older databases. */
 export const EXPORTED_TABLES = ['projects', 'projectRules', 'projectPeriods', 'projectTaskChoices', 'workStates', 'workLabels', 'workItems',
@@ -20,6 +21,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   workRevisions: 'change counters for live sync',
   meta: 'server configuration, including secrets',
   sqlite_sequence: 'SQLite bookkeeping',
+  ...Object.fromEntries(MAIL_TABLES.map((table) => [table, 'mail: a cache of Gmail, which keeps the original'])),
 };
 
 /** Settings holding OAuth tokens or a client secret stay out. */

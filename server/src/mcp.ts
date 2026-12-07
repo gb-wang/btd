@@ -51,6 +51,12 @@ export type McpCalendar = {
 };
 
 /** Project writes, through ProjectsDatabase so the REST rules hold. */
+/** btd's copy of Gmail (mail/mail.ts): read only. */
+export type McpMail = {
+  list: (account: number, input: { section?: 'pinned' | 'people' | 'newsletters' | 'notifications'; q?: string; limit?: number }) => unknown[];
+  thread: (account: number, id: string) => unknown;
+  search: (account: number, q: string, limit: number) => unknown[];
+};
 export type McpProjects = {
   list: (account: number) => { projects: { tag: string }[] };
   promote: (account: number, value: unknown) => unknown;
@@ -74,7 +80,7 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 type Account = { id: number; scopes: string[]; record?: (action: string, status: number) => void };
 /** One tool as GET /api/v1/mcp/tools lists it. */
 export type McpCatalogEntry = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
@@ -150,7 +156,7 @@ class Context {
 
 export class McpServer {
   private readonly tools: Tool[];
-  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects, private readonly screen?: McpScreen) {
+  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects, private readonly screen?: McpScreen, private readonly mail?: McpMail) {
     this.tools = this.define();
   }
   private context(account: number, archived = false) {
@@ -338,6 +344,7 @@ export class McpServer {
       ...(this.projects ? this.projectTools(this.projects) : []),
       ...(this.calendar ? this.calendarTools(this.calendar) : []),
       ...(this.screen ? this.screenTools(this.screen) : []),
+      ...(this.mail ? this.mailTools(this.mail) : []),
     ];
   }
 
@@ -408,13 +415,39 @@ export class McpServer {
         },
       }),
       tool({
-        name: 'search', title: 'Search', scope: ['tasks:read', 'calendar:read'], annotations: { readOnlyHint: true },
-        description: 'One search over work items (name and description) and calendar events (title, place and description), ignoring case. Each result has a kind, a ref (item key, or calendarId/eventId), title, snippet and day. Title matches first, then nearest to today. Results follow the token\'s scopes.',
+        name: 'search', title: 'Search', scope: ['tasks:read', 'calendar:read', 'mail:read'], annotations: { readOnlyHint: true },
+        description: 'One search over work items (name and description), calendar events (title, place and description) and mail (subject, sender and text, with mail:read), ignoring case. Each result has a kind, a ref (item key, calendarId/eventId, or mail thread id), title, snippet and day. Title matches first, then nearest to today. Results follow the token\'s scopes.',
         input: searchInput.extend({ q: searchInput.shape.q.describe('What to look for'), kinds: searchInput.shape.kinds.describe('Only these kinds; default all the token may read'),
           limit: searchInput.shape.limit.describe('At most this many results. Default 20') }).strict(),
         run: (account, input, scopes) => calendar.search(account, scopes, input),
       }),
       ...this.calendarWriteTools(calendar),
+    ];
+  }
+
+  /** Mail is read only here: nothing sends, deletes or changes Gmail. Bodies are plain text. */
+  private mailTools(mail: McpMail): Tool[] {
+    const limit = z.number().int().min(1).max(100);
+    return [
+      tool({
+        name: 'list_mail_threads', title: 'List mail threads', scope: 'mail:read', annotations: { readOnlyHint: true },
+        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (done threads are left out). Each has id, section, from, subject, snippet, time, count and unread.',
+        input: z.object({ section: z.enum(['pinned', 'people', 'newsletters', 'notifications']).optional().describe('Only this section'),
+          q: z.string().trim().min(1).max(200).optional().describe('Words in the subject, sender or text'), limit: limit.default(25).describe('At most this many. Default 25') }).strict(),
+        run: (account, input) => ({ threads: mail.list(account, input) }),
+      }),
+      tool({
+        name: 'get_mail_thread', title: 'Get a mail thread', scope: 'mail:read', annotations: { readOnlyHint: true },
+        description: 'One mail thread by its id (from list_mail_threads or search_mail), with every message: from, to, date and the plain text body.',
+        input: z.object({ id: z.string().trim().min(1).max(200).describe('The thread id') }).strict(),
+        run: (account, input) => mail.thread(account, input.id) as Record<string, unknown>,
+      }),
+      tool({
+        name: 'search_mail', title: 'Search mail', scope: 'mail:read', annotations: { readOnlyHint: true },
+        description: 'Threads in btd\'s mail copy whose subject, sender or text holds the words, done ones included, newest first.',
+        input: z.object({ q: z.string().trim().min(1).max(200).describe('What to look for'), limit: limit.default(20).describe('At most this many. Default 20') }).strict(),
+        run: (account, input) => ({ threads: mail.search(account, input.q, input.limit) }),
+      }),
     ];
   }
 

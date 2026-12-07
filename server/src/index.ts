@@ -6,6 +6,9 @@ import { ScreenTimeDatabase } from './screenTime';
 import { ScreenReports } from './screenReport';
 import { GoogleCalendar, googleConfig } from './google';
 import { ServerConfig } from './serverConfig';
+import { loadSecretKey } from './secretBox';
+import { fakeGmailSource, googleMailSource, MAIL_SYNC_MS, MailService } from './mail/mail';
+import { startFakeGmail } from './mail/fakeGmail';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -41,8 +44,15 @@ const keepScores = () => {
 // Google settings and the owner's time zone come from Settings in the browser, with server.env as the fallback.
 const serverConfig = new ServerConfig(store);
 const publicUrl = process.env.BTD_PUBLIC_URL ?? (process.env.NODE_ENV === 'production' ? 'https://btd.gbwang.me' : `http://127.0.0.1:${process.env.PORT ?? 3000}`);
+// Google refresh tokens are sealed with this key: BTD_SECRET_KEY, else secret.key beside the database (made on first start).
+const secretKey = loadSecretKey(path);
 const google = new GoogleCalendar(store, () => demo ? null : googleConfig(publicUrl, serverConfig.environment('google')), fetch,
-  publicUrl.replace(/\/$/, '') + '/api/google/callback');
+  publicUrl.replace(/\/$/, '') + '/api/google/callback', secretKey);
+// Mail: Gmail through the Google connection; the local demo uses pigeon's fake Gmail on loopback with synthetic fixtures.
+const fakeGmail = demo ? startFakeGmail() : null;
+const mail = new MailService(store, fakeGmail ? fakeGmailSource(fakeGmail) : googleMailSource(google));
+const mailTimer = setInterval(() => void mail.tick(), MAIL_SYNC_MS);
+const firstMail = setTimeout(() => void mail.tick(), 5 * 1000);
 const minutely = setInterval(() => void google.tick(), 60 * 1000);
 const timer = setInterval(keepScores, 60 * 60 * 1000);
 const firstReports = setTimeout(keepScores, 60 * 1000);
@@ -53,7 +63,7 @@ const timerExpiry = setInterval(() => {
 const btdPort = Number(process.env.PORT ?? 3000);
 const webRoot = resolve(import.meta.dir, '../../web/dist');
 const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodySize: 26 * 1024 * 1024,
-  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, google, serverConfig }) });
+  idleTimeout: 30, fetch: application(store, { webRoot, build, reports, google, serverConfig, mail }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); server.stop(true); store.close(); process.exit(0); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(mailTimer); clearTimeout(firstMail); fakeGmail?.stop(); server.stop(true); store.close(); process.exit(0); });

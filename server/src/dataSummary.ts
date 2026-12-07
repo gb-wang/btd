@@ -32,7 +32,9 @@ const KINDS: Kind[] = [
 
 export type DataKindSummary = { kind: string; label: string; count: number; newest: string | null; api: boolean; mcp: boolean };
 
-export function dataSummary(store: TaskDatabase, account: number, reach: { routes: Set<string>; tools: Set<string>; google: { shown: number; syncedAt: string | null } }) {
+export function dataSummary(store: TaskDatabase, account: number, reach: { routes: Set<string>; tools: Set<string>; google: { shown: number; syncedAt: string | null };
+  /** Mail kinds, listed once Gmail is connected (mail.ts summary). */
+  mail?: { kind: string; label: string; count: number; newest: string | null }[] }) {
   const db = store.db, now = store.now().toISOString();
   const present = new Set((db.query("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((r) => r.name));
   const kinds: DataKindSummary[] = [];
@@ -47,6 +49,7 @@ export function dataSummary(store: TaskDatabase, account: number, reach: { route
       .get(...args) as { count: number; newest?: string | null };
     kinds.push({ kind: k.kind, label: k.label, count: row.count, newest: row.newest ?? null, ...reachable });
   }
+  for (const m of reach.mail ?? []) kinds.push({ ...m, api: reach.routes.has('/api/v1/mail/inbox'), mcp: reach.tools.has(m.kind === 'mail_threads' ? 'list_mail_threads' : 'get_mail_thread') });
   const pages = db.query('PRAGMA page_count').get() as { page_count: number }, size = db.query('PRAGMA page_size').get() as { page_size: number };
   return { generatedAt: now, databaseBytes: pages.page_count * size.page_size, kinds };
 }

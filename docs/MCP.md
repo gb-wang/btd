@@ -41,7 +41,7 @@ by key (`BTD-12`, any case), a state by name or group, labels by name. Every wri
 | `list_events` | calendar | Events overlapping `from` to `to` (at most 62 days), from btd's cached copy; filter by calendar name or id and text |
 | `free_busy` | calendar | Merged busy blocks in a time zone; skips all day, free (working location) and declined events. Computed locally, no Google call |
 | `get_day` | calendar | One day from `calendarDays`: events, plus tasks and screen time when the token holds those scopes, and the running timer with `tasks:read`. Weather and the brief and report pages were removed with ADR 0006 |
-| `search` | read or calendar | One query over work items and cached events (also `GET /api/v1/search`); results carry `kind`, `ref`, `title`, `snippet`, `day` and follow the token's scopes |
+| `search` | read, calendar or mail | One query over work items, cached events and mail (kind `mail` with `mail:read`; also `GET /api/v1/search`); results carry `kind`, `ref`, `title`, `snippet`, `day` and follow the token's scopes |
 | `list_calendars` | calendar | Enabled calendars with id, name, colour, primary and whether btd can write to them |
 | `create_event` | calendar write | Title, start and end (days for all day), optional calendar (default the primary; when it is hidden in btd or read only, the call is refused and lists the writable calendars, never another calendar), location, description, guests, reminders, Meet link. Goes through Google; a read only calendar is refused |
 | `update_event` | calendar write | Event as `calendarId/eventId` or id plus calendar; only the fields sent; start and end together; `move_to` another calendar |
@@ -58,6 +58,16 @@ Read only, scope `screentime:read`, over the Mac's uploaded days (the same data 
 | `screen_time_breakdown` | screentime | One dimension over a range: `app`, `website`, `page`, `url`, `window`, `document`, `repo`, `category`, or `project` (also `tasks:read`). Optional `app` filter (bundle id or name), `limit` 25 by default and 200 at most, plus the seconds left out. At most 31 days (92 for project). `page` and `url` are optional recorder signals: when missing the list is empty with a note |
 
 Full URLs come back with query values hidden (`?token=…`, names kept) and fragments removed; rows that match after hiding are merged.
+
+### Mail
+
+Read only, scope `mail:read`, over btd's copy of the Gmail inbox ([MAIL.md](MAIL.md)). Nothing sends, deletes or changes Gmail. Bodies are plain text. Without `mail:read` these tools are not in `tools/list`.
+
+| Tool | Scope | |
+| --- | --- | --- |
+| `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications), optional `q` and `limit` (25, at most 100); done threads are left out |
+| `get_mail_thread` | mail | One thread by `id`, with every message: from, to, date and text body |
+| `search_mail` | mail | Threads whose subject, sender or text holds `q`, done ones included; `limit` 20 by default |
 
 ## Agents and apps without MCP
 

@@ -172,7 +172,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/screen-time/icons/get', tag: 'Screen time', summary: 'App icons as base64 PNG', scope: 'screentime:read',
     body: obj({ bundleIds: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, ['bundleIds']) },
   // Calendar
-  { method: 'GET', path: '/api/v1/search', tag: 'Search', summary: 'One search over btd\'s work items (tasks:read) and cached calendar events (calendar:read): kind, ref, title, snippet and day; title matches first, then nearest to today. Needs tasks:read or calendar:read; results follow the token\'s scopes', scope: 'tasks:read',
+  { method: 'GET', path: '/api/v1/search', tag: 'Search', summary: 'One search over btd\'s work items (tasks:read), cached calendar events (calendar:read) and the mail copy (mail:read): kind, ref, title, snippet and day; title matches first, then nearest to today. Needs tasks:read, calendar:read or mail:read; results follow the token\'s scopes', scope: 'tasks:read',
     query: [{ name: 'q', description: 'What to look for', required: true }, { name: 'kinds', description: 'Comma list of work_item, event', example: 'work_item,event' }, { name: 'limit', description: '1 to 100, default 20', example: '20' }] },
   { method: 'GET', path: '/api/v1/calendar/days', tag: 'Calendar', summary: 'Per day: tasks due and done, events, screen time and score (up to 62 days); sections follow the token\'s scopes', scope: 'calendar:read',
     query: [day('from'), day('to'), { name: 'timeZone', description: 'IANA zone for local days; defaults to the owner time zone', example: 'America/New_York' }] },
@@ -231,7 +231,24 @@ export const ROUTES: RouteDoc[] = [
   { method: 'GET', path: '/api/v1/google/status', tag: 'Calendar', summary: 'Whether Google Calendar is set up and connected, and its calendars', scope: 'settings:read' },
   { method: 'POST', path: '/api/v1/google/reminders', tag: 'Calendar', summary: "How btd notifies before timed events: minutes before every event (null turns reminders off), or google: true for each event's own Google reminders", scope: 'settings:write',
     body: obj({ minutes: { type: 'integer', nullable: true }, google: { type: 'boolean' } }, []) },
-  { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser', scope: 'settings:write' },
+  { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser. gmail: true also asks for Gmail read only access (incremental consent on the same account); rooms: true for meeting rooms', scope: 'settings:write',
+    body: obj({ gmail: { type: 'boolean' }, rooms: { type: 'boolean' } }) },
+  // Mail: btd's copy of Gmail (docs/MAIL.md). Read only toward Gmail; done and pin are btd's own.
+  { method: 'GET', path: '/api/v1/mail/status', tag: 'Mail', summary: 'Whether Gmail is connected, its address, last sync, error, and how many threads and unread open threads btd holds', scope: 'mail:read',
+    response: '{ connected, email, syncedAt, error, threads, unread }' },
+  { method: 'GET', path: '/api/v1/mail/inbox', tag: 'Mail', summary: 'The inbox in four sections (pinned, people, newsletters, notifications), newest first; done threads left out', scope: 'mail:read',
+    query: [{ name: 'q', description: 'Words in the subject, sender or text' }], response: '{ pinned, people, newsletters, notifications } of { id, accountId, from, subject, snippet, time, count, labels, unread, pinned, kind }' },
+  { method: 'GET', path: '/api/v1/mail/thread', tag: 'Mail', summary: 'One thread with every message as plain text (never HTML or remote content)', scope: 'mail:read',
+    query: [{ name: 'id', description: 'Thread id', required: true }], response: '{ id, accountId, subject, kind, labels, messages }' },
+  { method: 'GET', path: '/api/v1/mail/done', tag: 'Mail', summary: 'Threads marked done, newest first (for undo and a Done view)', scope: 'mail:read' },
+  { method: 'GET', path: '/api/v1/mail/changes', tag: 'Mail', summary: 'Threads changed or removed after a cursor; send the returned cursor next time', scope: 'mail:read',
+    query: [{ name: 'since', description: 'A cursor from the last call; 0 for everything' }], response: '{ changed: [threadId], removed: [threadId], cursor }' },
+  { method: 'POST', path: '/api/v1/mail/done', tag: 'Mail', summary: 'Mark a thread done in btd; it comes back when someone writes again. Gmail is not changed', scope: 'mail:write',
+    body: obj({ id: str('Thread id') }, ['id']) },
+  { method: 'POST', path: '/api/v1/mail/undone', tag: 'Mail', summary: 'Bring a done thread back to the inbox', scope: 'mail:write', body: obj({ id: str('Thread id') }, ['id']) },
+  { method: 'POST', path: '/api/v1/mail/pin', tag: 'Mail', summary: 'Pin or unpin a sender: their threads lead the inbox. btd only', scope: 'mail:write',
+    body: obj({ email: str('Sender address'), pinned: { type: 'boolean' } }, ['email', 'pinned']) },
+  { method: 'POST', path: '/api/v1/mail/sync', tag: 'Mail', summary: 'Sync from Gmail now (it also syncs every 5 minutes); returns the status', scope: 'mail:write', body: obj({}) },
   { method: 'POST', path: '/api/v1/google/calendars', tag: 'Calendar', summary: 'Show or hide one calendar, or set the colour btd shows it in (null goes back to Google\'s)', scope: 'settings:write',
     body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' }, color: { type: 'string', nullable: true, description: 'A #rrggbb colour; null uses Google\'s' } }, ['id']) },
   { method: 'POST', path: '/api/v1/google/sync', tag: 'Calendar', summary: 'Refresh calendars and events now', scope: 'settings:write' },
@@ -265,7 +282,7 @@ export function openApiDocument(build: BuildInfo, server = '/') {
   }
   return {
     openapi: '3.1.0',
-    info: { title: 'btd API', version: build.version, description: 'Tasks and screen time. Authenticate with `Authorization: Bearer <token>` using an access token created in Settings › Connections › Access tokens.' },
+    info: { title: 'btd API', version: build.version, description: 'Tasks, calendar, screen time and mail. Authenticate with `Authorization: Bearer <token>` using an access token created in Settings › Connections › Access tokens.' },
     servers: [{ url: server }],
     components: {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An access token from Settings › Connections › Access tokens' } },
