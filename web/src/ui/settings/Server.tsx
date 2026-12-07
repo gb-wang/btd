@@ -132,15 +132,19 @@ export function CalendarSettings({ store }: { store: Store }) {
                 <Button tone="quiet" onClick={async () => { if (await confirmAction({ label: 'Disconnect Google Calendar? Its events leave btd on every device.', confirm: 'Disconnect Calendar' })) void act(() => store.api.disconnectGoogle()); }}>Disconnect</Button>
               </Row>
               {status.error && <Row label="Needs attention" help={status.error} />}
-              <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.error ? 'Error' : 'Connected') : 'Not connected'}
-                help={status.gmail?.granted ? `${status.gmail.error ? `${status.gmail.error} ` : ''}${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'First sync under way'} · ${status.gmail.threads} threads. Read only: btd never sends, deletes or changes mail.`
-                  : 'Adds read only Gmail to this Google connection. btd never sends, deletes or changes mail; done and pin stay in btd.'}>
-                {(!status.gmail?.granted || status.gmail.error) && <Button tone="primary" disabled={waiting} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.error ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
-                {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
-              </Row>
               {!status.canWrite && <Row label="Read only" badge="Connect again" help="btd was connected when it could only read your calendars. Connect again and approve editing to create calendars and add or change events from btd.">
                 <Button tone="primary" disabled={waiting} onClick={() => void connect()}>{waiting ? 'Waiting for Google…' : 'Allow Editing'}</Button></Row>}
             </>}
+      </Group>
+    )}
+    {status && (
+      <Group title="Gmail">
+        <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.error ? 'Error' : 'Connected') : 'Not connected'}
+          help={status.gmail?.granted ? `${status.gmail.error ? `${status.gmail.error} ` : ''}${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'First sync under way'} · ${status.gmail.threads} threads. Read only: btd never sends, deletes or changes mail.`
+            : 'Adds read only Gmail to this Google connection. btd never sends, deletes or changes mail; done and pin stay in btd.'}>
+          {(!status.gmail?.granted || status.gmail.error) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.error ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
+          {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
+        </Row>
       </Group>
     )}
     {status?.connected && (
