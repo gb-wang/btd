@@ -67,7 +67,7 @@ describe('A to C: received attachments', () => {
     const { res, status } = await call('/api/v1/mail/messages/a1/attachments/p1');
     expect(status).toBe(200);
     expect(await bytes(res)).toEqual(FILES.pdf);
-    expect(res.headers.get('content-disposition')).toBe(`attachment; filename="Facture _t_.pdf"; filename*=UTF-8''Facture%20%C3%A9t%C3%A9.pdf`);
+    expect(res.headers.get('content-disposition')).toBe(`attachment; filename="Facture ete.pdf"; filename*=UTF-8''Facture%20%C3%A9t%C3%A9.pdf`);
     expect(res.headers.get('content-type')).toBe('application/octet-stream');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('content-security-policy')).toBe("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
@@ -108,7 +108,7 @@ describe('A to C: received attachments', () => {
     const [m] = (await call('/api/v1/mail/thread?id=t-a1')).body.messages;
     const get = (path: string) => app(new Request(`http://127.0.0.1${path}`));
     const pdf = await get(m.attachments[0].url + '&inline=1');
-    expect([pdf.status, pdf.headers.get('content-type'), pdf.headers.get('content-security-policy')]).toEqual([200, 'application/pdf', ATTACHMENT_CSP]);
+    expect([pdf.status, pdf.headers.get('content-type'), pdf.headers.get('content-security-policy')]).toEqual([200, 'application/pdf', ATTACHMENT_CSP.replace('; sandbox', '')]);
     expect((await bytes(pdf)).equals(FILES.pdf)).toBe(true);
     expect((await get(m.attachments[2].url)).headers.get('content-disposition')).toStartWith('attachment;');
     const sig = m.attachments[0].url.split('?s=')[1];
@@ -198,7 +198,7 @@ describe('E: rich MIME, forward and drafts', () => {
     for (const gone of ['<script', 'onerror']) expect(rich!.body.toString()).not.toContain(gone);
     const file = root.parts[1]!;
     expect(file.headers['content-transfer-encoding']).toBe('base64');
-    expect(file.headers['content-disposition']).toBe(`attachment; filename="Bericht M_rz.txt"; filename*=UTF-8''Bericht%20M%C3%A4rz.txt`);
+    expect(file.headers['content-disposition']).toBe(`attachment; filename="Bericht Marz.txt"; filename*=UTF-8''Bericht%20M%C3%A4rz.txt`);
     expect([file.filename, file.body.toString()]).toEqual(['Bericht März.txt', 'Zahlen']);
   });
 
@@ -277,6 +277,6 @@ describe('F to H: signature, contacts and MCP', () => {
     expect(thread.messages[0].attachments).toEqual([{ name: 'Facture été.pdf', type: 'application/pdf', size: FILES.pdf.length },
       { name: 'lake.png', type: 'image/png', size: FILES.png.length }, { name: 'notes.zip', type: 'application/zip', size: FILES.zip.length }]);
     const names = (await rpc('tools/list')).result.tools.map((t: { name: string }) => t.name) as string[];
-    expect(names.filter((n) => /attach|send|upload|download/.test(n))).toEqual([]);
+    expect(names.filter((n) => /attach|(^|_)send(_|$)|upload|download/.test(n))).toEqual([]);
   });
 });

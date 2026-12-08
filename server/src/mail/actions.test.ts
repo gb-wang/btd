@@ -343,7 +343,7 @@ describe('scopes and MCP', () => {
   test('mail:send is new, refused without it; mail:write covers changes; browser sessions hold mail:send', async () => {
     expect(TOKEN_SCOPES).toContain('mail:send');
     expect(TOKEN_SCOPE_INFO['mail:send']).toBe('Send email as you from your Gmail. Not given to agents by default.');
-    expect(ROUTES.filter((r) => r.path.startsWith('/api/v1/mail/send')).map((r) => r.scope)).toEqual(['mail:send', 'mail:send']);
+    expect(ROUTES.filter((r) => /^\/api\/v1\/mail\/send(\/|$)/.test(r.path)).map((r) => r.scope)).toEqual(['mail:send', 'mail:send']);
     const message = { to: ['a@synthetic.example'], subject: 's', body: 'b' };
     for (const token of ['sk-mail-rw', 'sk-mail-read', 'sk-tasks']) {
       expect((await call('/api/v1/mail/send', token, message)).status).toBe(403);
@@ -364,7 +364,7 @@ describe('scopes and MCP', () => {
     const added = ['archive_mail', 'mark_mail_read', 'star_mail', 'label_mail', 'snooze_mail', 'create_mail_draft'];
     const all = await names('sk-all');
     expect(all).toEqual(expect.arrayContaining(added));
-    expect(all.filter((n: string) => /send/i.test(n))).toEqual([]);
+    expect(all.filter((n: string) => /(^|_)send(_|$)/i.test(n))).toEqual([]);
     expect(await names('sk-mail-read')).not.toEqual(expect.arrayContaining(['archive_mail']));
     for (const name of added) expect((await tool(name, { id: 't-m2' }, 'sk-mail-read')).isError).toBe(true);
     expect(fake.threadLabels('home', 't-m2')).toContain('INBOX');

@@ -3,7 +3,7 @@
 // Each account is its own mailbox, chosen by the bearer token.
 // Card 19: it also changes labels, trashes, keeps drafts and sends (recording the raw message), as gmail.modify allows.
 import { deflateSync } from "node:zlib";
-import { FILE_SEEDS, FIXTURE_ACCOUNTS, SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type GmailPart, type Seed } from "./fixtures";
+import { FILE_SEEDS, FIXTURE_ACCOUNTS, SEEDS, TRIAGE_SEEDS, seedToMessages, type FixtureAccountId, type GmailMessage, type GmailPart, type Seed } from "./fixtures";
 import { parseMime, type MimeNode } from "./mime";
 
 const SYSTEM_LABELS = ["INBOX", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT", "SPAM", "TRASH",
@@ -28,7 +28,7 @@ interface Mailbox {
 /** A raw message (base64url) as Gmail stores it: headers decoded, MIME parts as Gmail's part tree; files get an attachmentId (card 26). */
 function fromRaw(raw: string, id: string, threadId: string, labelIds: string[], historyId: number, at: number): GmailMessage {
   const text = Buffer.from(raw, "base64url").toString("latin1"), root = parseMime(text);
-  const decode = (v: string) => v.replace(/=\?UTF-8\?B\?([^?]*)\?=/gi, (_, b) => Buffer.from(b, "base64").toString("utf8"));
+  const decode = (v: string) => v.replace(/\?=\s+=\?/g, "?==?").replace(/(?:=\?UTF-8\?B\?[^?]*\?=)+/gi, (w) => Buffer.concat([...w.matchAll(/=\?UTF-8\?B\?([^?]*)\?=/gi)].map((x) => Buffer.from(x[1]!, "base64"))).toString("utf8"));
   const part = (n: MimeNode, partId: string): GmailPart => {
     const headers = Object.entries(n.headers).map(([name, value]) => ({ name, value: decode(value) }));
     if (n.parts.length) return { partId, mimeType: n.type, filename: "", headers, body: { size: 0 }, parts: n.parts.map((c, i) => part(c, partId ? `${partId}.${i}` : String(i))) };
@@ -85,8 +85,8 @@ function pixel(name: string) {
 const err = (code: number, status: string, message: string) =>
   Response.json({ error: { code, message, status, errors: [{ message, domain: "global", reason: status.toLowerCase() }] } }, { status: code });
 
-/** files: also the card 26 mails with attachments (FILE_SEEDS). */
-export function startFakeGmail(opts: { files?: boolean } = {}): FakeGmail {
+/** files: also the card 26 mails with attachments (FILE_SEEDS); triage: card 28's (TRIAGE_SEEDS). */
+export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {}): FakeGmail {
   const boxes = new Map<string, Mailbox>();
   const sorted = (box: Mailbox) => [...box.messages].sort((x, y) => Number(y.internalDate) - Number(x.internalDate));
 
@@ -126,6 +126,12 @@ export function startFakeGmail(opts: { files?: boolean } = {}): FakeGmail {
       if ([...add, ...remove].some((l) => !KNOWN.has(l))) return err(400, "INVALID_ARGUMENT", "Invalid label");
       modify(box, msgs, add, remove);
       return Response.json(match[1] === "threads" ? { id: match[2], messages: msgs.map(ref) } : ref(msgs[0]!));
+    }
+    if (path === "messages/batchModify" && method === "POST") {
+      const ids = new Set<string>(body?.ids ?? []), { add, remove } = labels(body);
+      if (ids.size > 1000 || [...add, ...remove].some((l) => !KNOWN.has(l))) return err(400, "INVALID_ARGUMENT", "Invalid request");
+      modify(box, box.messages.filter((m) => ids.has(m.id)), add, remove);
+      return new Response(null, { status: 204 });
     }
     if (path === "messages/send" && method === "POST") {
       box.sendAttempts++;
@@ -251,7 +257,7 @@ export function startFakeGmail(opts: { files?: boolean } = {}): FakeGmail {
   const base = `http://127.0.0.1:${server.port}`;
   for (const a of FIXTURE_ACCOUNTS) {
     const box: Mailbox = { email: a.email, messages: [], historyId: OLDEST_HISTORY, history: [], drafts: [], sent: [], sendAttempts: 0 };
-    for (const seed of [...SEEDS, ...(opts.files ? FILE_SEEDS : [])].filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId, base));
+    for (const seed of [...SEEDS, ...(opts.files ? FILE_SEEDS : []), ...(opts.triage ? TRIAGE_SEEDS : [])].filter((s) => s.account === a.id)) box.messages.push(...seedToMessages(seed, ++box.historyId, base));
     boxes.set(`fake-token-${a.id}`, box);
   }
 

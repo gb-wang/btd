@@ -46,6 +46,8 @@ export interface Seed {
   html?: () => string;
   /** Card 26: files after the text, in a multipart/mixed message. small: in body.data, as Gmail inlines small parts. */
   files?: { name: string; type: string; data: Buffer; cid?: string; small?: boolean }[];
+  /** Card 28: the newest message is the owner's (SENT, to this person). */
+  mine?: boolean;
   /** Joins the thread of another seed. */
   thread?: string;
   minutesAgo: number;
@@ -122,6 +124,20 @@ export const FILE_SEEDS: Seed[] = [
     files: [{ name: "hostile.html", type: "text/html", data: FILES.html }, { name: "evil.svg", type: "image/svg+xml", data: FILES.svg }, { name: "photo.png", type: "image/png", data: FILES.fakePng }] },
 ];
 
+/** Card 28: triage mails, in fake Gmail only with startFakeGmail({ triage: true }). Days are before NOW. */
+const DAY = 24 * 60;
+export const TRIAGE_SEEDS: Seed[] = [
+  { id: "n1", kind: "people", account: "home", unread: true, from: "Nora Field", email: "nora@field.example", minutesAgo: 15, subject: "Hello from a first time sender", body: ["We have not met yet."] },
+  { id: "b0", kind: "people", account: "home", from: "Prize Offers", email: "offers@spammy.example", minutesAgo: 25, subject: "Act now", body: ["Limited offer."] },
+  { id: "s4", kind: "people", account: "home", mine: true, from: "Omar Reyes", email: "omar@reyes.example", minutesAgo: 4 * DAY, subject: "Quote for the roof", body: ["Could you send the quote?"] },
+  { id: "s2", kind: "people", account: "home", mine: true, from: "Pia Lund", email: "pia@lund.example", minutesAgo: 2 * DAY, subject: "Lunch on Friday", body: ["Are you free on Friday?"] },
+  { id: "s8", kind: "people", account: "home", count: 2, from: "Quinn Hale", email: "quinn@hale.example", minutesAgo: 8 * DAY - 120, subject: "Lease renewal", body: ["Yes, renewed. Thanks!"] },
+  { id: "d1", kind: "people", account: "home", from: "Visa Office", email: "desk@visa.example", minutesAgo: 35, subject: "Visa form due", body: ["Please send the form."] },
+  ...[1, 2, 3, 4].map((n): Seed => ({ id: `g${n}`, kind: "people", account: "home", from: "Rowan Busy", email: "rowan@busy.example", minutesAgo: 40 + n, subject: `Busy thread ${n}`, body: [`Note ${n}.`] })),
+];
+/** Card 28: the blocked sender's next two threads, added on a later fake sync. */
+export const BLOCK_LATER: Seed[] = [1, 2].map((n) => ({ id: `b${n}`, kind: "people", account: "home", from: "Prize Offers", email: "offers@spammy.example", minutesAgo: 1, subject: `Act now ${n}`, body: ["Another offer."] }));
+
 /** Card 24 F: a dark aware mail, with a color-scheme meta and its own dark rule. Synthetic. */
 export const DARK_HTML = `<html><head><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <style>body{background:#ffffff;color:#111111}@media (prefers-color-scheme: dark){body{background:#000000;color:#f5f5f5}a{color:#8ab4f8}}</style></head>
@@ -170,7 +186,7 @@ export function seedToMessages(seed: Seed, historyId: number, images = "http://1
   const out: GmailMessage[] = [];
   for (let i = 0; i < count; i++) {
     const last = i === count - 1;
-    const fromSender = (count - 1 - i) % 2 === 0;
+    const fromSender = ((count - 1 - i) % 2 === 0) !== !!seed.mine;
     const paragraphs = last ? seed.body : [`Earlier note ${i + 1} in this thread.`];
     const text = paragraphs.join("\n\n");
     const html = last && seed.html ? seed.html().replaceAll("{{IMAGES}}", images) : paragraphs.map((p) => `<p>${esc(p)}</p>`).join("");

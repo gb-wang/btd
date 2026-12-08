@@ -53,7 +53,7 @@ export type McpCalendar = {
 /** Project writes, through ProjectsDatabase so the REST rules hold. */
 /** btd's copy of Gmail (mail/mail.ts): reads, and with mail:write changes and drafts. Never a send. */
 export type McpMail = {
-  list: (account: number, input: { section?: 'pinned' | 'people' | 'newsletters' | 'notifications' | 'archive' | 'starred' | 'snoozed' | 'drafts'; q?: string; limit?: number }) => unknown[];
+  list: (account: number, input: { section?: (typeof MAIL_LIST_SECTIONS)[number]; q?: string; limit?: number }) => unknown[];
   thread: (account: number, id: string) => unknown | Promise<unknown>;
   search: (account: number, q: string, limit: number) => unknown[];
   archive: (account: number, value: { id: string }, archived: boolean) => Promise<unknown>;
@@ -62,7 +62,13 @@ export type McpMail = {
   label: (account: number, value: unknown) => Promise<unknown>;
   snooze: (account: number, value: unknown) => Promise<unknown>;
   draft: (account: number, value: unknown) => Promise<unknown>;
+  /** Card 28: triage, btd's own. */
+  aside: (account: number, value: unknown) => Promise<unknown>;
+  deadline: (account: number, value: unknown) => unknown;
+  remind: (account: number, value: unknown) => unknown;
+  sender: (account: number, value: unknown) => Promise<unknown>;
 };
+const MAIL_LIST_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications', 'archive', 'starred', 'snoozed', 'drafts', 'waiting', 'aside', 'due', 'new_senders', 'blocked'] as const;
 export type McpProjects = {
   list: (account: number) => { projects: { tag: string }[] };
   promote: (account: number, value: unknown) => unknown;
@@ -438,8 +444,8 @@ export class McpServer {
     return [
       tool({
         name: 'list_mail_threads', title: 'List mail threads', scope: 'mail:read', annotations: { readOnlyHint: true },
-        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (archived threads are left out). Each has id, section, from, subject, snippet, time, count, unread, starred, snoozedUntil and labelIds. section archive, starred, snoozed or drafts lists that folder instead.',
-        input: z.object({ section: z.enum(['pinned', 'people', 'newsletters', 'notifications', 'archive', 'starred', 'snoozed', 'drafts']).optional().describe('Only this section or folder'),
+        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (archived threads are left out). Each has id, section, from, subject, snippet, time, count, unread, starred, snoozedUntil and labelIds. section archive, starred, snoozed or drafts lists that folder instead; waiting (sent, no reply after the waiting days), aside (set aside), due (by due date), new_senders (first time senders) or blocked list those. Rows also carry newSender, waiting, noReply, aside, due, steps and remindAt.',
+        input: z.object({ section: z.enum(MAIL_LIST_SECTIONS).optional().describe('Only this section or folder'),
           q: z.string().trim().min(1).max(200).optional().describe('Words in the subject, sender or text'), limit: limit.default(25).describe('At most this many. Default 25') }).strict(),
         run: (account, input) => ({ threads: mail.list(account, input) }),
       }),
@@ -492,11 +498,37 @@ export class McpServer {
       }),
       tool({
         name: 'create_mail_draft', title: 'Create a mail draft', scope: 'mail:write', annotations: { readOnlyHint: false },
-        description: 'Writes a plain text Gmail draft for the owner to review and send; agents cannot send. replyTo (a message id from get_mail_thread) makes it a reply in that thread, with Re: on the subject. With id it updates that draft.',
+        description: 'Writes a Gmail draft for the owner to review and send; agents cannot send. replyTo (a message id from get_mail_thread) makes it a reply in that thread, with Re: on the subject. With id it updates that draft: what the call leaves out (recipients, subject, text, formatting, files) stays as it was; body or html replace the text, and dropFiles removes the files.',
         input: z.object({ id: z.string().trim().min(1).max(200).optional().describe('A draft id to update'), replyTo: z.string().trim().min(1).max(200).optional().describe('The message id answered'),
-          to: z.array(z.string().trim()).max(100).default([]).describe('Addresses'), cc: z.array(z.string().trim()).max(100).default([]), bcc: z.array(z.string().trim()).max(100).default([]),
-          subject: z.string().max(900).optional().describe('Subject; a reply takes the thread\'s'), body: z.string().max(100_000).describe('Plain text body') }).strict(),
+          to: z.array(z.string().trim()).max(100).optional().describe('Addresses'), cc: z.array(z.string().trim()).max(100).optional(), bcc: z.array(z.string().trim()).max(100).optional(),
+          subject: z.string().max(900).optional().describe('Subject; a reply takes the thread\'s'), body: z.string().max(100_000).optional().describe('Plain text body'),
+          html: z.string().max(500_000).optional().describe('Formatted text (sanitized by btd); replaces body'), dropFiles: z.boolean().optional().describe('On an update, remove the draft\'s files') }).strict(),
         run: (account, input) => mail.draft(account, input),
+      }),
+      tool({
+        name: 'set_mail_deadline', title: 'Set a mail deadline', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Gives a thread a due date (YYYY-MM-DD in the owner\'s time zone, optional HH:MM) and, optionally, a new list of steps (at most 20). date null removes the due date. btd only; Gmail is not changed.',
+        input: z.object({ id, date: z.string().trim().nullable().describe('YYYY-MM-DD, or null to clear'), time: z.string().trim().optional().describe('HH:MM, 24 hour'),
+          steps: z.array(z.string().trim().min(1).max(200)).max(20).optional().describe('Replaces the steps, all not done') }).strict(),
+        run: (account, input) => mail.deadline(account, input),
+      }),
+      tool({
+        name: 'set_mail_aside', title: 'Set mail aside', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'Sets a thread aside to read later (archives it in Gmail and lists it under aside), or with aside false puts it back in the Inbox. A new reply brings it back on its own.',
+        input: z.object({ id, aside: z.boolean().default(true) }).strict(),
+        run: (account, input) => mail.aside(account, input),
+      }),
+      tool({
+        name: 'set_mail_reminder', title: 'Set a follow up reminder', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'At the given time, if nobody replied since the thread\'s newest message, the thread returns to the Inbox, unread, marked no reply yet. at null removes the reminder.',
+        input: z.object({ id, at: z.string().trim().min(1).max(40).nullable().describe('ISO time, like 2026-12-08T09:00:00-05:00, or null') }).strict(),
+        run: (account, input) => mail.remind(account, input),
+      }),
+      tool({
+        name: 'allow_or_block_sender', title: 'Allow or block a sender', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
+        description: 'allowed clears a new sender; blocked archives their Inbox threads now and every later one on sync (nothing is deleted; they list under blocked); new marks them new again.',
+        input: z.object({ email: z.string().trim().max(320).describe('The sender\'s address'), status: z.enum(['allowed', 'blocked', 'new']) }).strict(),
+        run: (account, input) => mail.sender(account, input),
       }),
     ];
   }

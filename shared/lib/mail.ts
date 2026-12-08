@@ -100,8 +100,30 @@ export interface MailProvider {
   changesSince(cursor: SyncCursor): Promise<Changes>;
 }
 
+/** Card 28: triage, btd's own (Gmail is not told). due.overdue is in the owner's time zone; steps on rows are counts, the thread has stepList. */
+export const MailStepSchema = z.object({ id: z.string(), text: z.string(), done: z.boolean() });
+export type MailStep = z.infer<typeof MailStepSchema>;
+export const TriageSchema = z.object({
+  /** The newest sender wrote for the first time (gatekeeper on, not yet allowed); blocked: their mail skips the inbox. */
+  newSender: z.boolean(),
+  blocked: z.boolean(),
+  /** The newest message is the owner's, older than the waiting days, and the thread is not done or trashed. */
+  waiting: z.boolean(),
+  /** A follow up reminder fired and no reply came since. */
+  noReply: z.boolean(),
+  /** When it was set aside, or null. */
+  aside: z.string().nullable(),
+  due: z.object({ date: z.string(), time: z.string().nullable(), overdue: z.boolean() }).nullable(),
+  steps: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
+  /** A pending follow up reminder (ISO), or null. */
+  remindAt: z.string().nullable(),
+  /** The newest sender's address, for grouping by sender. */
+  groupKey: z.string(),
+});
+export type Triage = z.infer<typeof TriageSchema>;
+
 // Response shapes of btd's mail routes (/api/v1/mail), as pigeon's api.ts had them. Server and web share them.
-export const InboxRowSchema = z.object({
+export const InboxRowSchema = TriageSchema.extend({
   id: z.string().min(1),
   accountId: z.string().min(1),
   from: AddressSchema,
@@ -126,10 +148,14 @@ export const InboxResponseSchema = z.object({
   people: z.array(InboxRowSchema),
   newsletters: z.array(InboxRowSchema),
   notifications: z.array(InboxRowSchema),
+  /** Card 28: open people threads, open threads from new senders, due today, overdue, waiting and no reply yet. */
+  summary: z.object({ people: z.number().int(), newSenders: z.number().int(), dueToday: z.number().int(), overdue: z.number().int(), waiting: z.number().int(), noReply: z.number().int() }),
 });
 export type InboxResponse = z.infer<typeof InboxResponseSchema>;
 
-export const ThreadResponseSchema = z.object({
+export const ThreadResponseSchema = TriageSchema.extend({
+  /** Card 28: the steps themselves. */
+  stepList: z.array(MailStepSchema),
   id: z.string().min(1),
   accountId: z.string().min(1),
   subject: z.string(),
@@ -156,6 +182,8 @@ export const DraftSchema = z.object({
   html: z.string().nullable(),
   messageId: z.string().nullable(),
   attachments: z.array(AttachmentSchema),
+  /** Card 28: a follow up reminder set when it is sent, or null. */
+  remindAt: z.string().nullable().optional(),
   updatedAt: z.string(),
 });
 export type Draft = z.infer<typeof DraftSchema>;
@@ -177,7 +205,11 @@ export const OutboxItemSchema = z.object({
   error: z.string().nullable(),
 });
 export type OutboxItem = z.infer<typeof OutboxItemSchema>;
-export const MAIL_FOLDERS = ["trash", "archive", "starred", "sent", "drafts", "scheduled", "snoozed"] as const;
+export const MAIL_FOLDERS = ["trash", "archive", "starred", "sent", "drafts", "scheduled", "snoozed", "aside", "blocked", "waiting", "due", "new_senders"] as const;
+/** Card 28: GET and PUT /api/v1/mail/settings. */
+export const MailSettingsSchema = z.object({ gatekeeper: z.boolean(), waitingDays: z.number().int().min(1).max(60) });
+export type MailSettings = z.infer<typeof MailSettingsSchema>;
+export const BULK_ACTIONS = ["done", "undone", "read", "unread", "star", "unstar", "label", "snooze", "aside", "unaside", "trash", "untrash"] as const;
 
 /** Card 26: POST /api/v1/mail/uploads answers this; send and drafts take its id in attachments. */
 export const UploadSchema = z.object({ id: z.string().min(1), name: z.string(), type: z.string(), size: z.number().int().nonnegative() });

@@ -33,6 +33,7 @@ export function gmailCost(method: string, path: string, format?: string) {
     return 5;
   }
   if (path === 'messages/send') return 100;
+  if (path === 'messages/batchModify') return 50;
   if (path.startsWith('messages/')) return 5;
   if (path.startsWith('drafts')) return method === 'PUT' ? 15 : 10;
   return 10;
@@ -215,6 +216,10 @@ export class GmailProvider implements MailProvider {
   /** threads.modify changes every message of the thread; messages.modify one. */
   async modifyThread(id: string, add: string[], remove: string[]) {
     await this.call(`threads/${encodeURIComponent(id)}/modify`, {}, 'POST', { addLabelIds: add, removeLabelIds: remove });
+  }
+  /** Card 28: one call for up to 1000 messages (50 units), for bulk changes that only move labels. */
+  async batchModify(ids: string[], add: string[], remove: string[]) {
+    await this.call('messages/batchModify', {}, 'POST', { ids, addLabelIds: add, removeLabelIds: remove });
   }
   async modifyMessage(id: string, add: string[], remove: string[]) {
     await this.call(`messages/${encodeURIComponent(id)}/modify`, {}, 'POST', { addLabelIds: add, removeLabelIds: remove });

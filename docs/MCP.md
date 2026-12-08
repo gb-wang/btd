@@ -72,7 +72,7 @@ reviews and sends it from the Mail page.
 
 | Tool | Scope | |
 | --- | --- | --- |
-| `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications, or the folders archive, starred, snoozed, drafts), optional `q` and `limit` (25, at most 100); archived threads are left out of the sections. Rows carry `starred`, `snoozedUntil` and `labelIds` |
+| `list_mail_threads` | mail | Open threads newest first, with `section` (pinned, people, newsletters, notifications, or the folders archive, starred, snoozed, drafts, waiting, aside, due, new_senders, blocked), optional `q` and `limit` (25, at most 100); archived threads are left out of the sections. Rows carry `starred`, `snoozedUntil`, `labelIds` and the triage fields (`newSender`, `waiting`, `noReply`, `aside`, `due`, `steps`, `remindAt`) |
 | `get_mail_thread` | mail | One thread by `id`, with every message: from, to, date, text body and its attachments by name, type and size (no download tool) |
 | `search_mail` | mail | Threads whose subject, sender or text holds `q`, archived ones included; `limit` 20 by default |
 | `archive_mail` | mail write | Archive a thread (this is done in btd); `archived: false` puts it back in the Inbox |
@@ -80,7 +80,11 @@ reviews and sends it from the Mail page.
 | `star_mail` | mail write | Star the newest message, or unstar the thread with `starred: false` |
 | `label_mail` | mail write | `add` and `remove` Gmail labels by name or id; an unknown label is refused with the list |
 | `snooze_mail` | mail write | Archive now, back in the Inbox and unread at `until` (ISO time) |
-| `create_mail_draft` | mail write | A plain text draft: `to`, `cc`, `bcc`, `subject`, `body`; `replyTo` (a message id) makes a reply in that thread with `Re:` once; `id` updates a draft |
+| `create_mail_draft` | mail write | A draft: `to`, `cc`, `bcc`, `subject`, `body` or `html`; `replyTo` (a message id) makes a reply in that thread with `Re:` once; `id` updates a draft and keeps what the call leaves out (formatting and files too); `dropFiles` removes the files |
+| `set_mail_deadline` | mail write | `id`, `date` (YYYY-MM-DD in the owner's time zone, or null), optional `time` (HH:MM) and `steps` (texts, at most 20) |
+| `set_mail_aside` | mail write | `id`, `aside`: archive to read later, listed under aside; false puts it back |
+| `set_mail_reminder` | mail write | `id`, `at` (ISO time or null): back in the Inbox, unread, as no reply yet, if nobody replied by then |
+| `allow_or_block_sender` | mail write | `email`, `status` (`allowed`, `blocked` or `new`); blocking archives their mail now and on later syncs, never deletes |
 
 ## Agents and apps without MCP
 

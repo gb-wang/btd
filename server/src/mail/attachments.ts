@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Attachment } from '../../../shared/lib/mail';
 import { HttpError } from '../contract';
 import type { GmailPart } from './fixtures';
-import { fileParams, safeType } from './mime';
+import { fileParams, safeName, safeType } from './mime';
 
 /** Gmail's limit, per message: new uploads plus kept (forwarded or draft) files. */
 export const ATTACH_MAX = 25 * 1024 * 1024;
@@ -25,7 +25,7 @@ export function attachmentsOf(p: GmailPart, out: Attachment[] = []): Attachment[
   const type = p.mimeType.toLowerCase();
   if (!type.startsWith('multipart/') && (p.filename || (p.body.attachmentId && !/^text\/(plain|html)$/.test(type)))) {
     const cid = header('content-id').trim().replace(/^<|>$/g, '') || null, disposition = header('content-disposition').trim().toLowerCase();
-    out.push({ id: `p${p.partId}`, name: p.filename || 'attachment', type, size: p.body.size, inline: disposition.startsWith('inline') || (!!cid && !disposition.startsWith('attachment')), cid });
+    out.push({ id: `p${p.partId}`, name: safeName(p.filename).trim() || 'attachment', type, size: p.body.size, inline: disposition.startsWith('inline') || (!!cid && !disposition.startsWith('attachment')), cid });
   }
   for (const c of p.parts ?? []) attachmentsOf(c, out);
   return out;
@@ -44,14 +44,18 @@ export function sniff(b: Uint8Array) {
 /** inline=1 shows a sniffed image or PDF; everything else is an octet-stream download. */
 export function attachmentResponse(bytes: Uint8Array, a: { name: string; type: string }, inline: boolean) {
   const declared = a.type === 'image/jpg' ? 'image/jpeg' : a.type, show = inline && INLINE.has(declared) && sniff(bytes) === declared;
-  return new Response(bytes as BodyInit, { headers: { ...ATTACHMENT_HEADERS, 'Content-Type': show ? declared : 'application/octet-stream',
+  // Card 28: Chrome shows no PDF under a CSP sandbox, so a sniffed PDF opened inline (its own tab) goes without that one directive.
+  const csp = show && declared === 'application/pdf' ? { 'Content-Security-Policy': ATTACHMENT_CSP.replace('; sandbox', '') } : {};
+  return new Response(bytes as BodyInit, { headers: { ...ATTACHMENT_HEADERS, ...csp, 'Content-Type': show ? declared : 'application/octet-stream',
     'Content-Disposition': `${show ? 'inline' : 'attachment'}; ${fileParams(a.name)}` } });
 }
 export const attachmentError = (e: HttpError) => Response.json({ error: e.message }, { status: e.status, headers: ATTACHMENT_HEADERS });
 
 export type Upload = { id: string; name: string; type: string; size: number };
 /** A file name as the user's, minus path separators and control characters. */
-const cleanName = (name: string) => name.replace(/[\\/\x00-\x1f\x7f]/g, '_').trim().slice(0, 255) || 'file';
+/** Card 28: a blank name becomes "attachment" plus the extension of its type. */
+const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'text/plain': 'txt', 'application/zip': 'zip', 'text/csv': 'csv' };
+const cleanName = (name: string, type: string) => safeName(name).replace(/[\\/\x00-\x1f\x7f]/g, '_').trim().slice(0, 255) || (EXT[type] ? `attachment.${EXT[type]}` : 'attachment');
 
 export class Uploads {
   constructor(private readonly db: Database, readonly dir: string, private readonly now: () => number) {
@@ -61,8 +65,10 @@ export class Uploads {
   }
   async add(account: number, file: File): Promise<Upload> {
     if (file.size > ATTACH_MAX) throw new HttpError(413, OVER_LIMIT);
-    const up = { id: randomBytes(16).toString('hex'), name: cleanName(file.name), type: safeType(file.type.split(';')[0] ?? ''), size: file.size };
-    writeFileSync(join(this.dir, up.id), new Uint8Array(await file.arrayBuffer()), { mode: 0o600 });
+    // A part without a file name may also lose its type (Bun drops both): the first bytes say it then.
+    const bytes = new Uint8Array(await file.arrayBuffer()), declared = safeType(file.type?.split(';')[0] ?? ''), type = declared === 'application/octet-stream' ? sniff(bytes) ?? declared : declared;
+    const up = { id: randomBytes(16).toString('hex'), name: cleanName(file.name ?? '', type), type, size: file.size };
+    writeFileSync(join(this.dir, up.id), bytes, { mode: 0o600 });
     this.db.query('INSERT INTO mail_uploads VALUES (?,?,?,?,?,?)').run(up.id, account, up.name, up.type, up.size, this.now());
     return up;
   }
