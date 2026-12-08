@@ -24,6 +24,8 @@ import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 import { exportZip } from './exportData';
 import { dataSummary } from './dataSummary';
 import { googleMailSource, MailService } from './mail/mail';
+import { Goals } from './goals';
+import { Notes } from './notes';
 
 const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
@@ -67,7 +69,12 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       archive: (account, value, archived) => archived ? mail.archive(account, value) : mail.unarchive(account, value), read: (account, value) => mail.read(account, value),
       star: (account, value) => mail.star(account, value), label: (account, value) => mail.setLabels(account, value), snooze: (account, value) => mail.snooze(account, value),
       draft: (account, value) => mail.agentDraft(account, value as Parameters<MailService['agentDraft']>[1]),
-      aside: (account, value) => mail.aside(account, value), deadline: async (account, value) => mail.deadline(account, value), remind: (account, value) => mail.remind(account, value), sender: (account, value) => mail.setSender(account, value) });
+      aside: (account, value) => mail.aside(account, value), deadline: async (account, value) => mail.deadline(account, value), remind: (account, value) => mail.remind(account, value), sender: (account, value) => mail.setSender(account, value) },
+    // Card 33: goals and notes; made just below, called only on a request.
+    { goals: (account, archived) => goals.list(account, archived), saveNote: (account, value) => notes.create(account, value), bundle: (account, date) => notes.bundle(account, date ?? notes.today()) });
+  const goals = new Goals(store);
+  const notes = new Notes(store, ownerTimeZone, { createTask: (account, fields) => work.create(account, fields),
+    createDraft: (account, fields) => mail.saveDraft(account, fields) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -184,11 +191,13 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       else if (path.startsWith('/api/v1/btd/tokens') || path.startsWith('/api/v1/settings/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/btd/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       // MCP (mcp.ts): connecting needs tasks:read or calendar:read; each tool also checks its own scope.
-      else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write', 'screentime:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
+      else if (path === '/api/mcp') scope = (['calendar:read', 'calendar:write', 'screentime:read', 'mail:read', 'goals:read', 'notes:read', 'notes:write'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
       else if (path === '/api/v1/search') scope = (['calendar:read', 'mail:read'] as const).find((s) => account.scopes.includes(s)) ?? 'tasks:read';
       // Sending mail as the owner (card 19): its own scope, in no preset; agents draft instead.
       else if (path === '/api/v1/mail/send' || path === '/api/v1/mail/send/cancel') scope = 'mail:send';
       else if (path.startsWith('/api/v1/mail/')) scope = request.method === 'GET' ? 'mail:read' : 'mail:write';
+      else if (path === '/api/v1/goals' || path.startsWith('/api/v1/goals/')) scope = request.method === 'GET' ? 'goals:read' : 'goals:write';
+      else if (path === '/api/v1/notes' || path.startsWith('/api/v1/notes/')) scope = request.method === 'GET' ? 'notes:read' : 'notes:write';
       else if (path.startsWith('/api/v1/work-items') || path.startsWith('/api/v1/plane/')) scope = request.method === 'GET' ? 'tasks:read' : 'tasks:write';
       else if (path.startsWith('/api/v1/google/')) scope = request.method === 'GET' ? 'settings:read' : 'settings:write';
       else if (path.startsWith('/api/v1/calendar/')) scope = request.method === 'GET' ? 'calendar:read' : 'calendar:write';
@@ -428,6 +437,23 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         return json(google.status(owner));
       }
       if (path === '/api/v1/google/disconnect' && request.method === 'POST') return json(await google.disconnect(owner));
+      // Card 33: goals (goals.ts) and notes (notes.ts). Turning a note into a task or a draft also needs that write scope.
+      if (path === '/api/v1/goals' && request.method === 'GET') return json(goals.list(owner, url.searchParams.get('archived') === '1'));
+      if (path === '/api/v1/goals/create' && request.method === 'POST') return json(goals.create(owner, await body(request)));
+      if (path === '/api/v1/goals/update' && request.method === 'POST') return json(goals.update(owner, await body(request)));
+      if (path === '/api/v1/goals/pin' && request.method === 'POST') return json(goals.pin(owner, await body(request)));
+      if (path === '/api/v1/goals/reorder' && request.method === 'POST') return json(goals.reorder(owner, await body(request)));
+      if (path === '/api/v1/goals/archive' && request.method === 'POST') return json(goals.archive(owner, await body(request)));
+      if (path === '/api/v1/notes' && request.method === 'GET') return json(notes.list(owner, url.searchParams.get('date'), url.searchParams.get('archived') === '1'));
+      if (path === '/api/v1/notes/bundle' && request.method === 'GET') return json(notes.bundle(owner, url.searchParams.get('date')));
+      if (path === '/api/v1/notes/create' && request.method === 'POST') return json(notes.create(owner, await body(request)));
+      if (path === '/api/v1/notes/update' && request.method === 'POST') return json(notes.update(owner, await body(request)));
+      if (path === '/api/v1/notes/archive' && request.method === 'POST') return json(notes.archive(owner, await body(request)));
+      if (path === '/api/v1/notes/convert' && request.method === 'POST') {
+        const input = await body(request), needs = input?.to === 'task' ? 'tasks:write' : input?.to === 'draft' ? 'mail:write' : null;
+        if (needs && !account.scopes.includes(needs)) throw new HttpError(403, 'This token lacks ' + needs);
+        return json(await notes.convert(owner, input));
+      }
       if (path === '/api/v1/work-items' && request.method === 'GET') return json(work.feed(owner, url.searchParams));
       if (path === '/api/v1/work-items/item' && request.method === 'GET') return json(work.detail(owner, url.searchParams.get('id')));
       if (request.method === 'POST') {

@@ -10,7 +10,7 @@ import { MAIL_TABLES } from './mail/mail';
 /** Every table that goes in the zip. tasks and projectTaskChoices exist only in older databases. */
 export const EXPORTED_TABLES = ['projects', 'projectRules', 'projectPeriods', 'projectTaskChoices', 'workStates', 'workLabels', 'workItems',
   'workItemLabels', 'workActivity', 'task_timer_sessions', 'tasks', 'screenDevices', 'screenDays', 'screenReports', 'googleEvents',
-  'googleTasks', 'bookingLinks', 'bookings', 'briefs', 'pages', 'settings', 'screenIcons'] as const;
+  'googleTasks', 'bookingLinks', 'bookings', 'briefs', 'pages', 'settings', 'screenIcons', 'goals', 'notes'] as const;
 
 /** Tables left out on purpose, and why. A test fails when a table is in neither list. */
 export const EXCLUDED_TABLES: Record<string, string> = {

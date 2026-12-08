@@ -15,7 +15,7 @@ Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`.
 with each tool's scope and whether it only reads or can delete; the web's Agents & MCP page shows it.
 
 Authentication is an ordinary btd access token as `Authorization: Bearer <token>`, created in
-Settings › Connections › Access tokens. Connecting needs `tasks:read`, `calendar:read`, `calendar:write` or `screentime:read`; the work item
+Settings › Connections › Access tokens. Connecting needs `tasks:read`, `calendar:read`, `calendar:write`, `screentime:read`, `mail:read`, `goals:read`, `notes:read` or `notes:write`; the work item
 tools need `tasks:read` (write tools `tasks:write`), the calendar tools `calendar:read` (event writes `calendar:write`), and `tools/list` shows only the tools the token may call. A read-only token is
 the safe choice for a client that should only look.
 
@@ -85,6 +85,20 @@ reviews and sends it from the Mail page.
 | `set_mail_aside` | mail write | `id`, `aside`: archive to read later, listed under aside; false puts it back |
 | `set_mail_reminder` | mail write | `id`, `at` (ISO time or null): back in the Inbox, unread, as no reply yet, if nobody replied by then |
 | `allow_or_block_sender` | mail write | `email`, `status` (`allowed`, `blocked` or `new`); blocking archives their mail now and on later syncs, never deletes; unblocking returns the threads the block archived (answers `restored`); the owner's own address is refused |
+
+### Goals and notes
+
+Card 33 (`server/src/goals.ts`, `notes.ts`; REST routes under `/api/v1/goals` and `/api/v1/notes`, in `/api/openapi.json`).
+Goals and notes are archived, never deleted. A note's `day` is the owner's day (Settings › Server time zone) it was written in.
+
+| Tool | Scope | |
+| --- | --- | --- |
+| `list_goals` | `goals:read` | Goals, pinned first in the owner's order; `include_archived` adds archived ones. Each: `id`, `title`, `why`, `targetDate`, `progress` (0 to 100), `pinned`, `pinOrder`, `archivedAt`, `createdAt`, `updatedAt` |
+| `save_note` | `notes:write` | `text`; answers `{ note }` with `id`, `text`, `day`, `createdAt`, `updatedAt`, `archivedAt`, `convertedTo` |
+| `get_notes_bundle` | `notes:read` | `date` (YYYY-MM-DD, default the owner's today): `{ date, timeZone, notes, importantMail, importantTasks }`. The two important lists stay empty until card 34 |
+
+Goal writes over REST need `goals:write`. Turning a note into a task or a draft (`POST /api/v1/notes/convert`) needs
+`notes:write` plus `tasks:write` or `mail:write`, and never sends; there is no MCP tool for it.
 
 ## Agents and apps without MCP
 
