@@ -311,7 +311,7 @@ describe('card 30: run 10 round 2', () => {
     const un = (await call('/api/v1/mail/bulk', { ids: ids.slice(0, 2), action: 'trash' })).body;
     expect((await call('/api/v1/mail/bulk', { ids: ids.slice(0, 2), action: 'untrash' })).body.results.every((x: any) => x.ok)).toBe(true);
     expect([await folder('trash'), fake.hits('threads/') - gets, un.results.length]).toEqual([[], 0, 2]);
-  });
+  }, 30_000); // Card 39: 500 threads take 15 to 20 s on a loaded harness machine; the test checks quota units, not time.
 
   test('2: unblock returns the threads the block archived (later ones too) and answers restored; a thread trashed in between stays', async () => {
     expect((await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'blocked' })).body.restored).toEqual([]);

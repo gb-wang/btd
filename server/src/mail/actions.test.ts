@@ -6,7 +6,7 @@ import { application } from '../app';
 import { GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GoogleCalendar } from '../google';
 import { ROUTES } from '../openapi';
 import { startFakeGmail, type FakeGmail } from './fakeGmail';
-import { googleMailSource, MailService, SEND_UNDO_MS } from './mail';
+import { googleMailSource, MailService, SEND_BACKOFF_MS, SEND_UNDO_MS } from './mail';
 
 const realFetch = globalThis.fetch;
 const offLoopback: string[] = [];
@@ -317,7 +317,8 @@ describe('D: sending', () => {
   test('a Gmail error keeps the item with its error; at most 3 tries', async () => {
     fake.failSends(5);
     const { outboxId } = (await call('/api/v1/mail/send', 'sk-all', { to: ['a@synthetic.example'], subject: 'Flaky', body: 'x' })).body;
-    for (let i = 0; i < 5; i++) { later(SEND_UNDO_MS); await mail.sendDue(); }
+    // Card 39: retries back off (30 s, then 60 s).
+    for (let i = 0; i < 5; i++) { later(SEND_UNDO_MS + 4 * SEND_BACKOFF_MS); await mail.sendDue(); }
     expect(fake.sendAttempts('home')).toBe(3);
     expect((await call('/api/v1/mail/outbox')).body).toMatchObject([{ id: outboxId, status: 'failed', attempts: 3, error: 'Gmail returned 500' }]);
     expect(fake.sent('home')).toEqual([]);

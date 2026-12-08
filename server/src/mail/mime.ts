@@ -5,7 +5,7 @@ import type { Address } from '../../../shared/lib/mail';
 
 export type OutFile = { name: string; type: string; data: Uint8Array };
 export type Outgoing = { from: string | null; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; text: string; html?: string | null; files?: OutFile[];
-  inReplyTo?: string; references?: string };
+  inReplyTo?: string; references?: string; /** Card 39: btd's own Message-ID, so a retry can find the message in Sent. */ messageId?: string };
 
 /** RFC 2047 for anything outside printable ASCII, in encoded words of whole characters that fit a folded line (card 28). */
 function word(s: string) {
@@ -66,7 +66,7 @@ export function buildMime(m: Outgoing) {
   if (m.html) root = multi('alternative', [root, leaf('text/html; charset=UTF-8', crlf(m.html))]);
   if (m.files?.length) root = multi('mixed', [root, ...m.files.map((f) => leaf(safeType(f.type), f.data, [fold(`Content-Disposition: attachment; ${mimeFileParams(f.name)}`)]))]);
   const headers = [m.from ? `From: ${m.from}` : '', m.to.length ? `To: ${list(m.to)}` : '', m.cc.length ? `Cc: ${list(m.cc)}` : '', m.bcc.length ? `Bcc: ${list(m.bcc)}` : '',
-    `Subject: ${word(m.subject)}`, m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}` : '', m.references ? `References: ${m.references}` : '', 'MIME-Version: 1.0', ...root.headers].filter(Boolean).map(fold);
+    `Subject: ${word(m.subject)}`, m.inReplyTo ? `In-Reply-To: ${m.inReplyTo}` : '', m.references ? `References: ${m.references}` : '', m.messageId ? `Message-ID: ${m.messageId}` : '', 'MIME-Version: 1.0', ...root.headers].filter(Boolean).map(fold);
   return Buffer.from(`${headers.join('\r\n')}\r\n\r\n${root.body}`).toString('base64url');
 }
 
