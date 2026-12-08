@@ -6,7 +6,7 @@ const port = 3110;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'raw.check.ts',
+  testMatch: '*.check.ts',
   globalSetup: './raw.setup.ts',
   fullyParallel: false,
   workers: 1,

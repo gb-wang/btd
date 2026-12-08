@@ -1,12 +1,19 @@
 /**
- * The new btd home (GOAL-ui.md, Studio's A3): one screen, Geist, a top line, two quiet margins (pinned goals,
- * screen time) and one slot in the middle chosen by the hash. Each slot is its own file in slots/ so later
- * cards fill them without touching each other. The old UI lives on at /raw (routes.ts).
+ * The new btd home (GOAL-ui.md, Studio's A3): one screen, Geist, a top line, and on #home two quiet margins
+ * (pinned goals, screen time) around the sentence, the bar and the one open list. Other hashes show their slot
+ * (slots/, filled by later cards). Keys: 1 2 3 lists, m t g s pages, / or c writes, j k move, e done, z undo,
+ * Esc closes, ⌘K jumps. The old UI lives on at /raw (routes.ts).
  */
-import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { Store } from '../store';
 import { Login } from '../ui/Login';
-import { Background } from './Background';
+import { ItemsStore } from '../ui/items/store';
+import { TimerStore } from '../ui/timer/store';
+import type { CalendarEvent } from '../ui/calendar/model';
+import { Background, nextEvent } from './Background';
+import { HomeProvider, LISTS, useHome } from './context';
+import { Palette } from './Palette';
+import { GoalsSide, ScreenSide } from './Sides';
 import { entry, homeSlot, type Slot } from './routes';
 import { HomeSlot } from './slots/HomeSlot';
 import { MailSlot } from './slots/MailSlot';
@@ -15,6 +22,7 @@ import { GoalsSlot } from './slots/GoalsSlot';
 import { ScreenSlot } from './slots/ScreenSlot';
 
 const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot };
+const LIST_HASH: Record<string, (typeof LISTS)[number]> = { read: 'toRead', todo: 'toDo', review: 'toReview', toRead: 'toRead', toDo: 'toDo', toReview: 'toReview' };
 
 /** The slot named by the hash; an old App hash set later (a link, a Mac notification click) moves to /raw. */
 function useSlot(): Slot {
@@ -32,28 +40,73 @@ function useSlot(): Slot {
   return slot;
 }
 
-export function Home({ store }: { store: Store }) {
-  const session = useSyncExternalStore(useCallback((f: () => void) => store.subscribe(f), [store]), () => store.current).session;
-  const api = useCallback(() => store.api, [store]);
-  const slot = useSlot();
-  if (!session) return <Login store={store} />;
+const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && /^(TEXTAREA|INPUT|SELECT)$/.test(t.tagName);
+
+function Frame({ slot }: { slot: Slot }) {
+  const { panel, setPanel, reading, setReading, undo, toast, bar } = useHome();
+  const [pal, setPal] = useState(false);
+  useEffect(() => { const k = LIST_HASH[location.hash.slice(1)]; if (k) setPanel(k); }, [setPanel]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); return; }
+      if (e.key === 'Escape') {
+        if (typingIn(e.target)) return (e.target as HTMLElement).blur();
+        if (reading) return setReading(null);
+        if (slot !== 'home') { location.hash = '#home'; return; }
+        if (panel) setPanel(panel);
+        return;
+      }
+      if (typingIn(e.target) || pal || e.metaKey || e.ctrlKey || e.altKey) return;
+      const list = ({ 1: 'toRead', 2: 'toDo', 3: 'toReview' } as const)[e.key as '1'];
+      if (list) { if (slot !== 'home') location.hash = '#home'; setPanel(list); return; }
+      const page = ({ m: 'mail', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
+      if (page) { location.hash = '#' + page; return; }
+      if (e.key === 'z') { void undo(); return; }
+      if (e.key === '/' || e.key === 'c') { e.preventDefault(); if (slot !== 'home') location.hash = '#home'; setTimeout(() => bar.current?.focus(), 60); return; }
+      const rows = [...document.querySelectorAll<HTMLElement>('#panel .row:not([hidden])')], i = rows.indexOf(document.activeElement as HTMLElement);
+      if (e.key === 'j' || (e.key === 'ArrowDown' && i >= 0)) { e.preventDefault(); rows[Math.min(i + 1, rows.length - 1)]?.focus(); }
+      if (e.key === 'k' || (e.key === 'ArrowUp' && i >= 0)) { e.preventDefault(); rows[Math.max(i - 1, 0)]?.focus(); }
+      if (i >= 0 && e.key === 'e') rows[i]!.querySelector<HTMLElement>('[data-a="complete"]')?.click();
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [slot, panel, setPanel, reading, setReading, undo, pal, bar]);
   const View = SLOT_VIEWS[slot];
   return (
-    <div className="btd-home" data-view={slot}>
-      <Background api={api} token={session.token} />
+    <>
       <header className="home-top">
         <a href="#home" aria-label="btd home">btd</a>
         <nav aria-label="Top">
           <a href="#mail" aria-current={slot === 'mail' ? 'page' : undefined}>Mail</a>
           <a href="#tasks" aria-current={slot === 'tasks' ? 'page' : undefined}>Tasks</a>
+          <button type="button" onClick={() => setPal(true)}>Jump <span className="kbd">⌘K</span></button>
           <a href="/raw" title="The full btd UI, as it was">raw</a>
         </nav>
       </header>
-      <div className="home-stage">
-        <aside className="home-side l" aria-label="Pinned goals"><a className="home-lab" href="#goals">Pinned goals</a></aside>
-        <main className="home-col"><View key={slot} /></main>
-        <aside className="home-side r" aria-label="Screen time"><a className="home-lab" href="#screen">Screen time</a></aside>
+      {slot === 'home'
+        ? <div className="home-stage"><GoalsSide /><main className="home-col"><HomeSlot /></main><ScreenSide /></div>
+        : <main className="home-page"><View key={slot} /></main>}
+      <div className={`utoast${toast ? ' on' : ''}`} role="status" key={toast?.at}>
+        <span>{toast?.text}</span>{toast?.undo && <button type="button" onClick={() => void undo()}>Undo <span className="kbd">Z</span></button>}
       </div>
+      {pal && <Palette onClose={() => setPal(false)} />}
+    </>
+  );
+}
+
+export function Home({ store }: { store: Store }) {
+  const session = useSyncExternalStore(useCallback((f: () => void) => store.subscribe(f), [store]), () => store.current).session;
+  const api = useCallback(() => store.api, [store]);
+  const items = useMemo(() => new ItemsStore(api), [api]);
+  const timer = useMemo(() => new TimerStore(api), [api]);
+  const feed = useSyncExternalStore(items.subscribe, items.snapshot).feed;
+  const [events, setEvents] = useState<CalendarEvent[] | null>(null);
+  const slot = useSlot();
+  if (!session) return <Login store={store} />;
+  return (
+    <div className="btd-home" data-view={slot}>
+      <Background api={api} token={session.token} items={items} timer={timer} onEvents={setEvents} />
+      <HomeProvider api={api} feed={feed} next={nextEvent(events)}><Frame slot={slot} /></HomeProvider>
     </div>
   );
 }

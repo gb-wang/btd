@@ -1,15 +1,12 @@
+@import "./home.css";
 /* The new home's frame (A3 app.css): a fixed screen that never scrolls, a quiet top line, and three
- * columns: pinned goals, the slot, screen time. The margins fold away below 1080px. */
+ * columns: pinned goals, the slot, screen time. The margins fold away below 1080px (home.css). */
 .btd-home { position: fixed; inset: 0; overflow: hidden; }
 .btd-home .home-top { position: absolute; inset: 0 0 auto 0; height: 56px; display: flex; justify-content: space-between; align-items: center; padding: 0 var(--s6); font-size: 13px; color: var(--g600); z-index: 20; }
 .btd-home .home-top nav { display: flex; gap: 18px; align-items: center; }
 .btd-home .home-top a { transition: color .2s; }
 .btd-home .home-top a:hover, .btd-home .home-top a[aria-current="page"] { color: var(--g1000); }
-.btd-home .home-stage { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr minmax(0, var(--col)) 1fr; gap: var(--s7); padding: 0 var(--s6); }
-.btd-home .home-side { align-self: center; width: var(--side); font-size: 13px; }
-.btd-home .home-side.l { justify-self: end; }
-.btd-home .home-lab { display: block; font-size: 12px; color: var(--g600); transition: color .2s; }
-.btd-home .home-lab:hover { color: var(--g1000); }
+.btd-home .home-stage { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr minmax(0, var(--col)) 1fr; padding: 0 var(--s6); }
 .btd-home .home-col { display: flex; flex-direction: column; height: 100dvh; padding: 72px 0 28px; min-height: 0; }
 .btd-home .slot { margin: auto 0; animation: home-in .45s var(--ease) both; }
 .btd-home .slot-name { margin: 0; font-size: 28px; line-height: 40px; letter-spacing: -.8px; font-weight: 500; color: var(--g700); }
@@ -17,9 +14,5 @@
 
 @media (max-width: 1080px) {
   .btd-home .home-stage { grid-template-columns: minmax(0, 1fr); padding: 0 20px; }
-  /* On a phone the margins shrink to two quiet links in the bottom corners. */
-  .btd-home .home-side { position: absolute; bottom: 20px; width: auto; }
-  .btd-home .home-side.l { left: 20px; }
-  .btd-home .home-side.r { right: 20px; }
   .btd-home .home-top { padding: 0 20px; }
 }

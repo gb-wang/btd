@@ -8,6 +8,7 @@
 import type { DayAttribution, Project, ProjectRule, RuleSuggestion } from '@btd/shared/projects';
 import type { PlaneFeed, PlaneItem, PlanePriority, PlaneProject } from '@btd/shared/plane';
 import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@btd/shared/work-items';
+import type { Home, Importance, Note, NotesDay } from '@btd/shared/goals';
 /** `due.days` are days before the due date (0 is the day itself), `due.hour` the local hour; null is off. */
 export type NotificationSettings = { due: { days: number[]; hour: number } | null };
 import type { ScreenDayReport } from '@btd/shared/screen-report';
@@ -310,6 +311,15 @@ export class BtdClient {
   }
   mailDeleteUpload(id: string): Promise<unknown> { return this.post('/api/v1/mail/uploads/delete', { id }); }
   mailSignature(): Promise<{ html: string }> { return this.request('/api/v1/mail/signature'); }
+  // Card 36: the new home (GOAL-ui.md): its summary, tonight's notes and importance marks.
+  home(): Promise<Home> { return this.request('/api/v1/home'); }
+  notes(date?: string): Promise<NotesDay> { return this.request('/api/v1/notes', date ? { query: { date } } : {}); }
+  noteCreate(text: string): Promise<{ note: Note }> { return this.post('/api/v1/notes/create', { text }); }
+  noteArchive(id: string, archived = true): Promise<{ note: Note }> { return this.post('/api/v1/notes/archive', { id, archived }); }
+  noteConvert(id: string, to: 'task' | 'draft', fields: Record<string, unknown>): Promise<{ note: Note; item?: WorkItem; draft?: { id: string } }> { return this.post('/api/v1/notes/convert', { id, to, fields }); }
+  setImportance(kind: 'mail' | 'task', id: string, important: boolean | null, reason?: string): Promise<Importance> {
+    return this.request('/api/v1/importance', { method: 'PUT', body: JSON.stringify({ kind, id, important, ...(reason ? { reason } : {}) }) });
+  }
   mailSetSignature(html: string): Promise<{ html: string }> { return this.request('/api/v1/mail/signature', { method: 'PUT', body: JSON.stringify({ html }) }); }
   async mailContacts(q: string): Promise<MailContact[]> { return listOf<MailContact>(await this.request('/api/v1/mail/contacts', { query: { q } }), 'contacts'); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
