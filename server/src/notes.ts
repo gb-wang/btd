@@ -21,6 +21,8 @@ const view = (r: Row): Note => ({ id: r.id, text: r.text, day: r.day, createdAt:
 export type NoteTargets = {
   createTask: (account: number, fields: Record<string, unknown>) => { item: { id: string; key: string } };
   createDraft: (account: number, fields: Record<string, unknown>) => Promise<{ id: string; threadId: string | null }>;
+  /** Card 34: the bundle's important mail and tasks, each only with its read scope. */
+  important?: (account: number, scopes: string[]) => Pick<NotesBundle, 'importantMail' | 'importantTasks'>;
 };
 
 /**
@@ -52,9 +54,9 @@ export class Notes {
     const rows = this.db.query(`SELECT * FROM notes WHERE account=? AND day=? ${archived ? '' : 'AND archivedAt IS NULL'} ORDER BY createdAt, rowid`).all(account, on) as Row[];
     return { date: on, timeZone: this.timeZone(), notes: rows.map(view) };
   }
-  // TODO(card 34): fill importantMail and importantTasks from the importance rules and agent marks.
-  bundle(account: number, date: string | null): NotesBundle {
-    return { ...this.list(account, day.parse(date ?? '')), importantMail: [], importantTasks: [] };
+  /** The day's notes with the important mail and tasks (card 34) the token's scopes allow. */
+  bundle(account: number, date: string | null, scopes: string[] = []): NotesBundle {
+    return { ...this.list(account, day.parse(date ?? '')), ...(this.targets.important?.(account, scopes) ?? { importantMail: [], importantTasks: [] }) };
   }
   create(account: number, value: unknown) {
     const input = noteCreate.parse(value), note = crypto.randomUUID(), now = this.store.now().toISOString(), at = input.createdAt ?? now;

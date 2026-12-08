@@ -5,7 +5,7 @@ import { HttpError } from './contract';
 import { TaskTimerDatabase } from './timer';
 import { WorkItems } from './workItems';
 
-export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','recorder','mail:read','mail:write','mail:send','goals:read','goals:write','notes:read','notes:write'] as const;
+export const TOKEN_SCOPES = ['tasks:read','tasks:write','settings:read','settings:write','screentime:read','screentime:write','calendar:read','calendar:write','recorder','mail:read','mail:write','mail:send','goals:read','goals:write','notes:read','notes:write','importance:write'] as const;
 /** What each scope allows, shown when a token is created and in the API docs. */
 export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'tasks:read': 'Read work items, their states and labels, projects and the project timer.',
@@ -24,6 +24,7 @@ export const TOKEN_SCOPE_INFO: Record<(typeof TOKEN_SCOPES)[number], string> = {
   'goals:write': 'Create, edit, pin, reorder and archive long term goals.',
   'notes:read': 'Read notes by day and the end of day bundle.',
   'notes:write': 'Save, edit and archive notes. Turning a note into a task or a draft also needs tasks:write or mail:write.',
+  'importance:write': 'Mark mail threads and work items important or not, with a one line reason; the mark beats btd\'s rules.',
 };
 export type TokenVia = 'web' | 'api' | 'mcp' | 'recorder';
 /** Activity rows kept per token; older ones go on insert. */

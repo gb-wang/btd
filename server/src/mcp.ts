@@ -6,6 +6,7 @@ import type { WorkItems } from './workItems';
 import { localMidnight } from './calendarDays';
 import type { CalendarEvent } from './google';
 import { searchInput, type SearchInput } from './search';
+import { markInput } from './importance';
 import { SCREEN_TIME_CATEGORIES, categorizeSpan, cleanWindowTitle, formatScreenDuration, isIgnoredApp, mergeScreenTimeSummaries,
   type ScreenTimeCategoryId, type ScreenTimeDaySummary, type ScreenTimeSpan } from '../../shared/lib/screenTime';
 
@@ -77,7 +78,9 @@ export type McpHome = {
   goals: (account: number, archived: boolean) => unknown;
   saveNote: (account: number, value: unknown) => unknown;
   /** date null means the owner's today. */
-  bundle: (account: number, date: string | null) => unknown;
+  bundle: (account: number, date: string | null, scopes: string[]) => unknown;
+  /** Card 34: an agent's importance mark; answers the resolved importance. */
+  mark: (account: number, value: unknown) => unknown;
 };
 export type McpProjects = {
   list: (account: number) => { projects: { tag: string }[] };
@@ -102,7 +105,7 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 type Account = { id: number; scopes: string[]; record?: (action: string, status: number) => void };
 /** One tool as GET /api/v1/mcp/tools lists it. */
 export type McpCatalogEntry = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read' | 'mail:write' | 'goals:read' | 'notes:read' | 'notes:write';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read' | 'mail:write' | 'goals:read' | 'notes:read' | 'notes:write' | 'importance:write';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
@@ -799,7 +802,13 @@ export class McpServer {
         name: 'get_notes_bundle', title: 'Get the notes bundle', scope: 'notes:read', annotations: { readOnlyHint: true },
         description: 'One day for an end of day agent: the owner\'s notes of that day (time zone in timeZone), with importantMail and importantTasks. Without date, the owner\'s today.',
         input: z.object({ date: day.optional() }).strict(),
-        run: (account, input) => home.bundle(account, input.date ?? null),
+        run: (account, input, scopes) => home.bundle(account, input.date ?? null, scopes),
+      }),
+      tool({
+        name: 'mark_important', title: 'Mark important', scope: 'importance:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        description: 'Marks a mail thread (kind mail, id = thread id) or a work item (kind task, id = key like BTD-12 or its id) important or not, with a one line reason. The mark beats btd\'s rules (mail: unread from a person, or Gmail IMPORTANT from an allowed sender; tasks: urgent or high priority, or due within 3 days). important null removes the mark. Answers { kind, id, important, reason, by }.',
+        input: markInput,
+        run: (account, input) => home.mark(account, input),
       }),
     ];
   }

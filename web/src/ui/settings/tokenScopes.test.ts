@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AccessToken } from '../../api';
-import { EMPTY, PRESETS, SEND_WARNING, editScopes, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
+import { AREAS, EMPTY, PRESETS, SEND_WARNING, editScopes, fromScopes, relative, scopeSummary, snippets, toScopes, tokenSummary } from './tokenScopes';
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!.matrix;
 
@@ -12,10 +12,16 @@ describe('scope matrix', () => {
   test('scopes map back to the matrix', () => {
     expect(fromScopes(['tasks:read', 'tasks:write', 'calendar:read'])).toEqual({ ...EMPTY, tasks: 'write', calendar: 'read' });
     expect(fromScopes(['settings:write'])).toEqual({ ...EMPTY, settings: 'write' });
-    expect(fromScopes(['all'])).toEqual({ tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: true, send: true });
+    expect(fromScopes(['all'])).toEqual({ tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', goals: 'write', notes: 'write', importance: 'write', recorder: true, send: true });
   });
   test('round trip keeps every matrix', () => {
     for (const p of PRESETS) expect(fromScopes(toScopes(p.matrix))).toEqual(p.matrix);
+  });
+  test('card 34: goals, notes and importance rows; importance is write only', () => {
+    expect(toScopes({ ...EMPTY, goals: 'read', notes: 'write', importance: 'write' })).toEqual(['goals:read', 'notes:read', 'notes:write', 'importance:write']);
+    expect(fromScopes(['goals:write', 'notes:read', 'importance:write'])).toEqual({ ...EMPTY, goals: 'write', notes: 'read', importance: 'write' });
+    expect(AREAS.find((a) => a.id === 'importance')!.levels!.map((l) => l.value)).toEqual(['none', 'write']);
+    expect(scopeSummary(['goals:read', 'notes:write', 'importance:write'])).toBe('Goals read, Notes read and write, Importance marks write');
   });
   test('presets', () => {
     expect(toScopes(preset('agent-read'))).toEqual(['tasks:read', 'calendar:read', 'mail:read', 'screentime:read']);

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
 import { actionInput, deleteInput, editInput, heartbeatInput, logInput, splitInput, startInput } from './timer';
 import { goalArchive, goalCreate, goalPin, goalReorder, goalUpdate } from './goals';
+import { markInput } from './importance';
 import { noteArchive, noteConvert, noteCreate, noteUpdate } from './notes';
 import { createInput, idInput, labelCreate, labelUpdate, legacyCreate, legacyUpdate, stateCreate, stateUpdate, updateInput } from './workItems';
 import type { BuildInfo } from '../../shared/lib/buildInfo';
@@ -335,6 +336,11 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/notes/create', tag: 'Goals and notes', summary: 'Save a note; createdAt (ISO, default now) decides its day', scope: 'notes:write', body: schema(noteCreate), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
   { method: 'POST', path: '/api/v1/notes/update', tag: 'Goals and notes', summary: 'Change a note\'s text', scope: 'notes:write', body: schema(noteUpdate), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
   { method: 'POST', path: '/api/v1/notes/archive', tag: 'Goals and notes', summary: 'Archive a note, or archived false to bring it back', scope: 'notes:write', body: schema(noteArchive), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
+  // Card 34: importance (importance.ts) and the home summary (home.ts).
+  { method: 'GET', path: '/api/v1/home', tag: 'Goals and notes', summary: 'The home summary: toRead (important unread mail), toDo (important open tasks with a due date), toReview { undatedTasks, agentDrafts, waitingOnReply }, counts, tonightNotes (notes:read), pinnedGoals (goals:read) and screenToday (screentime:read, else null). Rows: { kind, id, ref, title, snippet, time, due, urgency, level, reason, by, avatar }. Needs tasks:read and mail:read', scope: 'tasks:read',
+    response: '{ date, timeZone, toRead, toDo, toReview, counts, tonightNotes, pinnedGoals, screenToday }' },
+  { method: 'PUT', path: '/api/v1/importance', tag: 'Goals and notes', summary: 'An agent or the owner marks a mail thread (id = thread id) or a work item (id = key or id) important or not, with a one line reason; it beats the rules. important null removes the mark', scope: 'importance:write',
+    body: schema(markInput), response: '{ kind, id, important, reason, by: agent | rules }' },
   { method: 'POST', path: '/api/v1/notes/convert', tag: 'Goals and notes', summary: 'Turn a note into a work item (to task: fields as POST /api/v1/work-items/create, name defaults to the note\'s first line; also needs tasks:write) or a Gmail draft (to draft: fields as POST /api/v1/mail/drafts, body defaults to the note; also needs mail:write; never sends). Once per note (409 after)', scope: 'notes:write',
     body: schema(noteConvert), response: '{ note, item } or { note, draft }' },
 ];
