@@ -49,7 +49,11 @@ const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxRe
   ({ ...i, pinned: i.pinned.map((r) => r.id === id ? { ...r, ...p } : r), people: i.people.map((r) => r.id === id ? { ...r, ...p } : r),
     newsletters: i.newsletters.map((r) => r.id === id ? { ...r, ...p } : r), notifications: i.notifications.map((r) => r.id === id ? { ...r, ...p } : r) });
 
-export function MailPage({ store, feed, items, open, onOpen }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void }) {
+/**
+ * reader (card 37): only the open thread, its actions, the composer and the undo toast, for the new shell's
+ * MailReader. Without it the page renders exactly as before.
+ */
+export function MailPage({ store, feed, items, open, onOpen, reader = false }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void; reader?: boolean }) {
   const api = store.api;
   const [status, setStatus] = useState<MailStatus | null>(null);
   const [inbox, setInbox] = useState<InboxResponse | null>(null);
@@ -150,7 +154,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const list = sects.filter((x) => !collapsed.has(x.key)).flatMap((x) => shown(x.rows)).filter((r) => !leaving.has(r.id));
   const all = sects.flatMap((x) => x.rows);
   const current = (focusId && list.find((r) => r.id === focusId)) || null;
-  const openRow = all.find((r) => r.id === open) ?? null;
+  const openRow = all.find((r) => r.id === open) ?? (reader && thread?.id === open ? threadRow(thread) : null);
   const userLabels = labels.filter((l) => !l.system);
 
   // The open thread; opening an unread one marks it read in Gmail.
@@ -392,18 +396,19 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     {status?.connected && <Button tone="quiet" aria-haspopup="menu" onClick={() => setMenu({ kind: 'display' })}>Display</Button>}
     {status?.connected && <Button tone="primary" disabled={blocked} title={tip} onClick={() => void write('new')}>Compose</Button>}
   </PageHeader>;
+  const top = reader ? null : header;
 
-  if (!status) return <div className="btd-mail-page">{header}{error ? <EmptyState title="Mail is not available" action={<a className="btd-button btd-button-secondary" href={CONNECT}>Open Connections</a>}>{error}</EmptyState>
+  if (!status) return <div className="btd-mail-page">{top}{error ? <EmptyState title="Mail is not available" action={<a className="btd-button btd-button-secondary" href={CONNECT}>Open Connections</a>}>{error}</EmptyState>
     : <EmptyState title="Loading mail…" loading />}</div>;
   const notice = gmailNotice(status);
   const fix = notice.problem?.link ? <a className="btd-button btd-button-primary" href={notice.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>
     : notice.problem?.reconnect ? <a className="btd-button btd-button-primary" href={GOOGLE}>Reconnect Gmail</a> : <Button tone="primary" busy={syncing} onClick={() => void sync()}>Sync</Button>;
-  if (!status.connected) return <div className="btd-mail-page">{header}
+  if (!status.connected) return <div className="btd-mail-page">{top}
     <EmptyState title="Connect Gmail" action={<a className="btd-button btd-button-primary" href={CONNECT}>Connect Gmail</a>}>
       Connect Gmail to read, archive and send mail from btd. Nothing is ever deleted for good.
     </EmptyState></div>;
   const quiet = [notice.progress, notice.paused, notice.problem?.quiet ? notice.problem.text : null].filter((t): t is string => !!t);
-  if (notice.problem && !notice.problem.quiet && status.threads === 0) return <div className="btd-mail-page">{header}
+  if (notice.problem && !notice.problem.quiet && status.threads === 0) return <div className="btd-mail-page">{top}
     <EmptyState title="Gmail could not sync" action={fix}>{notice.problem.text}</EmptyState></div>;
 
   const groups = sects;
@@ -429,19 +434,19 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
   const fileUrl = (id: string) => (f: FileInfo) => api.url(f.url ?? `/api/v1/mail/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(f.id)}`);
 
-  return <div className="btd-mail-page" data-open={open ? '' : undefined}>
-    {header}
+  return <div className="btd-mail-page" data-open={open ? '' : undefined} data-reader={reader || undefined}>
+    {top}
     {quiet.length > 0 && <p role="status" className="btd-note px-4 text-secondary">{quiet.map((t, i) => <Fragment key={t}>{i ? ' · ' : ''}<span className={i ? 'text-tertiary' : undefined}>{t}</span></Fragment>)}</p>}
     {notice.problem && !notice.problem.quiet && <div className="px-4 pb-2"><Banner variant="error" label={notice.problem.text}
       action={notice.problem.link ? { label: 'Open the Gmail API page', href: notice.problem.link } : { label: notice.problem.reconnect ? 'Reconnect Gmail' : 'Open Google', href: GOOGLE }} /></div>}
     {notice.detail && <p className="px-4 pb-1 text-caption-sm-regular text-tertiary">{notice.detail}</p>}
     {blocked && <div className="px-4 pb-2"><Banner variant="warning" label={RECONNECT} action={{ label: 'Reconnect Gmail', href: GOOGLE }} /></div>}
-    <nav className="btd-mail-folders" aria-label="Mail folders">
+    {!reader && <nav className="btd-mail-folders" aria-label="Mail folders">
       {FOLDERS.map((f) => <button key={f.id} type="button" className="btd-mail-folder" aria-pressed={folder === f.id} onClick={() => choose(f.id)}>{f.label}</button>)}
-    </nav>
+    </nav>}
     {error && <p role="alert" className="btd-note px-4" data-tone="error">{error}</p>}
     <div className="btd-mail-layout">
-      <div className="btd-mail-list">
+      {!reader && <div className="btd-mail-list">
         {folder === 'inbox' && inbox?.summary && !q && <Greeting summary={inbox.summary} onJump={jump} />}
         {sel.size > 0 && <BulkBar count={sel.size} disabled={blocked} onAction={bulkVerb} onClear={() => setSel(new Set())} />}
         {loading ? <EmptyState title="Loading mail…" loading />
@@ -501,7 +506,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
               </div>)}
             </div>}
           </section>)}
-      </div>
+      </div>}
       {open && <section className="btd-mail-thread" aria-label={thread?.subject ?? 'Message'}>
         <div className="btd-mail-thread-bar">
           <Button tone="quiet" onClick={() => onOpen(null)} aria-label="Close thread"><span className="btd-mail-back">Back</span><span className="btd-mail-close">Close</span></Button>
@@ -640,6 +645,13 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       {toast.href && <a className="btd-button btd-button-quiet" href={toast.href}>{toast.link}</a>}
     </div>}
   </div>;
+}
+
+/** Card 37: a row for a thread opened outside the loaded lists (the reader), so its actions still work. */
+function threadRow(t: ThreadResponse): InboxRow {
+  const last = t.messages.at(-1);
+  return { ...t, from: last?.from ?? { email: '' }, snippet: last?.snippet ?? '', time: last?.date ?? new Date().toISOString(), count: t.messages.length,
+    unread: t.messages.some((m) => m.unread), pinned: false } as InboxRow;
 }
 
 /** Card 27: who a message was from and to, when, and its labels. */

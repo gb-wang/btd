@@ -1,4 +1,7 @@
-/** The #goals slot of the new shell: an empty placeholder until its card fills it (GOAL-ui.md). */
+/** The #goals slot of the new shell, filled by card 37 (pages/GoalsPage.tsx). */
+import '../pages/pages.css';
+import { GoalsPage } from '../pages/GoalsPage';
+
 export function GoalsSlot() {
-  return <section className="slot" data-slot="goals" aria-label="Goals"><p className="slot-name">Goals</p></section>;
+  return <GoalsPage />;
 }

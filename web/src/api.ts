@@ -12,6 +12,7 @@ import type { Home, Importance, Note, NotesDay } from '@btd/shared/goals';
 /** `due.days` are days before the due date (0 is the day itself), `due.hour` the local hour; null is off. */
 export type NotificationSettings = { due: { days: number[]; hour: number } | null };
 import type { ScreenDayReport } from '@btd/shared/screen-report';
+import type { Goal } from '@btd/shared/goals';
 
 export const BTD_PLATFORM = 'web';
 /** An access token as the server makes them, so a pasted one can be told from a password. */
@@ -322,6 +323,13 @@ export class BtdClient {
   }
   mailSetSignature(html: string): Promise<{ html: string }> { return this.request('/api/v1/mail/signature', { method: 'PUT', body: JSON.stringify({ html }) }); }
   async mailContacts(q: string): Promise<MailContact[]> { return listOf<MailContact>(await this.request('/api/v1/mail/contacts', { query: { q } }), 'contacts'); }
+  // Card 37: the new shell's goals page (the home summary and importance marks are card 36's home() and setImportance()).
+  goals(archived = false): Promise<{ goals: Goal[] }> { return this.request('/api/v1/goals', archived ? { query: { archived: '1' } } : {}); }
+  goalCreate(input: { title: string; why?: string; targetDate?: string; progress?: number }): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/create', input); }
+  goalUpdate(input: { id: string; title?: string; why?: string | null; targetDate?: string | null; progress?: number }): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/update', input); }
+  goalPin(id: string, pinned: boolean): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/pin', { id, pinned }); }
+  goalReorder(ids: string[]): Promise<{ goals: Goal[] }> { return this.post('/api/v1/goals/reorder', { ids }); }
+  goalArchive(id: string, archived = true): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/archive', { id, archived }); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
   mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }
