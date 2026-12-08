@@ -24,7 +24,7 @@ export function PlainBody({ message, gmail }: { message: MailMessage; gmail?: bo
   return <>
     <div className="btd-mail-text">{linkParts(message.bodyText).map((p, i) => p.href
       ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a> : <span key={i}>{p.text}</span>)}</div>
-    {gmail && <a className="btd-button btd-button-quiet justify-self-start" href={gmailUrl(message.threadId)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>}
+    {gmail && <a className="btd-button btd-button-quiet justify-self-start" href={gmailUrl(message.threadId)} target="_blank" rel="noopener noreferrer">Open in Gmail <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h7v7M13 3 4 12" /></svg></a>}
   </>;
 }
 

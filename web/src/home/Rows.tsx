@@ -65,7 +65,7 @@ function Row({ row, list, index, open, onOpen }: { row: HomeRow; list: ListKey; 
 const Clear = ({ text }: { text: string }) => <div className="clear"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden><circle cx="9" cy="9" r="8" fill="none" stroke="var(--g400)" /><path d="M5.5 9.3l2.4 2.4 4.6-5.2" fill="none" stroke="var(--g1000)" strokeWidth="1.6" strokeLinecap="round" /></svg>{text}</div>;
 
 export function Panel({ list, dir }: { list: ListKey; dir: number }) {
-  const { home, reading, setReading } = useHome();
+  const { home, reading, setReading, act } = useHome();
   const pl = useRef<HTMLDivElement>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [hid, setHid] = useState(0);
@@ -86,7 +86,7 @@ export function Panel({ list, dir }: { list: ListKey; dir: number }) {
     return () => { clearTimeout(late); removeEventListener('resize', fit); };
   });
   if (!home) return null;
-  if (reading) return <div className="pv reading" data-panel={list}><MailReader threadId={reading} onClose={() => setReading(null)} /></div>;
+  if (reading) return <div className="pv reading" data-panel={list}><MailReader threadId={reading} onClose={() => setReading(null)} onLeft={(text, back) => void act(text, async () => back)} /></div>;
   const toggle = (id: string) => setOpenRow((o) => (o === id ? null : id));
   let i = 0;
   const rows = (r: HomeRow[]) => r.map((row) => <Row key={row.id} row={row} list={list} index={i++} open={openRow === row.id} onOpen={() => toggle(row.id)} />);

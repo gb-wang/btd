@@ -26,7 +26,9 @@
 .btd-home .pr::before { content: ""; position: absolute; left: 2px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: transparent; }
 .btd-home .pr[data-u="late"]::before, .btd-home .pr[data-u="today"]::before { background: var(--red); }
 .btd-home .pr[data-u="soon"]::before { background: var(--amber); }
-.btd-home .pr:hover, .btd-home .pr:focus-visible { background: var(--g100); outline: none; }
+.btd-home .pr:hover, .btd-home .pr:focus-visible, .btd-home .pr:has(.pr-open:focus-visible) { background: var(--g100); outline: none; }
+.btd-home .pr-open { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.btd-home .pr-open:focus-visible { outline: none; }
 .btd-home .pr-main { display: grid; flex: 1; min-width: 0; gap: 1px; }
 .btd-home .pr-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .btd-home .pr-who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

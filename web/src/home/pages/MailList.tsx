@@ -71,7 +71,7 @@ export function MailList() {
       if (e.key === 'z') { e.preventDefault(); void undo(); }
       if (e.key === 'j' || e.key === 'k') {
         const all = [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])], i = at ? all.indexOf(at) : -1;
-        e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.focus();
+        e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i + (e.key === 'j' ? 1 : -1)))]?.querySelector<HTMLElement>('.pr-open')?.focus();
       }
     };
     addEventListener('keydown', key, true);
@@ -95,8 +95,9 @@ export function MailList() {
         {groups.map((g) => <section key={g.title} aria-labelledby={`day-${g.title}`}>
           <h2 id={`day-${g.title}`} className="pg-day">{g.title}</h2>
           {g.rows.map((r) => { const m = marks.get(r.id);
-            return <div key={r.id} className="pr" role="button" tabIndex={0} data-row={r.id} data-kind={mailKind(r)} data-u={urgencyOf(r, today)} data-unread={r.unread || undefined}
-              aria-label={`${r.from.name ?? r.from.email}: ${r.subject}`} onClick={() => setOpen(r.id)} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) setOpen(r.id); }}>
+            // Card 42 (axe): the row opens through its own button, named by its visible text; the actions are its siblings.
+            return <div key={r.id} className="pr" data-row={r.id} data-kind={mailKind(r)} data-u={urgencyOf(r, today)} data-unread={r.unread || undefined} onClick={() => setOpen(r.id)}>
+              <button type="button" className="pr-open" onClick={(e) => { e.stopPropagation(); setOpen(r.id); }}>
               <Avatar name={r.from.name ?? r.from.email} />
               <span className="pr-main">
                 <span className="pr-top"><span className="pr-who">{r.from.name ?? r.from.email}</span>{r.unread && <span className="pr-dot"><span className="sr">Unread</span></span>}
@@ -104,6 +105,7 @@ export function MailList() {
                 <span className="pr-sub">{r.subject || '(no subject)'}</span>
                 <span className="pr-snip">{m?.reason ?? r.snippet}</span>
               </span>
+              </button>
               {m && <Bars level={m.level} />}
               <span className="pr-acts" onClick={(e) => e.stopPropagation()}>
                 <button type="button" aria-label={`Done: ${r.subject}`} onClick={() => void done(r)}>Done</button>
@@ -115,7 +117,7 @@ export function MailList() {
       </div>
       {open && <div className="pg-scrim" onClick={() => setOpen(null)}>
         <aside className="pg-drawer" data-drawer={wide ? 'side' : 'sheet'} role="dialog" aria-modal="true" aria-label="Mail thread" onClick={(e) => e.stopPropagation()}>
-          <MailReader threadId={open} onClose={() => { setOpen(null); void load(); }} />
+          <MailReader threadId={open} onClose={() => { setOpen(null); void load(); }} onLeft={(text, back) => void act(text, async () => back, load)} />
         </aside>
       </div>}
       {toast}

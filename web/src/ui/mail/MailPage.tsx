@@ -53,7 +53,10 @@ const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxRe
  * reader (card 37): only the open thread, its actions, the composer and the undo toast, for the new shell's
  * MailReader. Without it the page renders exactly as before.
  */
-export function MailPage({ store, feed, items, open, onOpen, reader = false }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void; reader?: boolean }) {
+/** Card 42: onLeft takes the Undo of an action that closes the thread (archive, trash, snooze, set aside), for a host
+ *  whose reader closes with it (the new shell); without it the page shows its own toast as before. */
+export function MailPage({ store, feed, items, open, onOpen, reader = false, onLeft }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void; reader?: boolean
+  onLeft?: (text: string, undo: () => Promise<unknown>) => void }) {
   const api = store.api;
   const [status, setStatus] = useState<MailStatus | null>(null);
   const [inbox, setInbox] = useState<InboxResponse | null>(null);
@@ -203,7 +206,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
         setInbox((i) => i && without(i, row.id)); setFolderRows((r) => r && r.filter((x) => x.id !== row.id));
         if (next) focusRow(next.id);
         const entry = remember(text, undo);
-        setToast({ text, undo: () => runUndo(entry) });
+        if (onLeft) onLeft(text, undo); else setToast({ text, undo: () => runUndo(entry) });
       } catch (e) { setError(message(e)); }
       finally { setLeaving((s) => { const n = new Set(s); n.delete(row.id); return n; }); }
     }, COLLAPSE_MS);
@@ -512,7 +515,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
       </div>}
       {open && <section className="btd-mail-thread" aria-label={thread?.subject ?? 'Message'}>
         <div className="btd-mail-thread-bar">
-          <Button tone="quiet" onClick={() => onOpen(null)} aria-label="Close thread"><span className="btd-mail-back">Back</span><span className="btd-mail-close">Close</span></Button>
+          <Button tone="quiet" onClick={() => onOpen(null)}>Close</Button>
           <span className="flex-1" />
           {openRow && <div className="btd-mail-thread-actions" role="toolbar" aria-label="Thread actions">
             {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Restore</Button>
@@ -539,7 +542,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
               {openRow && <Button tone="primary" onClick={() => void makeTask(openRow)}>Make a task</Button>}
               {projects.length > 1 && <Select aria-label="Project for the task" value={target?.id ?? ''} onChange={(e) => setProject(e.target.value)}>
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
-              <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
+              <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h7v7M13 3 4 12" /></svg></a>
             </div>
             {thread.remindAt && <p className="text-caption-sm-regular text-secondary" role="status">{`Reminder ${local(thread.remindAt)}`}
               <Button tone="quiet" aria-label="Cancel reminder" onClick={() => void remind(thread.id, null)}>Cancel</Button></p>}

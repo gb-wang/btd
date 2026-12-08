@@ -122,6 +122,32 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
     await expect(page.locator('.pv[data-panel="toRead"]')).toBeVisible();
   });
 
+  test('card 42: Archive in the reader shows Undo and z brings the thread back; a reply on the home has no emoji', async ({ page, request }) => {
+    const home = await get<HomeCounts>(request, '/api/v1/home');
+    test.skip(!home.toRead.length, 'fake Gmail gave no thread to mark important');
+    const id = home.toRead[0]!.id;
+    type Inbox = Record<string, { id: string }[]>;
+    const inInbox = async () => Object.values(await get<Inbox>(request, '/api/v1/mail/inbox')).flat().some((r) => r?.id === id);
+    await open(page);
+    await page.locator('[data-chip="toRead"]').click();
+    await page.locator(`.pv .row[data-id="${id}"]`).click();
+    const reader = page.locator('section.reader[data-reader]');
+    await expect(reader).toBeVisible();
+    await reader.getByRole('button', { name: 'Reply', exact: true }).first().click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+    expect(await page.evaluate(() => document.body.innerText.match(/\p{Extended_Pictographic}/gu) ?? [])).toEqual([]);
+    const keep = page.getByRole('button', { name: 'Close and keep the draft' });
+    if (await keep.count()) await keep.click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+    await reader.getByRole('toolbar', { name: 'Thread actions' }).getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(reader).toHaveCount(0);
+    await expect.poll(inInbox).toBe(false);
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('z');
+    await expect.poll(inInbox, { timeout: 5000 }).toBe(true);
+  });
+
   test('check 4: the bar guesses inline, reads btd grammar, and adds the to do', async ({ page, request }) => {
     await open(page);
     const url = page.url();

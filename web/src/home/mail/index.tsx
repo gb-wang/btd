@@ -7,12 +7,12 @@
 import { MailPage } from '../../ui/mail/MailPage';
 import { pageData, useFeed } from '../pages/data';
 
-export function MailReader({ threadId, onClose }: { threadId: string; onClose: () => void }) {
+export function MailReader({ threadId, onClose, onLeft }: { threadId: string; onClose: () => void; onLeft?: (text: string, undo: () => Promise<unknown>) => void }) {
   const { store, items } = pageData();
   const feed = useFeed();
   return (
     <section className="reader" data-reader={threadId} aria-label="Mail thread">
-      <MailPage reader store={store} items={items} feed={feed} open={threadId} onOpen={(id) => { if (!id) onClose(); }} />
+      <MailPage reader store={store} items={items} feed={feed} open={threadId} onOpen={(id) => { if (!id) onClose(); }} onLeft={onLeft} />
     </section>
   );
 }

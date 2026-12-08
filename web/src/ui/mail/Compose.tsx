@@ -218,7 +218,7 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
       {remindAt && <span className="text-caption-sm-regular text-tertiary">{`Reminder ${local(remindAt)}`}
         <Button tone="quiet" aria-label="Cancel reminder" onClick={() => setRemindAt(null)}>Cancel</Button></span>}
       <Button tone="quiet" aria-label="Formatting" title="Formatting" aria-expanded={bar} onClick={() => setBar((b) => !b)}>Aa</Button>
-      <Button tone="quiet" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}>📎</Button>
+      <Button tone="quiet" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}>{/* card 42: an icon, not the paperclip emoji */}<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 7.5 8 13a3.5 3.5 0 0 1-5-5l5.8-5.8a2.3 2.3 0 0 1 3.3 3.3L6.3 11.3a1.2 1.2 0 0 1-1.7-1.7L10 4.3" /></svg></Button>
       <input ref={picker} type="file" multiple hidden onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) attach(list); }} />
       <span className="flex-1" />
       {confirming ? <>

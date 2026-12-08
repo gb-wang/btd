@@ -42,7 +42,7 @@ export function HomeSlot() {
     return <>{others.map((r) => <Av key={r.id} row={r} u={tone(r.urgency)} />)}{home.toReview.undatedTasks.length > 0 && <Undated />}</>;
   };
   const chip = (k: ListKey, i: number) => (
-    <a className="chip w" href={`#${k}`} style={{ '--i': i } as React.CSSProperties} data-chip={k} aria-pressed={panel === k} aria-controls="panel"
+    <a className="chip w" href={`#${k}`} style={{ '--i': i } as React.CSSProperties} data-chip={k} aria-expanded={panel === k} aria-controls="panel"
       onClick={(e) => { e.preventDefault(); setPanel(k); }}>
       <span className="stack">{stack(k)}</span><u><Count k={k} n={home.counts[k]} /> {LABEL[k]}</u>
     </a>
