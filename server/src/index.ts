@@ -9,6 +9,7 @@ import { ServerConfig } from './serverConfig';
 import { loadSecretKey } from './secretBox';
 import { fakeGmailSource, googleMailSource, MAIL_OUTBOX_MS, MAIL_SNOOZE_MS, MAIL_SYNC_MS, MailService } from './mail/mail';
 import { startFakeGmail } from './mail/fakeGmail';
+import { MAIL_REMIND_MS } from './mail/triage';
 import { DEVELOPMENT_BUILD, type BuildInfo } from '../../shared/lib/buildInfo';
 
 const metadata = Bun.file(resolve(import.meta.dir, '../../build-info.json'));
@@ -51,12 +52,14 @@ const secretKey = loadSecretKey(path);
 const google = new GoogleCalendar(store, () => demo ? null : googleConfig(publicUrl, serverConfig.environment('google')), fetch,
   publicUrl.replace(/\/$/, '') + '/api/google/callback', secretKey);
 // Mail: Gmail through the Google connection; the local demo uses pigeon's fake Gmail on loopback with synthetic fixtures.
-const fakeGmail = demo ? startFakeGmail({ files: true }) : null;
-const mail = new MailService(store, fakeGmail ? fakeGmailSource(fakeGmail) : googleMailSource(google));
+const fakeGmail = demo ? startFakeGmail({ files: true, triage: true }) : null;
+const mail = new MailService(store, fakeGmail ? fakeGmailSource(fakeGmail) : googleMailSource(google), { timeZone: () => serverConfig.get('owner', 'timeZone') ?? 'America/New_York' });
 const mailTimer = setInterval(() => void mail.tick(), MAIL_SYNC_MS);
 // The outbox (undo send and send later) and snoozes are stored, so both carry on after a restart.
 const outboxTimer = setInterval(() => void mail.sendDue(), MAIL_OUTBOX_MS);
 const snoozeTimer = setInterval(() => void mail.wakeSnoozed(), MAIL_SNOOZE_MS);
+// Card 28: follow up reminders, stored, checked every minute.
+const remindTimer = setInterval(() => void mail.checkReminders(), MAIL_REMIND_MS);
 // Card 26: uploads not sent within 24 h are removed (checked hourly and at start).
 const uploadSweep = () => { try { mail.sweepUploads(); } catch { console.error('btd upload cleanup failed'); } };
 uploadSweep();
@@ -75,4 +78,4 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: btdPort, maxRequestBodyS
   idleTimeout: 30, fetch: application(store, { webRoot, build, reports, google, serverConfig, mail, ...(demo ? { demoClock: (ms: number) => { demoOffset += ms; } } : {}) }) });
 console.log(`btd server: http://127.0.0.1:${server.port}`);
 if (demo) console.log('Synthetic owner only. Sign in with synthetic-owner / synthetic-password.');
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(mailTimer); clearInterval(outboxTimer); clearInterval(snoozeTimer); clearInterval(uploadTimer); clearTimeout(firstMail); fakeGmail?.stop(); server.stop(true); store.close(); process.exit(0); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { clearInterval(timer); clearInterval(minutely); clearTimeout(firstReports); clearInterval(timerExpiry); clearInterval(mailTimer); clearInterval(outboxTimer); clearInterval(snoozeTimer); clearInterval(remindTimer); clearInterval(uploadTimer); clearTimeout(firstMail); fakeGmail?.stop(); server.stop(true); store.close(); process.exit(0); });

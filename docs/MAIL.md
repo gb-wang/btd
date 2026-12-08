@@ -99,6 +99,45 @@ Added December 7, 2026 (run 9, card 26). Code: `server/src/mail/attachments.ts`,
 * **Not over MCP.** `get_mail_thread` lists file names, types and sizes only. There is no
   download or send tool.
 
+## Triage
+
+Added December 8, 2026 (run 10, card 28). Code: `server/src/mail/triage.ts` and `mail.ts`; tests:
+`server/src/mail/triage.test.ts`. Set aside, sender statuses, reminders, due dates and steps are
+btd's own (tables `mail_meta` and `mail_senders`); Gmail only sees the archive and label changes
+they cause. Like the other mail tables they stay out of Export.
+
+* **Set aside.** `POST aside {id, aside}` archives the thread in Gmail and lists it under
+  `folder?name=aside`; `aside: false` puts it back in the Inbox. A new reply (Gmail puts the
+  thread back in the Inbox) clears it, as with done.
+* **Gatekeeper** (on by default). On sync, a sender btd has not seen before is new unless the
+  owner wrote to them (synced Sent mail). Senders btd held before this change count as known.
+  New senders' Inbox threads carry `newSender` and list under `new_senders`.
+  `POST senders {email, status}` with `allowed` clears it, `new` marks them new again, and
+  `blocked` archives their Inbox threads now and on every later sync; they list under
+  `blocked`. Nothing is deleted. Unblocking moves nothing back; the web offers "Move back to
+  inbox". With the gatekeeper off (`PUT settings`) no thread shows as new, and blocks still apply.
+* **Waiting on reply.** Sync also covers Sent threads of the last 30 days, inside the same Gmail
+  budget. A thread waits when its newest message is the owner's, older than the waiting days
+  (default 3, in `settings`), and it is neither done (archived after mail came in) nor trashed.
+* **Follow up reminders.** `POST remind {id, at}`, or `remindAt` on send and drafts (set on the
+  sent thread once it goes). A timer checks every minute; reminders are stored, so a restart only
+  delays them. At its time btd fetches the thread: if someone else replied after the newest
+  message at the time it was set, the reminder just clears. Otherwise the thread goes back to the
+  Inbox with its newest message unread and shows `noReply` ("No reply yet"). It fires once.
+* **Deadlines.** `POST due {id, date, time?}` (a day in the owner's time zone, the calendar's
+  setting, and an optional HH:MM) and `POST steps {id, steps}` (at most 20, 200 characters each).
+  `due.overdue` is computed in that time zone; `folder?name=due` lists them soonest first.
+* **Bulk and undo.** `POST bulk {ids, action, params?}` acts on up to 500 threads: done, undone,
+  read, unread, star, unstar, label (`params.add`, `params.remove`), snooze (`params.until`),
+  aside, unaside, trash and untrash. Label only changes go to Gmail's `messages.batchModify`
+  (1000 messages and 50 units a call); trash and untrash are one call per thread. Everything is
+  charged to the account's Gmail budget as an owner call. It answers per thread results and an
+  undo token; `POST bulk/undo {token}` puts labels, trash, set aside and snoozes back, once,
+  within 10 minutes. Tokens live in memory, so a restart ends them.
+* **Inbox counts.** Rows carry `newSender`, `blocked`, `waiting`, `noReply`, `aside`, `due`,
+  `steps`, `remindAt` and `groupKey` (the sender's address, for grouping); threads also carry
+  `stepList`. The inbox answer adds `summary { people, newSenders, dueToday, overdue, waiting, noReply }`.
+
 ## How btd shows HTML mail
 
 * **Sanitized on sync.** btd keeps an allowlist of layout elements (tables, style elements and
@@ -182,7 +221,7 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `GET signature` · `PUT signature {html}` | `{ html }`, sanitized, at most 10 KB |
 | `GET contacts?q=` | At most 8 `{ name, email, count, lastAt }` |
 | `GET done` | Archived rows, newest first |
-| `GET folder?name=` | Rows of `trash`, `archive`, `starred`, `sent`, `drafts` or `snoozed`; `scheduled` gives the outbox items |
+| `GET folder?name=` | Rows of `trash`, `archive`, `starred`, `sent`, `drafts`, `snoozed`, `aside`, `blocked`, `waiting`, `due` or `new_senders`; `scheduled` gives the outbox items |
 | `GET labels` | `{ labels: [{ id, name, system, color }] }` |
 | `GET drafts` · `GET outbox` | Drafts `{ id, threadId, replyTo, to, cc, bcc, subject, body, html, messageId, attachments, updatedAt }`; outbox items `{ id, status, sendAt, …, attempts, error }` |
 | `GET changes?since=` | `{ changed, removed, cursor }` |
@@ -192,11 +231,15 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `POST labels {id, add, remove}` | Label ids (a user label's name works too); SENT and DRAFT are refused |
 | `POST trash {id}` · `POST untrash {id}` | Gmail's Trash, kept 30 days |
 | `POST snooze {id, until}` · `POST unsnooze {id}` | Archive now, back unread at `until` |
-| `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body, html?, attachments?, forwardAttachments?}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
+| `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body, html?, attachments?, forwardAttachments?, remindAt?}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
 | `POST drafts/delete {id}` | Delete a draft |
 | `POST send {draftId? or the draft fields, sendAt?}` | `mail:send`. Into the outbox: `{ outboxId, sendAt }`, 10 s from now or at `sendAt` |
 | `POST send/cancel {outboxId}` | `mail:send`. Undo send, or cancel a scheduled or failed item; 409 once sent |
 | `POST pin {email, pinned}` | Pin or unpin a sender |
+| `POST aside {id, aside}` · `POST remind {id, at}` · `POST due {id, date, time?}` · `POST steps {id, steps}` | Triage; each answers the row |
+| `POST senders {email, status}` | `allowed`, `blocked` or `new`; `{ ok, email, status }` |
+| `POST bulk {ids, action, params?}` · `POST bulk/undo {token}` | `{ results: [{ id, ok, error? }], undo }`; undo within 10 minutes |
+| `GET settings` · `PUT settings {gatekeeper, waitingDays}` | Mail settings |
 | `POST sync {}` | Sync now; returns the status |
 
 `GET /api/v1/google/status` carries `gmail: { granted, syncedAt, error, threads, canModify, needsReconnect }`, and

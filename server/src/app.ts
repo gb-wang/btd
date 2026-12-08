@@ -66,7 +66,12 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
     { list: (account, input) => mail.list(account, input), thread: (account, id) => mail.openThread(account, id), search: (account, q, limit) => mail.search(account, q, limit),
       archive: (account, value, archived) => archived ? mail.archive(account, value) : mail.unarchive(account, value), read: (account, value) => mail.read(account, value),
       star: (account, value) => mail.star(account, value), label: (account, value) => mail.setLabels(account, value), snooze: (account, value) => mail.snooze(account, value),
-      draft: (account, value) => mail.saveDraft(account, value) });
+      draft: (account, value) => mail.agentDraft(account, value as Parameters<MailService['agentDraft']>[1]),
+      aside: (account, value) => mail.aside(account, value), deadline: async (account, value) => {
+        const { steps, ...due } = value as { id: string; date: string | null; time?: string; steps?: string[] };
+        if (steps) mail.setSteps(account, { id: due.id, steps: steps.map((text) => ({ text, done: false })) });
+        return mail.setDue(account, due);
+      }, remind: (account, value) => mail.remind(account, value), sender: (account, value) => mail.setSender(account, value) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);
@@ -358,7 +363,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/mail/demo/advance' && request.method === 'POST' && options.demoClock) {
         const { minutes } = z.object({ minutes: z.number().int().min(1).max(60 * 24 * 60) }).strict().parse(await body(request));
         options.demoClock(minutes * 60_000);
-        await mail.sendDue(); await mail.wakeSnoozed();
+        await mail.sendDue(); await mail.wakeSnoozed(); await mail.checkReminders();
         return json({ now: store.now().toISOString() });
       }
       const mailHtmlPath = path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/html$/);
@@ -372,6 +377,16 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/mail/signature' && request.method === 'PUT') return json(mail.setSignature(owner, await body(request)));
       if (path === '/api/v1/mail/contacts' && request.method === 'GET') return json(mail.contacts(owner, url.searchParams.get('q') ?? ''));
       if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
+      // Card 28: triage (mail/triage.ts) and bulk with undo.
+      if (path === '/api/v1/mail/aside' && request.method === 'POST') return json(await mail.aside(owner, await body(request)));
+      if (path === '/api/v1/mail/senders' && request.method === 'POST') return json(await mail.setSender(owner, await body(request)));
+      if (path === '/api/v1/mail/remind' && request.method === 'POST') return json(mail.remind(owner, await body(request)));
+      if (path === '/api/v1/mail/due' && request.method === 'POST') return json(mail.setDue(owner, await body(request)));
+      if (path === '/api/v1/mail/steps' && request.method === 'POST') return json(mail.setSteps(owner, await body(request)));
+      if (path === '/api/v1/mail/bulk' && request.method === 'POST') return json(await mail.bulk(owner, await body(request)));
+      if (path === '/api/v1/mail/bulk/undo' && request.method === 'POST') return json(await mail.bulkUndo(owner, await body(request)));
+      if (path === '/api/v1/mail/settings' && request.method === 'GET') return json(mail.settings(owner));
+      if (path === '/api/v1/mail/settings' && request.method === 'PUT') return json(mail.setSettings(owner, await body(request)));
       if (path === '/api/v1/mail/sync' && request.method === 'POST') {
         z.object({}).strict().parse(await body(request));
         await mail.sync(owner).catch((error) => { if (error instanceof HttpError && error.status === 409 && !mail.connected(owner)) throw error; });
