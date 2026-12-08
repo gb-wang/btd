@@ -478,7 +478,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                   onClick={(e) => { e.stopPropagation(); select(r, e.shiftKey); }} onChange={() => {}} />
                   {r.unread && <span className="btd-mail-dot"><span className="sr-only">Unread</span></span>}
                   {r.starred && <span className="btd-mail-star" aria-label="Starred">★</span>}
-                  <span className="truncate">{r.from.name ?? r.from.email}</span>{r.count > 1 && <span className="btd-mail-count">{r.count}</span>}
+                  <span className="truncate">{(r.waiting || r.noReply) && r.groupKey && r.from.email.toLowerCase() === status?.email?.toLowerCase() ? `To ${r.groupKey}` : r.from.name ?? r.from.email}</span>{r.count > 1 && <span className="btd-mail-count">{r.count}</span>}
                   {r.members && <Badge>{`${r.members.length} threads`}</Badge>}
                   {r.due && <span className="btd-mail-tag" data-due="" data-overdue={r.due.overdue ? '' : undefined}>{`Due ${dueLabel(r.due.date)}`}</span>}
                   {r.steps && r.steps.total > 0 && <span className="btd-mail-tag">{`${r.steps.done}/${r.steps.total}`}</span>}
@@ -489,7 +489,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                 <span className="btd-mail-line"><span className="text-primary">{subjectOf(r)}</span> <span className="text-tertiary">{r.snippet}</span></span>
                 {rowActions(r)}
                 {r.newSender && folder === 'inbox' && <span className="btd-mail-gate">
-                  <Button tone="primary" disabled={blocked} aria-label={`Allow ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'allowed'); }}>Allow</Button>
+                  <Button disabled={blocked} aria-label={`Allow ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'allowed'); }}>Allow</Button>
                   <Button disabled={blocked} aria-label={`Block ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'blocked'); }}>Block</Button></span>}
               </div>)}
             </div>}

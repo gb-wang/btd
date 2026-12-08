@@ -13,9 +13,9 @@ export const dueLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocale
 export function Greeting({ summary, onJump }: { summary: MailSummary; onJump: (key: TriageKey) => void }) {
   const g = greeting(summary, new Date());
   return <section aria-label="Summary" className="btd-mail-greeting">
-    <span>{g.hello} </span>
-    {g.clear ? <span className="text-primary">All clear.</span> : g.parts.map((p, i) => <span key={p.text}>{i ? (i === g.parts.length - 1 ? ', and ' : ', ') : ''}
-      <button type="button" className="btd-mail-greeting-part" onClick={() => onJump(p.key)}>{p.text}</button>{i === g.parts.length - 1 ? '.' : ''}</span>)}
+    <span>{g.hello}</span>
+    {g.clear ? <span className="text-primary">All clear.</span> : g.parts.map((p, i) => <span key={p.text}>
+      <button type="button" className="btd-mail-greeting-part" onClick={() => onJump(p.key)}>{p.text}</button>{i === g.parts.length - 1 ? '.' : ','}</span>)}
   </section>;
 }
 

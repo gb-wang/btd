@@ -20,7 +20,7 @@ function fake() {
     mailStatus: mock(async () => ({ connected: true, email: 'owner@example.test', syncedAt: '2026-12-01T10:00:00Z', error: null, threads: 7, unread: 0 })),
     mailInbox: mock(async () => inbox()), mailLabels: mock(async () => []), mailSignature: mock(async () => ({ html: '' })),
     mailSettings: mock(async () => ({ gatekeeper: true, waitingDays: 3 })), mailSetSettings: mock(async (s: object) => s),
-    mailFolder: mock(async (name: string) => name === 'waiting' ? [row('w1', { waiting: true })] : []),
+    mailFolder: mock(async (name: string) => name === 'waiting' ? [row('w1', { waiting: true, from: { name: 'Personal', email: 'owner@example.test' }, groupKey: 'pia@example.test' })] : []),
     mailArchive: mock(async () => ({})), mailRead: mock(async () => ({})), mailAside: mock(async () => ({})), mailSender: mock(async () => ({ ok: true })),
     mailBulk: mock(async (ids: string[]) => ({ results: ids.map((id) => ({ id, ok: true })), undo: 'tok-1' })), mailBulkUndo: mock(async () => ({ results: [] })),
     mailRemind: mock(async (_id: string, _at: string | null) => ({})), mailDue: mock(async (_id: string, _d: string | null) => ({})), mailSteps: mock(async (_id: string, _s: object[]) => ({})),
@@ -48,6 +48,7 @@ describe('card 29: triage on the Mail page', () => {
     expect(greet.textContent).toMatch(/Good (morning|afternoon|evening)\./);
     fireEvent.click(within(greet).getByRole('button', { name: '1 is waiting on a reply' }));
     await waitFor(() => expect(s.getByText('Subject w1')).toBeTruthy());
+    expect(s.getByText('Subject w1').closest('[role=option]')!.textContent).toContain('To pia@example.test');
     await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Block n1@example.test' })); });
     expect(api.mailSender).toHaveBeenCalledWith('n1@example.test', 'blocked');
     await act(async () => { fireEvent.keyDown(window, { key: 'z' }); });

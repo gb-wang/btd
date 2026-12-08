@@ -1226,7 +1226,7 @@ button.btd-mail-row:disabled { cursor: not-allowed; opacity: .6; }
 .btd-mail-gate { display: flex; gap: 6px; grid-column: 1 / -1; padding-top: 4px; }
 .btd-mail-row[data-gate] { max-height: 120px; }
 .btd-mail-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0; padding: 4px 4px 4px 12px; border-radius: var(--btd-radius-control);
-  background: var(--bg-primary, var(--geist-background)); box-shadow: 0 0 0 1px var(--geist-gray-400); }
+  background: var(--geist-background-100); box-shadow: 0 0 0 1px var(--geist-gray-400), var(--geist-shadow-menu); }
 .btd-mail-details-block { display: grid; gap: 4px; margin: 8px 0; padding: 8px; border-radius: var(--btd-radius-control); background: var(--geist-gray-100); font-size: 13px; }
 .btd-mail-details-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .btd-mail-details-row[data-top] { align-items: flex-start; }
