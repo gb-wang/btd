@@ -1,0 +1,58 @@
+/**
+ * Browser prefs of the new shell (GOAL-mail2 contract, card 49). One JSON object in localStorage under
+ * `btd.prefs.v1`; a bad or missing field falls back to its default. Designed mail colors and images stay in
+ * ui/mail/html.ts htmlPrefs(). Writes notify this tab (PREFS_EVENT) and other tabs (the storage event).
+ */
+import { useSyncExternalStore } from 'react';
+
+export type Prefs = {
+  /** After Archive (or Done) in a thread: open the next thread, or go back to the list. */
+  afterArchive: 'next' | 'list'
+  /** What the Reply button and r do when several people are on the thread. */
+  replyDefault: 'reply' | 'all'
+  /** Single key shortcuts (j, k, e, s, z, 1 to 9 and the rest); modifier shortcuts always work. */
+  singleKeys: boolean
+};
+
+export const PREFS_KEY = 'btd.prefs.v1';
+export const PREFS_EVENT = 'btd:prefs';
+export const DEFAULT_PREFS: Prefs = Object.freeze({ afterArchive: 'next', replyDefault: 'reply', singleKeys: true });
+
+let cache: { raw: string | null; prefs: Prefs } | null = null;
+
+/** The stored prefs, each field checked; the same object until the stored JSON changes. */
+export function readPrefs(): Prefs {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(PREFS_KEY); } catch { /* storage off: defaults */ }
+  if (cache && cache.raw === raw) return cache.prefs;
+  let got: Partial<Record<keyof Prefs, unknown>> = {};
+  try { const v = raw ? JSON.parse(raw) : {}; if (v && typeof v === 'object') got = v; } catch { /* bad JSON: defaults */ }
+  const prefs: Prefs = {
+    afterArchive: got.afterArchive === 'list' || got.afterArchive === 'next' ? got.afterArchive : DEFAULT_PREFS.afterArchive,
+    replyDefault: got.replyDefault === 'all' || got.replyDefault === 'reply' ? got.replyDefault : DEFAULT_PREFS.replyDefault,
+    singleKeys: typeof got.singleKeys === 'boolean' ? got.singleKeys : DEFAULT_PREFS.singleKeys,
+  };
+  cache = { raw, prefs };
+  return prefs;
+}
+
+/** Merge change into the stored prefs, save, tell listeners, and return the new prefs. */
+export function writePrefs(change: Partial<Prefs>): Prefs {
+  const next = { ...readPrefs(), ...change };
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* storage off: this page only */ cache = { raw: null, prefs: next }; }
+  window.dispatchEvent(new Event(PREFS_EVENT));
+  return readPrefs();
+}
+
+/** Call fn on every prefs change, in this tab or another; returns the unsubscribe. */
+export function subscribePrefs(fn: () => void): () => void {
+  const storage = (e: StorageEvent) => { if (e.key === PREFS_KEY || e.key === null) fn(); };
+  window.addEventListener(PREFS_EVENT, fn);
+  window.addEventListener('storage', storage);
+  return () => { window.removeEventListener(PREFS_EVENT, fn); window.removeEventListener('storage', storage); };
+}
+
+/** The current prefs in a React component; re-renders on change. */
+export function usePrefs(): Prefs {
+  return useSyncExternalStore(subscribePrefs, readPrefs, () => DEFAULT_PREFS);
+}
