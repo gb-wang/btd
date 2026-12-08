@@ -1,0 +1,50 @@
+/* The new home's tokens, ported from Studio's A3 kit (Shared/artifacts/btd-home-a3 base.css and kit.css).
+ * Everything is scoped to .btd-home so /raw keeps its look. Geist itself is loaded by foundations.css. */
+.btd-home {
+  color-scheme: dark;
+  --bg: #0a0a0a; --bg2: #000;
+  --g100: #1a1a1a; --g200: #1f1f1f; --g300: #292929; --g400: #2e2e2e; --g500: #454545;
+  --g600: #878787; --g700: #8f8f8f; --g900: #a1a1a1; --g1000: #ededed;
+  --blue: #52a8ff; --blue7: #0072f5; --red: #ff6166; --amber: #ffb224; --green: #62c073; --teal: #0ac7b4; --purple: #bf7af0; --pink: #f75f8f;
+  --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  /* spacing and radii the kit uses */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 56px;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+  --side: 200px; --col: 660px;
+
+  background: var(--bg); color: var(--g1000); font-family: var(--sans);
+  font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased;
+}
+.btd-home *, .btd-home *::before, .btd-home *::after { box-sizing: border-box; }
+.btd-home button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.btd-home a { color: inherit; text-decoration: none; }
+.btd-home :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+.btd-home .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.btd-home .dim { color: var(--g700); }
+.btd-home .faint { color: var(--g600); }
+.btd-home .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.btd-home .kbd { font-family: var(--mono); font-size: 11px; color: var(--g700); border: 1px solid var(--g400); border-radius: 4px; padding: 0 4px; line-height: 16px; }
+
+/* Urgency is color only: red due today or late, amber within 3 days, gray later or no date. */
+.btd-home [data-u="now"] { --uc: var(--red); }
+.btd-home [data-u="soon"] { --uc: var(--amber); }
+.btd-home [data-u="later"] { --uc: var(--g900); }
+
+/* Importance is its own shape: 1 to 3 signal bars, never a font size. */
+.btd-home .imp { flex: none; display: inline-flex; position: relative; }
+.btd-home .imp.bars { gap: 2px; align-items: flex-end; height: 12px; width: 13px; }
+.btd-home .imp.bars i { width: 3px; border-radius: 1px; background: var(--g400); }
+.btd-home .imp.bars i:nth-child(1) { height: 5px; }
+.btd-home .imp.bars i:nth-child(2) { height: 8px; }
+.btd-home .imp.bars i:nth-child(3) { height: 12px; }
+.btd-home .imp.bars[data-i="1"] i:nth-child(-n+1), .btd-home .imp.bars[data-i="2"] i:nth-child(-n+2), .btd-home .imp.bars[data-i="3"] i { background: var(--uc); }
+
+/* Motion: every transition and animation stops with the system's reduce motion setting. */
+@media (prefers-reduced-motion: reduce) {
+  .btd-home, .btd-home *, .btd-home *::before, .btd-home *::after {
+    animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; transition-delay: 0ms !important;
+  }
+}

@@ -150,7 +150,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (!path.startsWith('/api/')) {
         if (options.webRoot && request.method === 'GET') {
-          const relative = path === '/' ? 'index.html' : path.slice(1);
+          // The old UI lives at /raw (web/src/home/routes.ts); at /raw/ its relative asset paths name /raw/<file>.
+          const served = /^\/raw\/[^/]+\.[^/]+$/.test(path) ? path.slice(4) : path;
+          const relative = served === '/' ? 'index.html' : served.slice(1);
           const filename = resolve(options.webRoot, relative);
           if (!filename.startsWith(resolve(options.webRoot) + '/')) throw new HttpError(404, 'Not found');
           const file = Bun.file(filename);
