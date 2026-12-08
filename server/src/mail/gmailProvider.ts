@@ -247,6 +247,11 @@ export class GmailProvider implements MailProvider {
     return { id: d.id, threadId: d.message.threadId, messageId: d.message.id ?? null };
   }
   async deleteDraft(id: string) { await this.call(`drafts/${encodeURIComponent(id)}`, {}, 'DELETE'); }
+  /** Card 39: a sent message by its Message-ID header (rfc822msgid search, 5 units), or null. */
+  async findSent(messageId: string): Promise<{ id: string; threadId: string } | null> {
+    const page = await this.call<{ messages?: { id: string; threadId: string }[] }>('messages', { q: `rfc822msgid:${messageId}`, labelIds: ['SENT'], maxResults: '1' });
+    return page.messages?.[0] ?? null;
+  }
   async send(raw: string, threadId: string | null) {
     const meta = threadId ? { threadId } : {};
     return this.call<{ id: string; threadId: string }>('messages/send', {}, 'POST', { raw, ...meta }, this.media(meta, raw));

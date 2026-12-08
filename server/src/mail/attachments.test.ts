@@ -49,7 +49,7 @@ afterEach(() => fake.stop());
 describe('A to C: received attachments', () => {
   test('metadata per message: id, name, type, size, inline and cid; no bytes stored', async () => {
     const [m] = (await call('/api/v1/mail/thread?id=t-a1')).body.messages;
-    const strip = (list: any[]) => list.map(({ url, ...a }) => { expect(url).toMatch(new RegExp(`^/api/v1/mail/messages/${m.id}/attachments/${a.id}\\?s=[\\w-]{43}$`)); return a; });
+    const strip = (list: any[]) => list.map(({ url, ...a }) => { expect(url).toMatch(new RegExp(`^/api/v1/mail/messages/${m.id}/attachments/${a.id}\\?s=[\\w-]{43}&e=\\d+$`)); return a; }); // card 40: e, the signed expiry
     expect(strip(m.attachments)).toEqual([
       { id: 'p1', name: 'Facture été.pdf', type: 'application/pdf', size: FILES.pdf.length, inline: false, cid: null },
       { id: 'p2', name: 'lake.png', type: 'image/png', size: FILES.png.length, inline: false, cid: null },
@@ -111,8 +111,8 @@ describe('A to C: received attachments', () => {
     expect([pdf.status, pdf.headers.get('content-type'), pdf.headers.get('content-security-policy')]).toEqual([200, 'application/pdf', ATTACHMENT_CSP.replace('; sandbox', '')]);
     expect((await bytes(pdf)).equals(FILES.pdf)).toBe(true);
     expect((await get(m.attachments[2].url)).headers.get('content-disposition')).toStartWith('attachment;');
-    const sig = m.attachments[0].url.split('?s=')[1];
-    for (const bad of [`/api/v1/mail/messages/a1/attachments/p2?s=${sig}`, `/api/v1/mail/messages/a1/attachments/p1?s=${sig.slice(1)}x`, '/api/v1/mail/messages/a1/attachments/p1?s=']) {
+    const sig = m.attachments[0].url.split('?s=')[1].split('&')[0], e = m.attachments[0].url.split('&e=')[1];
+    for (const bad of [`/api/v1/mail/messages/a1/attachments/p2?s=${sig}&e=${e}`, `/api/v1/mail/messages/a1/attachments/p1?s=${sig.slice(1)}x&e=${e}`, '/api/v1/mail/messages/a1/attachments/p1?s=']) {
       const r = await get(bad);
       expect([r.status, r.headers.get('x-content-type-options')]).toEqual([403, 'nosniff']);
     }
@@ -121,7 +121,7 @@ describe('A to C: received attachments', () => {
 
   test('cid images point at btd\'s attachment route; an unknown cid stays dropped', async () => {
     const html = (await call('/api/v1/mail/messages/a2/html')).body.html as string;
-    const src = html.match(/<img src="(\/api\/v1\/mail\/messages\/a2\/attachments\/p1\?s=[\w-]{43}&inline=1)" width="64" height="64" alt="Sato logo">/)?.[1];
+    const src = html.match(/<img src="(\/api\/v1\/mail\/messages\/a2\/attachments\/p1\?s=[\w-]{43}&e=\d+&inline=1)" width="64" height="64" alt="Sato logo">/)?.[1];
     expect(src).toBeTruthy();
     const img = await app(new Request(`http://127.0.0.1${src}`));
     expect([img.headers.get('content-type'), (await bytes(img)).equals(FILES.png)]).toEqual(['image/png', true]);

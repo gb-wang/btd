@@ -61,6 +61,8 @@ export interface FakeGmail {
   drafts(account: FixtureAccountId): { id: string; threadId: string; raw: string }[];
   /** The next `count` sends answer 500. */
   failSends(count: number): void;
+  /** Card 39: the next `count` sends are delivered and then answer 500, as Gmail may after it took the message. */
+  failSendsAfterDelivery(count: number): void;
   /** Card 22: after `skip` requests whose path starts with `prefix` pass, the next ones answer these Google errors in order. */
   fail(prefix: string, answers: FakeError[], skip?: number): void;
   /** Requests so far whose path starts with `prefix`. */
@@ -97,7 +99,7 @@ export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {})
     return { ...m, payload: strip(m.payload) };
   };
 
-  let failing = 0, made = 0;
+  let failing = 0, failAfter = 0, made = 0;
   const hits: string[] = [], failures: { prefix: string; answers: FakeError[]; skip: number }[] = [];
   const ref = (m: GmailMessage) => ({ id: m.id, threadId: m.threadId, labelIds: [...m.labelIds] });
   const record = (box: Mailbox, type: Mailbox["history"][number]["type"], m: GmailMessage, labelIds?: string[]) =>
@@ -141,6 +143,7 @@ export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {})
       box.messages.push(m);
       box.sent.push({ raw: Buffer.from(body.raw, "base64url").toString("utf8"), threadId });
       record(box, "messagesAdded", m);
+      if (failAfter > 0) { failAfter--; return err(500, "INTERNAL", "Backend Error"); }
       return Response.json(ref(m));
     }
     if (path === "drafts" && method === "POST") {
@@ -180,7 +183,10 @@ export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {})
     }
     if (path === "messages") {
       const want = q.getAll("labelIds");
-      const items = sorted(box).filter((m) => want.every((l) => m.labelIds.includes(l)));
+      // Card 39: Gmail search rfc822msgid:<id> finds a message by its Message-ID header.
+      const msgid = q.get("q")?.match(/^rfc822msgid:(\S+)$/)?.[1];
+      const items = sorted(box).filter((m) => want.every((l) => m.labelIds.includes(l))
+        && (!msgid || m.payload.headers.some((h) => h.name.toLowerCase() === "message-id" && h.value === msgid)));
       const { items: slice, next } = page(items);
       return Response.json({ messages: slice.map(({ id, threadId }) => ({ id, threadId })), nextPageToken: next, resultSizeEstimate: items.length });
     }
@@ -286,6 +292,7 @@ export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {})
     sendAttempts: (account) => boxes.get(`fake-token-${account}`)!.sendAttempts,
     drafts: (account) => boxes.get(`fake-token-${account}`)!.drafts.map((d) => ({ id: d.id, threadId: d.message.threadId, raw: Buffer.from(d.raw, "base64url").toString("utf8") })),
     failSends: (count) => { failing = count; },
+    failSendsAfterDelivery: (count) => { failAfter = count; },
     fail: (prefix, answers, skip = 0) => { failures.push({ prefix, answers: [...answers], skip }); },
     hits: (prefix) => hits.filter((p) => p.startsWith(prefix)).length,
     stop: () => server.stop(true),

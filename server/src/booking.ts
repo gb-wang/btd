@@ -75,9 +75,18 @@ export const WORK_HOURS: Hours = [[], [['09:00', '17:00']], [['09:00', '17:00']]
 export const minuteOf = (clock: string) => { const [h, m] = clock.split(':').map(Number); return h! * 60 + m!; };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 /** How far `zone` is ahead of UTC at `at`, in milliseconds. */
+/** Card 40: one formatter per zone and kind (building one was about 20% of the inbox's time; audit cause 2). A bad zone still throws. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(kind: 'clock' | 'day', zone: string) {
+  const key = kind + ' ' + zone;
+  let f = formatters.get(key);
+  if (!f) formatters.set(key, f = kind === 'clock'
+    ? new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }));
+  return f;
+}
 function offset(at: number, zone: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    .formatToParts(at).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(formatter('clock', zone).formatToParts(at).map((p) => [p.type, p.value]));
   return Date.UTC(+parts.year!, +parts.month! - 1, +parts.day!, +parts.hour! % 24, +parts.minute!, +parts.second!) - Math.floor(at / 1000) * 1000;
 }
 /** The instant a wall clock reads `minute` minutes into `day` in `zone`. */
@@ -87,7 +96,7 @@ export function wallClock(day: string, minute: number, zone: string) {
   return guess - offset(first, zone);
 }
 /** The day `at` falls on in `zone`. */
-export const dayIn = (at: number, zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+export const dayIn = (at: number, zone: string) => formatter('day', zone).format(at);
 
 export type OpeningsInput = { hours: Hours; timeZone: string; minutes: number; buffer: number; notice: number; horizon: number; dailyLimit: number | null;
   now: number; from: string; to: string; busy: Busy[]; bookedOn?: (day: string) => number };

@@ -58,9 +58,9 @@ const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'pn
 const cleanName = (name: string, type: string) => safeName(name).replace(/[\\/\x00-\x1f\x7f]/g, '_').trim().slice(0, 255) || (EXT[type] ? `attachment.${EXT[type]}` : 'attachment');
 
 export class Uploads {
+  /** Card 39 (audit 15): the folder is made with the first file, so a MailService that never takes one leaves nothing behind. */
+  private made = false;
   constructor(private readonly db: Database, readonly dir: string, private readonly now: () => number) {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    chmodSync(dir, 0o700);
     db.exec('CREATE TABLE IF NOT EXISTS mail_uploads(id TEXT PRIMARY KEY,account INTEGER NOT NULL,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,created_at INTEGER NOT NULL)');
   }
   async add(account: number, file: File): Promise<Upload> {
@@ -68,6 +68,7 @@ export class Uploads {
     // A part without a file name may also lose its type (Bun drops both): the first bytes say it then.
     const bytes = new Uint8Array(await file.arrayBuffer()), declared = safeType(file.type?.split(';')[0] ?? ''), type = declared === 'application/octet-stream' ? sniff(bytes) ?? declared : declared;
     const up = { id: randomBytes(16).toString('hex'), name: cleanName(file.name ?? '', type), type, size: file.size };
+    if (!this.made) { mkdirSync(this.dir, { recursive: true, mode: 0o700 }); chmodSync(this.dir, 0o700); this.made = true; }
     writeFileSync(join(this.dir, up.id), bytes, { mode: 0o600 });
     this.db.query('INSERT INTO mail_uploads VALUES (?,?,?,?,?,?)').run(up.id, account, up.name, up.type, up.size, this.now());
     return up;
