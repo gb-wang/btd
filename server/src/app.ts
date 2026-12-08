@@ -441,6 +441,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/mail/pin' && request.method === 'POST') return json(mail.pin(owner, await body(request)));
       // Card 28: triage (mail/triage.ts) and bulk with undo.
       if (path === '/api/v1/mail/aside' && request.method === 'POST') return json(await mail.aside(owner, await body(request)));
+      if (path === '/api/v1/mail/senders' && request.method === 'GET') return json(mail.senders(owner, url.searchParams.get('status')));
       if (path === '/api/v1/mail/senders' && request.method === 'POST') return json(await mail.setSender(owner, await body(request)));
       if (path === '/api/v1/mail/remind' && request.method === 'POST') return json(mail.remind(owner, await body(request)));
       if (path === '/api/v1/mail/due' && request.method === 'POST') return json(mail.setDue(owner, await body(request)));

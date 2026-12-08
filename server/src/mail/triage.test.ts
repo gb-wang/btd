@@ -85,8 +85,8 @@ describe('C: gatekeeper', () => {
 
   test('switched off: no new flags; blocks still apply', async () => {
     await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'blocked' });
-    expect((await call('/api/v1/mail/settings', { gatekeeper: false, waitingDays: 3 }, 'sk-all', 'PUT')).body).toEqual({ gatekeeper: false, waitingDays: 3 });
-    expect((await call('/api/v1/mail/settings')).body).toEqual({ gatekeeper: false, waitingDays: 3 });
+    expect((await call('/api/v1/mail/settings', { gatekeeper: false, waitingDays: 3 }, 'sk-all', 'PUT')).body).toEqual({ gatekeeper: false, waitingDays: 3, undoSendSeconds: 10 });
+    expect((await call('/api/v1/mail/settings')).body).toEqual({ gatekeeper: false, waitingDays: 3, undoSendSeconds: 10 });
     add({ ...BLOCK_LATER[0]!, id: 'z1', from: 'Zed New', email: 'zed@new.example' });
     add(BLOCK_LATER[1]!);
     await mail.sync(1);

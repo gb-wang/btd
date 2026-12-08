@@ -6,12 +6,16 @@ import { z } from 'zod';
 import type { MailSettings, MailStep, Message, Triage } from '../../../shared/lib/mail';
 import { dayIn } from '../booking';
 
-export const MAIL_SETTINGS_DEFAULT: MailSettings = { gatekeeper: true, waitingDays: 3 };
+/** Card 49: the undo send hold, in seconds, is a mail setting too; old bodies without it keep the saved one. */
+export type MailSettingsFull = MailSettings & { undoSendSeconds: number };
+export const MAIL_SETTINGS_DEFAULT: MailSettingsFull = { gatekeeper: true, waitingDays: 3, undoSendSeconds: 10 };
 export const STEPS_MAX = 20;
 export const STEP_TEXT_MAX = 200;
 /** The reminder timer (index.ts) checks every minute. */
 export const MAIL_REMIND_MS = 60_000;
-export const SettingsInput = z.object({ gatekeeper: z.boolean(), waitingDays: z.number().int().min(1).max(60) }).strict();
+export const SettingsInput = z.object({ gatekeeper: z.boolean(), waitingDays: z.number().int().min(1).max(60),
+  undoSendSeconds: z.union([z.literal(5), z.literal(10), z.literal(20), z.literal(30)]).optional() }).strict();
+export const SendersQuery = z.enum(['allowed', 'blocked', 'new']);
 export const DueInput = z.object({ id: z.string().min(1).max(200), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'not a date').nullable(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional() }).strict();
 export const StepsInput = z.object({ id: z.string().min(1).max(200),
@@ -34,12 +38,12 @@ export class TriageStore {
         WHERE NOT EXISTS (SELECT 1 FROM json_each(m.json,'$.labelIds') WHERE value IN ('SENT','DRAFT')) GROUP BY m.account, lower(json_extract(m.json,'$.from.email'))`);
     }
   }
-  settings(account: number): MailSettings {
+  settings(account: number): MailSettingsFull {
     const row = this.db.query("SELECT value FROM settings WHERE account=? AND key='mail-triage'").get(account) as { value: string } | null;
-    return { ...MAIL_SETTINGS_DEFAULT, ...(row ? JSON.parse(row.value) as Partial<MailSettings> : {}) };
+    return { ...MAIL_SETTINGS_DEFAULT, ...(row ? JSON.parse(row.value) as Partial<MailSettingsFull> : {}) };
   }
   setSettings(account: number, value: unknown) {
-    const s = SettingsInput.parse(value);
+    const s = { ...this.settings(account), ...SettingsInput.parse(value) };
     this.db.query("INSERT INTO settings VALUES (?,'mail-triage',?) ON CONFLICT(account,key) DO UPDATE SET value=excluded.value").run(account, JSON.stringify(s));
     return this.settings(account);
   }
@@ -74,6 +78,12 @@ export class TriageStore {
   setSender(account: number, email: string, status: string) {
     this.db.query('INSERT INTO mail_senders VALUES (?,?,?,?,?) ON CONFLICT(account,email) DO UPDATE SET status=excluded.status,decided_at=excluded.decided_at')
       .run(account, email, status, this.now().toISOString(), this.now().toISOString());
+  }
+  /** Card 49: senders with one status, newest decision first, named from their latest synced mail (null with no mail left). */
+  senders(account: number, status: string) {
+    return this.db.query(`SELECT s.email, (SELECT json_extract(m.json,'$.from.name') FROM mail_messages m WHERE m.account=s.account AND lower(json_extract(m.json,'$.from.email'))=s.email
+        AND coalesce(json_extract(m.json,'$.from.name'),'')<>'' ORDER BY m.date DESC LIMIT 1) name, coalesce(s.decided_at,s.first_seen) blockedAt
+      FROM mail_senders s WHERE s.account=? AND s.status=? ORDER BY coalesce(s.decided_at,s.first_seen) DESC, s.email`).all(account, status) as { email: string; name: string | null; blockedAt: string }[];
   }
   statuses(account: number) {
     return new Map((this.db.query('SELECT email,status FROM mail_senders WHERE account=?').all(account) as { email: string; status: string }[]).map((r) => [r.email, r.status]));

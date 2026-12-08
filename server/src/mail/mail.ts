@@ -20,7 +20,7 @@ import { buildMime, type OutFile } from './mime';
 import { imagePath, proxyImage } from './imageProxy';
 import { PROXIED, sanitizeHtml, withoutImages } from './sanitize';
 import { loadSecretKey } from '../secretBox';
-import { DueInput, SenderInput, StepsInput, TriageStore } from './triage';
+import { DueInput, SenderInput, SendersQuery, StepsInput, TriageStore } from './triage';
 
 /** The first sync pulls this many days of INBOX threads; later syncs follow Gmail's history. */
 export const MAIL_WINDOW_DAYS = 30;
@@ -31,6 +31,7 @@ export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'm
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
+/** The default undo send hold; card 49 makes it the mail setting undoSendSeconds. */
 export const SEND_UNDO_MS = 10_000;
 /** The outbox timer (index.ts); snoozes are checked every minute. */
 export const MAIL_OUTBOX_MS = 5_000;
@@ -744,6 +745,8 @@ export class MailService {
   }
   settings(account: number) { return this.triage.settings(account); }
   setSettings(account: number, value: unknown) { const s = this.triage.setSettings(account, value); this.store.publishChange(account); return s; }
+  /** Card 49: GET /api/v1/mail/senders?status=blocked, so Settings can unblock a sender with no mail left. */
+  senders(account: number, status: string | null) { return { senders: this.triage.senders(account, SendersQuery.parse(status)) }; }
   /** Allow, block or reset a sender. Blocking archives their Inbox threads now (and on every later sync); unblocking (card 30) returns the
    * threads a block archived to the Inbox in one batchModify, unless the owner moved, trashed or marked them done since. The owner's address is refused. */
   async setSender(account: number, value: unknown) {
@@ -1060,7 +1063,7 @@ export class MailService {
     if (!message.to.length && !message.cc.length && !message.bcc.length) throw new HttpError(400, 'Add a recipient');
     const messageId = `<btd.${randomUUID()}@${this.email(account)?.split('@')[1] || 'btd.invalid'}>`;
     const { fields, threadId, raw } = await this.compose(account, provider, message, messageId).catch((e) => { throw gmailError(e); });
-    const id = randomUUID(), sendAt = input.sendAt ?? new Date(now + SEND_UNDO_MS).toISOString();
+    const id = randomUUID(), sendAt = input.sendAt ?? new Date(now + this.triage.settings(account).undoSendSeconds * 1000).toISOString();
     this.db.query("INSERT INTO mail_outbox(id,account,status,send_at,thread_id,reply_to,draft_id,fields,raw,uploads,message_id) VALUES (?,?,'scheduled',?,?,?,?,?,?,?,?)")
       .run(id, account, sendAt, threadId, message.replyTo ?? null, draft?.id ?? null, JSON.stringify(fields), raw, JSON.stringify(message.attachments ?? []), messageId);
     this.store.publishChange(account);

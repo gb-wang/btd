@@ -19,7 +19,7 @@ stays the original.
   someone else brings it back, as in Gmail. Pinned senders are btd's own and lead the inbox.
 * Snooze archives now and brings the thread back to the Inbox, unread, at the chosen time.
   The time is stored; a timer checks every minute, also after a restart.
-* Sending: every message waits 10 seconds in btd's outbox with Undo before it leaves, and
+* Sending: every message waits 10 seconds (the `undoSendSeconds` setting: 5, 10, 20 or 30) in btd's outbox with Undo before it leaves, and
   Send later holds it until the chosen time. The timer claims an item before calling Gmail
   and marks it sent after, so it goes exactly once. A Gmail error leaves it with the error and
   is retried up to 3 times; a send cut off by a stop is never repeated and shows as failed
@@ -238,13 +238,14 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `POST snooze {id, until}` · `POST unsnooze {id}` | Archive now, back unread at `until` |
 | `POST drafts {id?, threadId?, replyTo?, to, cc, bcc, subject, body, html?, attachments?, forwardAttachments?, remindAt?}` | Create or update a Gmail draft; `replyTo` (a message id) sets the thread, In-Reply-To, References and `Re:` once. Addresses are `"a@b"` or `{ name, email }` |
 | `POST drafts/delete {id}` | Delete a draft |
-| `POST send {draftId? or the draft fields, sendAt?}` | `mail:send`. Into the outbox: `{ outboxId, sendAt }`, 10 s from now or at `sendAt` |
+| `POST send {draftId? or the draft fields, sendAt?}` | `mail:send`. Into the outbox: `{ outboxId, sendAt }`, `undoSendSeconds` (default 10 s) from now or at `sendAt` |
 | `POST send/cancel {outboxId}` | `mail:send`. Undo send, or cancel a scheduled or failed item; 409 once sent |
 | `POST pin {email, pinned}` | Pin or unpin a sender |
 | `POST aside {id, aside}` · `POST remind {id, at}` · `POST due {id, date, time?}` · `POST steps {id, steps}` | Triage; each answers the row |
 | `POST senders {email, status}` | `allowed`, `blocked` or `new`; `{ ok, email, status, restored }`; 400 for the owner's address |
 | `POST bulk {ids, action, params?}` · `POST bulk/undo {token}` | `{ results: [{ id, ok, error? }], undo }`; undo within 10 minutes |
-| `GET settings` · `PUT settings {gatekeeper, waitingDays}` | Mail settings |
+| `GET settings` · `PUT settings {gatekeeper, waitingDays, undoSendSeconds?}` | Mail settings; `undoSendSeconds` is 5, 10, 20 or 30 (default 10), sets the send hold, and is kept when left out |
+| `GET senders?status=blocked` | `{ senders: [{ email, name, blockedAt }] }`, newest first, also for senders with no mail left (`name` is null then); `allowed` and `new` work too |
 | `POST sync {}` | Sync now; returns the status |
 
 `GET /api/v1/google/status` carries `gmail: { granted, syncedAt, error, threads, canModify, needsReconnect }`, and
