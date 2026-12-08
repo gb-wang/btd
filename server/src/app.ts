@@ -33,6 +33,19 @@ const page = z.coerce.number().int().min(0).default(0);
 const limitOf = z.coerce.number().int().min(1).max(500).default(500);
 /** Bun's content-hashed build output: `chunk-hew6wwk4.js`, `icon-12rkg50b.svg`. */
 const HASHED = /(^|\/)[\w.]+-[a-z0-9]{8}\.[a-z0-9]+$/;
+/** Card 40 (audit 11): the app shell runs only its own scripts. Inline styles stay (React style props, and the mail srcdoc frame,
+ * which inherits this policy under its own stricter meta CSP). Images: btd, its image proxy, data and blob. */
+export const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+  + "connect-src 'self'; frame-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+/** Card 40: JSON over 1 KB goes out gzipped when the client accepts gzip (the inbox is about 0.9 MB of JSON). */
+async function gzipped(request: Request, response: Response) {
+  const accepts = /(^|,)\s*gzip\s*(;\s*q=(?!0(\.0*)?\s*(,|$))[\d.]+\s*)?(,|$)/i.test(request.headers.get('accept-encoding') ?? '');
+  if (!accepts || !response.body || response.headers.has('content-encoding') || !response.headers.get('content-type')?.startsWith('application/json')) return response;
+  const bytes = new Uint8Array(await response.arrayBuffer()), headers = new Headers(response.headers);
+  if (bytes.byteLength <= 1024) return new Response(bytes, { status: response.status, headers });
+  headers.set('Content-Encoding', 'gzip'); headers.append('Vary', 'Accept-Encoding'); headers.delete('Content-Length');
+  return new Response(Bun.gzipSync(bytes, { level: 4 }), { status: response.status, headers });
+}
 
 /** The origin clients reach: the server binds loopback only, so X-Forwarded-Proto can come only from the local TLS proxy. */
 export function publicOrigin(request: Request, url: URL): string {
@@ -132,6 +145,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
     expiresInDays: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]) };
   // Activity: what a token did, filled in once the request is authenticated (see the end of this function).
   type Seen = { token?: string; via?: TokenVia };
+  // Card 40 (audit 10): the server listens on loopback only, behind nginx, which sets X-Real-IP from the socket.
+  // Client headers (CF-Connecting-IP, X-Forwarded-For) are never trusted for rate limits.
+  const clientKey = (request: Request) => request.headers.get('x-real-ip')?.trim() || 'direct';
   const serve = async (request: Request, seen: Seen): Promise<Response> => {
     try {
       const url = new URL(request.url), path = url.pathname;
@@ -156,14 +172,14 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       const bookApi = path.match(/^\/api\/public\/book\/([a-z0-9-]{3,60})$/i);
       if (bookApi) {
-        const client = (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0] ?? 'direct').trim();
+        const client = clientKey(request);
         if (request.method === 'GET') return json(bookings.publicLink(bookApi[1]!, url.searchParams, client));
         if (request.method === 'POST') return json(await bookings.book(bookApi[1]!, await body(request), client), 201);
       }
       // A guest's own booking, by its secret: see it, move it or cancel it.
       const bookingApi = path.match(/^\/api\/public\/booking\/([A-Za-z0-9_-]{24,64})$/);
       if (bookingApi) {
-        const client = (request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0] ?? 'direct').trim();
+        const client = clientKey(request);
         if (request.method === 'GET') return json(bookings.publicBooking(bookingApi[1]!, client));
         if (request.method === 'POST') return json(await bookings.changeBooking(bookingApi[1]!, await body(request), client));
       }
@@ -191,8 +207,9 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
           // A file named for its content (name-<hash>.ext, as the build writes them) never changes.
           // The fonts keep fixed names and change only with the geist package, so a week is safe.
           const cache = HASHED.test(relative) ? 'public, max-age=31536000, immutable' : relative.startsWith('fonts/') ? 'public, max-age=604800' : 'no-store';
-          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff' } });
-          if (!path.includes('.')) return new Response(Bun.file(join(options.webRoot, 'index.html')), { headers: { 'Cache-Control': 'no-store' } });
+          const shell: Record<string, string> = relative === 'index.html' ? { 'Content-Security-Policy': APP_CSP } : {};
+          if (await file.exists()) return new Response(file, { headers: { 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', ...shell } });
+          if (!path.includes('.')) return new Response(Bun.file(join(options.webRoot, 'index.html')), { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': APP_CSP } });
         }
         throw new HttpError(404, 'Not found');
       }
@@ -200,7 +217,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/mail/image' && request.method === 'GET') return await mail.image(url.searchParams);
       // Card 26: the same for attachment links and cid images; a URL with ?s= is gated by its signature only (mail/mail.ts signedAttachment).
       const signedFile = url.searchParams.has('s') && request.method === 'GET' ? path.match(/^\/api\/v1\/mail\/messages\/([^/]{1,200})\/attachments\/([^/]{1,200})$/) : null;
-      if (signedFile) return await mail.signedAttachment(decodeURIComponent(signedFile[1]!), decodeURIComponent(signedFile[2]!), url.searchParams.get('s') ?? '', url.searchParams.get('inline') === '1');
+      if (signedFile) return await mail.signedAttachment(decodeURIComponent(signedFile[1]!), decodeURIComponent(signedFile[2]!), url.searchParams.get('s') ?? '', url.searchParams.get('e') ?? '', url.searchParams.get('inline') === '1');
       const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       const via = (kind: string, scopes: string[]): TokenVia => kind === 'session' ? 'web' : path === '/api/mcp' ? 'mcp'
         : RECORDER_ROUTES.has(request.method + ' ' + path) && scopes.includes('recorder') ? 'recorder' : 'api';
@@ -210,6 +227,12 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       const capExpiry = (days: number | null | undefined) => {
         if (account.kind === 'session' || account.expires === NEVER || days === undefined) return;
         if (Date.parse(store.expiryIn(days)) > Date.parse(account.expires)) throw new HttpError(403, 'A token cannot outlive the token that makes it');
+      };
+      // Card 40 (audit 12): only a browser session signs browsers out; a token manages only tokens whose scopes it holds itself.
+      const mayManage = (target: { kind: string; scopes: string[] }) => {
+        if (account.kind === 'session') return;
+        if (target.kind === 'session') throw new HttpError(403, 'Only a browser session can sign out a browser');
+        if (target.scopes.some((s) => !account.scopes.includes(s))) throw new HttpError(403, 'A token can change only tokens whose scopes it holds itself');
       };
       let scope: string | null = null;
       if (path === '/api/v1/btd/tokens/scopes' || path === '/api/v1/mcp/tools') scope = null;
@@ -275,6 +298,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
         const target = store.tokens(owner, token).find((t) => t.id === input.id);
         if (!target) throw new HttpError(404, 'Token not found');
         if (target.kind === 'session') throw new HttpError(400, 'Browser sessions cannot be edited');
+        mayManage(target);
         if (input.scopes?.some((s) => !account.scopes.includes(s))) throw new HttpError(403, 'Cannot grant a scope this token does not hold');
         capExpiry(input.expiresInDays);
         return json(store.updateToken(owner, input.id, { name: input.name, scopes: input.scopes, days: input.expiresInDays }, token));
@@ -294,7 +318,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       if (path === '/api/v1/settings/notifications' && request.method === 'GET') return json(notifications.get(owner));
       if (path === '/api/v1/settings/notifications' && request.method === 'POST') return json(notifications.set(owner, await body(request)));
       if (path === '/api/v1/btd/tokens/revoke' && request.method === 'POST') {
-        const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request)); return json(store.revoke(owner,input.id));
+        const input = z.object({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(await body(request));
+        const target = store.tokens(owner, token).find((t) => t.id === input.id);
+        if (target) mayManage(target);
+        return json(store.revoke(owner,input.id));
       }
       // Any valid token may listen: the signal says only that something changed.
       if (path === '/api/v1/events' && request.method === 'GET') {
@@ -514,7 +541,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   };
   return async (request: Request): Promise<Response> => {
     const seen: Seen = {};
-    const response = await serve(request, seen);
+    const response = await gzipped(request, await serve(request, seen));
     // One activity row per write request made with a token: method and path only, never the query or body.
     // MCP records its own tool calls (mcp.ts); reads, the SSE listen route and MCP protocol messages make none.
     const path = new URL(request.url).pathname;

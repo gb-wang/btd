@@ -50,6 +50,8 @@ export const MAIL_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications'
 export const MAIL_LIST_FOLDERS = ['archive', 'starred', 'snoozed', 'drafts', 'waiting', 'aside', 'due', 'new_senders', 'blocked'] as const;
 /** Card 28: a bulk undo token lasts this long (card 39: kept in SQLite). */
 export const BULK_UNDO_MS = 10 * 60_000;
+/** Card 40 (audit 9): how long a signed attachment link works. */
+export const FILE_URL_MS = 15 * 60_000;
 /** Card 39 (audit 5): what a bulk action changed on each message (labels it really added or removed), and the thread's aside and snooze before. */
 type Snapshot = { id: string; changes: { id: string; added: string[]; removed: string[] }[]; aside: string | null; snooze: string | null };
 
@@ -167,6 +169,7 @@ export class MailService {
       CREATE TABLE IF NOT EXISTS mail_threads(account INTEGER NOT NULL,id TEXT NOT NULL,subject TEXT NOT NULL,kind TEXT NOT NULL,latest_at TEXT NOT NULL,labels TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE TABLE IF NOT EXISTS mail_messages(account INTEGER NOT NULL,id TEXT NOT NULL,thread_id TEXT NOT NULL,date TEXT NOT NULL,unread INTEGER NOT NULL,json TEXT NOT NULL,PRIMARY KEY(account,id));
       CREATE INDEX IF NOT EXISTS mail_messages_thread ON mail_messages(account,thread_id,date);
+      CREATE INDEX IF NOT EXISTS mail_messages_id ON mail_messages(id);
       CREATE TABLE IF NOT EXISTS mail_sync(account INTEGER PRIMARY KEY,cursor TEXT,synced_at TEXT,error TEXT);
       CREATE TABLE IF NOT EXISTS mail_state(account INTEGER NOT NULL,thread_id TEXT NOT NULL,done_at TEXT NOT NULL,PRIMARY KEY(account,thread_id));
       CREATE TABLE IF NOT EXISTS mail_pinned(account INTEGER NOT NULL,email TEXT NOT NULL COLLATE NOCASE,PRIMARY KEY(account,email));
@@ -430,7 +433,7 @@ export class MailService {
       if (!run) this.lazy.set(key, run = this.refresh(account, source.provider, msg.thread_id).finally(() => this.lazy.delete(key)));
       await run.catch((e) => { throw gmailError(e); });
     }
-    const r = row(), html = r?.html ?? null;
+    const r = row(), html = r?.html == null ? null : this.freshCids(account, id, r.html);
     return { html: html !== null && !images ? withoutImages(html) : html, tooBig: !!r?.too_big, images: html?.match(PROXIED)?.length ?? 0 };
   }
   /** The thread route (and MCP's get_mail_thread): a thread with a message synced before card 26 (no attachments field) refreshes once,
@@ -457,21 +460,31 @@ export class MailService {
     try { return await provider.attachment(messageId, file.id.slice(1)); }
     catch (e) { throw e instanceof GmailApiError && e.status === 404 ? new HttpError(404, 'No such attachment') : gmailError(e); }
   }
-  private fileSig(account: number, messageId: string, attId: string) {
-    return createHmac('sha256', this.fileKey).update(`${account}\n${messageId}\n${attId}`).digest('base64url');
+  /** Card 40 (audit 9): the expiry e (unix seconds) is signed with the file. */
+  private fileSig(account: number, messageId: string, attId: string, e: number) {
+    return createHmac('sha256', this.fileKey).update(`${account}\n${messageId}\n${attId}\n${e}`).digest('base64url');
   }
-  /** The attachment route with ?s=, which works without Authorization; the web adds &inline=1 (not signed). */
+  /** The attachment route with ?s=&e=, which works without Authorization until e (FILE_URL_MS from now); the web adds &inline=1 (not signed). */
   private fileUrl(account: number, messageId: string, attId: string) {
-    return `/api/v1/mail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attId)}?s=${this.fileSig(account, messageId, attId)}`;
+    const e = Math.floor((this.store.now().valueOf() + FILE_URL_MS) / 1000);
+    return `/api/v1/mail/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attId)}?s=${this.fileSig(account, messageId, attId, e)}&e=${e}`;
+  }
+  /** Kept HTML holds cid links signed when it was kept: each read signs them again, so they last FILE_URL_MS from the read. */
+  private freshCids(account: number, messageId: string, html: string) {
+    const at = `/api/v1/mail/messages/${encodeURIComponent(messageId)}/attachments/`;
+    return html.replace(new RegExp(at.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^/?"]{1,200})\\?s=[\\w-]{43}(?:&(?:amp;)?e=\\d+)?', 'g'),
+      (_, att: string) => this.fileUrl(account, messageId, decodeURIComponent(att)));
   }
   private withUrls(account: number, messageId: string, files: Attachment[]): Attachment[] {
     return files.map((a) => ({ ...a, url: this.fileUrl(account, messageId, a.id) }));
   }
   /** The signed form of the attachment route, before any token check: the account is the one whose signature matches; 403 otherwise. */
-  async signedAttachment(messageId: string, attId: string, sig: string, inline: boolean) {
+  async signedAttachment(messageId: string, attId: string, sig: string, e: string, inline: boolean) {
+    const until = /^\d{1,12}$/.test(e) ? Number(e) : 0;
+    if (until * 1000 <= this.store.now().valueOf()) return attachmentError(new HttpError(403, 'This attachment link has expired: open the message again'));
     const accounts = this.db.query('SELECT account FROM mail_messages WHERE id=?').all(messageId) as { account: number }[];
     const got = Buffer.from(sig), owner = accounts.find(({ account }) => {
-      const want = Buffer.from(this.fileSig(account, messageId, attId));
+      const want = Buffer.from(this.fileSig(account, messageId, attId, until));
       return want.length === got.length && timingSafeEqual(want, got);
     });
     if (!owner) return attachmentError(new HttpError(403, 'Bad attachment signature'));

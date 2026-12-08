@@ -95,7 +95,8 @@ Goals and notes are archived, never deleted. A note's `day` is the owner's day (
 | --- | --- | --- |
 | `list_goals` | `goals:read` | Goals, pinned first in the owner's order; `include_archived` adds archived ones. Each: `id`, `title`, `why`, `targetDate`, `progress` (0 to 100), `pinned`, `pinOrder`, `archivedAt`, `createdAt`, `updatedAt` |
 | `save_note` | `notes:write` | `text`; answers `{ note }` with `id`, `text`, `day`, `createdAt`, `updatedAt`, `archivedAt`, `convertedTo` |
-| `get_notes_bundle` | `notes:read` | `date` (YYYY-MM-DD, default the owner's today): `{ date, timeZone, notes, importantMail, importantTasks }`. The two important lists stay empty until card 34 |
+| `get_notes_bundle` | `notes:read` | `date` (YYYY-MM-DD, default the owner's today): `{ date, timeZone, notes, importantMail, importantTasks }` |
+| `mark_important` | `importance:write` | `kind` (`mail` or `task`), `id` (thread id, or a key like `BTD-12`), `important` (true, false or null), `reason` (one line, needed unless `important` is null). An agent mark beats btd's rules (mail: unread from a person, or Gmail IMPORTANT from an allowed sender; tasks: urgent or high, or due within 3 days); null hands the item back to the rules. Same as `PUT /api/v1/importance`. Answers `{ kind, id, important, reason, by }` |
 
 Goal writes over REST need `goals:write`. Turning a note into a task or a draft (`POST /api/v1/notes/convert`) needs
 `notes:write` plus `tasks:write` or `mail:write`, and never sends; there is no MCP tool for it.

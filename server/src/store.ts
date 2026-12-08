@@ -100,7 +100,24 @@ export class TaskDatabase {
     const encoded = await Bun.password.hash(password);
     return Number(this.db.query('INSERT INTO accounts(name,password) VALUES (?,?)').run(name, encoded).lastInsertRowid);
   }
+  /** Card 40 (audit 14): failed sign-ins per account name (known or not). From the 5th in a row, the next try waits 1 s, doubling up to 15 minutes. */
+  private readonly failures = new Map<string, { count: number; at: number }>();
   async login(name: string, password: string) {
+    const key = name.trim().toLowerCase(), failed = this.failures.get(key), at = this.now().valueOf();
+    if (failed && failed.count >= 5) {
+      const wait = Math.min(2 ** (failed.count - 5) * 1000, 15 * 60_000) - (at - failed.at);
+      if (wait > 0) throw new HttpError(429, `Too many sign-in attempts. Try again in ${Math.ceil(wait / 1000)} s`);
+    }
+    try { const session = await this.checkPassword(name, password); this.failures.delete(key); return session; }
+    catch (e) {
+      if (e instanceof HttpError && e.status === 401) {
+        this.failures.set(key, { count: (failed?.count ?? 0) + 1, at });
+        if (this.failures.size > 1000) for (const [k, v] of this.failures) if (at - v.at > 86_400_000) this.failures.delete(k);
+      }
+      throw e;
+    }
+  }
+  private async checkPassword(name: string, password: string) {
     const owner = this.db.query('SELECT * FROM accounts WHERE name=?').get(name) as { id: number; name: string; password: string } | null;
     let valid = false;
     if (owner?.password.startsWith('pbkdf2:')) {
