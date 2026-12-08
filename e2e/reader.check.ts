@@ -77,7 +77,8 @@ async function quality(page: Page, name: string) {
 /** Opens the Leah thread in #mail; it carries a due date and 2 steps. */
 async function openLeah(page: Page) {
   const mail = page.locator('[data-page="mail"]');
-  await mail.getByRole('searchbox', { name: 'Search mail' }).fill('Leah');
+  await mail.getByRole('button', { name: 'Search', exact: true }).or(mail.getByRole('searchbox', { name: 'Search mail' })).first().click(); // card 48: an icon on a phone
+    await mail.getByRole('searchbox', { name: 'Search mail' }).fill('Leah');
   await expect(mail.locator('[data-row]')).toHaveCount(1, { timeout: 20_000 });
   const id = (await mail.locator('[data-row]').first().getAttribute('data-row'))!;
   await mail.locator('[data-row]').first().click();
