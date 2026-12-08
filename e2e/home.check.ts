@@ -50,7 +50,9 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
   test.beforeAll(async ({ request }) => seed(request));
   test.beforeEach(({ page }) => {
     errors.length = 0; sends.length = 0;
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    // Card 41: the real MailReader shows HTML mail in a sandboxed frame (card 25); Chrome logs each script it refuses
+    // there. Card 37's spec treats the same message as known.
+    page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Blocked script execution in \'about:srcdoc\'')) errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/v1\/mail\/(send|outbox)/.test(r.url())) sends.push(r.url()); });
   });
@@ -112,11 +114,11 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
     await open(page);
     await page.locator('[data-chip="toRead"]').click();
     await page.locator('.pv .row').first().click();
-    await expect(page.locator('[data-reader]')).toBeVisible();
+    await expect(page.locator('section.reader[data-reader]')).toBeVisible();
     await expect(page).toHaveURL((u) => u.pathname === '/');
     await noScroll(page);
     await page.keyboard.press('Escape');
-    await expect(page.locator('[data-reader]')).toHaveCount(0);
+    await expect(page.locator('section.reader[data-reader]')).toHaveCount(0);
     await expect(page.locator('.pv[data-panel="toRead"]')).toBeVisible();
   });
 
