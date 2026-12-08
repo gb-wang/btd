@@ -6,6 +6,7 @@ import type { WorkItems } from './workItems';
 import { localMidnight } from './calendarDays';
 import type { CalendarEvent } from './google';
 import { searchInput, type SearchInput } from './search';
+import { markInput } from './importance';
 import { SCREEN_TIME_CATEGORIES, categorizeSpan, cleanWindowTitle, formatScreenDuration, isIgnoredApp, mergeScreenTimeSummaries,
   type ScreenTimeCategoryId, type ScreenTimeDaySummary, type ScreenTimeSpan } from '../../shared/lib/screenTime';
 
@@ -72,6 +73,15 @@ export type McpMail = {
   sender: (account: number, value: unknown) => Promise<unknown>;
 };
 const MAIL_LIST_SECTIONS = ['pinned', 'people', 'newsletters', 'notifications', 'archive', 'starred', 'snoozed', 'drafts', 'waiting', 'aside', 'due', 'new_senders', 'blocked'] as const;
+/** Card 33: goals and notes (goals.ts, notes.ts). */
+export type McpHome = {
+  goals: (account: number, archived: boolean) => unknown;
+  saveNote: (account: number, value: unknown) => unknown;
+  /** date null means the owner's today. */
+  bundle: (account: number, date: string | null, scopes: string[]) => unknown;
+  /** Card 34: an agent's importance mark; answers the resolved importance. */
+  mark: (account: number, value: unknown) => unknown;
+};
 export type McpProjects = {
   list: (account: number) => { projects: { tag: string }[] };
   promote: (account: number, value: unknown) => unknown;
@@ -95,7 +105,7 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 type Account = { id: number; scopes: string[]; record?: (action: string, status: number) => void };
 /** One tool as GET /api/v1/mcp/tools lists it. */
 export type McpCatalogEntry = { name: string; title: string; description: string; scope: string; readOnly: boolean; destructive: boolean };
-type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read' | 'mail:write';
+type Scope = 'tasks:read' | 'tasks:write' | 'calendar:read' | 'calendar:write' | 'screentime:read' | 'mail:read' | 'mail:write' | 'goals:read' | 'notes:read' | 'notes:write' | 'importance:write';
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string; title: string; description: string; scope: Scope | Scope[]; input: S;
   annotations: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
@@ -171,7 +181,7 @@ class Context {
 
 export class McpServer {
   private readonly tools: Tool[];
-  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects, private readonly screen?: McpScreen, private readonly mail?: McpMail) {
+  constructor(private readonly work: WorkItems, private readonly build: BuildInfo, private readonly calendar?: McpCalendar, private readonly projects?: McpProjects, private readonly screen?: McpScreen, private readonly mail?: McpMail, private readonly home?: McpHome) {
     this.tools = this.define();
   }
   private context(account: number, archived = false) {
@@ -360,6 +370,7 @@ export class McpServer {
       ...(this.calendar ? this.calendarTools(this.calendar) : []),
       ...(this.screen ? this.screenTools(this.screen) : []),
       ...(this.mail ? this.mailTools(this.mail) : []),
+      ...(this.home ? this.homeTools(this.home) : []),
     ];
   }
 
@@ -768,6 +779,36 @@ export class McpServer {
           await calendar.deleteEvent(account, at.calendarId, at.id, input.scope, input.notify);
           return { deleted: { calendar: named(account, at.calendarId), id: at.id, scope: input.scope } };
         },
+      }),
+    ];
+  }
+
+  /** Card 33: goals to read, notes to save, and the day's bundle for an end of day agent. */
+  private homeTools(home: McpHome): Tool[] {
+    return [
+      tool({
+        name: 'list_goals', title: 'List goals', scope: 'goals:read', annotations: { readOnlyHint: true },
+        description: 'The owner\'s long term goals: pinned ones first in the owner\'s order, then the rest oldest first. Each has id, title, why, targetDate (YYYY-MM-DD), progress (0 to 100), pinned, pinOrder, archivedAt, createdAt and updatedAt.',
+        input: z.object({ include_archived: z.boolean().optional().describe('Also list archived goals') }).strict(),
+        run: (account, input) => home.goals(account, input.include_archived ?? false),
+      }),
+      tool({
+        name: 'save_note', title: 'Save a note', scope: 'notes:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+        description: 'Saves a note in btd for the owner\'s day it is written in (owner\'s time zone). Answers the note: id, text, day, createdAt, updatedAt, archivedAt and convertedTo.',
+        input: z.object({ text: z.string().trim().min(1).max(20_000).describe('The note') }).strict(),
+        run: (account, input) => home.saveNote(account, { text: input.text }),
+      }),
+      tool({
+        name: 'get_notes_bundle', title: 'Get the notes bundle', scope: 'notes:read', annotations: { readOnlyHint: true },
+        description: 'One day for an end of day agent: the owner\'s notes of that day (time zone in timeZone), with importantMail and importantTasks. Without date, the owner\'s today.',
+        input: z.object({ date: day.optional() }).strict(),
+        run: (account, input, scopes) => home.bundle(account, input.date ?? null, scopes),
+      }),
+      tool({
+        name: 'mark_important', title: 'Mark important', scope: 'importance:write', annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+        description: 'Marks a mail thread (kind mail, id = thread id) or a work item (kind task, id = key like BTD-12 or its id) important or not, with a one line reason. The mark beats btd\'s rules (mail: unread from a person, or Gmail IMPORTANT from an allowed sender; tasks: urgent or high priority, or due within 3 days). important null removes the mark. Answers { kind, id, important, reason, by }.',
+        input: markInput,
+        run: (account, input) => home.mark(account, input),
       }),
     ];
   }

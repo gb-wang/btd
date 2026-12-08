@@ -11,7 +11,8 @@
     "./projects": "./lib/projects.ts",
     "./work-items": "./lib/workItems.ts",
     "./mail": "./lib/mail.ts",
-    "./mail-classify": "./lib/classify.ts"
+    "./mail-classify": "./lib/classify.ts",
+    "./goals": "./lib/goals.ts"
   },
   "scripts": {
     "test": "bun test ./lib"

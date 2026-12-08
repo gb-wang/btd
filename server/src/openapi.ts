@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { TOKEN_SCOPE_INFO, TOKEN_SCOPES } from './store';
 import { actionInput, deleteInput, editInput, heartbeatInput, logInput, splitInput, startInput } from './timer';
+import { goalArchive, goalCreate, goalPin, goalReorder, goalUpdate } from './goals';
+import { markInput } from './importance';
+import { noteArchive, noteConvert, noteCreate, noteUpdate } from './notes';
 import { createInput, idInput, labelCreate, labelUpdate, legacyCreate, legacyUpdate, stateCreate, stateUpdate, updateInput } from './workItems';
 import type { BuildInfo } from '../../shared/lib/buildInfo';
 
@@ -318,6 +321,28 @@ export const ROUTES: RouteDoc[] = [
     body: obj({ id: str('Calendar id'), enabled: { type: 'boolean' }, color: { type: 'string', nullable: true, description: 'A #rrggbb colour; null uses Google\'s' } }, ['id']) },
   { method: 'POST', path: '/api/v1/google/sync', tag: 'Calendar', summary: 'Refresh calendars and events now', scope: 'settings:write' },
   { method: 'POST', path: '/api/v1/google/disconnect', tag: 'Calendar', summary: 'Revoke Google access and remove cached events', scope: 'settings:write' },
+  // Card 33: long term goals and notes (goals.ts, notes.ts). Archived, never deleted.
+  { method: 'GET', path: '/api/v1/goals', tag: 'Goals and notes', summary: 'Goals: pinned first in the owner\'s order, then the rest oldest first. archived=1 includes archived ones', scope: 'goals:read',
+    query: [{ name: 'archived', description: '1 to include archived goals' }], response: '{ goals: Goal[] }' },
+  { method: 'POST', path: '/api/v1/goals/create', tag: 'Goals and notes', summary: 'Create a goal; progress 0 to 100 (default 0)', scope: 'goals:write', body: schema(goalCreate), response: '{ goal: { id, title, why, targetDate, progress, pinned, pinOrder, archivedAt, createdAt, updatedAt } }' },
+  { method: 'POST', path: '/api/v1/goals/update', tag: 'Goals and notes', summary: 'Edit a goal; what the call leaves out stays; null clears why or targetDate', scope: 'goals:write', body: schema(goalUpdate), response: '{ goal: { id, title, why, targetDate, progress, pinned, pinOrder, archivedAt, createdAt, updatedAt } }' },
+  { method: 'POST', path: '/api/v1/goals/pin', tag: 'Goals and notes', summary: 'Pin (last among the pinned) or unpin a goal', scope: 'goals:write', body: schema(goalPin), response: '{ goal: { id, title, why, targetDate, progress, pinned, pinOrder, archivedAt, createdAt, updatedAt } }' },
+  { method: 'POST', path: '/api/v1/goals/reorder', tag: 'Goals and notes', summary: 'The new order of the pinned goals: ids must name every pinned goal once and nothing else (400 otherwise)', scope: 'goals:write', body: schema(goalReorder), response: '{ goals: Goal[] }' },
+  { method: 'POST', path: '/api/v1/goals/archive', tag: 'Goals and notes', summary: 'Archive a goal (it leaves the pinned order), or archived false to bring it back', scope: 'goals:write', body: schema(goalArchive), response: '{ goal: { id, title, why, targetDate, progress, pinned, pinOrder, archivedAt, createdAt, updatedAt } }' },
+  { method: 'GET', path: '/api/v1/notes', tag: 'Goals and notes', summary: 'One day of notes in the owner\'s time zone, oldest first; no date means today. archived=1 includes archived ones', scope: 'notes:read',
+    query: [{ name: 'date', description: 'Local day, YYYY-MM-DD; default today', example: '2026-12-08' }, { name: 'archived', description: '1 to include archived notes' }], response: '{ date, timeZone, notes: Note[] }' },
+  { method: 'GET', path: '/api/v1/notes/bundle', tag: 'Goals and notes', summary: 'The day for an end of day agent: the day\'s notes, important mail and important tasks', scope: 'notes:read',
+    query: [day()], response: '{ date, timeZone, notes: Note[], importantMail: [], importantTasks: [] }' },
+  { method: 'POST', path: '/api/v1/notes/create', tag: 'Goals and notes', summary: 'Save a note; createdAt (ISO, default now) decides its day', scope: 'notes:write', body: schema(noteCreate), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
+  { method: 'POST', path: '/api/v1/notes/update', tag: 'Goals and notes', summary: 'Change a note\'s text', scope: 'notes:write', body: schema(noteUpdate), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
+  { method: 'POST', path: '/api/v1/notes/archive', tag: 'Goals and notes', summary: 'Archive a note, or archived false to bring it back', scope: 'notes:write', body: schema(noteArchive), response: '{ note: { id, text, day, createdAt, updatedAt, archivedAt, convertedTo: { kind: task, id, key } | { kind: draft, id, threadId } | null } }' },
+  // Card 34: importance (importance.ts) and the home summary (home.ts).
+  { method: 'GET', path: '/api/v1/home', tag: 'Goals and notes', summary: 'The home summary: toRead (important unread mail), toDo (important open tasks with a due date), toReview { undatedTasks, agentDrafts, waitingOnReply }, counts, tonightNotes (notes:read), pinnedGoals (goals:read) and screenToday (screentime:read, else null). Rows: { kind, id, ref, title, snippet, time, due, urgency, level, reason, by, avatar }. Needs tasks:read and mail:read', scope: 'tasks:read',
+    response: '{ date, timeZone, toRead, toDo, toReview, counts, tonightNotes, pinnedGoals, screenToday }' },
+  { method: 'PUT', path: '/api/v1/importance', tag: 'Goals and notes', summary: 'An agent or the owner marks a mail thread (id = thread id) or a work item (id = key or id) important or not, with a one line reason; it beats the rules. important null removes the mark', scope: 'importance:write',
+    body: schema(markInput), response: '{ kind, id, important, reason, by: agent | rules }' },
+  { method: 'POST', path: '/api/v1/notes/convert', tag: 'Goals and notes', summary: 'Turn a note into a work item (to task: fields as POST /api/v1/work-items/create, name defaults to the note\'s first line; also needs tasks:write) or a Gmail draft (to draft: fields as POST /api/v1/mail/drafts, body defaults to the note; also needs mail:write; never sends). Once per note (409 after)', scope: 'notes:write',
+    body: schema(noteConvert), response: '{ note, item } or { note, draft }' },
 ];
 
 export function openApiDocument(build: BuildInfo, server = '/') {

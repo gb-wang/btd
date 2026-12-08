@@ -22,7 +22,7 @@ export function ScopeMatrix({ value, onChange }: { value: Matrix; onChange: (nex
   return <div className="btd-scope-matrix">
     {AREAS.map((a) => <div key={a.id} className="btd-scope-row">
       <span className="text-body-sm-medium text-primary">{a.label}</span>
-      <SegmentedControl<Level> label={`${a.label} access`} value={value[a.id]} options={LEVELS} onChange={(level) => onChange({ ...value, [a.id]: level })} />
+      <SegmentedControl<Level> label={`${a.label} access`} value={value[a.id]} options={a.levels ?? LEVELS} onChange={(level) => onChange({ ...value, [a.id]: level })} />
     </div>)}
     {value.settings === 'write' && <p className="text-caption-sm-regular text-icon-warning-primary">Can create, edit and revoke tokens.</p>}
     <div className="btd-scope-row">
