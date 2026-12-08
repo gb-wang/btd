@@ -1300,7 +1300,11 @@ footer.btd-mail-compose-bar { border-bottom: 0; border-top: 1px solid var(--geis
 .btd-mail-close { display: none; }
 .btd-mail-toast { position: fixed; left: 12px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; font-size: 14px; }
 .btd-mail-toast > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (min-width: 768px) { .btd-mail-toast { left: auto; right: 16px; bottom: 16px; max-width: 420px; } }
+/* .btd-toast.btd-mail-toast: mobile.css reverts .btd-toast's place on wide screens, which also undid this one (toast showed top left). */
+@media (min-width: 768px) {
+  .btd-toast.btd-mail-toast { left: auto; right: 16px; bottom: 16px; max-width: 420px; text-align: left; }
+  .btd-mail-page:has(.btd-mail-compose) .btd-toast.btd-mail-toast { right: 592px; }
+}
 @media (min-width: 1024px) {
   .btd-mail-page[data-open] .btd-mail-layout { grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); }
   .btd-mail-thread { position: static; z-index: auto; border-left: 1px solid var(--geist-gray-400); }
