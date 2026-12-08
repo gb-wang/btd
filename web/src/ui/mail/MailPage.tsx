@@ -80,7 +80,8 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [sending, setSending] = useState<Sending | null>(null);
+  // Card 41: one entry per send still inside its 10 s, so each Undo cancels only its own send.
+  const [sending, setSending] = useState<Sending[]>([]);
   const [now, setNow] = useState(Date.now());
   const [compose, setCompose] = useState<ComposeState | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -141,8 +142,11 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
   // The undo send countdown; at zero the server has handed it to Gmail.
   useEffect(() => {
-    if (!sending) return;
-    const t = setInterval(() => { const n = Date.now(); setNow(n); if (countdown(sending.sendAt, n).sent) { setSending(null); setToast({ text: 'Sent' }); } }, 250);
+    if (!sending.length) return;
+    const t = setInterval(() => {
+      const n = Date.now(); setNow(n);
+      if (sending.some((x) => countdown(x.sendAt, n).sent)) { setSending((all) => all.filter((x) => !countdown(x.sendAt, n).sent)); setToast({ text: 'Sent' }); }
+    }, 250);
     return () => clearInterval(t);
   }, [sending]);
 
@@ -333,9 +337,8 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
       await loadFolder('scheduled');
     } catch (e) { setError(message(e)); }
   };
-  const undoSend = async () => {
-    if (!sending) return;
-    const s = sending; setSending(null);
+  const undoSend = async (s: Sending) => {
+    setSending((all) => all.filter((x) => x.outboxId !== s.outboxId));
     try { await api.mailCancelSend(s.outboxId); setToast({ text: 'Not sent. The draft is open again.' }); setCompose(s.reopen); }
     catch (e) { setError(message(e)); }
   };
@@ -430,7 +433,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
   const inlineCompose = !!compose && wide && compose.mode !== 'new' && !!compose.anchor && compose.anchor === open && !!thread;
   const editor = (inline: boolean) => <Compose key={inline ? 'inline' : 'panel'} api={api} state={compose!} blocked={blocked} signature={signature} inline={inline}
     onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
-    onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending({ outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }); }}
+    onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }]); }}
     onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
   const fileUrl = (id: string) => (f: FileInfo) => api.url(f.url ?? `/api/v1/mail/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(f.id)}`);
 
@@ -636,10 +639,11 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false }: {
         </div>
       </section>
     </div>}
-    {sending ? <div role="status" className="btd-toast btd-mail-toast">
-      <span>Sending in {countdown(sending.sendAt, now).seconds} s</span>
-      <Button tone="quiet" onClick={() => void undoSend()}>Undo</Button>
-    </div> : toast && <div role="status" className="btd-toast btd-mail-toast">
+    {sending.map((x) => <div key={x.outboxId} role="status" className="btd-toast btd-mail-toast">
+      <span>Sending in {countdown(x.sendAt, now).seconds} s{sending.length > 1 && x.reopen.fields.subject ? ` · ${x.reopen.fields.subject}` : ''}</span>
+      <Button tone="quiet" onClick={() => void undoSend(x)}>Undo</Button>
+    </div>)}
+    {!sending.length && toast && <div role="status" className="btd-toast btd-mail-toast">
       <span>{toast.text}</span>
       {toast.undo && <Button tone="quiet" onClick={() => { toast.undo!(); setToast(null); }}>Undo</Button>}
       {toast.href && <a className="btd-button btd-button-quiet" href={toast.href}>{toast.link}</a>}

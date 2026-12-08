@@ -49,9 +49,7 @@ test.describe('card 37 pages', () => {
   test.beforeEach(({ page }) => {
     errors.length = 0; outside.length = 0;
     // The HTML mail frame (MailHtml, card 25) is sandboxed on purpose; Chrome logs each script it refuses. /raw logs the same.
-    // Known and pre-existing, reported in cards/37.md: the same reply, send and undo steps log "Applying a mismatched
-    // transaction" (tiptap, ui/mail/Editor.tsx) on /raw#mail at 390 px too. Sends and undo are still checked below.
-    const known = (t: string) => t.startsWith('Blocked script execution in \'about:srcdoc\'') || t.trim().startsWith('Applying a mismatched transaction');
+    const known = (t: string) => t.startsWith('Blocked script execution in \'about:srcdoc\'');
     page.on('console', (m) => { if (m.type() === 'error' && !known(m.text())) errors.push(m.text()); });
     page.on('pageerror', (e) => { if (!known(e.message)) errors.push(e.message); });
     page.on('request', (r) => { if (!/^(http:\/\/127\.0\.0\.1:3120|data:|blob:)/.test(r.url())) outside.push(r.url()); });
@@ -95,6 +93,7 @@ test.describe('card 37 pages', () => {
     const reply = async (marker: string) => {
       await drawer.getByRole('button', { name: 'Reply', exact: true }).click();
       const editor = page.getByRole('textbox', { name: 'Message' });
+      await expect(editor).toBeFocused(); // card 41: the reply still focuses itself without tiptap's autofocus
       await editor.click(); await page.keyboard.type(marker);
       await page.locator('input[type=file]').last().setInputFiles({ name: 'synthetic-notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetic notes\n') });
       await expect(page.getByText('synthetic-notes.txt').first()).toBeVisible();

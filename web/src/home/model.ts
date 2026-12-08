@@ -77,3 +77,6 @@ export function suggestFor(before: string, projects: { identifier: string; name:
   if (m) return [['!!!', 'Urgent'], ['!!', 'High'], ['!low', 'Low']].filter(([b]) => b !== m![1]).map(([b, n]) => ({ label: b!, note: n!, ins: b!, from: c - m![1]!.length }));
   return [];
 }
+
+/** True while a key goes into a field: inputs, textareas, selects and contenteditable editors (MailReader's reply). */
+export const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && (/^(TEXTAREA|INPUT|SELECT)$/.test(t.tagName) || t.isContentEditable);

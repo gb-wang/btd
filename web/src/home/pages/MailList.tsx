@@ -10,6 +10,7 @@ import { MailReader } from '../mail';
 import type { InboxResponse, InboxRow } from '../../ui/mail/model';
 import { snoozePresets } from '../../ui/mail/composeModel';
 import { localDay } from '../../ui/items/model';
+import { typingIn } from '../model';
 import { pageData } from './data';
 import { MAIL_FILTERS, groupByDay, mailKind, matchesMail, urgencyOf, type MailFilter } from './model';
 import { Avatar, Bars, useToast, useWide } from './parts';
@@ -61,7 +62,7 @@ export function MailList() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape' && open) { e.stopImmediatePropagation(); setOpen(null); return; }
       if (open) return;
       const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-row]');

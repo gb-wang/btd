@@ -42,6 +42,9 @@ describe('card 27: the rich editor', () => {
     fireEvent.click(s.getByRole('button', { name: 'Formatting' }));
     const bar = s.getByRole('toolbar', { name: 'Formatting' });
     expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Bold', 'Italic', 'Underline', 'Link', 'Code', 'Bulleted list', 'Numbered list', 'Quote']);
+    // Card 41c: no emoji in the toolbar (GOAL-ui check 3); Link is an inline SVG icon with the same label.
+    expect(/\p{Extended_Pictographic}/u.test(bar.textContent ?? '')).toBe(false);
+    expect(within(bar).getByRole('button', { name: 'Link' }).querySelector('svg')).toBeTruthy();
     fireEvent.click(within(bar).getByRole('button', { name: 'Bulleted list' }));
     expect(pm.editor.getHTML()).toStartWith('<ul><li>');
     await act(async () => { fireEvent.keyDown(pm, { key: 'Enter', metaKey: true }); });

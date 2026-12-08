@@ -121,6 +121,30 @@ describe('Mail page', () => {
     await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o2'));
   });
 
+  test('card 41a: two sends inside 10 s keep one Undo each; each Undo cancels only its own send', async () => {
+    const { api, props } = fake();
+    let n = 0;
+    api.mailSend.mockImplementation(async () => ({ outboxId: `o${++n}x`, sendAt: new Date(Date.now() + 10_000).toISOString() }));
+    const s = render(<MailPage {...props} open="a1" onOpen={() => {}} />);
+    await waitFor(() => expect(s.getByRole('link', { name: 'https://example.test/menu' })).toBeTruthy());
+    for (const text of ['Synthetic first', 'Synthetic second']) {
+      await waitFor(() => expect(s.queryByRole('dialog', { name: 'Reply' })).toBeNull());
+      await waitFor(() => { fireEvent.keyDown(window, { key: 'r' }); expect(s.getByRole('dialog', { name: 'Reply' })).toBeTruthy(); });
+      const body = s.getByLabelText('Message') as HTMLElement;
+      typeInto(body, text);
+      await act(async () => { fireEvent.keyDown(body, { key: 'Enter', metaKey: true }); });
+      await waitFor(() => expect(api.mailSend).toHaveBeenCalledTimes(text === 'Synthetic first' ? 1 : 2));
+    }
+    const toasts = () => s.getAllByText(/Sending in (10|9) s/).map((el) => el.closest('[role="status"]') as HTMLElement);
+    await waitFor(() => expect(toasts().length).toBe(2));
+    fireEvent.click(within(toasts()[1]!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o2x'));
+    await waitFor(() => expect(toasts().length).toBe(1));
+    fireEvent.click(within(toasts()[0]!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(api.mailCancelSend).toHaveBeenCalledWith('o1x'));
+    expect(api.mailCancelSend.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['o2x', 'o1x']);
+  });
+
   test('folders: Trash restores; Scheduled lists the outbox with Cancel', async () => {
     const { api, props } = fake();
     const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);

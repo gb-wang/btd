@@ -20,12 +20,15 @@ export function linkHref(raw: string): string | null {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? `mailto:${t}` : `https://${t}`;
 }
 
-type Tool = { label: string; text: string; run: (e: Editor) => void; active?: string };
+type Tool = { label: string; text: ReactNode; run: (e: Editor) => void; active?: string };
+// Card 41: the Link button was an emoji; an inline SVG chain keeps GOAL-ui check 3 (no emoji) on the home and /raw.
+const linkIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+  <path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.7.7" /><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l.7-.7" /></svg>;
 const tools = (link: () => void): Tool[][] => [
   [{ label: 'Bold', text: 'B', run: (e) => e.chain().focus().toggleBold().run(), active: 'bold' },
     { label: 'Italic', text: 'I', run: (e) => e.chain().focus().toggleItalic().run(), active: 'italic' },
     { label: 'Underline', text: 'U', run: (e) => e.chain().focus().toggleUnderline().run(), active: 'underline' }],
-  [{ label: 'Link', text: '🔗', run: link, active: 'link' }, { label: 'Code', text: '</>', run: (e) => e.chain().focus().toggleCode().run(), active: 'code' }],
+  [{ label: 'Link', text: linkIcon, run: link, active: 'link' }, { label: 'Code', text: '</>', run: (e) => e.chain().focus().toggleCode().run(), active: 'code' }],
   [{ label: 'Bulleted list', text: '•', run: (e) => e.chain().focus().toggleBulletList().run(), active: 'bulletList' },
     { label: 'Numbered list', text: '1.', run: (e) => e.chain().focus().toggleOrderedList().run(), active: 'orderedList' },
     { label: 'Quote', text: '❝', run: (e) => e.chain().focus().toggleBlockquote().run(), active: 'blockquote' }],
@@ -49,7 +52,10 @@ export function RichEditor({ initial, label, barOpen, autoFocus, onChange, onFil
       Link.configure({ openOnClick: false, autolink: true, protocols: ['mailto'], HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } }),
       Extension.create({ name: 'btdMailKeys', priority: 1000, addKeyboardShortcuts: () => ({ 'Mod-k': () => { askLink.current(); return true; }, 'Mod-Enter': () => true }) })],
     content: initial,
-    autofocus: autoFocus ? 'start' : false,
+    // Card 41: tiptap's autofocus runs its focus command, which on Android focuses the DOM inside the command; the
+    // focus makes ProseMirror apply a change first, so the command's own transaction no longer matches ("Applying a
+    // mismatched transaction" after send and undo at 390). The effect below focuses the view outside any command.
+    autofocus: false,
     editorProps: { attributes: { 'aria-label': label, role: 'textbox', 'aria-multiline': 'true', class: 'btd-mail-editor-text' } },
     onUpdate: ({ editor: e }) => change.current(e.isEmpty ? '' : e.getHTML()),
     onTransaction: () => setTick((t) => t + 1),
@@ -57,6 +63,11 @@ export function RichEditor({ initial, label, barOpen, autoFocus, onChange, onFil
   });
   askLink.current = () => { if (editor) setLinking(editor.getAttributes('link').href ?? ''); };
   useEffect(() => () => editor?.destroy(), [editor]);
+  useEffect(() => {
+    if (!editor || !autoFocus) return;
+    const t = setTimeout(() => { if (!editor.isDestroyed) try { editor.view.focus(); } catch { /* not mounted */ } }, 0);
+    return () => clearTimeout(t);
+  }, [editor]); // once per editor, as tiptap's autofocus did
   if (!editor) return null;
 
   const apply = () => {

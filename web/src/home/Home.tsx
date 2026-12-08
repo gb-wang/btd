@@ -15,6 +15,7 @@ import { HomeProvider, LISTS, useHome } from './context';
 import { Palette } from './Palette';
 import { GoalsSide, ScreenSide } from './Sides';
 import { entry, homeSlot, type Slot } from './routes';
+import { typingIn } from './model';
 import { HomeSlot } from './slots/HomeSlot';
 import { MailSlot } from './slots/MailSlot';
 import { TasksSlot } from './slots/TasksSlot';
@@ -40,7 +41,6 @@ function useSlot(): Slot {
   return slot;
 }
 
-const typingIn = (t: EventTarget | null) => t instanceof HTMLElement && /^(TEXTAREA|INPUT|SELECT)$/.test(t.tagName);
 
 function Frame({ slot }: { slot: Slot }) {
   const { panel, setPanel, reading, setReading, undo, toast, bar } = useHome();
