@@ -116,24 +116,23 @@ and require a clean Git revision and an installed signing identity. Set
 notarization for public distribution remain separate acceptance gates. See
 [production operations](PRODUCTION.md) for the authorized release workflow.
 
-## Recorder and Mac shell
+## Mac shell
 
-The Mac is two apps ([ADR 0004](adr/0004-stable-recorder.md)): btd Recorder holds the
-macOS grants and rarely changes; the Tauri shell shows the web UI from the server.
+The Tauri shell shows the web UI from the server ([ADR 0004](adr/0004-stable-recorder.md)).
+Screen time comes from a separate recording app outside this repo, which uploads through
+`RECORDER_ROUTES` with a recorder token.
 
 ```sh
-bun run build:recorder:local      # app/Recorder/build/me.gbwang.btd.recorder.local/…/btd Recorder.app, uploads to 127.0.0.1:3000
-bun run build:recorder            # production, bundle id btd.gbwang.me; needs committed source
-BTD_SHELL_URL=http://localhost:5173 BTD_RECORDER_ID=me.gbwang.btd.recorder.local bun run shell:dev
+BTD_SHELL_URL=http://localhost:5173 bun run shell:dev
 bun run shell:build               # shell/src-tauri/target/release/bundle/macos/btd.app, loads btd.gbwang.me
 ```
 
-`bun run install:mac-apps` (and `./scripts/deploy.sh`) installs both at
-`/Applications/btd Recorder.app` and `/Applications/btd.app`, moving the earlier
-all-in-one app to the Trash. The shell needs Rust (`~/.cargo/bin`, installed with rustup). Launching the local recorder
-(`me.gbwang.btd.recorder.local`) records this Mac, so open it only when you mean to;
-only the production recorder registers itself to open at login. Connect it with a recorder token from Settings › Projects & time › Mac
-recorder. `bun run test:local` checks the recorder token's whole contract over HTTP.
+`bun run install:mac-apps` (and `./scripts/deploy.sh`) installs the shell at
+`/Applications/btd.app`, moving the earlier all-in-one app to the Trash. It leaves an old
+Recorder app in `/Applications` in place and says it can be removed by hand. The shell
+needs Rust (`~/.cargo/bin`, installed with rustup). Connect the recording app with a
+recorder token from Settings › Projects & time › Recording app. `bun run test:local`
+checks the recorder token's whole contract over HTTP.
 
 ## Installed app and the server address
 
@@ -218,7 +217,6 @@ BTD_TEST_KEYCHAIN=1 bun run test:local
 bun run test:macos-permissions
 bun run test:macos-window
 bun run test:macos-responsiveness
-bun run test:macos-recorder-safety
 ```
 
 test:local starts a loopback server on an OS assigned port with a fresh temporary
@@ -227,11 +225,6 @@ server/database afterward. It does not touch the already running development ser
 HTTP test targets refuse non-loopback URLs. The optional Keychain test creates a
 uniquely named synthetic entry and removes it afterward. Without its flag, that
 one test is intentionally skipped.
-
-test:macos-recorder-safety checks that naming a server with --url leaves the
-recorded activity, the recording settings, the device id and the account folder
-alone. It runs against a temporary folder with synthetic spans and reads no real
-recording, settings or permission.
 
 A plain bun run test:swift checks the Swift package; without BTD_TEST_SERVER its
 HTTP cases are skipped. A passing plain package run is not HTTP integration evidence.

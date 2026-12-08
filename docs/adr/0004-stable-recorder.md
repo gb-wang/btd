@@ -3,6 +3,13 @@
 Date: November 12, 2026. Status: accepted; built and tested locally, not yet installed.
 Steps 3 and 4 of [CONVERSION-PLAN.md](../../CONVERSION-PLAN.md).
 
+> **Status note, December 8, 2026: Recorder app removed 2026-12-08, replaced by another app
+> on the same RECORDER_ROUTES; the shell part stands.** `app/Recorder`, its target, scheme
+> and scripts are gone. The shell no longer starts it, its menu has Show btd and Quit
+> only, and it ignores `btd-shell://recorder` like any unknown action. The `recorder`
+> token scope, the screen time settings and `RECORDER_ROUTES` stay stable for the
+> replacement app. The text below is the original decision.
+
 macOS keeps Accessibility and Automation grants per app, identified by bundle id and
 signing certificate. The full Mac app held those grants and shipped with every UI
 change, and local builds signed without a certificate lost them on every rebuild.

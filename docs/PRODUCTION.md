@@ -41,7 +41,7 @@ Hermes host's nginx the `/hermes-api/` location if it was ever added; both can g
 
 Run `./scripts/deploy.sh` on the Mac for a complete production update. It uses the
 `gb-wang` GitHub CLI account, confirms the private repository and main branch,
-runs synthetic TypeScript/Swift/recorder/permission checks, and compiles Release
+runs synthetic TypeScript/Swift/permission checks, and compiles Release
 before committing. It commits current source changes, builds the clean revision,
 pushes through gh authentication, deploys that same revision with SSH, and
 installs and launches `/Applications/btd.app`. Use `--message "..."` for the

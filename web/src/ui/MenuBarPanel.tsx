@@ -1,6 +1,6 @@
 /**
  * The Mac menu bar panel: the shell opens `?panel#menubar` in a small window under its
- * menu bar icon (shell/src-tauri, docs/adr/0004-stable-recorder.md). From the top: a search
+ * menu bar icon (shell/src-tauri). From the top: a search
  * over the coming weeks, the next event with Join and how long until it starts, the project
  * timer started in one tap, then the calendar's side column. The page has no bridge into
  * the shell; it asks the shell for things through btd-shell:// links, which the shell
@@ -16,7 +16,7 @@ import { DaysStore } from './calendar/store';
 import { addDays, joinable, MEETING_NAMES, type CalendarEvent } from './calendar/model';
 import { localDay } from './items/model';
 import { Timer } from './timer/Timer';
-import { CalendarLayoutOutline, DashboardsOutline, MonitorOutline, PlayFilled, SettingsOutline, VideoOutline, WorkItemsOutline, TimeTrackingOutline } from '@makeplane/propel/icons';
+import { CalendarLayoutOutline, DashboardsOutline, MonitorOutline, PlayFilled, SettingsOutline, VideoOutline, WorkItemsOutline } from '@makeplane/propel/icons';
 import { Button, IconButton, SearchField } from './primitives';
 import { useShortcut } from './shortcuts';
 
@@ -106,7 +106,6 @@ export function MenuBarPanel({ feed, items, api, timer }: { feed: WorkItemFeed |
         <IconButton label="Dashboard" onClick={() => openInMain('#dashboard')}><DashboardsOutline /></IconButton>
         <IconButton label="Screen time" onClick={() => openInMain('#screentime')}><MonitorOutline /></IconButton>
         <span className="flex-1" />
-        {IN_PANEL && <IconButton label="btd Recorder" onClick={() => { location.href = 'btd-shell://recorder'; }}><TimeTrackingOutline /></IconButton>}
         <IconButton label="Settings" onClick={() => openInMain('#settings')}><SettingsOutline /></IconButton>
       </nav>
     </div>

@@ -38,7 +38,7 @@ describe('token row text', () => {
     expect([s.lastUsed, s.expiry, s.expiresSoon, s.hint]).toEqual(['Never used', 'Never expires', false, 'Made before hints']);
   });
   test('scope summary covers recorder and empty', () => {
-    expect(scopeSummary(['recorder'])).toBe('Mac recorder upload');
+    expect(scopeSummary(['recorder'])).toBe('Recording app upload');
     expect(scopeSummary([])).toBe('No scopes');
   });
   test('relative time', () => {

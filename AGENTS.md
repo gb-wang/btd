@@ -8,9 +8,10 @@ On the Mac they stay inside the calendar, edited in place.
 Active TypeScript code lives in shared/, scripts/ and web/. Native code lives
 under app/: BtdKit/, Mac/ and iOS/; app/Brand/ holds the shared app icon.
 The unified Xcode project and its XcodeGen spec live in app/.
-The Mac is btd Recorder (app/Recorder, keeps the macOS grants, ships rarely) and the
-Tauri shell in shell/; the UI ships with the server. Read docs/adr/0004-stable-recorder.md
-before changing either, and keep RECORDER_ROUTES in server/src/app.ts stable.
+On the Mac, the Tauri shell in shell/ shows the UI, which ships with the server. Screen
+time comes from a separate recording app outside this repo that calls RECORDER_ROUTES in
+server/src/app.ts with a recorder token; keep those routes and shapes stable. Read
+docs/adr/0004-stable-recorder.md before changing the shell.
 The active Bun/SQLite server lives in server/src and binds to loopback.
 btd has no Agents tab, morning brief or published pages (docs/adr/0006-no-rakazo.md), and the
 Hermes connection was removed on November 14, 2026; bring none back without the owner asking.

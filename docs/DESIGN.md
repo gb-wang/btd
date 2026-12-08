@@ -614,7 +614,7 @@ Seven destinations, grouped by what the person wants to do:
 | --- | --- |
 | Connections | Overview; Access tokens; Agents & MCP; API reference |
 | General | Account; Notifications; Downloads; Keyboard shortcuts |
-| Projects & time | Projects; Time attribution; Mac recorder |
+| Projects & time | Projects; Time attribution; Recording app |
 | Calendar | Google connection, OAuth client and visible calendars |
 | Data | Overview; Export |
 | About | Version, updates and health |

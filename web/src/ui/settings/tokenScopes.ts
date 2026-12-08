@@ -23,7 +23,7 @@ export const PRESETS: { id: string; label: string; matrix: Matrix }[] = [
   { id: 'agent-read', label: 'Agent, read only', matrix: { ...EMPTY, tasks: 'read', calendar: 'read', mail: 'read', screentime: 'read' } },
   { id: 'agent-write', label: 'Agent, read and write', matrix: { ...EMPTY, tasks: 'write', calendar: 'write', mail: 'read', screentime: 'read' } },
   { id: 'app', label: 'Mac or iPhone app', matrix: { tasks: 'write', calendar: 'write', mail: 'write', screentime: 'write', settings: 'write', recorder: false, send: false } },
-  { id: 'recorder', label: 'Mac recorder', matrix: { ...EMPTY, recorder: true } },
+  { id: 'recorder', label: 'Recording app', matrix: { ...EMPTY, recorder: true } },
 ];
 
 /** The scope names a matrix grants; Read and write holds read too. */
@@ -50,7 +50,7 @@ export function scopeSummary(scopes: readonly string[]): string {
   const m = fromScopes(scopes);
   const parts = AREAS.filter((a) => m[a.id] !== 'none').map((a) => `${SHORT[a.id]} ${m[a.id] === 'write' ? 'read and write' : 'read'}`);
   if (m.send) parts.push('Send mail as you');
-  if (m.recorder) parts.push('Mac recorder upload');
+  if (m.recorder) parts.push('Recording app upload');
   return parts.length ? parts.join(', ') : 'No scopes';
 }
 
@@ -67,7 +67,7 @@ export function relative(value: string | null, now = Date.now()): string {
   return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export const VIA: Record<string, string> = { web: 'web', api: 'API', mcp: 'MCP', recorder: 'Mac recorder' };
+export const VIA: Record<string, string> = { web: 'web', api: 'API', mcp: 'MCP', recorder: 'Recording app' };
 
 const NEVER_YEAR = 9000;
 export function tokenSummary(token: AccessToken, now = Date.now()) {

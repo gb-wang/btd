@@ -12,7 +12,7 @@ screen-time recorder, the project timer and the calendar.
 
 1. Tasks work like Plane's work items: the same model, rules and UI.
 2. Screen time and the timer sit beside them and attach to the same projects and items.
-3. A small Swift recorder holds the macOS grants and never changes with the UI.
+3. A separate recording app holds the macOS grants and never changes with the UI.
 4. One React UI serves the browser, the Mac (in Tauri) and the iPhone (as a PWA).
 
 ## Decisions made
@@ -87,7 +87,7 @@ btd's own routes, using the field names of Plane's web type `TBaseIssue`
 | --- | --- | --- |
 | **btd server** | Bun/SQLite: work items, projects, timer, screen time, calendar | With the model |
 | **btd UI** | One React app on `@makeplane/propel`, at btd.gbwang.me, installable as a PWA | Every UI change |
-| **btd Recorder** | Headless Swift Mac app, launched at login, holding Accessibility and Automation | Rarely |
+| **Recording app** | Separate Mac app outside this repo (btd's own Recorder was removed on December 8, 2026), holding Accessibility and Automation, calling `RECORDER_ROUTES` | Rarely |
 | **Tauri Mac shell** | Loads the UI and adds the menu bar panel, ⌃Q and ⌃W, the capture window and launch at login | Rarely |
 
 ### UI
@@ -105,6 +105,9 @@ btd's own routes, using the field names of Plane's web type `TBaseIssue`
 - Leave out propel's Plane logo files and brand icons (`PlaneAi` and similar).
 
 ### Recorder
+
+Removed on December 8, 2026: another app on the same `RECORDER_ROUTES` replaces it. The
+plan as written:
 
 - Its own `.app`, not a Tauri sidecar, with the current identifier `btd.gbwang.me` and
   certificate, so the existing grants should carry over. Untested.
@@ -137,8 +140,8 @@ source. Plane's name and logo stay out.
 - Porting Plane's layouts is the largest piece of work. They depend on MobX stores and
   Plane's internal packages, not only on propel.
 - propel is pre-1.0 and its tokens are still changing.
-- Grant carry-over to the recorder is untested until it is installed. The shell avoids
-  remote IPC: it only dispatches DOM events into the page ([ADR 0004](docs/adr/0004-stable-recorder.md)).
+- The shell avoids remote IPC: it only dispatches DOM events into the page
+  ([ADR 0004](docs/adr/0004-stable-recorder.md)).
 - WKWebView keyboard and safe-area bugs on iOS 26–27 also affect PWAs.
 
 ## Order of work
@@ -154,9 +157,8 @@ source. Plane's name and logo stay out.
    category or project), and the manifest and service worker. The rest followed:
    the project timer (new on the web), sign-in, the dashboard, the day report and every
    settings page. No earlier view remains.
-3. **Built.** Recorder: extracted from the Mac app as its own app
-   ([ADR 0004](docs/adr/0004-stable-recorder.md)). Grant carry-over is unchecked until it
-   is installed.
+3. **Removed.** Recorder: extracted from the Mac app as its own app, then removed on
+   December 8, 2026; another app on the same `RECORDER_ROUTES` replaces it.
 4. **Built.** Tauri Mac shell (`shell/`), launched locally against the synthetic server.
 5. Retire the SwiftUI Mac and iOS apps and the widget extension.
 
