@@ -62,8 +62,10 @@ function Recipients({ api, label, value, onChange, autoFocus }: { api: Api; labe
   </div>;
 }
 
-export function Compose({ api, state, blocked, onClose, onSent, onScheduled, signature = '', inline }: { api: Api; state: ComposeState; blocked: boolean; onClose: () => void
-  onSent: (sent: { outboxId: string; sendAt: string }, reopen: ComposeState) => void; onScheduled: (sendAt: string) => void; signature?: string; inline?: boolean }) {
+export function Compose({ api, state, blocked, onClose, onSent, onScheduled, signature = '', inline, calm = false }: { api: Api; state: ComposeState; blocked: boolean; onClose: () => void
+  onSent: (sent: { outboxId: string; sendAt: string }, reopen: ComposeState) => void; onScheduled: (sendAt: string) => void; signature?: string; inline?: boolean
+  /** Card 47 (the new shell's reader): one Cc Bcc toggle, and a reply's subject behind the mode menu (Edit subject). */
+  calm?: boolean }) {
   const [f, setF] = useState<DraftFields>(state.fields);
   const [html, setHtml] = useState(() => state.html ?? textToHtml(state.fields.body));
   const [withSig, setWithSig] = useState(!state.draftId);
@@ -80,6 +82,9 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const replying = state.mode === 'reply' || state.mode === 'replyAll';
+  const [subjectOpen, setSubjectOpen] = useState(!calm || !replying);
+  const [modeMenu, setModeMenu] = useState(false);
   const draftId = useRef(state.draftId);
   const dirty = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -176,17 +181,23 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
   const tip = blocked ? RECONNECT : undefined;
   return <section role="dialog" aria-modal="false" aria-label={title} className="btd-mail-compose" data-inline={inline ? '' : undefined} tabIndex={-1} onKeyDown={key}>
     <header className="btd-mail-compose-bar">
-      <h2 className="text-body-sm-medium text-primary flex-1">{title}</h2>
+      {calm && replying ? <span className="btd-mail-menu-anchor flex-1">
+        <h2 className="text-body-sm-medium text-primary"><button type="button" className="btd-mail-mode" aria-label={`Mode: ${title}`} aria-haspopup="menu" aria-expanded={modeMenu} onClick={() => setModeMenu((o) => !o)}>
+          {title}<svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6l4 4 4-4" /></svg></button></h2>
+        {modeMenu && <div role="menu" aria-label="Reply options" className="btd-popover btd-mail-menu" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setModeMenu(false); } }}>
+          <button type="button" role="menuitem" autoFocus className="btd-mail-menu-item" onClick={() => { setModeMenu(false); setSubjectOpen(true); }}>Edit subject</button></div>}
+      </span> : <h2 className="text-body-sm-medium text-primary flex-1">{title}</h2>}
       {saved && <span className="text-caption-sm-regular text-tertiary" role="status">Draft saved</span>}
       <Button tone="quiet" onClick={() => void close()} aria-label="Close and keep the draft">Close</Button>
     </header>
     <div className="btd-mail-compose-body">
       <Recipients api={api} label="To" value={f.to} onChange={(to) => change({ to })} autoFocus={state.mode === 'new' || state.mode === 'forward'} />
+      {calm && <Button tone="quiet" className="self-start" aria-pressed={showCc} onClick={() => setShowCc((c) => !c)}>Cc Bcc</Button>}
       {showCc ? <>
         <Recipients api={api} label="Cc" value={f.cc} onChange={(cc) => change({ cc })} />
         <Recipients api={api} label="Bcc" value={f.bcc} onChange={(bcc) => change({ bcc })} />
-      </> : <Button tone="quiet" className="self-start" onClick={() => setShowCc(true)}>Cc and Bcc</Button>}
-      <Input aria-label="Subject" placeholder="Subject" value={f.subject} onChange={(e) => change({ subject: e.target.value })} />
+      </> : !calm && <Button tone="quiet" className="self-start" onClick={() => setShowCc(true)}>Cc and Bcc</Button>}
+      {subjectOpen && <Input aria-label="Subject" placeholder="Subject" value={f.subject} onChange={(e) => change({ subject: e.target.value })} />}
       <RichEditor initial={html} label="Message" barOpen={bar} autoFocus={state.mode === 'reply' || state.mode === 'replyAll'}
         onChange={(next) => { dirty.current = true; setHtml(next); }} onFiles={attach} />
       <UploadChips items={chips} onRemove={remove} />

@@ -118,6 +118,11 @@ export const sender = (a: Address) => a.name ? `${a.name} <${a.email}>` : a.emai
 export function taskDescription(t: { id: string; subject: string; from: Address; time: string }) {
   return `From mail: ${t.subject || '(no subject)'}, ${sender(t.from)}, ${t.time.slice(0, 10)} (mail:${t.id})`;
 }
+/** Card 47: how many people other than me are on a message (from, to, cc); Reply all shows above 1. */
+export function othersOn(m: { from: { email: string }; to: { email: string }[]; cc: { email: string }[] }, me: string): number {
+  const mine = me.toLowerCase();
+  return new Set([m.from, ...m.to, ...m.cc].map((a) => a.email.toLowerCase()).filter((e) => e && e !== mine)).size;
+}
 export const gmailUrl = (id: string) => `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(id)}`;
 
 /** Plain text split into text and http(s) links; nothing else becomes markup. */

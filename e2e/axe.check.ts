@@ -46,9 +46,9 @@ test('axe: 0 serious or critical on the home, its lists, the reader, a reply, #m
     ['home reader', async () => {
       await page.locator('[data-chip="toRead"]').click();
       await page.locator('.pv .row').first().click();
-      await expect(reader.getByRole('button', { name: 'Reply', exact: true }).first()).toBeVisible({ timeout: 15_000 });
+      await expect(reader.getByRole('button', { name: /^Reply to .+…$|^Reply$/ }).first()).toBeVisible({ timeout: 15_000 });
     }],
-    ['home reply', async () => { await reader.getByRole('button', { name: 'Reply', exact: true }).first().click(); await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible(); }],
+    ['home reply', async () => { await reader.getByRole('button', { name: /^Reply to .+…$|^Reply$/ }).first().click(); await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible(); }],
     ['mail', async () => { await page.goto('/#mail'); await expect(page.locator('[data-page="mail"] [data-row]').first()).toBeVisible({ timeout: 20_000 }); }],
     ['mail reader', async () => { await page.locator('[data-page="mail"] [data-row]').first().click(); await expect(page.locator('[data-drawer]')).toBeVisible(); }],
     ['tasks', async () => { await page.goto('/#tasks'); await expect(page.locator('[data-page="tasks"]')).toBeVisible(); }],

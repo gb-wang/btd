@@ -28,8 +28,9 @@ export function PlainBody({ message, gmail }: { message: MailMessage; gmail?: bo
   </>;
 }
 
-/** Card 45: bare (the calm reader) drops the colors and plain text row; the reader's More menu sets prefs and plain instead. */
-export function MailHtml({ api, message, editorOpen, bare = false, plain: plainView }: { api: Api; message: MailMessage; editorOpen: boolean; bare?: boolean; plain?: boolean }) {
+/** Card 45 and 47: bare (the calm reader) drops the colors and plain text row and shows hidden images as one "Images hidden · Show"
+ *  line; colors (htmlPrefs() or the reader's per thread choice from More) overrides this message's own switch. */
+export function MailHtml({ api, message, editorOpen, bare = false, plain: plainView, colors: colorsView }: { api: Api; message: MailMessage; editorOpen: boolean; bare?: boolean; plain?: boolean; colors?: 'dark' | 'original' }) {
   const [prefs, setPrefs] = useState(htmlPrefs);
   const [colors, setColors] = useState<'dark' | 'original' | null>(null);
   const [plainOwn, setPlain] = useState(false);
@@ -51,7 +52,7 @@ export function MailHtml({ api, message, editorOpen, bare = false, plain: plainV
   }, [message.id, images]);
 
   const ok = answer && answer !== 'error' && answer.html && !answer.tooBig ? answer : null;
-  const mode = colors ?? prefs.colors;
+  const mode = colorsView ?? colors ?? prefs.colors;
   const look = mode === 'original' || broken ? 'original' : ok && supportsDark(ok.html!) ? 'own' : 'dark';
 
   const measure = useCallback(() => {
@@ -97,7 +98,7 @@ export function MailHtml({ api, message, editorOpen, bare = false, plain: plainV
   }, [frameKey]);
 
   if (!answer) return <p className="text-caption-sm-regular text-tertiary">Loading message…</p>;
-  if (!ok) return <PlainBody message={message} gmail />;
+  if (!ok) return <PlainBody message={message} gmail={!bare} />;
   const sender = message.from.name ?? message.from.email;
   return <div className="btd-mail-html-wrap">
     {!bare && <div className="btd-mail-html-bar">
@@ -110,8 +111,9 @@ export function MailHtml({ api, message, editorOpen, bare = false, plain: plainV
     {plain ? <PlainBody message={message} /> : <>
       {!images && ok.images > 0 && <p role="status" className="btd-mail-images text-caption-sm-regular text-secondary">
         <span>Images hidden</span><span aria-hidden> · </span>
+        {bare ? <Button tone="quiet" onClick={() => setShown(true)}>Show</Button> : <>
         <Button tone="quiet" onClick={() => setShown(true)}>Show images</Button><span aria-hidden> · </span>
-        <Button tone="quiet" onClick={() => { setAlwaysImages(message.from.email); setShown(true); }}>{`Always for ${message.from.email}`}</Button>
+        <Button tone="quiet" onClick={() => { setAlwaysImages(message.from.email); setShown(true); }}>{`Always for ${message.from.email}`}</Button></>}
       </p>}
       {broken && <p role="status" className="text-caption-sm-regular text-tertiary">Shown in original colors</p>}
       <div ref={box} className="btd-mail-html" data-colors={look} data-no-tip="">

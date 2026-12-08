@@ -25,6 +25,8 @@ const covered = (page: Page) => page.evaluate(() => {
 for (const motion of ['no-preference', 'reduce'] as const)
 test(`#mail reader (${motion} motion): every thread bar button takes its own tap before and after the thread scrolls; Archive then z`, async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: motion });
+  // Card 47: After archiving defaults to the next thread; this spec checks the reader closes, so it pins "list".
+  await page.addInitScript(() => localStorage.setItem('btd.prefs.v1', JSON.stringify({ afterArchive: 'list', replyDefault: 'reply', singleKeys: true })));
   await page.goto('/#mail');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
@@ -34,7 +36,7 @@ test(`#mail reader (${motion} motion): every thread bar button takes its own tap
   const id = await mail.locator('[data-row]').first().getAttribute('data-row');
   await mail.locator('[data-row] .pr-open').first().click();
   const drawer = page.locator('[data-drawer]');
-  await expect(drawer.getByRole('button', { name: 'Reply', exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(drawer.getByRole('button', { name: /^Reply to .+…$|^Reply$/ }).first()).toBeVisible({ timeout: 15_000 });
   await page.waitForTimeout(800); // the sheet's entrance ends
 
   const before = await covered(page);

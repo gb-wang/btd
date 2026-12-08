@@ -126,6 +126,8 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
     const home = await get<HomeCounts>(request, '/api/v1/home');
     test.skip(!home.toRead.length, 'fake Gmail gave no thread to mark important');
     const id = home.toRead[0]!.id;
+    // Card 47: After archiving defaults to the next thread; this test checks the reader closes, so it pins "list".
+    await page.addInitScript(() => localStorage.setItem('btd.prefs.v1', JSON.stringify({ afterArchive: 'list', replyDefault: 'reply', singleKeys: true })));
     type Inbox = Record<string, { id: string }[]>;
     const inInbox = async () => Object.values(await get<Inbox>(request, '/api/v1/mail/inbox')).flat().some((r) => r?.id === id);
     await open(page);
@@ -133,7 +135,7 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
     await page.locator(`.pv .row[data-id="${id}"]`).click();
     const reader = page.locator('section.reader[data-reader]');
     await expect(reader).toBeVisible();
-    await reader.getByRole('button', { name: 'Reply', exact: true }).first().click();
+    await reader.getByRole('button', { name: /^Reply to .+…$|^Reply$/ }).first().click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
     expect(await page.evaluate(() => document.body.innerText.match(/\p{Extended_Pictographic}/gu) ?? [])).toEqual([]);
     const keep = page.getByRole('button', { name: 'Close and keep the draft' });
