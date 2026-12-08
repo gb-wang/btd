@@ -10,16 +10,12 @@
 		0049E42BCEAD96AB69005A52 /* ProjectTimerAwayReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D99D28CA91FAF156FCB3DD /* ProjectTimerAwayReview.swift */; platformFilters = (macos, ); };
 		023CCAE3FF9B209039D3E7D8 /* ServerProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74EF6673AA97871EDD90828A /* ServerProbe.swift */; platformFilters = (macos, ); };
 		097EA847449FC16362E8D954 /* BtdIOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 466724A11A128BEC1FFC3C7A /* BtdIOSApp.swift */; platformFilters = (ios, ); };
-		0A2BE087F79C9997B69AB2D5 /* RecorderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223B776738C9FF61BE311199 /* RecorderModel.swift */; };
 		0C5BFD91EA928D9987596918 /* CalendarPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B607CF7FB2DDB4123FBF52F /* CalendarPage.swift */; platformFilters = (macos, ); };
-		0E0B2618B7D71D7F0C7CEB9D /* RecorderApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3F134E7B66EC335C12B8ADD /* RecorderApp.swift */; };
 		0EB9ADB63437A9CED393DC08 /* MenuBarPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C19B6AFF83B90D03F48E55B0 /* MenuBarPanel.swift */; platformFilters = (macos, ); };
-		0EC5538564815B560F42F564 /* LaunchOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC5801043FCF8511B6D0FA6 /* LaunchOptions.swift */; };
 		1194F5BECB76E547F14F5B24 /* ProjectStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4081D2A75B4209CE1EF79A68 /* ProjectStyle.swift */; platformFilters = (macos, ); };
 		18D74454214B876BD0368589 /* SNPro-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B79C7CC463C09573D36CA4D5 /* SNPro-Medium.ttf */; platformFilters = (macos, ); };
 		1F55AB18025F66BC4153758B /* ProjectsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AEDE35653D874C40FE18746 /* ProjectsPages.swift */; platformFilters = (ios, ); };
 		21EB6C43CC52ED86189D041C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E659A355D1B49F3051651FE /* Theme.swift */; platformFilters = (macos, ); };
-		2498B70F90B88D8F8619E15A /* ScreenTimePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928E84EF4F68C483586A2603 /* ScreenTimePreview.swift */; };
 		276CEA1A202ABF8BA4500A5A /* MobileClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF8BA9C22016757085422B5 /* MobileClient.swift */; platformFilters = (ios, ); };
 		2A25CB08102D2033B8824574 /* ScreenTimePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53A9E11D12F7DCA9AE368BF3 /* ScreenTimePage.swift */; platformFilters = (macos, ); };
 		2B7FF10C45B7B4FBF29FC5E7 /* CalendarPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 587A984B31BE119EC2ABDA62 /* CalendarPreview.swift */; platformFilters = (macos, ); };
@@ -28,7 +24,6 @@
 		3236DCFDD14E4C085E839FED /* SNPro-Semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E7081BADB36F83E418215350 /* SNPro-Semibold.ttf */; platformFilters = (macos, ); };
 		334ABB18BE4A622FB90500C6 /* ScreenProjects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E825044CB7F30CFB9B88E21 /* ScreenProjects.swift */; platformFilters = (macos, ); };
 		34E4C90FAF9423D47BFA273C /* MobileShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = D020DAFA757B54A2317739E8 /* MobileShell.swift */; platformFilters = (ios, ); };
-		363F43FD58DC56D5E6A25F8A /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 8A4844698556C5556E8245DC /* AppIcon.icon */; };
 		37DF69A712391F137DA794BC /* ProjectSessionsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9E4A988A4BC2BD79496D43C /* ProjectSessionsPage.swift */; platformFilters = (ios, ); };
 		3901D89B951124BA7E9EFC1A /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = D445133CA7D422E5BF031403 /* Glass.swift */; platformFilters = (macos, ); };
 		39A878E09EE3E044A910C44A /* CalendarSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 934A209D3431B2F2A25D515D /* CalendarSidebar.swift */; platformFilters = (macos, ); };
@@ -36,7 +31,6 @@
 		3E912A0616632D680E314FB0 /* LaunchOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC5801043FCF8511B6D0FA6 /* LaunchOptions.swift */; platformFilters = (macos, ); };
 		4872A391F5C4767D58E356DF /* ProjectTimerFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48D733BB0B015F8B98D1A5A /* ProjectTimerFlow.swift */; platformFilters = (ios, ); };
 		4943B62D99EA26B97799D275 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34337766C4ACBF73E27EE618 /* SettingsView.swift */; platformFilters = (macos, ); };
-		49685ECF92C981AD50936D8F /* ScreenTimeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53CC9FCB6E36026C00F9F25B /* ScreenTimeModel.swift */; };
 		4B03B560316AD380B35EC173 /* MobileSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B04FACD4900C175950323E /* MobileSettings.swift */; platformFilters = (ios, ); };
 		4F99825CB366AA0F8F1CF8CA /* SNPro-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 069801E7C6E9CD7402C71A8A /* SNPro-Regular.ttf */; platformFilters = (macos, ); };
 		54BA1931667FAEE27DF2D242 /* ProjectTimerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3A8F9BC2F9435574A23DC59 /* ProjectTimerSheet.swift */; platformFilters = (macos, ); };
@@ -53,7 +47,6 @@
 		774D4FBE43175F454E6ED8B8 /* MobileDayReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD69D6E560A7BF2EF68B9594 /* MobileDayReport.swift */; platformFilters = (ios, ); };
 		78B39855BAF5CD7E24712411 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA84C87BFF622067AB3B3BA /* Motion.swift */; platformFilters = (macos, ); };
 		804BF1E599F95DF67FB409FB /* OFL-SNPro.txt in Resources */ = {isa = PBXBuildFile; fileRef = 490BE777684323B3384CF1CB /* OFL-SNPro.txt */; platformFilters = (macos, ); };
-		81B1B0B84A5B039EDAAC0BCB /* RecorderPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA6343A32BD4DE34E82E2DE3 /* RecorderPermissions.swift */; };
 		84AF1CA2D21DB95614C75FF6 /* ProjectTimerInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73C5FE177FBDCEC47A027844 /* ProjectTimerInteractionTests.swift */; platformFilters = (macos, ); };
 		89CC191B817728CD677DE8DB /* BtdUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0ACA36AF5D0B5FABE2AE657 /* BtdUITests.swift */; platformFilters = (macos, ); };
 		9150482983C853B579F05B06 /* ScreenTimePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADA8C425DC090ACA338F2DC /* ScreenTimePage.swift */; platformFilters = (ios, ); };
@@ -64,24 +57,19 @@
 		ACB513EB696062852437E75D /* CalendarSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145D71AF7B8DCAF1295032E4 /* CalendarSettings.swift */; platformFilters = (macos, ); };
 		B7755B062B4B594493329FE2 /* ProjectsSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B93B3649DB2DF97BD7C6D4E7 /* ProjectsSettings.swift */; platformFilters = (macos, ); };
 		BBDB65340A1305D4D399DE6A /* BtdKit in Frameworks */ = {isa = PBXBuildFile; productRef = F2CA09B60006BE69750A59D6 /* BtdKit */; };
-		BC3213E387ABE88CF435DC1F /* ServerProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74EF6673AA97871EDD90828A /* ServerProbe.swift */; };
 		BC471DE53B93D841EA9DE86A /* ScreenTimePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928E84EF4F68C483586A2603 /* ScreenTimePreview.swift */; platformFilters = (macos, ); };
-		BCA06F4561CEE3D57798CE95 /* BtdKit in Frameworks */ = {isa = PBXBuildFile; productRef = DAE4E04345147E365829B5ED /* BtdKit */; };
 		BF1C1C967416CD7E2EAE1322 /* ScreenTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D81CEB951043B9A726090D /* ScreenTimeline.swift */; platformFilters = (macos, ); };
 		BF81D95495F958FA4B57CCD7 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 8A4844698556C5556E8245DC /* AppIcon.icon */; };
 		C0A24F0CC2237098A1D17496 /* TimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1FF84C9773DF8EB7A14F912 /* TimerActivity.swift */; platformFilters = (ios, ); };
 		C3DBCB35BB9A383AD8D8AADC /* ScreenTimeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53CC9FCB6E36026C00F9F25B /* ScreenTimeModel.swift */; platformFilters = (macos, ); };
 		C7752047C0688990614ED45A /* ScreenTimeInteractionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED02E8458D70F979AD8F1847 /* ScreenTimeInteractionTests.swift */; platformFilters = (macos, ); };
-		C849F64EED16BD042F60583F /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = E39D222B9FE1B303FBABCC97 /* AppPreferences.swift */; };
 		C88BDBDD4ED2469BEC9D96E3 /* TimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1FF84C9773DF8EB7A14F912 /* TimerActivity.swift */; };
 		C905E9DF59A658A4361188D3 /* ScreenTimeStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD344A57AD44CE45787DAA5 /* ScreenTimeStyle.swift */; platformFilters = (macos, ); };
-		CA7497ABC915992B000AE50B /* FocusTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A73A90036B53A3A94D70DC19 /* FocusTracker.swift */; };
 		D4AABB97D4D0478465FD6AB8 /* ProjectTimerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFB756020176E826A2566AE6 /* ProjectTimerCard.swift */; platformFilters = (ios, ); };
 		DBC9531B35138DFBD59CCF11 /* DevelopmentChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 610EDA35115AA03D52F53354 /* DevelopmentChecks.swift */; platformFilters = (macos, ); };
 		DEBB770F74C371DBB268D95F /* BtdApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37D7BCD3345F5D53F1B87291 /* BtdApp.swift */; platformFilters = (macos, ); };
 		DF0CC0A35ECAAE3437BE1212 /* RecorderPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA6343A32BD4DE34E82E2DE3 /* RecorderPermissions.swift */; platformFilters = (macos, ); };
 		EFEC73F321B12FD07AD24415 /* ProjectSessionEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5280CFC58DDFAD5899E2D4DD /* ProjectSessionEditor.swift */; platformFilters = (ios, ); };
-		F1CAB81059FE9CB21F95ECEF /* RecorderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2598876338A55B74DED52391 /* RecorderView.swift */; };
 		F322FC6E20B64BC1BD1224AE /* ShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08F0C656BD290788E13A8D8A /* ShellView.swift */; platformFilters = (macos, ); };
 /* End PBXBuildFile section */
 
@@ -123,8 +111,6 @@
 		0FC5801043FCF8511B6D0FA6 /* LaunchOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchOptions.swift; sourceTree = "<group>"; };
 		145D71AF7B8DCAF1295032E4 /* CalendarSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSettings.swift; sourceTree = "<group>"; };
 		1DA84C87BFF622067AB3B3BA /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
-		223B776738C9FF61BE311199 /* RecorderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderModel.swift; sourceTree = "<group>"; };
-		2598876338A55B74DED52391 /* RecorderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderView.swift; sourceTree = "<group>"; };
 		2BA5F4E03CAC5CD4F34C582D /* CaptureTokenEditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureTokenEditorTests.swift; sourceTree = "<group>"; };
 		34337766C4ACBF73E27EE618 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		37D7BCD3345F5D53F1B87291 /* BtdApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BtdApp.swift; sourceTree = "<group>"; };
@@ -152,7 +138,6 @@
 		74EF6673AA97871EDD90828A /* ServerProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerProbe.swift; sourceTree = "<group>"; };
 		74FD01C464835CB56003E8E2 /* TimerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerLiveActivity.swift; sourceTree = "<group>"; };
 		764F045F49F75A2BBDE1BD87 /* ProjectWorkTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectWorkTimeline.swift; sourceTree = "<group>"; };
-		7A492355FA95D477565E0E79 /* btdRecorder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = btdRecorder.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8A4844698556C5556E8245DC /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		8B607CF7FB2DDB4123FBF52F /* CalendarPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarPage.swift; sourceTree = "<group>"; };
 		928E84EF4F68C483586A2603 /* ScreenTimePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimePreview.swift; sourceTree = "<group>"; };
@@ -160,7 +145,6 @@
 		9B712EF7FCA1B50D26F0C5A7 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		9E659A355D1B49F3051651FE /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		9E825044CB7F30CFB9B88E21 /* ScreenProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenProjects.swift; sourceTree = "<group>"; };
-		A3F134E7B66EC335C12B8ADD /* RecorderApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderApp.swift; sourceTree = "<group>"; };
 		A6F95914E0105C083EDD225D /* BtdIOSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BtdIOSTests.swift; sourceTree = "<group>"; };
 		A73A90036B53A3A94D70DC19 /* FocusTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusTracker.swift; sourceTree = "<group>"; };
 		B48D733BB0B015F8B98D1A5A /* ProjectTimerFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectTimerFlow.swift; sourceTree = "<group>"; };
@@ -189,14 +173,6 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		5BEA1B8CC8CD69B8EE68AB78 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				BCA06F4561CEE3D57798CE95 /* BtdKit in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		B7F41A2BA83C0050EAEB57A0 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -213,7 +189,6 @@
 			isa = PBXGroup;
 			children = (
 				45D786EA69C4A31B6507CBB4 /* btd.app */,
-				7A492355FA95D477565E0E79 /* btdRecorder.app */,
 				BE3E2227F56615023B2984CD /* btdTimerWidget.appex */,
 				73ECC321268658E3A7774CC1 /* btdUITests.xctest */,
 			);
@@ -324,16 +299,6 @@
 			path = UITests;
 			sourceTree = "<group>";
 		};
-		78BF1F7B1D32E84BDA5DFCED /* Sources */ = {
-			isa = PBXGroup;
-			children = (
-				A3F134E7B66EC335C12B8ADD /* RecorderApp.swift */,
-				223B776738C9FF61BE311199 /* RecorderModel.swift */,
-				2598876338A55B74DED52391 /* RecorderView.swift */,
-			);
-			path = Sources;
-			sourceTree = "<group>";
-		};
 		96DB7F126F4BC59FE5388897 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -371,17 +336,8 @@
 				3563C897BA4335006F016195 /* iOS */,
 				B18F841B837420B429B971CA /* Mac */,
 				366396CFFF1F97690427BB6C /* Packages */,
-				E29F76B354860111A532331F /* Recorder */,
 				1A319520AB82B281DB370B6A /* Products */,
 			);
-			sourceTree = "<group>";
-		};
-		E29F76B354860111A532331F /* Recorder */ = {
-			isa = PBXGroup;
-			children = (
-				78BF1F7B1D32E84BDA5DFCED /* Sources */,
-			);
-			path = Recorder;
 			sourceTree = "<group>";
 		};
 		FC8ED0D8A9ECEB0B6C8EC8C9 /* Shared */ = {
@@ -407,26 +363,6 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		27F3AEC4242DE26879FA37D9 /* btdRecorder */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 6D30990A63EF810C12F93C10 /* Build configuration list for PBXNativeTarget "btdRecorder" */;
-			buildPhases = (
-				5EE08EE8D983CC2218AD3F56 /* Sources */,
-				2F02D3064D7AEC341E98733F /* Resources */,
-				5BEA1B8CC8CD69B8EE68AB78 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = btdRecorder;
-			packageProductDependencies = (
-				DAE4E04345147E365829B5ED /* BtdKit */,
-			);
-			productName = btdRecorder;
-			productReference = 7A492355FA95D477565E0E79 /* btdRecorder.app */;
-			productType = "com.apple.product-type.application";
-		};
 		5BAA75BF66E9605DED72B09F /* btd */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 45E26D9E87B5E4FFF6A45838 /* Build configuration list for PBXNativeTarget "btd" */;
@@ -494,10 +430,6 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
-					27F3AEC4242DE26879FA37D9 = {
-						DevelopmentTeam = GZP9CK39AY;
-						ProvisioningStyle = Manual;
-					};
 					5BAA75BF66E9605DED72B09F = {
 						DevelopmentTeam = GZP9CK39AY;
 						ProvisioningStyle = Automatic;
@@ -529,7 +461,6 @@
 			projectRoot = "";
 			targets = (
 				5BAA75BF66E9605DED72B09F /* btd */,
-				27F3AEC4242DE26879FA37D9 /* btdRecorder */,
 				75FBA26053AC3BDFED2E5324 /* btdTimerWidget */,
 				8D295A0EF1BCFB5DFEE78B19 /* btdUITests */,
 			);
@@ -537,14 +468,6 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		2F02D3064D7AEC341E98733F /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				363F43FD58DC56D5E6A25F8A /* AppIcon.icon in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		67EC7C23F6E93A6BA43B9218 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -566,23 +489,6 @@
 			files = (
 				C88BDBDD4ED2469BEC9D96E3 /* TimerActivity.swift in Sources */,
 				75E24474FC05EBA10C23D08C /* TimerLiveActivity.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		5EE08EE8D983CC2218AD3F56 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				C849F64EED16BD042F60583F /* AppPreferences.swift in Sources */,
-				CA7497ABC915992B000AE50B /* FocusTracker.swift in Sources */,
-				0EC5538564815B560F42F564 /* LaunchOptions.swift in Sources */,
-				0E0B2618B7D71D7F0C7CEB9D /* RecorderApp.swift in Sources */,
-				0A2BE087F79C9997B69AB2D5 /* RecorderModel.swift in Sources */,
-				81B1B0B84A5B039EDAAC0BCB /* RecorderPermissions.swift in Sources */,
-				F1CAB81059FE9CB21F95ECEF /* RecorderView.swift in Sources */,
-				49685ECF92C981AD50936D8F /* ScreenTimeModel.swift in Sources */,
-				2498B70F90B88D8F8619E15A /* ScreenTimePreview.swift in Sources */,
-				BC3213E387ABE88CF435DC1F /* ServerProbe.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -695,35 +601,6 @@
 			};
 			name = Release;
 		};
-		4E7612A99EDF07F414AFF3AC /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				BTD_ENVIRONMENT = production;
-				BTD_GIT_REVISION = unversioned;
-				BTD_SERVER_URL = "https://btd.gbwang.me";
-				BTD_SOURCE_DIRTY = YES;
-				CODE_SIGN_ENTITLEMENTS = Recorder/Recorder.entitlements;
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = GZP9CK39AY;
-				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Recorder/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MARKETING_VERSION = 1.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = btd.gbwang.me;
-				PRODUCT_NAME = "btd Recorder";
-				SDKROOT = macosx;
-			};
-			name = Release;
-		};
 		708B15018B48E40F3C1EFD0D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -746,35 +623,6 @@
 				TEST_TARGET_NAME = btd;
 			};
 			name = Release;
-		};
-		76C593A8BD52F4F4904E92D6 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				BTD_ENVIRONMENT = production;
-				BTD_GIT_REVISION = unversioned;
-				BTD_SERVER_URL = "https://btd.gbwang.me";
-				BTD_SOURCE_DIRTY = YES;
-				CODE_SIGN_ENTITLEMENTS = Recorder/Recorder.entitlements;
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGN_STYLE = Manual;
-				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = GZP9CK39AY;
-				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = YES;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Recorder/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MARKETING_VERSION = 1.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = btd.gbwang.me;
-				PRODUCT_NAME = "btd Recorder";
-				SDKROOT = macosx;
-			};
-			name = Debug;
 		};
 		79A331DD77D9B3373729DA6B /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1039,15 +887,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		6D30990A63EF810C12F93C10 /* Build configuration list for PBXNativeTarget "btdRecorder" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				76C593A8BD52F4F4904E92D6 /* Debug */,
-				4E7612A99EDF07F414AFF3AC /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
 		97473920C92695CA6EE365A1 /* Build configuration list for PBXNativeTarget "btdUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1079,10 +918,6 @@
 		3491017B562184C4EF787FF3 /* BtdUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BtdUI;
-		};
-		DAE4E04345147E365829B5ED /* BtdKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BtdKit;
 		};
 		F2CA09B60006BE69750A59D6 /* BtdKit */ = {
 			isa = XCSwiftPackageProductDependency;

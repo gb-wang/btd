@@ -1,7 +1,7 @@
 /**
- * The Mac recorder (docs/adr/0004-stable-recorder.md): a small headless app that holds
- * Accessibility and Automation and rarely changes. It reads these settings from the
- * server about once a minute, so everything it records is chosen here, on the web.
+ * The recording app: a separate Mac app that records screen time through the recorder
+ * routes. It reads these settings from the server about once a minute, so everything it
+ * records is chosen here, on the web.
  */
 import { useEffect, useState } from 'react';
 import { CopyButton } from '../geist';
@@ -49,8 +49,8 @@ export function RecorderSettingsPage({ store }: { store: Store }) {
   return (<>
     <Group title="Recording">
       <Row label="Record screen time" help={settings?.recording === null
-        ? 'Each Mac keeps the choice made in its recorder until you set it here.'
-        : 'Applies to every Mac running btd Recorder, within a minute.'}>
+        ? 'Each Mac keeps the choice made in its recording app until you set it here.'
+        : 'Applies to every Mac running the recording app, within a minute.'}>
         <Toggle checked={settings?.recording === true} disabled={!settings} label="Record screen time" onChange={(v) => void update({ recording: v })} />
       </Row>
       <Row label="Idle after" help="Time without keyboard or mouse input that counts as away.">
@@ -79,12 +79,12 @@ export function RecorderSettingsPage({ store }: { store: Store }) {
       </Row>
     </Group>
     <Group title="Connect a Mac">
-      <Row wide label="Recorder token" help="A token that can only upload screen time and read these settings. Paste it into btd Recorder when it asks. It is shown once.">
+      <Row wide label="Recorder token" help="A token that can only upload screen time and read these settings. Paste it into the recording app when it asks. It is shown once.">
         {token
           ? <><code className="min-w-0 flex-1 truncate rounded bg-layer-2 px-2 py-1 font-mono text-caption-sm-regular text-primary">{token}</code><CopyButton value={token} label="Copy token" /></>
           : <Button busy={busy} onClick={async () => {
               setBusy(true); setError(null);
-              try { setToken((await store.api.createToken({ name: 'Mac recorder', scopes: ['recorder'], expiresInDays: null })).token); }
+              try { setToken((await store.api.createToken({ name: 'Recording app', scopes: ['recorder'], expiresInDays: null })).token); }
               catch (e) { setError(message(e)); }
               finally { setBusy(false); }
             }}>Create recorder token</Button>}

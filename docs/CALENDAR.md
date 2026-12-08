@@ -226,7 +226,7 @@ that is on or comes next, with its calendar's colour, times, a video mark, how l
 starts or is left, and Join (filled once it is on or ten minutes away; J joins); the project
 timer, started in one tap on the last project, or on another project's chip, or through its
 picker for a work item or a note; then the month, the task input and the selected day and the
-days after it. The footer opens btd's pages, btd Recorder and Settings. Esc closes the panel.
+days after it. The footer opens btd's pages and Settings. Esc closes the panel.
 
 Beside the icon the menu bar says what is going on (`shell/src-tauri/src/status.rs`): the
 project timer counting with its project (`BTD 25:13`, `⏸ 1:30` when paused), and the next

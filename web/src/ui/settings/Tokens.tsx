@@ -31,8 +31,8 @@ export function ScopeMatrix({ value, onChange }: { value: Matrix; onChange: (nex
     </div>
     {value.send && <p role="note" className="text-caption-sm-regular text-icon-warning-primary">{SEND_WARNING}</p>}
     <div className="btd-scope-row">
-      <span className="text-body-sm-medium text-primary">Mac recorder upload only</span>
-      <Toggle label="Mac recorder upload only" checked={value.recorder} onChange={(recorder) => onChange({ ...value, recorder })} />
+      <span className="text-body-sm-medium text-primary">Recording app upload only</span>
+      <Toggle label="Recording app upload only" checked={value.recorder} onChange={(recorder) => onChange({ ...value, recorder })} />
     </div>
   </div>;
 }

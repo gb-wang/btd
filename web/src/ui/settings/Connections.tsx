@@ -59,7 +59,7 @@ export function Connections({ store, open }: { store: Store; open: (category: st
           {n.paused && <p className="text-tertiary">{n.paused}</p>}
           {n.problem && <p className={n.problem.quiet ? 'text-tertiary' : 'text-danger-primary'}>{n.problem.text}</p>}
           {n.detail && <p className="text-tertiary">{n.detail}</p>}{m.needsReconnect && <p className="text-icon-warning-primary">Reconnect Gmail to archive, label and send.</p>}</> : <p>Connect Gmail on the Google page to read, archive and send mail from btd.</p>; }} />
-      <Card title="Mac recorder" load={devices} action="Open Mac recorder" onOpen={() => open('projects', 'recorder')}
+      <Card title="Recording app" load={devices} action="Open recording app settings" onOpen={() => open('projects', 'recorder')}
         state={(d) => d.some((x) => x.lastUploadAt) ? { word: 'Connected', ok: true } : { word: 'No uploads yet', ok: false }}
         detail={(d) => { const newest = d.map((x) => x.lastUploadAt).filter(Boolean).sort().at(-1) ?? null;
           return <><p>{d.length} {d.length === 1 ? 'Mac' : 'Macs'}</p><p>{newest ? `Last upload ${relative(newest)}` : 'Nothing uploaded yet.'}</p></>; }} />

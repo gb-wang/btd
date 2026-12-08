@@ -2,8 +2,8 @@
 //! full-screen window with the same navigation rules and nothing else.
 //!
 //! It loads the web UI from the server, so a UI change ships with the server and never
-//! needs a new shell. It holds no macOS privacy grants: recording belongs to btd Recorder,
-//! which this shell only starts. The page gets no bridge into Rust. The shell tells it,
+//! needs a new shell. It holds no macOS privacy grants; recording belongs to a separate
+//! app. The page gets no bridge into Rust. The shell tells it,
 //! through two DOM events, when the Mac locks, unlocks or wakes; the page asks the shell
 //! for things through btd-shell:// links, which are intercepted and never loaded.
 
@@ -36,13 +36,6 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 const UI_URL: &str = match option_env!("BTD_SHELL_URL") {
     Some(url) => url,
     None => "https://btd.gbwang.me",
-};
-/// The recorder this shell starts: by its installed path, since stale builds can share
-/// its bundle id; by bundle id when it is not there (development builds).
-const RECORDER_PATH: &str = "/Applications/btd Recorder.app";
-const RECORDER_ID: &str = match option_env!("BTD_RECORDER_ID") {
-    Some(id) => id,
-    None => "btd.gbwang.me",
 };
 const PANEL_WIDTH: f64 = 320.0;
 const PANEL_HEIGHT: f64 = 640.0;
@@ -109,21 +102,6 @@ fn toggle_panel<R: Runtime>(app: &AppHandle<R>, icon: Rect) {
 }
 
 #[cfg(desktop)]
-/// Starts btd Recorder in the background if it is installed and not running.
-fn open_recorder(foreground: bool) {
-    let mut command = std::process::Command::new("/usr/bin/open");
-    if !foreground {
-        command.arg("-g");
-    }
-    if option_env!("BTD_RECORDER_ID").is_none() && std::path::Path::new(RECORDER_PATH).exists() {
-        command.arg(RECORDER_PATH);
-    } else {
-        command.args(["-b", RECORDER_ID]);
-    }
-    let _ = command.spawn();
-}
-
-#[cfg(desktop)]
 fn open_externally(url: &Url) {
     let _ = std::process::Command::new("/usr/bin/open").arg(url.as_str()).spawn();
 }
@@ -166,12 +144,6 @@ fn handle<R: Runtime>(app: &AppHandle<R>, url: &Url) {
                     let _ = main.eval(&format!("location.hash = '{hash}'"));
                 }
             }
-        }
-        Some("recorder") => {
-            if let Some(panel) = window(app, "panel") {
-                let _ = panel.hide();
-            }
-            open_recorder(true);
         }
         Some("downloads") => downloads_request(app, url),
         // The timer and the next meeting beside the menu bar icon (status.rs).
@@ -412,9 +384,8 @@ pub fn run() {
                 .build()?;
 
             let show_item = MenuItem::with_id(&handle, "show", "Show btd", true, Some("Ctrl+Q"))?;
-            let recorder_item = MenuItem::with_id(&handle, "recorder", "Open btd Recorder", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(&handle, "quit", "Quit btd", true, None::<&str>)?;
-            let menu = Menu::with_items(&handle, &[&show_item, &recorder_item, &PredefinedMenuItem::separator(&handle)?, &quit_item])?;
+            let menu = Menu::with_items(&handle, &[&show_item, &PredefinedMenuItem::separator(&handle)?, &quit_item])?;
             // A template image: macOS tints it to match the menu bar, like other apps' icons.
             TrayIconBuilder::with_id("btd")
                 .icon(Image::from_bytes(include_bytes!("../icons/menubar.png"))?)
@@ -424,7 +395,6 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show(app),
-                    "recorder" => open_recorder(true),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -447,7 +417,6 @@ pub fn run() {
                     let _ = launcher.enable();
                 }
             }
-            open_recorder(false);
 
             let events = handle.clone();
             session::watch(move |change| match change {

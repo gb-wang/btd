@@ -245,7 +245,8 @@ client, and the migration of a database from before Plane. 131 BtdKit tests. `te
 ran the native HTTP suites against a temporary server (work items without a Plane
 connection, timer on projects with lost replies, projects, screen upload). The Mac Debug
 build and `--self-test` on demo data pass; so do `test:macos-permissions`,
-`test:macos-responsiveness` and `test:macos-recorder-safety`.
+`test:macos-responsiveness` and the recorder safety check (removed with the Recorder app on
+December 8, 2026).
 
 Not evidence of: a connection to a real Plane; the recorder on real browsers; how the
 Mac layout looks. An off-screen render could not draw Liquid Glass, and terminal window

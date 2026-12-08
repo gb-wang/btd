@@ -65,44 +65,6 @@ targets:
         'CODE_SIGN_IDENTITY[sdk=macosx*]': ''
     scheme:
       testTargets: [btdUITests]
-  # The stable Mac recorder (docs/adr/0004-stable-recorder.md). It keeps the full app's
-  # bundle id, so Accessibility and Automation stay granted while the UI ships elsewhere.
-  btdRecorder:
-    type: application
-    platform: macOS
-    sources:
-      - path: Recorder/Sources
-      - path: Mac/Sources/FocusTracker.swift
-      - path: Mac/Sources/RecorderPermissions.swift
-      - path: Mac/Sources/ScreenTimeModel.swift
-      - path: Mac/Sources/ScreenTimePreview.swift
-      - path: Mac/Sources/ServerProbe.swift
-      - path: Mac/Sources/LaunchOptions.swift
-      - path: Mac/Sources/AppPreferences.swift
-      - path: Brand/AppIcon.icon
-        buildPhase: resources
-    dependencies:
-      - package: BtdKit
-    settings:
-      base:
-        PRODUCT_NAME: btd Recorder
-        PRODUCT_BUNDLE_IDENTIFIER: btd.gbwang.me
-        MARKETING_VERSION: '1.2.0'
-        CURRENT_PROJECT_VERSION: '1'
-        INFOPLIST_FILE: Recorder/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGN_ENTITLEMENTS: Recorder/Recorder.entitlements
-        ENABLE_APP_SANDBOX: NO
-        ENABLE_HARDENED_RUNTIME: YES
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        BTD_SERVER_URL: https://btd.gbwang.me
-        BTD_ENVIRONMENT: production
-        BTD_GIT_REVISION: unversioned
-        BTD_SOURCE_DIRTY: 'YES'
-        DEVELOPMENT_TEAM: GZP9CK39AY
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: ''
-    scheme: {}
   # Lock Screen and Dynamic Island Live Activity for the project timer (iOS only).
   btdTimerWidget:
     type: app-extension

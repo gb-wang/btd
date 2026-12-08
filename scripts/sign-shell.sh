@@ -6,7 +6,7 @@
 # does not match its bundle id: UNUserNotificationCenter answers UNErrorDomain 1 at once, without
 # asking, and the app never appears in System Settings › Notifications. That is why btd showed no
 # notification at all until November 17, 2026. So the bundle is signed again here under its
-# bundle id, with the same certificate as btd Recorder when one is installed, so a rebuild keeps
+# bundle id, with the owner's signing certificate when one is installed, so a rebuild keeps
 # the owner's choice. The shell needs no entitlements and is not notarized.
 set -eu
 cd "$(dirname "$0")/.."

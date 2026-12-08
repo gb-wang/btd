@@ -58,10 +58,9 @@ not checked since.**
   the item is done), sign-in, the dashboard, the day report and all eight settings
   pages in React. The earlier views, their DOM helpers and their stylesheet are gone.
   Checked in headless Chrome against a synthetic server, at desktop and phone widths.
-- [x] Step 3: the recorder as its own app ([ADR 0004](adr/0004-stable-recorder.md)):
-  `app/Recorder`, bundle id `btd.gbwang.me`, settings read from the server, a `recorder`
-  token scope. Built locally; its HTTP contract is tested against a synthetic server.
-  Not yet installed, so grant carry-over is unchecked.
+- [x] Step 3: the recorder as its own app, then removed on December 8, 2026. Another app
+  replaces it on the same `recorder` token scope, settings and `RECORDER_ROUTES`, whose
+  HTTP contract is tested against a synthetic server.
 - [x] Step 4: Tauri Mac shell (`shell/`): the web UI in a window, menu bar item, ⌃Q,
   launch at login, lock and wake events for the timer. Built and launched locally
   against the synthetic server.
