@@ -1,0 +1,19 @@
+/* Card 44: Settings in the new shell. A category list beside the sections on desktop; one column on the phone. */
+.btd-home .set-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--s6); }
+.btd-home .set-cats { display: flex; flex-direction: column; gap: 2px; }
+.btd-home .set-cats a, .btd-home .set-tabs a { padding: 6px 10px; border-radius: var(--r-sm); color: var(--g900); font-size: 14px; transition: background-color .2s, color .2s; }
+.btd-home .set-cats a:hover, .btd-home .set-tabs a:hover { color: var(--g1000); background: var(--g100); }
+.btd-home .set-cats a[aria-current="page"] { color: var(--g1000); background: var(--g200); }
+.btd-home .set-main { min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--s6); overscroll-behavior: contain; }
+.btd-home .set-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-bottom: var(--s4); }
+.btd-home .set-tabs a { flex: none; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--g300); }
+.btd-home .set-tabs a[aria-current="page"] { background: var(--g1000); color: var(--bg); border-color: var(--g1000); }
+.btd-home .set-section { max-width: 760px; }
+.btd-home .set-editor { flex: 1; width: 100%; min-width: 0; min-height: 120px; border: 1px solid var(--g300); border-radius: var(--r-sm); padding: 8px; }
+.btd-home .set-editor .btd-mail-editor, .btd-home .set-editor .btd-mail-editor-scroll, .btd-home .set-editor .btd-mail-editor-text { display: block; min-height: 100px; height: auto; }
+@media (max-width: 720px) {
+  .btd-home .set-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--s3); }
+  .btd-home .set-cats { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .btd-home .set-cats a { flex: none; }
+}
+@media (prefers-reduced-motion: reduce) { .btd-home .set-cats a, .btd-home .set-tabs a { transition: none; } }

@@ -85,15 +85,7 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
     setParams(next); localStorage.setItem(STORAGE, category);
   };
   const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const content = item.id === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
-    : item.id === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
-    : item.id === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : tab === 'timezone' ? <TimeZoneSetting store={store} /> : <CalendarSettings store={store} />)
-    : item.id === 'connections' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('connections', 'tokens')} />
-      : tab === 'tokens' ? <Tokens store={store} preset={preset} onPresetUsed={() => setPreset(null)} />
-      : tab === 'agents' ? <AgentsMcp store={store} onCreate={() => { setPreset('agent-read'); select('connections', 'tokens'); }} />
-      : <Connections store={store} open={(category, section) => select(category as Category, section)} />)
-    : item.id === 'data' ? (tab === 'export' ? <ExportSettings store={store} /> : <DataOverview store={store} />)
-    : <About store={store} />;
+  const content = settingsContent({ store, items, category: item.id, tab, preset, setPreset, select: (c, t) => select(c as Category, t) });
   const body = <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
   return <div className="btd-settings-page">
     <div className="btd-settings-workspace">
@@ -130,6 +122,20 @@ export function SettingsPage({ store, items }: { store: Store; items: ItemsStore
       </div>
     </div>
   </div>;
+}
+
+/** One category's section, shared by this page and the new shell's Settings (card 44), so the two never drift apart. */
+export function settingsContent({ store, items, category, tab, preset, setPreset, select }: { store: Store; items: ItemsStore; category: string; tab: string
+  preset: string | null; setPreset: (preset: string | null) => void; select: (category: string, section?: string) => void }) {
+  return category === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)
+    : category === 'projects' ? (tab === 'recorder' ? <RecorderSettingsPage store={store} /> : <ProjectsSettings store={store} items={items} view={tab === 'rules' ? 'rules' : 'projects'} />)
+    : category === 'calendar' ? (tab === 'booking' ? <BookingLinks store={store} /> : tab === 'timezone' ? <TimeZoneSetting store={store} /> : <CalendarSettings store={store} />)
+    : category === 'connections' ? (tab === 'docs' ? <ApiDocs store={store} onSecurity={() => select('connections', 'tokens')} />
+      : tab === 'tokens' ? <Tokens store={store} preset={preset} onPresetUsed={() => setPreset(null)} />
+      : tab === 'agents' ? <AgentsMcp store={store} onCreate={() => { setPreset('agent-read'); select('connections', 'tokens'); }} />
+      : <Connections store={store} open={(c, section) => select(c, section)} />)
+    : category === 'data' ? (tab === 'export' ? <ExportSettings store={store} /> : <DataOverview store={store} />)
+    : <About store={store} />;
 }
 
 function Account({ store, items }: { store: Store; items: ItemsStore }) {

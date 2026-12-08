@@ -7,10 +7,11 @@
  * `#mail` and `#tasks` without a path are new slots (they replace those pages); with a path
  * (`#mail/<thread>`, `#tasks/<id>`) they are old deep links and go to /raw.
  */
-export const SLOTS = ['home', 'mail', 'tasks', 'goals', 'screen'] as const;
+export const SLOTS = ['home', 'mail', 'tasks', 'goals', 'screen', 'settings'] as const;
 export type Slot = (typeof SLOTS)[number];
 
-const OLD_PAGES = new Set(['dashboard', 'calendar', 'items', 'project', 'screentime', 'settings']);
+// Card 44: #settings is a slot of the new shell now; /raw#settings keeps the old page.
+const OLD_PAGES = new Set(['dashboard', 'calendar', 'items', 'project', 'screentime']);
 const OLD_WITH_PATH = new Set(['mail', 'tasks']);
 
 const parts = (hash: string) => hash.replace(/^#\/?/, '').split('/');

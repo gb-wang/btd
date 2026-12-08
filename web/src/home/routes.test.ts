@@ -5,10 +5,10 @@ const id = '0b6f3c1e-9d2a-4c55-8e7f-1a2b3c4d5e6f';
 
 describe('old hashes at / go to /raw with the same hash', () => {
   for (const hash of ['#dashboard', '#calendar', '#items', `#items/${id}`, `#calendar/${id}`, `#dashboard/${id}`,
-    `#tasks/${id}`, `#project/${id}`, '#mail/thread-123', '#screentime', '#settings', '#/calendar']) {
+    `#tasks/${id}`, `#project/${id}`, '#mail/thread-123', '#screentime', '#/calendar']) {
     test(hash, () => expect(rawTarget(hash)).toBe(`/raw${hash}`));
   }
-  test('keeps a query string', () => expect(rawTarget('#settings', '?settings=calendar&section=booking')).toBe('/raw?settings=calendar&section=booking#settings'));
+  test('keeps a query string', () => expect(rawTarget('#calendar', '?settings=calendar&section=booking')).toBe('/raw?settings=calendar&section=booking#calendar'));
 });
 
 describe('the new shell keeps its own hashes', () => {

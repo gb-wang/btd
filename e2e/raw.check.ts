@@ -55,6 +55,7 @@ test.describe(`card 32 against base ${BASE}`, () => {
   test.afterEach(() => expect(errors).toEqual([]));
 
   test('every old page at /raw#<page> shows the same text as /#<page> at the base', async ({ page, request }) => {
+    test.setTimeout(240_000); // card 44: 12 pages, each twice; about 96 s on a loaded 2 core machine, over the 90 s default
     const feed = await (await request.get('/api/v1/work-items', { headers: BEARER })).json() as { projects: { id: string }[]; items: { id: string }[] };
     const project = feed.projects[0]!.id;
     const item = feed.items[0]!.id;
@@ -83,7 +84,7 @@ test.describe(`card 32 against base ${BASE}`, () => {
     const feed = await (await request.get('/api/v1/work-items', { headers: BEARER })).json() as { projects: { id: string }[]; items: { id: string }[] };
     await signIn(page);
     for (const hash of ['#dashboard', '#calendar', '#items', `#items/${feed.items[0]!.id}`, `#project/${feed.projects[0]!.id}`,
-      '#mail/thread-1', `#tasks/${feed.items[0]!.id}`, '#screentime', '#settings']) {
+      '#mail/thread-1', `#tasks/${feed.items[0]!.id}`, '#screentime']) {
       await page.goto(`/${hash}`);
       await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === hash);
     }
@@ -104,7 +105,8 @@ test.describe(`card 32 against base ${BASE}`, () => {
 
   test('the new shell renders each slot, with a quiet link to /raw', async ({ page }) => {
     await signIn(page);
-    for (const slot of ['home', 'mail', 'tasks', 'goals', 'screen']) {
+    // Card 44: #settings is a slot now (no redirect); /raw#settings keeps the old page (the text test above).
+    for (const slot of ['home', 'mail', 'tasks', 'goals', 'screen', 'settings']) {
       await page.goto(`/#${slot}`);
       await expect(page.locator(`[data-slot="${slot}"]`)).toBeVisible();
       await expect(page).toHaveURL((u) => u.pathname === '/');
@@ -114,7 +116,10 @@ test.describe(`card 32 against base ${BASE}`, () => {
     await expect(page.locator('[data-slot="home"]')).toBeVisible();
     // The shell's tokens stay inside it: the old App's body keeps its look.
     expect(await page.locator('.btd-home').evaluate((el) => getComputedStyle(el).fontFamily)).toContain('Geist');
-    await page.getByRole('link', { name: 'raw' }).click();
+    // Card 44: the link to /raw moved from the top bar into Settings > About.
+    await expect(page.getByRole('navigation', { name: 'Top' }).getByRole('link', { name: 'raw' })).toHaveCount(0);
+    await page.goto('/#settings/about');
+    await page.getByRole('link', { name: 'Open the classic btd (/raw)' }).click();
     await expect(page).toHaveURL((u) => u.pathname === '/raw');
     await expect(page.locator('.btd-shell')).toBeVisible();
   });

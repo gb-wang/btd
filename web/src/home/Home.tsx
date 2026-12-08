@@ -21,8 +21,9 @@ import { MailSlot } from './slots/MailSlot';
 import { TasksSlot } from './slots/TasksSlot';
 import { GoalsSlot } from './slots/GoalsSlot';
 import { ScreenSlot } from './slots/ScreenSlot';
+import { SettingsSlot } from './settings/SettingsSlot';
 
-const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot };
+const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot, settings: SettingsSlot };
 const LIST_HASH: Record<string, (typeof LISTS)[number]> = { read: 'toRead', todo: 'toDo', review: 'toReview', toRead: 'toRead', toDo: 'toDo', toReview: 'toReview' };
 
 /** The slot named by the hash; an old App hash set later (a link, a Mac notification click) moves to /raw. */
@@ -80,7 +81,10 @@ function Frame({ slot }: { slot: Slot }) {
           <a href="#mail" aria-current={slot === 'mail' ? 'page' : undefined}>Mail</a>
           <a href="#tasks" aria-current={slot === 'tasks' ? 'page' : undefined}>Tasks</a>
           <button type="button" onClick={() => setPal(true)}>Jump <span className="kbd">⌘K</span></button>
-          <a href="/raw" title="The full btd UI, as it was">raw</a>
+          {/* Card 44: Settings is an icon; the classic UI's link moved into Settings > About. */}
+          <a href="#settings" aria-label="Settings" title="Settings" aria-current={slot === 'settings' ? 'page' : undefined}>
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" /></svg></a>
         </nav>
       </header>
       {slot === 'home'

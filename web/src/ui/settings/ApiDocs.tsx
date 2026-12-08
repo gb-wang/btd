@@ -32,7 +32,7 @@ export function ApiDocs({ store, onSecurity }: { store: Store; onSecurity: () =>
         <button type="button" className="text-accent-primary hover:underline" onClick={onSecurity}>Access tokens</button> using an <code>Authorization: Bearer &lt;token&gt;</code> header.</p>
       <div className="flex flex-wrap items-center gap-3">
         <code className="font-mono text-caption-sm-regular text-secondary">{base}/api</code>
-        <a className="text-caption-sm-regular text-accent-primary" href={`${store.api.baseUrl.replace(/\/$/, '')}/api/openapi.json`} target="_blank" rel="noopener noreferrer">OpenAPI JSON ↗</a>
+        <a className="text-caption-sm-regular text-accent-primary" href={`${store.api.baseUrl.replace(/\/$/, '')}/api/openapi.json`} target="_blank" rel="noopener noreferrer">OpenAPI JSON <svg aria-hidden="true" className="inline" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3h7v7M13 3 4 12" /></svg></a>
         <span className="flex-1" />
         <SearchField label="Filter endpoints" value={filter} onChange={setFilter} />
       </div>
