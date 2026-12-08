@@ -67,11 +67,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       archive: (account, value, archived) => archived ? mail.archive(account, value) : mail.unarchive(account, value), read: (account, value) => mail.read(account, value),
       star: (account, value) => mail.star(account, value), label: (account, value) => mail.setLabels(account, value), snooze: (account, value) => mail.snooze(account, value),
       draft: (account, value) => mail.agentDraft(account, value as Parameters<MailService['agentDraft']>[1]),
-      aside: (account, value) => mail.aside(account, value), deadline: async (account, value) => {
-        const { steps, ...due } = value as { id: string; date: string | null; time?: string; steps?: string[] };
-        if (steps) mail.setSteps(account, { id: due.id, steps: steps.map((text) => ({ text, done: false })) });
-        return mail.setDue(account, due);
-      }, remind: (account, value) => mail.remind(account, value), sender: (account, value) => mail.setSender(account, value) });
+      aside: (account, value) => mail.aside(account, value), deadline: async (account, value) => mail.deadline(account, value), remind: (account, value) => mail.remind(account, value), sender: (account, value) => mail.setSender(account, value) });
   const projects = new ProjectsDatabase(store, screen);
   reports.projectTotals = (account, date) => projects.reportTotals(account, date);
   reports.tasksDone = (account, from, to) => work.finishedBetween(account, from, to);

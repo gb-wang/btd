@@ -279,7 +279,8 @@ export class BtdClient {
   async mailOutbox(): Promise<OutboxItem[]> { return listOf<OutboxItem>(await this.request('/api/v1/mail/outbox'), 'items'); }
   // ── Card 28: triage ──
   mailAside(id: string, aside: boolean): Promise<unknown> { return this.post('/api/v1/mail/aside', { id, aside }); }
-  mailSender(email: string, status: 'allowed' | 'blocked' | 'new'): Promise<unknown> { return this.post('/api/v1/mail/senders', { email, status }); }
+  /** Card 30: restored is the threads an unblock returned to the inbox. */
+  mailSender(email: string, status: 'allowed' | 'blocked' | 'new'): Promise<{ ok: true; email: string; status: string; restored: string[] }> { return this.post('/api/v1/mail/senders', { email, status }); }
   mailRemind(id: string, at: string | null): Promise<unknown> { return this.post('/api/v1/mail/remind', { id, at }); }
   mailDue(id: string, date: string | null, time?: string): Promise<unknown> { return this.post('/api/v1/mail/due', time ? { id, date, time } : { id, date }); }
   mailSteps(id: string, steps: MailStep[]): Promise<unknown> { return this.post('/api/v1/mail/steps', { id, steps }); }

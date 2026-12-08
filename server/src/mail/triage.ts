@@ -26,6 +26,7 @@ export class TriageStore {
   constructor(private readonly db: Database, private readonly now: () => Date, private readonly timeZone: () => string) {
     db.exec(`CREATE TABLE IF NOT EXISTS mail_meta(account INTEGER NOT NULL,thread_id TEXT NOT NULL,aside_at TEXT,due_date TEXT,due_time TEXT,steps TEXT NOT NULL DEFAULT '[]',
         remind_at TEXT,remind_from_message TEXT,reminded_at TEXT,PRIMARY KEY(account,thread_id));
+      CREATE TABLE IF NOT EXISTS mail_block_archived(account INTEGER NOT NULL,thread_id TEXT NOT NULL,PRIMARY KEY(account,thread_id));
       CREATE TABLE IF NOT EXISTS mail_senders(account INTEGER NOT NULL,email TEXT NOT NULL,status TEXT NOT NULL,first_seen TEXT NOT NULL,decided_at TEXT,PRIMARY KEY(account,email));`);
     // Senders btd already held before the gatekeeper existed are known, not new.
     if (!db.query('SELECT 1 FROM mail_senders LIMIT 1').get()) {
@@ -81,6 +82,13 @@ export class TriageStore {
   blockedThreads(account: number, email?: string) {
     return (this.db.query(`SELECT DISTINCT m.thread_id FROM mail_messages m JOIN mail_senders s ON s.account=m.account AND s.email=lower(json_extract(m.json,'$.from.email'))
       WHERE m.account=? AND s.status='blocked' ${email ? 'AND s.email=?' : ''}`).all(...(email ? [account, email] : [account])) as { thread_id: string }[]).map((r) => r.thread_id);
+  }
+  /** Card 30: threads a block took out of the Inbox, so unblock can return them; the owner's own move of one forgets it. */
+  blockNote(account: number, id: string) { this.db.query('INSERT OR IGNORE INTO mail_block_archived VALUES (?,?)').run(account, id); }
+  unblockForget(account: number, id: string) { this.db.query('DELETE FROM mail_block_archived WHERE account=? AND thread_id=?').run(account, id); }
+  blockArchived(account: number, email: string) {
+    return (this.db.query(`SELECT DISTINCT b.thread_id FROM mail_block_archived b JOIN mail_messages m ON m.account=b.account AND m.thread_id=b.thread_id
+      WHERE b.account=? AND lower(json_extract(m.json,'$.from.email'))=?`).all(account, email) as { thread_id: string }[]).map((r) => r.thread_id);
   }
   /** The day and HH:MM in the owner's time zone now. */
   private readonly clocks = new Map<string, Intl.DateTimeFormat>();

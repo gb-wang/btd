@@ -27,7 +27,7 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
@@ -548,7 +548,8 @@ export class MailService {
   /** pigeon's inbox: done threads left out; q filters by subject, sender and body text. Card 28: plus the summary counts. */
   inbox(account: number, q?: string): InboxResponse {
     const rows = this.rows(account, q), open = rows.filter((r) => r.open).map((r) => r.row), live = rows.filter((r) => !r.folders.trash).map((r) => r.row);
-    const summary = { people: open.filter((r) => r.kind === 'people').length, newSenders: open.filter((r) => r.newSender).length,
+    // Card 30: people is the web's People section: not pinned, and not placed under due, no reply yet, new senders or waiting.
+    const summary = { people: open.filter((r) => !r.pinned && r.kind === 'people' && !r.due && !r.noReply && !r.newSender && !r.waiting).length, newSenders: open.filter((r) => r.newSender).length,
       dueToday: live.filter((r) => r.due && !r.due.overdue && this.triage.isToday(r.due.date)).length, overdue: live.filter((r) => r.due?.overdue).length,
       waiting: rows.filter((r) => r.folders.waiting).length, noReply: open.filter((r) => r.noReply).length };
     return { ...Object.fromEntries(this.sections(rows).map((s) => [s.name, s.rows])), summary } as InboxResponse;
@@ -615,12 +616,13 @@ export class MailService {
   private clearDone(account: number, id: string) { this.db.query('DELETE FROM mail_state WHERE account=? AND thread_id=?').run(account, id); }
 
   archive(account: number, value: unknown) {
-    return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => { await p.modifyThread(id, [], ['INBOX']); this.clearDone(account, id); });
+    return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => { await p.modifyThread(id, [], ['INBOX']); this.clearDone(account, id); this.triage.unblockForget(account, id); });
   }
   unarchive(account: number, value: unknown) {
     return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => {
       await p.modifyThread(id, ['INBOX'], []);
       this.clearDone(account, id);
+      this.triage.unblockForget(account, id);
       this.db.query('DELETE FROM mail_snooze WHERE account=? AND thread_id=?').run(account, id);
     });
   }
@@ -650,13 +652,14 @@ export class MailService {
   }
   /** Trash keeps mail 30 days in Gmail; untrash brings it back. Nothing deletes for good. */
   trash(account: number, value: unknown, trash: boolean) {
-    return this.act(account, value, z.object({ id: threadId }).strict(), (p, { id }) => p.trashThread(id, trash));
+    return this.act(account, value, z.object({ id: threadId }).strict(), async (p, { id }) => { await p.trashThread(id, trash); this.triage.unblockForget(account, id); });
   }
   /** Archives now; the snooze timer brings it back to the Inbox, unread, at `until`. Stored, so it survives a restart. */
   snooze(account: number, value: unknown) {
     return this.act(account, value, z.object({ id: threadId, until: iso }).strict(), async (p, { id, until }) => {
       if (Date.parse(until) <= this.store.now().valueOf()) throw new HttpError(400, 'until must be in the future');
       await p.modifyThread(id, [], ['INBOX']);
+      this.triage.unblockForget(account, id);
       this.db.query('INSERT INTO mail_snooze VALUES (?,?,?) ON CONFLICT(account,thread_id) DO UPDATE SET until=excluded.until').run(account, id, until);
     });
   }
@@ -684,6 +687,7 @@ export class MailService {
   // Card 28: triage. Set aside, senders, reminders, due dates and steps are btd's own; Gmail sees only the archive and label changes.
   aside(account: number, value: unknown) {
     return this.act(account, value, z.object({ id: threadId, aside: z.boolean() }).strict(), async (p, { id, aside }) => {
+      this.triage.unblockForget(account, id);
       if (!aside) { this.triage.set(account, id, { aside_at: null }); this.clearDone(account, id); }
       await p.modifyThread(id, aside ? [] : ['INBOX'], aside ? ['INBOX'] : []);
       if (aside) this.triage.set(account, id, { aside_at: this.store.now().toISOString() });
@@ -691,15 +695,29 @@ export class MailService {
   }
   settings(account: number) { return this.triage.settings(account); }
   setSettings(account: number, value: unknown) { const s = this.triage.setSettings(account, value); this.store.publishChange(account); return s; }
-  /** Allow, block or reset a sender. Blocking archives their Inbox threads now (and on every later sync); unblocking moves nothing back. */
+  /** Allow, block or reset a sender. Blocking archives their Inbox threads now (and on every later sync); unblocking (card 30) returns the
+   * threads a block archived to the Inbox in one batchModify, unless the owner moved, trashed or marked them done since. The owner's address is refused. */
   async setSender(account: number, value: unknown) {
     const { email, status } = SenderInput.parse(value);
-    const provider = status === 'blocked' ? this.writable(account) : null;
+    if (status === 'blocked' && email === lower(this.email(account) ?? '')) throw new HttpError(400, 'You cannot block your own address');
+    const was = this.triage.statuses(account).get(email), provider = status === 'blocked' || was === 'blocked' ? this.writable(account) : null;
+    const back = status !== 'blocked' && was === 'blocked' ? this.triage.blockArchived(account, email) : [];
     this.triage.setSender(account, email, status);
-    if (provider) await this.enforceBlocks(account, provider, this.triage.blockedThreads(account, email)).catch((e) => { throw gmailError(e); });
+    let restored: string[] = [];
+    if (provider && status === 'blocked') await this.enforceBlocks(account, provider, this.triage.blockedThreads(account, email)).catch((e) => { throw gmailError(e); });
+    if (provider && back.length) {
+      const still = new Set(this.triage.blockedThreads(account)), ids = back.filter((id) => {
+        const t = this.db.query('SELECT labels FROM mail_threads WHERE account=? AND id=?').get(account, id) as { labels: string } | null;
+        return t && !still.has(id) && !(JSON.parse(t.labels) as string[]).some((l) => l === 'INBOX' || l === 'TRASH');
+      });
+      const changes = ids.flatMap((id) => this.visible(account, id).all.filter((m) => !m.labelIds.includes('DRAFT')).map((m) => ({ id: m.id, add: ['INBOX'], remove: [] })));
+      const failed = await this.batch(account, provider, changes);
+      restored = ids.filter((id) => !this.visible(account, id).all.some((m) => failed.has(m.id)));
+      for (const id of restored) this.triage.unblockForget(account, id);
+    }
     for (const { thread_id } of this.db.query("SELECT DISTINCT thread_id FROM mail_messages WHERE account=? AND lower(json_extract(json,'$.from.email'))=?").all(account, email) as { thread_id: string }[]) this.changed(account, thread_id);
     this.store.publishChange(account);
-    return { ok: true as const, email, status };
+    return { ok: true as const, email, status, restored };
   }
   /** A blocked sender's threads among ids leave the Inbox. */
   private async enforceBlocks(account: number, provider: GmailProvider, ids: string[]) {
@@ -709,6 +727,7 @@ export class MailService {
       if (!blocked.has(id) || !t || !(JSON.parse(t.labels) as string[]).includes('INBOX')) continue;
       await provider.modifyThread(id, [], ['INBOX']);
       this.relabel(account, this.visible(account, id).all.map((m) => ({ id: m.id, add: [], remove: ['INBOX'] })));
+      this.triage.blockNote(account, id);
     }
   }
   /** Label changes Gmail confirmed, written to btd's copy without fetching the threads again (a later full sync does). */
@@ -745,6 +764,14 @@ export class MailService {
     const { id, date, time } = DueInput.parse(value);
     return this.setMeta(account, id, { due_date: date, due_time: date ? time ?? null : null });
   }
+  /** set_mail_deadline (MCP): every input is checked before anything is written (card 30). */
+  deadline(account: number, value: unknown) {
+    const { steps, ...rest } = (value ?? {}) as { steps?: unknown };
+    const due = DueInput.parse(rest), list = steps === undefined ? null : StepsInput.parse({ id: due.id, steps: (steps as string[]).map((text) => ({ text, done: false })) }).steps;
+    this.mustThread(account, due.id);
+    if (list) this.triage.set(account, due.id, { steps: JSON.stringify(this.triage.steps(list)) });
+    return this.setMeta(account, due.id, { due_date: due.date, due_time: due.date ? due.time ?? null : null });
+  }
   setSteps(account: number, value: unknown) {
     const { id, steps } = StepsInput.parse(value);
     return this.setMeta(account, id, { steps: JSON.stringify(this.triage.steps(steps)) });
@@ -763,7 +790,9 @@ export class MailService {
         if (!source?.canModify) continue;
         try {
           await this.refresh(account, source.provider, id);
-          if (!this.db.query('SELECT 1 FROM mail_threads WHERE account=? AND id=?').get(account, id)) { this.triage.set(account, id, { remind_at: null }); continue; }
+          const t = this.db.query('SELECT labels FROM mail_threads WHERE account=? AND id=?').get(account, id) as { labels: string } | null;
+          // Card 30: a thread gone or in Trash is not brought back; its reminder just clears.
+          if (!t || (JSON.parse(t.labels) as string[]).includes('TRASH')) { this.triage.set(account, id, { remind_at: null }); continue; }
           const { all, shown } = this.visible(account, id), c = this.context(account);
           if (this.triage.of(account, id, shown, { ...c, trash: false, done: false }).replied) { this.triage.set(account, id, { remind_at: null }); continue; }
           await source.provider.modifyThread(id, ['INBOX'], []);
@@ -796,7 +825,7 @@ export class MailService {
     this.relabel(account, changes.filter((c) => !failed.has(c.id)));
     return failed;
   }
-  /** POST bulk: one action on up to 500 threads. Label only actions go through messages.batchModify; trash calls per thread. */
+  /** POST bulk: one action on up to 500 threads, all through messages.batchModify (trash and untrash too, card 30). */
   async bulk(account: number, value: unknown) {
     const ref = z.array(z.string().min(1).max(200)).max(50).default([]);
     const { ids, action, params } = z.object({ ids: z.array(threadId).min(1).max(500), action: z.enum(BULK_ACTIONS),
@@ -810,12 +839,7 @@ export class MailService {
       return ok;
     });
     const snapshot = list.map((id) => this.snapshot(account, id));
-    if (action === 'trash' || action === 'untrash') {
-      for (const id of list) {
-        try { await provider.trashThread(id, action === 'trash'); await this.refresh(account, provider, id); }
-        catch (e) { errors.set(id, e instanceof GmailApiError ? gmailHint(e).hint : 'Could not reach Gmail'); }
-      }
-    } else {
+    {
       const change = (msgs: Message[]): { id: string; add: string[]; remove: string[] }[] => {
         const all = (add: string[], remove: string[]) => msgs.map((m) => ({ id: m.id, add, remove }));
         switch (action) {
@@ -825,6 +849,10 @@ export class MailService {
           case 'unread': return all(['UNREAD'], []);
           case 'star': return [{ id: msgs.filter((m) => !m.labelIds.includes('DRAFT')).at(-1)?.id ?? msgs.at(-1)!.id, add: ['STARRED'], remove: [] }];
           case 'unstar': return all([], ['STARRED']);
+          // Card 30: TRASH is a label Gmail lets clients add and remove (developers.google.com/workspace/gmail/api/guides/labels), so trash rides
+          // the same batchModify as labels: 1 call of 50 units per 1000 message ids, no threads.get. Drafts take no labels.
+          case 'trash': return msgs.filter((m) => !m.labelIds.includes('DRAFT')).map((m) => ({ id: m.id, add: ['TRASH'], remove: [] }));
+          case 'untrash': return msgs.filter((m) => !m.labelIds.includes('DRAFT')).map((m) => ({ id: m.id, add: [], remove: ['TRASH'] }));
           default: return all(labels!.add, labels!.remove);
         }
       };
@@ -834,6 +862,7 @@ export class MailService {
         const bad = cs.find((c) => failed.has(c.id));
         if (bad) { errors.set(id, failed.get(bad.id)!); continue; }
         if (action === 'done' || action === 'undone' || action === 'unaside') this.clearDone(account, id);
+        if (['done', 'undone', 'snooze', 'aside', 'unaside', 'trash', 'untrash'].includes(action)) this.triage.unblockForget(account, id);
         if (action === 'undone' || action === 'unaside') { this.db.query('DELETE FROM mail_snooze WHERE account=? AND thread_id=?').run(account, id); this.triage.set(account, id, { aside_at: null }); }
         if (action === 'snooze') this.db.query('INSERT INTO mail_snooze VALUES (?,?,?) ON CONFLICT(account,thread_id) DO UPDATE SET until=excluded.until').run(account, id, params!.until!);
         if (action === 'aside') this.triage.set(account, id, { aside_at: now.toISOString() });
@@ -846,19 +875,15 @@ export class MailService {
     this.store.publishChange(account);
     return { results: ids.map((id) => errors.has(id) ? { id, ok: false, error: errors.get(id)! } : { id, ok: true }), undo };
   }
-  /** POST bulk/undo: puts labels, trash, set aside and snoozes back as they were, within 10 minutes; once. */
+  /** POST bulk/undo: puts labels, trash, set aside and snoozes back as they were (batchModify only), within 10 minutes; once. */
   async bulkUndo(account: number, value: unknown) {
     const { token } = z.object({ token: z.string().min(1).max(100) }).strict().parse(value);
     const u = this.undos.get(token);
     if (!u || u.account !== account || this.store.now().valueOf() - u.at > BULK_UNDO_MS) throw new HttpError(404, 'Nothing to undo: undo lasts 10 minutes');
     const provider = this.writable(account), errors = new Map<string, string>(), changes: { id: string; add: string[]; remove: string[] }[] = [];
     this.undos.delete(token);
-    const own = (l: string) => l !== 'TRASH' && l !== 'SENT' && l !== 'DRAFT';
+    const own = (l: string) => l !== 'SENT' && l !== 'DRAFT';
     for (const snap of u.snapshot) {
-      try {
-        const was = [...snap.labels.values()].some((l) => l.includes('TRASH')), is = this.visible(account, snap.id).all.some((m) => m.labelIds.includes('TRASH'));
-        if (was !== is) { await provider.trashThread(snap.id, was); await this.refresh(account, provider, snap.id); }
-      } catch (e) { errors.set(snap.id, e instanceof GmailApiError ? gmailHint(e).hint : 'Could not reach Gmail'); continue; }
       for (const m of this.visible(account, snap.id).all) {
         const old = snap.labels.get(m.id);
         if (old) changes.push({ id: m.id, add: old.filter((l) => own(l) && !m.labelIds.includes(l)), remove: m.labelIds.filter((l) => own(l) && !old.includes(l)) });

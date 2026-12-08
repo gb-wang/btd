@@ -175,7 +175,8 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   };
   /** Card 29: every reversible action joins the z stack; its toast Undo runs the same entry once. */
   const remember = (text: string, undo: () => Promise<unknown>) => { const e = { text, undo }; setUndos((u) => pushUndo(u, e)); return e; };
-  const runUndo = (e: UndoEntry) => { setUndos((u) => u.filter((x) => x !== e)); void e.undo().then(load).catch((err) => setError(message(err))); };
+  /** Card 30: "Undone" shows only once the server confirmed the reverse. */
+  const runUndo = (e: UndoEntry) => { setUndos((u) => u.filter((x) => x !== e)); void e.undo().then(load).then(() => setToast({ text: `Undone: ${e.text}` })).catch((err) => setError(message(err))); };
   const undoZ = async () => {
     try { const r = await undoLast(undos); setUndos(r.stack); if (r.text) { await load(); setToast({ text: `Undone: ${r.text}` }); } else setToast({ text: 'Nothing to undo' }); }
     catch (e) { setError(message(e)); }
@@ -230,12 +231,12 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const aside = (row: InboxRow) => folder === 'aside'
     ? leave(row, () => api.mailAside(row.id, false), `Back in the Inbox: ${subjectOf(row)}`, () => api.mailAside(row.id, true))
     : leave(row, () => api.mailAside(row.id, true), `Set aside: ${subjectOf(row)}`, () => api.mailAside(row.id, false));
-  /** Gatekeeper: Allow keeps the sender; Block archives their mail now and on later syncs (z or Unblock reverses the flag). */
+  /** Gatekeeper: Allow keeps the sender; Block archives their mail now and on later syncs; z, Undo or Unblock returns that mail (card 30). */
   const gate = async (r: { groupKey?: string; from: { email: string }; newSender?: boolean }, status: 'allowed' | 'blocked') => {
     if (refuse()) return;
     const email = emailOf(r);
     try {
-      await api.mailSender(email, status);
+      const res = await api.mailSender(email, status);
       setThread((t) => t && emailOf(t.messages.at(-1) ? { groupKey: t.groupKey, from: t.messages.at(-1)!.from } : { from: { email: '' } }) === email ? { ...t, newSender: false, blocked: status === 'blocked' } : t);
       if (status === 'blocked') {
         const prev = r.newSender ? 'new' : 'allowed';
@@ -243,7 +244,13 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
         setInbox((i) => i && gone.reduce(without, i)); if (gone.includes(open ?? '')) onOpen(null);
         const entry = remember(`Blocked ${email}`, () => api.mailSender(email, prev));
         setToast({ text: `Blocked ${email}. Their mail skips the inbox.`, undo: () => runUndo(entry) });
-      } else if (folder === 'blocked') { setFolderRows((x) => x && x.map((y) => emailOf(y) === email ? { ...y, blocked: false } : y)); setToast({ text: `Unblocked ${email}` }); }
+      } else if (folder === 'blocked' || thread?.blocked) {
+        const n = res?.restored?.length ?? 0;
+        setFolderRows((x) => x && x.filter((y) => !res?.restored?.includes(y.id)).map((y) => emailOf(y) === email ? { ...y, blocked: false } : y));
+        if (open && res?.restored?.includes(open) && folder === 'blocked') onOpen(null);
+        const entry = remember(`Unblocked ${email}`, () => api.mailSender(email, 'blocked'));
+        setToast({ text: `Unblocked ${email}.${n ? ` ${n} thread${n === 1 ? '' : 's'} back in the inbox.` : ''}`, undo: () => runUndo(entry) });
+      }
       else { setInbox((i) => i && all.filter((x) => emailOf(x) === email).reduce((acc, x) => patchInbox(acc, x.id, { newSender: false }), i)); setToast({ text: `Allowed ${email}` }); }
     } catch (e) { setError(message(e)); }
   };
@@ -501,6 +508,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
           <span className="flex-1" />
           {openRow && <div className="btd-mail-thread-actions" role="toolbar" aria-label="Thread actions">
             {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Restore</Button>
+              : folder === 'blocked' ? <Button tone="quiet" disabled={blocked} title={tip} onClick={() => leave(openRow, () => api.mailArchive(openRow.id, false), `Moved to Inbox: ${subjectOf(openRow)}`, () => api.mailArchive(openRow.id))}>Move back to inbox</Button>
               : <Button tone="quiet" disabled={blocked} title={tip} onClick={() => archive(openRow)}>{folder === 'archive' ? 'Move to Inbox' : 'Archive'}</Button>}
             <Button tone="quiet" disabled={blocked} title={tip} onClick={() => setMenu({ kind: 'snooze', row: openRow })}>Snooze</Button>
             <Button tone="quiet" disabled={blocked} title={tip} onClick={() => aside(openRow)}>{folder === 'aside' ? 'Back to inbox' : 'Set aside'}</Button>

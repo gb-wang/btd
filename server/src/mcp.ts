@@ -51,6 +51,9 @@ export type McpCalendar = {
 };
 
 /** Project writes, through ProjectsDatabase so the REST rules hold. */
+/** Card 30: a copy without any `url` key, so signed file links never reach an agent. */
+const noUrls = (v: unknown): unknown => Array.isArray(v) ? v.map(noUrls)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'url').map(([k, x]) => [k, noUrls(x)])) : v;
 /** btd's copy of Gmail (mail/mail.ts): reads, and with mail:write changes and drafts. Never a send. */
 export type McpMail = {
   list: (account: number, input: { section?: (typeof MAIL_LIST_SECTIONS)[number]; q?: string; limit?: number }) => unknown[];
@@ -503,7 +506,8 @@ export class McpServer {
           to: z.array(z.string().trim()).max(100).optional().describe('Addresses'), cc: z.array(z.string().trim()).max(100).optional(), bcc: z.array(z.string().trim()).max(100).optional(),
           subject: z.string().max(900).optional().describe('Subject; a reply takes the thread\'s'), body: z.string().max(100_000).optional().describe('Plain text body'),
           html: z.string().max(500_000).optional().describe('Formatted text (sanitized by btd); replaces body'), dropFiles: z.boolean().optional().describe('On an update, remove the draft\'s files') }).strict(),
-        run: (account, input) => mail.draft(account, input),
+        // Card 30: no signed file url reaches an agent.
+        run: async (account, input) => noUrls(await mail.draft(account, input)),
       }),
       tool({
         name: 'set_mail_deadline', title: 'Set a mail deadline', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
@@ -526,7 +530,7 @@ export class McpServer {
       }),
       tool({
         name: 'allow_or_block_sender', title: 'Allow or block a sender', scope: 'mail:write', annotations: { readOnlyHint: false, idempotentHint: true },
-        description: 'allowed clears a new sender; blocked archives their Inbox threads now and every later one on sync (nothing is deleted; they list under blocked); new marks them new again.',
+        description: 'allowed clears a new sender; blocked archives their Inbox threads now and every later one on sync (nothing is deleted; they list under blocked); new marks them new again. Unblocking (allowed or new) returns the threads the block archived to the Inbox, unless the owner moved them since, and answers their ids as restored. The owner\'s own address cannot be blocked.',
         input: z.object({ email: z.string().trim().max(320).describe('The sender\'s address'), status: z.enum(['allowed', 'blocked', 'new']) }).strict(),
         run: (account, input) => mail.sender(account, input),
       }),

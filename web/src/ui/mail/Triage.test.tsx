@@ -134,4 +134,62 @@ describe('card 29: triage on the Mail page', () => {
     expect([pdf.getAttribute('target'), pdf.getAttribute('rel'), pdf.getAttribute('href')]).toEqual(['_blank', 'noopener noreferrer', 'http://localhost/api/v1/mail/messages/m1/attachments/p1?s=x&inline=1']);
     expect(s.container.querySelector('iframe[sandbox]')).toBeNull();
   });
+
+  // Card 30: a stateful fake server: a block takes the sender's rows out of the inbox; unblock (any other status) brings them back.
+  function gated() {
+    const f = fake(), out = new Set<string>();
+    let gate: Promise<void> = Promise.resolve();
+    f.api.mailInbox = mock(async () => { const i = inbox(); i.people = i.people.filter((r) => !out.has(r.groupKey!)); return i; });
+    f.api.mailSender = mock(async (email: string, status: string) => {
+      await gate;
+      const restored = status === 'blocked' ? [] : out.has(email) ? ['n1'] : [];
+      if (status === 'blocked') out.add(email); else out.delete(email);
+      return { ok: true, email, status, restored };
+    }) as never;
+    f.api.mailFolder = mock(async (name: string) => name === 'blocked' ? inbox().people.filter((r) => out.has(r.groupKey!)).map((r) => ({ ...r, blocked: true })) : []) as never;
+    return { ...f, hold: () => { let go!: () => void; gate = new Promise<void>((r) => { go = r; }); return () => go(); } };
+  }
+
+  test('card 30: Block then z brings the rows back to the inbox', async () => {
+    const { api, props } = gated();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await ready(s);
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Block n1@example.test' })); });
+    expect(s.queryByText('Subject n1')).toBeNull();
+    await act(async () => { fireEvent.keyDown(window, { key: 'z' }); });
+    expect(api.mailSender).toHaveBeenLastCalledWith('n1@example.test', 'new');
+    await waitFor(() => expect(s.getByText('Subject n1')).toBeTruthy());
+    expect(s.getByText(/Undone: Blocked n1@example.test/)).toBeTruthy();
+  });
+
+  test('card 30: Block then toast Undo says Undone only once the server confirmed, and the rows are back', async () => {
+    const { api, props, hold } = gated();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await ready(s);
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Block n1@example.test' })); });
+    const go = hold();
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Undo' })); });
+    expect(api.mailSender).toHaveBeenLastCalledWith('n1@example.test', 'new');
+    expect(s.queryByText(/Undone/)).toBeNull();
+    await act(async () => { go(); });
+    await waitFor(() => expect(s.getByText(/Undone: Blocked n1@example.test/)).toBeTruthy());
+    expect(s.getByText('Subject n1')).toBeTruthy();
+  });
+
+  test('card 30: Unblock in Blocked shows the restored count with Undo (block again); the phone thread bar has Move back to inbox', async () => {
+    const { api, props } = gated();
+    const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
+    await ready(s);
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Block n1@example.test' })); });
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Blocked' })); });
+    await act(async () => { fireEvent.click(await s.findByRole('button', { name: 'Unblock n1@example.test' })); });
+    expect(s.getByText('Unblocked n1@example.test. 1 thread back in the inbox.')).toBeTruthy();
+    await waitFor(() => expect(s.queryByText('Subject n1')).toBeNull());
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Undo' })); });
+    expect(api.mailSender).toHaveBeenLastCalledWith('n1@example.test', 'blocked');
+    s.rerender(<MailPage {...props} open="n1" onOpen={() => {}} />);
+    const bar = await s.findByRole('toolbar', { name: 'Thread actions' });
+    await act(async () => { fireEvent.click(within(bar).getByRole('button', { name: 'Move back to inbox' })); });
+    await waitFor(() => expect(api.mailArchive).toHaveBeenCalledWith('n1', false));
+  });
 });

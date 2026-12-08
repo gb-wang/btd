@@ -64,11 +64,11 @@ describe('C: gatekeeper', () => {
     expect(store.db.query("SELECT status FROM mail_senders WHERE email='nora@field.example'").get()).toEqual({ status: 'new' });
     expect(await folder('new_senders')).toContain('t-n1');
     expect(await folder('new_senders')).not.toContain('t-s8');
-    expect((await call('/api/v1/mail/senders', { email: 'Nora@Field.example', status: 'allowed' })).body).toEqual({ ok: true, email: 'nora@field.example', status: 'allowed' });
+    expect((await call('/api/v1/mail/senders', { email: 'Nora@Field.example', status: 'allowed' })).body).toEqual({ ok: true, email: 'nora@field.example', status: 'allowed', restored: [] });
     expect([(await row('t-n1')).newSender, await folder('new_senders')]).toEqual([false, expect.not.arrayContaining(['t-n1'])]);
   });
 
-  test('block archives now and every later thread on sync, lists them under blocked; unblock moves nothing back', async () => {
+  test('block archives now and every later thread on sync, lists them under blocked; unblock (card 30) brings them back', async () => {
     await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'blocked' });
     expect([fake.threadLabels('home', 't-b0').includes('INBOX'), await folder('blocked'), (await row('t-b0')).blocked]).toEqual([false, ['t-b0'], true]);
     for (const s of BLOCK_LATER) add(s);
@@ -77,7 +77,7 @@ describe('C: gatekeeper', () => {
     expect((await folder('blocked')).sort()).toEqual(['t-b0', 't-b1', 't-b2']);
     expect((await open()).filter((r) => r.groupKey === 'offers@spammy.example')).toEqual([]);
     await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'allowed' });
-    expect([await folder('blocked'), fake.threadLabels('home', 't-b1').includes('INBOX')]).toEqual([[], false]);
+    expect([await folder('blocked'), fake.threadLabels('home', 't-b1').includes('INBOX')]).toEqual([[], true]);
     add({ ...BLOCK_LATER[0]!, id: 'b3', subject: 'Allowed again' });
     await mail.sync(1);
     expect((await open()).map((r) => r.id)).toContain('t-b3');
@@ -200,7 +200,7 @@ describe('F: bulk with undo', () => {
     await call('/api/v1/mail/bulk/undo', { token: aside.undo });
     expect([await folder('aside'), fake.threadLabels('home', 't-d1').includes('INBOX')]).toEqual([[], true]);
     const trash = await bulk('trash', undefined, ['t-d1', 't-n1']);
-    expect([fake.hits('threads/t-d1/trash'), (await folder('trash')).sort()]).toEqual([1, ['t-d1', 't-n1']]);
+    expect([fake.hits('threads/t-d1/trash'), fake.threadLabels('home', 't-d1').includes('TRASH'), (await folder('trash')).sort()]).toEqual([0, true, ['t-d1', 't-n1']]);
     later(9 * 60_000);
     await call('/api/v1/mail/bulk/undo', { token: trash.undo });
     expect(await folder('trash')).toEqual([]);
@@ -223,7 +223,7 @@ describe('G: inbox rows and summary', () => {
     const { summary } = await inbox();
     expect(Object.keys(summary).sort()).toEqual(['dueToday', 'newSenders', 'noReply', 'overdue', 'people', 'waiting']);
     expect(summary.newSenders).toBe((await open()).filter((x) => x.newSender).length);
-    expect(summary.people).toBe((await open()).filter((x) => x.kind === 'people').length);
+    expect(summary.people).toBe((await inbox()).people.filter((x: any) => !x.due && !x.noReply && !x.newSender && !x.waiting).length);
   });
 });
 
@@ -283,5 +283,92 @@ describe('I: run 9 findings', () => {
     expect(pdf.headers.get('content-security-policy')).not.toContain('sandbox');
     for (const path of ['a1/attachments/p1', 'a1/attachments/p2?inline=1', 'a3/attachments/p1?inline=1', 'a3/attachments/p2?inline=1'])
       expect((await call(`/api/v1/mail/messages/${path}`)).res.headers.get('content-security-policy')).toContain('sandbox');
+  });
+});
+
+describe('card 30: run 10 round 2', () => {
+  const spentSince = (from: number) => mail.budget(1)!.spent.slice(from);
+  const worstMinute = (es: { at: number; units: number }[]) => Math.max(0, ...es.map((e) => es.filter((x) => x.at >= e.at && x.at < e.at + 60_000).reduce((n, x) => n + x.units, 0)));
+  test('1: bulk trash of 500 threads (1500 messages) and its undo stay inside 4,800 units a minute, with no threads.get; undo is exact', async () => {
+    for (let i = 0; i < 500; i++) for (let j = 0; j < 3; j++)
+      add({ ...BLOCK_LATER[0]!, id: `k${i}x${j}`, thread: j ? `k${i}x0` : undefined, from: 'Bulk Synthetic', email: `bulk${i}@synthetic.example`, subject: `Bulk ${i}` });
+    mail = new MailService(store, fakeGmailSource(fake), { unitsPerMinute: 1e9, wake: false, uploadsDir: join(tmpdir(), `btd-c30-${crypto.randomUUID()}`), timeZone: () => 'America/New_York' });
+    await mail.sync(1);
+    build(); // a restart: a fresh 4,800 budget
+    later(2 * 60_000);
+    const ids = Array.from({ length: 500 }, (_, i) => `t-k${i}x0`), msgs = ids.flatMap((_, i) => [0, 1, 2].map((j) => `k${i}x${j}`));
+    const before = msgs.map((m) => fake.messageLabels('home', m)), openBefore = (await open()).map((r) => r.id).sort();
+    const gets = fake.hits('threads/'), batches = fake.hits('messages/batchModify'), mark = mail.budget(1)!.spent.length;
+    const r = (await call('/api/v1/mail/bulk', { ids, action: 'trash' })).body;
+    expect(r.results.every((x: any) => x.ok)).toBe(true);
+    expect([fake.hits('threads/') - gets, fake.hits('messages/batchModify') - batches]).toEqual([0, 2]);
+    expect(msgs.every((m) => fake.messageLabels('home', m).includes('TRASH'))).toBe(true);
+    expect((await folder('trash')).length).toBe(500);
+    expect((await call('/api/v1/mail/bulk/undo', { token: r.undo })).body.results.every((x: any) => x.ok)).toBe(true);
+    expect(worstMinute(spentSince(mark))).toBeLessThanOrEqual(4800);
+    expect(msgs.map((m) => fake.messageLabels('home', m))).toEqual(before);
+    expect([await folder('trash'), (await open()).map((x) => x.id).sort()]).toEqual([[], openBefore]);
+    const un = (await call('/api/v1/mail/bulk', { ids: ids.slice(0, 2), action: 'trash' })).body;
+    expect((await call('/api/v1/mail/bulk', { ids: ids.slice(0, 2), action: 'untrash' })).body.results.every((x: any) => x.ok)).toBe(true);
+    expect([await folder('trash'), fake.hits('threads/') - gets, un.results.length]).toEqual([[], 0, 2]);
+  });
+
+  test('2: unblock returns the threads the block archived (later ones too) and answers restored; a thread trashed in between stays', async () => {
+    expect((await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'blocked' })).body.restored).toEqual([]);
+    for (const s of BLOCK_LATER) add(s);
+    await mail.sync(1);
+    expect((await folder('blocked')).sort()).toEqual(['t-b0', 't-b1', 't-b2']);
+    const r = (await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'new' })).body;
+    expect([r.ok, r.status, [...r.restored].sort()]).toEqual([true, 'new', ['t-b0', 't-b1', 't-b2']]);
+    expect(['t-b0', 't-b1', 't-b2'].map((id) => fake.threadLabels('home', id).includes('INBOX'))).toEqual([true, true, true]);
+    expect([await folder('blocked'), (await open()).filter((x) => x.groupKey === 'offers@spammy.example').length]).toEqual([[], 3]);
+    await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'blocked' });
+    await call('/api/v1/mail/trash', { id: 't-b1' });
+    const again = (await call('/api/v1/mail/senders', { email: 'offers@spammy.example', status: 'allowed' })).body;
+    expect([...again.restored].sort()).toEqual(['t-b0', 't-b2']);
+    expect([(await folder('trash')).includes('t-b1'), fake.threadLabels('home', 't-b1').includes('INBOX')]).toEqual([true, false]);
+  });
+
+  test('3: blocking the owner\'s own address is refused with 400, through the route and MCP; nothing is archived', async () => {
+    const inboxBefore = (await open()).map((r) => r.id).sort();
+    expect((await call('/api/v1/mail/senders', { email: 'Me@Home.example', status: 'blocked' })).status).toBe(400);
+    expect((await tool('allow_or_block_sender', { email: 'me@home.example', status: 'blocked' })).isError).toBe(true);
+    expect([(await open()).map((r) => r.id).sort(), await folder('blocked')]).toEqual([inboxBefore, []]);
+  });
+
+  test('4: a reminder on a trashed thread does not fire and is cleared', async () => {
+    await call('/api/v1/mail/remind', { id: 't-s2', at: new Date(now.valueOf() + HOUR).toISOString() });
+    await call('/api/v1/mail/trash', { id: 't-s2' });
+    later(2 * HOUR);
+    const modifies = fake.hits('threads/t-s2/modify');
+    await mail.checkReminders();
+    expect([fake.hits('threads/t-s2/modify') - modifies, fake.threadLabels('home', 't-s2').includes('INBOX'), mail['triage'].meta(1, 't-s2')?.remind_at]).toEqual([0, false, null]);
+  });
+
+  test('5: MCP draft and thread answers carry no file url', async () => {
+    const form = new FormData();
+    form.set('file', new File(['data'], 'plan.txt', { type: 'text/plain' }));
+    const up = await (await app(new Request('http://127.0.0.1/api/v1/mail/uploads', { method: 'POST', headers: { Authorization: 'Bearer sk-all' }, body: form }))).json() as any;
+    const d = (await call('/api/v1/mail/drafts', { to: ['a@synthetic.example'], subject: 'Plan', attachments: [up.id] })).body;
+    const answer = await tool('create_mail_draft', { id: d.id, subject: 'Plan v2' });
+    const thread = await tool('get_mail_thread', { id: 't-a1' });
+    expect(JSON.stringify(answer)).toContain('plan.txt');
+    expect(JSON.stringify([answer, thread])).not.toMatch(/"url"|attachments\/[^"]*\?s=/);
+  });
+
+  test('6: set_mail_deadline with a bad date changes nothing, steps included', async () => {
+    await call('/api/v1/mail/steps', { id: 't-d1', steps: [{ text: 'Keep me', done: true }] });
+    expect((await tool('set_mail_deadline', { id: 't-d1', date: '2026-02-30', steps: ['Gone?'] })).isError).toBe(true);
+    expect((await tool('set_mail_deadline', { id: 't-d1', date: '2026-12-09', time: '25:00', steps: ['Gone?'] })).isError).toBe(true);
+    const t = (await call('/api/v1/mail/thread?id=t-d1')).body;
+    expect([t.due, t.stepList.map((s: any) => s.text)]).toEqual([null, ['Keep me']]);
+  });
+
+  test('7: summary.people counts the People section only (no new senders, due, no reply or waiting rows)', async () => {
+    await call('/api/v1/mail/due', { id: 't-d1', date: '2026-12-20' });
+    const b = await inbox();
+    const section = b.people.filter((r: any) => !r.due && !r.noReply && !r.newSender && !r.waiting);
+    expect(b.people.length).toBeGreaterThan(section.length);
+    expect(b.summary.people).toBe(section.length);
   });
 });

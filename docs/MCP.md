@@ -84,7 +84,7 @@ reviews and sends it from the Mail page.
 | `set_mail_deadline` | mail write | `id`, `date` (YYYY-MM-DD in the owner's time zone, or null), optional `time` (HH:MM) and `steps` (texts, at most 20) |
 | `set_mail_aside` | mail write | `id`, `aside`: archive to read later, listed under aside; false puts it back |
 | `set_mail_reminder` | mail write | `id`, `at` (ISO time or null): back in the Inbox, unread, as no reply yet, if nobody replied by then |
-| `allow_or_block_sender` | mail write | `email`, `status` (`allowed`, `blocked` or `new`); blocking archives their mail now and on later syncs, never deletes |
+| `allow_or_block_sender` | mail write | `email`, `status` (`allowed`, `blocked` or `new`); blocking archives their mail now and on later syncs, never deletes; unblocking returns the threads the block archived (answers `restored`); the owner's own address is refused |
 
 ## Agents and apps without MCP
 

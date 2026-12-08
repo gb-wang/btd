@@ -114,29 +114,34 @@ they cause. Like the other mail tables they stay out of Export.
   New senders' Inbox threads carry `newSender` and list under `new_senders`.
   `POST senders {email, status}` with `allowed` clears it, `new` marks them new again, and
   `blocked` archives their Inbox threads now and on every later sync; they list under
-  `blocked`. Nothing is deleted. Unblocking moves nothing back; the web offers "Move back to
-  inbox". With the gatekeeper off (`PUT settings`) no thread shows as new, and blocks still apply.
+  `blocked`. Nothing is deleted. Unblocking (`allowed` or `new` on a blocked sender) returns the
+  threads the block archived to the Inbox in one `batchModify`, unless the owner moved, trashed or
+  marked them done since, and answers their ids as `restored`. The owner's own address cannot be
+  blocked (400). The web's z and toast Undo after Block unblock, so the mail comes back. With the gatekeeper off (`PUT settings`) no thread shows as new, and blocks still apply.
 * **Waiting on reply.** Sync also covers Sent threads of the last 30 days, inside the same Gmail
   budget. A thread waits when its newest message is the owner's, older than the waiting days
   (default 3, in `settings`), and it is neither done (archived after mail came in) nor trashed.
 * **Follow up reminders.** `POST remind {id, at}`, or `remindAt` on send and drafts (set on the
   sent thread once it goes). A timer checks every minute; reminders are stored, so a restart only
-  delays them. At its time btd fetches the thread: if someone else replied after the newest
+  delays them. A reminder on a trashed thread clears without firing. At its time btd fetches the thread: if someone else replied after the newest
   message at the time it was set, the reminder just clears. Otherwise the thread goes back to the
   Inbox with its newest message unread and shows `noReply` ("No reply yet"). It fires once.
 * **Deadlines.** `POST due {id, date, time?}` (a day in the owner's time zone, the calendar's
   setting, and an optional HH:MM) and `POST steps {id, steps}` (at most 20, 200 characters each).
-  `due.overdue` is computed in that time zone; `folder?name=due` lists them soonest first.
+  Every input is checked before anything is written. `due.overdue` is computed in that time zone; `folder?name=due` lists them soonest first.
 * **Bulk and undo.** `POST bulk {ids, action, params?}` acts on up to 500 threads: done, undone,
   read, unread, star, unstar, label (`params.add`, `params.remove`), snooze (`params.until`),
-  aside, unaside, trash and untrash. Label only changes go to Gmail's `messages.batchModify`
-  (1000 messages and 50 units a call); trash and untrash are one call per thread. Everything is
+  aside, unaside, trash and untrash. Every action goes to Gmail's `messages.batchModify`
+  (1000 messages and 50 units a call): trash adds the TRASH label and untrash removes it, which
+  Google's labels guide allows (developers.google.com/workspace/gmail/api/guides/labels), with no
+  thread fetched again. 500 threads and their undo stay far inside the 4,800 unit minute. Everything is
   charged to the account's Gmail budget as an owner call. It answers per thread results and an
   undo token; `POST bulk/undo {token}` puts labels, trash, set aside and snoozes back, once,
   within 10 minutes. Tokens live in memory, so a restart ends them.
 * **Inbox counts.** Rows carry `newSender`, `blocked`, `waiting`, `noReply`, `aside`, `due`,
   `steps`, `remindAt` and `groupKey` (the sender's address, for grouping); threads also carry
-  `stepList`. The inbox answer adds `summary { people, newSenders, dueToday, overdue, waiting, noReply }`.
+  `stepList`. The inbox answer adds `summary { people, newSenders, dueToday, overdue, waiting, noReply }`. `people` counts the web's People
+  section: open people rows that are not pinned, due, no reply yet, new senders or waiting.
 
 ## How btd shows HTML mail
 
@@ -237,7 +242,7 @@ owner adds them in the token form, and no preset turns on `mail:send`. Changing 
 | `POST send/cancel {outboxId}` | `mail:send`. Undo send, or cancel a scheduled or failed item; 409 once sent |
 | `POST pin {email, pinned}` | Pin or unpin a sender |
 | `POST aside {id, aside}` · `POST remind {id, at}` · `POST due {id, date, time?}` · `POST steps {id, steps}` | Triage; each answers the row |
-| `POST senders {email, status}` | `allowed`, `blocked` or `new`; `{ ok, email, status }` |
+| `POST senders {email, status}` | `allowed`, `blocked` or `new`; `{ ok, email, status, restored }`; 400 for the owner's address |
 | `POST bulk {ids, action, params?}` · `POST bulk/undo {token}` | `{ results: [{ id, ok, error? }], undo }`; undo within 10 minutes |
 | `GET settings` · `PUT settings {gatekeeper, waitingDays}` | Mail settings |
 | `POST sync {}` | Sync now; returns the status |
