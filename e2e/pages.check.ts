@@ -70,6 +70,7 @@ test.describe('card 37 pages', () => {
     }
     await mail.getByRole('button', { name: 'Important', exact: true }).click();
     await mail.getByRole('button', { name: 'All', exact: true }).click();
+    await mail.getByRole('button', { name: 'Search', exact: true }).or(mail.getByRole('searchbox', { name: 'Search mail' })).first().click(); // card 48: an icon on a phone
     await mail.getByRole('searchbox', { name: 'Search mail' }).fill('Leah');
     await expect(mail.locator('[data-row]')).toHaveCount(1);
     await quality(page, 'mail-list', info);
@@ -91,6 +92,7 @@ test.describe('card 37 pages', () => {
   test('MailReader: reply with a file reaches fake Gmail once; undo send makes zero', async ({ page, request }, info) => {
     await signIn(page, '#mail');
     const mail = page.locator('[data-page="mail"]');
+    await mail.getByRole('button', { name: 'Search', exact: true }).or(mail.getByRole('searchbox', { name: 'Search mail' })).first().click(); // card 48: an icon on a phone
     await mail.getByRole('searchbox', { name: 'Search mail' }).fill('Leah');
     await mail.locator('[data-row]').first().click();
     const drawer = page.locator('[data-drawer]');

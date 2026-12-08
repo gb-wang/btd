@@ -35,6 +35,15 @@ describe('mail rows', () => {
     expect(matchesMail(row('n', { kind: 'notification' }), 'all', 'rivera', important)).toBe(true);
     expect(matchesMail(row('n', { kind: 'notification' }), 'all', 'nobody', important)).toBe(false);
   });
+  test('card 48: from: and subject: narrow the search', () => {
+    const none = new Set<string>();
+    const r = row('s', { subject: 'Invoice for Sam', snippet: 'from the team' });
+    expect(matchesMail(r, 'all', 'from:rivera', none)).toBe(true);
+    expect(matchesMail(r, 'all', 'from:team', none)).toBe(false);
+    expect(matchesMail(r, 'all', 'subject:invoice', none)).toBe(true);
+    expect(matchesMail(r, 'all', 'subject:team', none)).toBe(false);
+    expect(matchesMail(r, 'all', 'FROM:SAM@example.com team', none)).toBe(true);
+  });
   test('urgency is the due date only', () => {
     expect(urgencyOf(row('a', { due: { date: '2026-12-07', time: null, overdue: true } }), TODAY)).toBe('late');
     expect(urgencyOf(row('a', { due: { date: TODAY, time: null, overdue: false } }), TODAY)).toBe('today');

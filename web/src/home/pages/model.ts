@@ -30,9 +30,12 @@ export function mailKind(r: InboxRow): 'people' | 'notifications' | 'newsletters
 export function matchesMail(r: InboxRow, filter: MailFilter, q: string, important: Set<string>): boolean {
   if (filter === 'important' ? !important.has(r.id) : filter !== 'all' && mailKind(r) !== filter) return false;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = `${r.from.name ?? ''} ${r.from.email} ${r.subject} ${r.snippet}`.toLowerCase();
-  return words.every((w) => hay.includes(w));
+  const from = `${r.from.name ?? ''} ${r.from.email}`.toLowerCase(), subject = r.subject.toLowerCase();
+  const hay = `${from} ${subject} ${r.snippet.toLowerCase()}`;
+  // Card 48: from: and subject: narrow a word to the sender or the subject (A5 keeps them in the field's tooltip).
+  return words.every((w) => w.startsWith('from:') ? from.includes(w.slice(5)) : w.startsWith('subject:') ? subject.includes(w.slice(8)) : hay.includes(w));
 }
+export const SEARCH_TIP = 'Words match the sender, subject and text. from:name looks at the sender only, subject:word at the subject only.';
 
 export type Urgency = 'late' | 'today' | 'soon' | 'later' | 'none';
 /** Color shows urgency only (GOAL-ui check 3): red late or today, amber within 3 days, gray later. */
