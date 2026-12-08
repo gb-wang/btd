@@ -38,7 +38,7 @@ test(`#mail reader (${motion} motion): every thread bar button takes its own tap
   await page.waitForTimeout(800); // the sheet's entrance ends
 
   const before = await covered(page);
-  expect(before.n).toBeGreaterThan(3);
+  expect(before.n).toBeGreaterThanOrEqual(3); // card 45: Archive, Snooze, More
   expect(before.out, 'before scrolling').toEqual([]);
 
   // Scroll the thread as a person would: wheel inside it, and every scroller in the drawer to its end.

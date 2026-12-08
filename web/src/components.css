@@ -1373,3 +1373,12 @@ button.btd-mail-file-name:hover { text-decoration: underline; }
   .btd-mail-preview-scrim { padding: 32px; }
   .btd-mail-preview { border-radius: var(--btd-radius-panel); overflow: hidden; box-shadow: var(--geist-shadow-menu); }
 }
+/* Card 45: the calm reader (MailPage reader mode): icon and label buttons that never scroll sideways, and a foot under the thread. */
+[data-reader] .btd-mail-thread-actions { overflow: visible; }
+[data-reader] .btd-mail-thread-bar { gap: 2px; padding-inline: 4px; }
+[data-reader] .btd-mail-thread-bar .btd-button.btd-button { display: inline-flex; align-items: center; gap: 4px; padding-inline: 6px; min-width: 0; }
+.btd-mail-reader-foot { display: grid; gap: 12px; justify-items: start; }
+.btd-mail-reader-foot > * { justify-self: stretch; }
+.btd-mail-due-line { justify-self: start !important; font-size: 13px; line-height: 20px; color: var(--txt-secondary); padding: 2px 8px; border-radius: 6px; border: 1px solid var(--geist-gray-400); }
+.btd-mail-due-line:hover { color: var(--txt-primary); }
+.btd-mail-menu-item[disabled] { opacity: .5; }

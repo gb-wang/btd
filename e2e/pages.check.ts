@@ -78,7 +78,11 @@ test.describe('card 37 pages', () => {
     await expect(drawer).toBeVisible();
     await expect(drawer).toHaveAttribute('data-drawer', info.project.name.startsWith('phone') ? 'sheet' : 'side');
     await expect(drawer.getByRole('button', { name: 'Reply', exact: true })).toBeVisible({ timeout: 15_000 });
-    for (const action of ['Snooze', 'Set aside', 'Remind me', 'Block sender', 'Labels', 'Trash', 'Reply all', 'Forward']) await expect(drawer.getByRole('button', { name: action, exact: true }).first()).toBeVisible();
+    // Card 45: Archive and Snooze stay on the bar; the rest moved into More.
+    for (const action of ['Archive', 'Snooze', 'More']) await expect(drawer.getByRole('button', { name: action, exact: true }).first()).toBeVisible();
+    await drawer.getByRole('button', { name: 'More', exact: true }).click();
+    for (const action of ['Set aside', 'Remind me', 'Block sender', 'Labels', 'Trash', 'Reply all', 'Forward']) await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     await quality(page, 'mail-reader', info);
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);

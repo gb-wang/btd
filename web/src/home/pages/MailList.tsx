@@ -63,6 +63,8 @@ export function MailList() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Card 45: Escape first closes a menu, dialog or editor inside the reader.
+      if (e.key === 'Escape' && open && document.querySelector('[data-drawer] :is([role=menu], [role=dialog])')) return;
       if (e.key === 'Escape' && open) { e.stopImmediatePropagation(); setOpen(null); return; }
       if (open) return;
       const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-row]');
