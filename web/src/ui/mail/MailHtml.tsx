@@ -28,10 +28,12 @@ export function PlainBody({ message, gmail }: { message: MailMessage; gmail?: bo
   </>;
 }
 
-export function MailHtml({ api, message, editorOpen }: { api: Api; message: MailMessage; editorOpen: boolean }) {
+/** Card 45: bare (the calm reader) drops the colors and plain text row; the reader's More menu sets prefs and plain instead. */
+export function MailHtml({ api, message, editorOpen, bare = false, plain: plainView }: { api: Api; message: MailMessage; editorOpen: boolean; bare?: boolean; plain?: boolean }) {
   const [prefs, setPrefs] = useState(htmlPrefs);
   const [colors, setColors] = useState<'dark' | 'original' | null>(null);
-  const [plain, setPlain] = useState(false);
+  const [plainOwn, setPlain] = useState(false);
+  const plain = plainView ?? plainOwn;
   const [shown, setShown] = useState(false);
   const [answer, setAnswer] = useState<HtmlAnswer | 'error' | null>(null);
   /** D2: darkening failed for this message, so it shows in its original colors. */
@@ -98,13 +100,13 @@ export function MailHtml({ api, message, editorOpen }: { api: Api; message: Mail
   if (!ok) return <PlainBody message={message} gmail />;
   const sender = message.from.name ?? message.from.email;
   return <div className="btd-mail-html-wrap">
-    <div className="btd-mail-html-bar">
+    {!bare && <div className="btd-mail-html-bar">
       {plain ? <Button tone="quiet" onClick={() => setPlain(false)}>HTML</Button> : <>
         {mode === 'original' ? <Button tone="quiet" onClick={() => setColors('dark')}>Dark</Button>
           : <Button tone="quiet" onClick={() => setColors('original')}>Original colors</Button>}
         <Button tone="quiet" onClick={() => setPlain(true)}>Plain text</Button>
       </>}
-    </div>
+    </div>}
     {plain ? <PlainBody message={message} /> : <>
       {!images && ok.images > 0 && <p role="status" className="btd-mail-images text-caption-sm-regular text-secondary">
         <span>Images hidden</span><span aria-hidden> · </span>

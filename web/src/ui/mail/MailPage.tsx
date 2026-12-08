@@ -34,12 +34,12 @@ const COLLAPSE_MS = 200;
 const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
-type Menu = { kind: 'labels' | 'snooze' | 'remind'; row: InboxRow; bulk?: string[] } | { kind: 'display'; row?: undefined; bulk?: undefined };
+type Menu = { kind: 'labels' | 'snooze' | 'remind' | 'more'; row: InboxRow; bulk?: string[] } | { kind: 'display'; row?: undefined; bulk?: undefined };
 const GROUP_KEY = 'btd.mail.group.v1';
 const idsOf = (r: DisplayRow) => r.members?.map((m) => m.id) ?? [r.id];
 const emailOf = (r: { groupKey?: string; from: { email: string } }) => (r.groupKey ?? r.from.email).toLowerCase();
 const WIDE = '(min-width: 768px)';
-const MENU_TITLE = { labels: 'Labels', display: 'Display', snooze: 'Snooze until', remind: 'Remind me if no reply' } as const;
+const MENU_TITLE = { more: 'More actions', labels: 'Labels', display: 'Display', snooze: 'Snooze until', remind: 'Remind me if no reply' } as const;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
 const CONNECT = '?settings=connections&section=overview#settings';
 const GOOGLE = '?settings=calendar&section=google#settings';
@@ -98,6 +98,10 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
   const [preview, setPreview] = useState<{ files: FileInfo[]; index: number } | null>(null);
   const [details, setDetails] = useState<Set<string>>(new Set());
   const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  /** Card 45 (reader): the task panel (project, Due, Steps) opens from More or the due line; plain shows the newest message as text. */
+  const [taskOpen, setTaskOpen] = useState(false);
+  const [plain, setPlain] = useState(false);
+  const dueField = useRef<HTMLDivElement>(null);
   useEffect(() => { const m = matchMedia(WIDE); const on = () => setWide(m.matches); m.addEventListener?.('change', on); return () => m.removeEventListener?.('change', on); }, []);
   const setPref = (p: Partial<HtmlPrefs>) => { setHtmlPrefs(p); setPrefs(htmlPrefs()); };
   const rows = useRef(new Map<string, HTMLDivElement>());
@@ -166,7 +170,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
 
   // The open thread; opening an unread one marks it read in Gmail.
   useEffect(() => {
-    setUnfolded(new Set()); setDetails(new Set()); setPreview(null);
+    setUnfolded(new Set()); setDetails(new Set()); setPreview(null); setTaskOpen(false); setPlain(false);
     if (!open) { setThread(null); return; }
     let live = true; setThread(null); setThreadError(null);
     api.mailThread(open).then((t) => live && setThread(t), (e) => live && setThreadError(message(e)));
@@ -254,7 +258,8 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
         const gone = all.filter((x) => emailOf(x) === email).map((x) => x.id);
         setInbox((i) => i && gone.reduce(without, i)); if (gone.includes(open ?? '')) onOpen(null);
         const entry = remember(`Blocked ${email}`, () => api.mailSender(email, prev));
-        setToast({ text: `Blocked ${email}. Their mail skips the inbox.`, undo: () => runUndo(entry) });
+        if (reader && onLeft) { onOpen(null); onLeft(`Blocked ${email}`, () => api.mailSender(email, prev)); }
+        else setToast({ text: `Blocked ${email}. Their mail skips the inbox.`, undo: () => runUndo(entry) });
       } else if (folder === 'blocked' || thread?.blocked) {
         const n = res?.restored?.length ?? 0;
         setFolderRows((x) => x && x.filter((y) => !res?.restored?.includes(y.id)).map((y) => emailOf(y) === email ? { ...y, blocked: false } : y));
@@ -438,6 +443,27 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
     onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
     onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }]); }}
     onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
+  const stepCount = thread?.stepList?.length ?? openRow?.steps?.total ?? 0;
+  const taskPanel = thread && <Details thread={thread} onDue={(date) => void api.mailDue(thread.id, date).then(() => {
+    const due = date ? { date, time: null, overdue: false } : null; setThread((t) => t && { ...t, due }); patch(thread.id, { due });
+  }, (e) => setError(message(e)))} onSteps={(steps) => void api.mailSteps(thread.id, steps).then(() => {
+    const done = steps.filter((x) => x.done).length; patch(thread.id, { steps: steps.length ? { done, total: steps.length } : null }); setThread((t) => t && { ...t, stepList: steps });
+  }, (e) => setError(message(e)))} />;
+  const lastMsg = thread?.messages.at(-1);
+  /** Card 45: everything the calm reader keeps off its bar, in one menu; 1 to 9 and the arrow keys pick. */
+  const moreItems = (row: InboxRow): [string, () => void, boolean?][] => !thread ? [] : [
+    ['Reply all', () => void write('replyAll', thread.id), blocked], ['Forward', () => void write('forward', thread.id), blocked],
+    [folder === 'aside' ? 'Back to inbox' : 'Set aside', () => aside(row), blocked], ['Remind me', () => setMenu({ kind: 'remind', row })],
+    ['Deadline', () => { setTaskOpen(true); setTimeout(() => dueField.current?.querySelector<HTMLInputElement>('input[type=date]')?.focus(), 30); }],
+    ['Labels', () => setMenu({ kind: 'labels', row }), blocked], [row.unread ? 'Mark read' : 'Mark unread', () => void setRead(row, row.unread), blocked],
+    [row.starred ? 'Unstar' : 'Star', () => void star(row), blocked], ['Make a task', () => setTaskOpen(true)],
+    ...(thread.newSender ? [['Allow sender', () => void gate(lastMsg ? { groupKey: thread.groupKey, from: lastMsg.from } : row, 'allowed'), blocked] as [string, () => void, boolean]] : []),
+    [thread.blocked ? 'Unblock sender' : 'Block sender', () => void gate({ ...row, groupKey: thread.groupKey ?? row.groupKey }, thread.blocked ? 'allowed' : 'blocked'), blocked],
+    [row.pinned ? 'Unpin sender' : 'Pin sender', () => void pin(row)], [folder === 'trash' ? 'Restore' : 'Trash', () => trash(row), blocked],
+    [prefs.colors === 'original' ? 'Dark colors' : 'Original colors', () => setPref({ colors: prefs.colors === 'original' ? 'dark' : 'original' }), !lastMsg?.hasHtml],
+    [plain ? 'HTML' : 'Plain text', () => setPlain(!plain), !lastMsg?.hasHtml],
+    ['Details', () => lastMsg && setDetails((d) => { const n = new Set(d); if (n.has(lastMsg.id)) n.delete(lastMsg.id); else n.add(lastMsg.id); return n; })],
+  ];
   const fileUrl = (id: string) => (f: FileInfo) => api.url(f.url ?? `/api/v1/mail/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(f.id)}`);
 
   return <div className="btd-mail-page" data-open={open ? '' : undefined} data-reader={reader || undefined}>
@@ -514,7 +540,15 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
           </section>)}
       </div>}
       {open && <section className="btd-mail-thread" aria-label={thread?.subject ?? 'Message'}>
-        <div className="btd-mail-thread-bar">
+        {reader ? <div className="btd-mail-thread-bar">
+          <Button tone="quiet" onClick={() => onOpen(null)}><Icon d="M4 4l8 8M12 4l-8 8" />Close</Button>
+          <span className="flex-1" />
+          {openRow && <div className="btd-mail-thread-actions" role="toolbar" aria-label="Thread actions">
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => archive(openRow)}><Icon d="M2.5 4.5h11v2h-11zM3.5 6.5v6h9v-6M6.5 9h3" />Archive</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} aria-haspopup="menu" onClick={() => setMenu({ kind: 'snooze', row: openRow })}><Icon d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2 1.3" />Snooze</Button>
+            <Button tone="quiet" aria-haspopup="menu" aria-expanded={menu?.kind === 'more'} onClick={() => setMenu({ kind: 'more', row: openRow })}><Icon d="M3.5 8h.01M8 8h.01M12.5 8h.01" wide />More</Button>
+          </div>}
+        </div> : <div className="btd-mail-thread-bar">
           <Button tone="quiet" onClick={() => onOpen(null)}>Close</Button>
           <span className="flex-1" />
           {openRow && <div className="btd-mail-thread-actions" role="toolbar" aria-label="Thread actions">
@@ -532,13 +566,13 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
             {folder !== 'trash' && <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Trash</Button>}
             <Button tone="quiet" onClick={() => void pin(openRow)}>{openRow.pinned ? 'Unpin sender' : 'Pin sender'}</Button>
           </div>}
-        </div>
+        </div>}
         <div className="btd-mail-thread-body">
           {threadError && <p role="alert" className="text-danger-primary">This thread could not be loaded: {threadError}</p>}
           {!thread && !threadError && <EmptyState title="Loading thread…" loading />}
           {thread && <>
             <h2 className="text-h5-semibold text-primary">{subjectOf(thread)}</h2>
-            <div className="flex flex-wrap items-center gap-2">
+            {!reader && <><div className="flex flex-wrap items-center gap-2">
               {openRow && <Button tone="primary" onClick={() => void makeTask(openRow)}>Make a task</Button>}
               {projects.length > 1 && <Select aria-label="Project for the task" value={target?.id ?? ''} onChange={(e) => setProject(e.target.value)}>
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
@@ -546,11 +580,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
             </div>
             {thread.remindAt && <p className="text-caption-sm-regular text-secondary" role="status">{`Reminder ${local(thread.remindAt)}`}
               <Button tone="quiet" aria-label="Cancel reminder" onClick={() => void remind(thread.id, null)}>Cancel</Button></p>}
-            <Details thread={thread} onDue={(date) => void api.mailDue(thread.id, date).then(() => {
-              const due = date ? { date, time: null, overdue: false } : null; setThread((t) => t && { ...t, due }); patch(thread.id, { due });
-            }, (e) => setError(message(e)))} onSteps={(steps) => void api.mailSteps(thread.id, steps).then(() => {
-              const done = steps.filter((x) => x.done).length; patch(thread.id, { steps: steps.length ? { done, total: steps.length } : null });
-            }, (e) => setError(message(e)))} />
+            {taskPanel}</>}
             {thread.messages.map((m, i, all) => {
               // Card 27: the newest two and unread messages show; the rest fold behind one line until asked.
               const shown = i >= all.length - 2 || m.unread || unfolded.has('*older');
@@ -565,19 +595,31 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
                   {head}<span className="truncate text-caption-sm-regular text-tertiary">{m.snippet || m.bodyText.slice(0, 140)}</span></button>
                   : <>
                     <div className="flex items-center gap-2">{head}
-                      <Button tone="quiet" aria-expanded={details.has(m.id)} onClick={() => setDetails((d) => { const n = new Set(d); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })}>Details</Button></div>
+                      {!reader && <Button tone="quiet" aria-expanded={details.has(m.id)} onClick={() => setDetails((d) => { const n = new Set(d); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })}>Details</Button>}</div>
                     {details.has(m.id) && <MessageDetails m={m} />}
                     {/* Plain text mail: no markup, no image. HTML mail: a locked frame (MailHtml, card 25). */}
-                    {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} /> : <PlainBody message={m} />}
+                    {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} bare={reader} plain={reader ? plain && i === all.length - 1 : undefined} /> : <PlainBody message={m} />}
                     <FileChips files={files} href={fileUrl(m.id)} onPreview={(f) => { const imgs = layerFiles(files); setPreview({ files: imgs, index: imgs.indexOf(f) }); }} />
                   </>}
               </article>;
             })}
-            <div className="flex flex-wrap gap-2">
+            {reader ? <div className="btd-mail-reader-foot">
+              {(thread.due || stepCount > 0) && !taskOpen && <button type="button" className="btd-mail-due-line" aria-expanded={false} onClick={() => setTaskOpen(true)}>
+                {[thread.due && `Due ${dueLabel(thread.due.date)}`, stepCount > 0 && `${stepCount} step${stepCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</button>}
+              {thread.remindAt && <p className="text-caption-sm-regular text-secondary" role="status">{`Reminder ${local(thread.remindAt)}`}
+                <Button tone="quiet" aria-label="Cancel reminder" onClick={() => void remind(thread.id, null)}>Cancel</Button></p>}
+              {taskOpen && <div ref={dueField} className="grid gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {openRow && <Button tone="primary" onClick={() => void makeTask(openRow)}>Make a task</Button>}
+                  {projects.length > 1 && <Select aria-label="Project for the task" value={target?.id ?? ''} onChange={(e) => setProject(e.target.value)}>
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
+                </div>{taskPanel}</div>}
+              <div><Button disabled={blocked} title={tip} onClick={() => void write('reply', thread.id)}>Reply</Button></div>
+            </div> : <div className="flex flex-wrap gap-2">
               <Button disabled={blocked} title={tip} onClick={() => void write('reply', thread.id)}>Reply</Button>
               <Button disabled={blocked} title={tip} onClick={() => void write('replyAll', thread.id)}>Reply all</Button>
               <Button disabled={blocked} title={tip} onClick={() => void write('forward', thread.id)}>Forward</Button>
-            </div>
+            </div>}
             {inlineCompose && editor(true)}
           </>}
         </div>
@@ -587,6 +629,11 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
       <div role="menu" aria-label={MENU_TITLE[menu.kind]} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); }
+          else if (menu.kind === 'more' && /^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) {
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')]; const at = items.indexOf(document.activeElement as HTMLElement);
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+            e.preventDefault(); items[next]?.focus();
+          }
           // Card 29: 1 to 9 pick the menu's items in order.
           else if (/^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) {
             const items = e.currentTarget.querySelectorAll<HTMLElement>('[role^=menuitem]'); const item = items[Number(e.key) - 1];
@@ -594,7 +641,12 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
           }
         }}>
         <p className="btd-mail-menu-title">{menu.kind === 'display' ? 'Images' : menu.bulk ? `${MENU_TITLE[menu.kind]} (${menu.bulk.length} threads)` : MENU_TITLE[menu.kind]}</p>
-        {menu.kind === 'remind' ? <RemindItems onPick={(at) => void remind(menu.row.id, at)} />
+        {menu.kind === 'more' ? <>
+          {moreItems(menu.row).map(([label, run, off], i) => <button key={label} type="button" role="menuitem" autoFocus={i === 0} disabled={off} aria-disabled={off || undefined} className="btd-mail-menu-item"
+            onClick={() => { setMenu(null); run(); }}><span className="flex-1">{label}</span></button>)}
+          {thread && <a role="menuitem" className="btd-mail-menu-item" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer" onClick={() => setMenu(null)}><span className="flex-1">Open in Gmail</span></a>}
+        </>
+        : menu.kind === 'remind' ? <RemindItems onPick={(at) => void remind(menu.row.id, at)} />
         : menu.kind === 'display' ? <>
           {([['show', 'Show, loaded through btd'], ['ask', 'Ask first']] as const).map(([v, label], i) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.images === v}
             autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => setPref({ images: v })}><span className="btd-mail-check" aria-hidden>{prefs.images === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
@@ -652,6 +704,11 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
       {toast.href && <a className="btd-button btd-button-quiet" href={toast.href}>{toast.link}</a>}
     </div>}
   </div>;
+}
+
+/** Card 45: a 16 px line icon in front of a reader bar label. */
+function Icon({ d, wide }: { d: string; wide?: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={wide ? 2.4 : 1.5} strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
 }
 
 /** Card 37: a row for a thread opened outside the loaded lists (the reader), so its actions still work. */

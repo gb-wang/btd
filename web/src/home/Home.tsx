@@ -57,6 +57,8 @@ function Frame({ slot }: { slot: Slot }) {
         return;
       }
       if (typingIn(e.target) || pal || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Card 45: with a mail open its own keys (s star, t task, 1 to 9 in menus) win; z still undoes.
+      if (e.key !== 'z' && document.querySelector('[data-reader]')) return;
       const list = ({ 1: 'toRead', 2: 'toDo', 3: 'toReview' } as const)[e.key as '1'];
       if (list) { if (slot !== 'home') location.hash = '#home'; setPanel(list); return; }
       const page = ({ m: 'mail', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
