@@ -5,13 +5,17 @@
  *
  *   #calc +calc   project, by identifier or name; a # that names no project is a label
  *   ~doing        state, by name or group (backlog, todo, doing, done, cancelled)
- *   !high !!      priority: !urgent !high !medium !low, !1–!4, !!! urgent, !! high
+ *   !high !!      priority: !urgent !high !medium !low, !1–!4, !!! urgent, !! high, ! medium
  *   #design       label of the project, by name
  *   @fri          due date: @today @tomorrow @tmr @mon…@sun @next-week @+3d @+2w @nov20 @2026-11-20
  *   ^mon          start date, same forms as @
  *
  * Each also has a word form: project: (proj:), state: (status:), priority: (p:),
- * label: (tag:), due: and start:, as in due:fri or p:high.
+ * label: (tag:), due: and start:, as in due:fri or p:high; a space is allowed (p: high,
+ * project: calc) and the one word after it is a token only when it resolves.
+ * The date words (due:, start:, until:) also take a space and a phrase of up to three
+ * words: due: today, due: next wednesday, start: in 2 weeks, due: dec 20. The longest
+ * phrase that is a date wins; @ and ^ take one word, so @next-wed is the short form.
  */
 import type { Label, Priority, State, StateGroup, WorkItemProject } from '@btd/shared/work-items';
 
@@ -38,6 +42,11 @@ const DAY_WORD = '(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun)(?:day|nes
 /** "every tue and thu until dec 8": the same as every:tue,thu until:dec8, in plain words. */
 const NATURAL_REPEAT = new RegExp(`(^|\\s)(every\\s+((?:${DAY_WORD})(?:\\s*(?:,|\\+|&|and)\\s*(?:${DAY_WORD}))*))(?:(\\s+)(until\\s+([a-z]{3,9}\\s+\\d{1,2}|\\S+)))?(?=\\s|$)`, 'gi');
 const SERIES_LIMIT = 100;
+/** due: start: until:, with or without a space; the phrase after it is read in parseCapture. */
+const DATE_WORD = /(^|\s)(due|start|until):(\s*)/gi;
+/** project: state: priority: label: with a space take one word, kept only when it resolves. */
+const SPACED_WORD = /(^|\s)((project|proj|state|status|priority|p|label|tag):\s+)([^\s]+)/gi;
+const DATE_KIND: Record<string, TokenKind> = { due: 'due', start: 'start', until: 'until' };
 const norm = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
 const PRIORITY_WORDS: Record<string, Priority> = { urgent: 'urgent', u: 'urgent', '1': 'urgent', high: 'high', h: 'high', '2': 'high',
   medium: 'medium', med: 'medium', m: 'medium', '3': 'medium', low: 'low', l: 'low', '4': 'low', none: 'none' };
@@ -60,25 +69,46 @@ const nextOf = (today: string, m: number, d: number) => {
   return value && value >= today ? value : valid(year + 1, m, d);
 };
 
-/** A date word relative to `today`, or null. */
+/** N months after `from`, on the same day or the month's last day. */
+const addMonths = (from: string, n: number) => {
+  const [y, m, d] = from.split('-').map(Number) as [number, number, number];
+  const total = m - 1 + n, year = y + Math.floor(total / 12), month = (total % 12) + 1;
+  for (let dd = d; dd >= 28; dd--) { const v = valid(year, month, dd); if (v) return v; }
+  return valid(year, month, d)!;
+};
+
+/**
+ * A date word or phrase relative to `today`, or null. Words: today, tomorrow, fri,
+ * next-week, +3d, nov20, 2026-11-20. Phrases (spaces or hyphens): next wednesday (that
+ * day in the week after this one, so next-week plus the weekday), this friday (same as
+ * fri), in 3 days, in 2 weeks, in 1 month, dec 20, 20 dec.
+ */
 export function resolveDate(word: string, today: string): string | null {
-  const w = word.toLowerCase();
+  const w = word.toLowerCase().trim().replace(/\s+/g, ' ');
   if (w === 'today' || w === 'tod') return today;
   if (w === 'tomorrow' || w === 'tmr' || w === 'tom') return addDays(today, 1);
   if (w === 'yesterday') return addDays(today, -1);
   const weekday = day(today).getUTCDay();
-  if (w === 'next-week' || w === 'nextweek') return addDays(today, ((8 - weekday) % 7) || 7);
+  const nextMonday = addDays(today, ((8 - weekday) % 7) || 7);
+  if (/^next[ -]?week$/.test(w)) return nextMonday;
   const wd = WEEKDAY_WORDS[w] ?? -1;
   if (wd >= 0) return addDays(today, (wd - weekday + 7) % 7);
-  let m = /^\+?(\d{1,3})([dw])$/.exec(w);
+  let m = /^(next|this)[ -]([a-z]+)$/.exec(w);
+  if (m && WEEKDAY_WORDS[m[2]!] !== undefined) {
+    const d = WEEKDAY_WORDS[m[2]!]!;
+    return m[1] === 'this' ? addDays(today, (d - weekday + 7) % 7) : addDays(nextMonday, (d + 6) % 7);
+  }
+  m = /^in[ -](\d{1,3})[ -]?(d|days?|w|weeks?|m|months?)$/.exec(w);
+  if (m) return m[2]!.startsWith('m') ? addMonths(today, Number(m[1])) : addDays(today, Number(m[1]) * (m[2]!.startsWith('w') ? 7 : 1));
+  m = /^\+?(\d{1,3})([dw])$/.exec(w);
   if (m) return addDays(today, Number(m[1]) * (m[2] === 'w' ? 7 : 1));
   m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(w);
   if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]));
   m = /^(\d{1,2})[-/](\d{1,2})$/.exec(w);
   if (m) return nextOf(today, Number(m[1]), Number(m[2]));
-  m = /^([a-z]{3})[a-z]*-?(\d{1,2})$/.exec(w);
+  m = /^([a-z]{3})[a-z]*[ -]?(\d{1,2})$/.exec(w);
   if (m && MONTHS.includes(m[1]!)) return nextOf(today, MONTHS.indexOf(m[1]!) + 1, Number(m[2]));
-  m = /^(\d{1,2})-?([a-z]{3})[a-z]*$/.exec(w);
+  m = /^(\d{1,2})[ -]?([a-z]{3})[a-z]*$/.exec(w);
   if (m && MONTHS.includes(m[2]!)) return nextOf(today, MONTHS.indexOf(m[2]!) + 1, Number(m[1]));
   return null;
 }
@@ -91,17 +121,41 @@ const dateDisplay = (value: string, today: string) => {
 
 export function parseCapture(input: string, ctx: CaptureContext): Capture {
   const found: { kind: TokenKind; start: number; end: number; text: string; body: string; hash?: boolean }[] = [];
+  // due: start: until: read the longest phrase of up to three words that is a date.
+  for (const match of input.matchAll(DATE_WORD)) {
+    const start = match.index! + match[1]!.length;
+    const after = start + match[2]!.length + 1 + match[3]!.length;
+    const words = [...input.slice(after).matchAll(/\S+/g)].slice(0, 3);
+    if (!words.length || (!match[3] && words[0]!.index !== 0)) continue;
+    let n = words.length;
+    const clean = (k: number) => input.slice(after, after + words[k - 1]!.index! + words[k - 1]![0].length).replace(/[.,;:]+$/, '');
+    while (n > 1 && !resolveDate(clean(n), ctx.today)) n--;
+    // A space with nothing that reads as a date leaves the line alone, so "due: x" in prose stays prose.
+    if (match[3] && !resolveDate(clean(n), ctx.today)) continue;
+    const body = clean(n);
+    found.push({ kind: DATE_KIND[match[2]!.toLowerCase()]!, start, end: after + body.length, text: input.slice(start, after + body.length), body });
+  }
+  const spaced = new Set<number>();
+  for (const match of input.matchAll(SPACED_WORD)) {
+    const start = match.index! + match[1]!.length;
+    const body = match[4]!.replace(/[.,;:]+$/, '');
+    if (!body || found.some((p) => start < p.end && p.start < start + match[2]!.length + body.length)) continue;
+    spaced.add(start);
+    found.push({ kind: KEYWORDS[match[3]!.toLowerCase()]!, start, end: start + match[2]!.length + body.length, text: match[2]! + body, body });
+  }
+  const phrases = found.slice();
   for (const match of input.matchAll(TOKEN)) {
     const text = match[2]!;
     const start = match.index! + match[1]!.length;
+    if (phrases.some((p) => start >= p.start && start < p.end)) continue;
     const word = /^([a-z]+):/i.exec(text);
     const sigil = word ? word[0] : text[0]!;
     const body = text.slice(sigil.length).replace(/[.,;:]+$/, '');
     if (!body && sigil !== '!') continue;
     const kind: TokenKind = word ? KEYWORDS[word[1]!.toLowerCase()]!
       : sigil === '+' ? 'project' : sigil === '~' ? 'state' : sigil === '#' ? 'label' : sigil === '@' ? 'due' : sigil === '^' ? 'start' : 'priority';
-    // "!" alone is punctuation; "!!" and "!!!" and "!word" are priority.
-    if (!word && kind === 'priority' && !/^!(!{1,2}|[a-z0-9]+)$/i.test(text)) continue;
+    // A lone "!" word is medium, "!!" high, "!!!" urgent, "!word" by name; "it!" is punctuation (not at a word start).
+    if (!word && kind === 'priority' && !/^!(!{0,2}|[a-z0-9]+)$/i.test(text)) continue;
     found.push({ kind, start, end: start + sigil.length + body.length, text: sigil + body, body, hash: sigil === '#' });
   }
 
@@ -142,7 +196,7 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
       if (ok) out.stateId = s!.id;
       tokens.push({ ...t, display: s ? s.name : `No state “${t.body}”`, ok });
     } else if (t.kind === 'priority') {
-      const p = t.text === '!!!' || t.body === '!!!' ? 'urgent' : t.text === '!!' || t.body === '!!' ? 'high' : PRIORITY_WORDS[t.body.replace(/^!/, '').toLowerCase()];
+      const p = t.text === '!!!' || t.body === '!!!' ? 'urgent' : t.text === '!!' || t.body === '!!' ? 'high' : t.text === '!' ? 'medium' : PRIORITY_WORDS[t.body.replace(/^!/, '').toLowerCase()];
       const ok = !!p && !out.priority;
       if (ok) out.priority = p!;
       tokens.push({ ...t, display: p ? PRIORITY_LABEL[p] : `No priority “${t.body}”`, ok });
@@ -169,6 +223,8 @@ export function parseCapture(input: string, ctx: CaptureContext): Capture {
       tokens.push({ ...t, display: value ? dateDisplay(value, ctx.today) : `Not a date “${t.body}”`, ok });
     }
   }
+  // A spaced keyword that names nothing was prose ("what is p: the point"), not a token.
+  for (let i = tokens.length - 1; i >= 0; i--) if (spaced.has(tokens[i]!.start) && !tokens[i]!.ok) tokens.splice(i, 1);
   tokens.sort((a, b) => a.start - b.start);
   if (out.startDate && out.targetDate && out.startDate > out.targetDate) {
     const start = tokens.find((t) => t.kind === 'start' && t.ok)!;

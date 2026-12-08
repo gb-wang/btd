@@ -129,6 +129,44 @@ describe('parseCapture', () => {
   });
 });
 
+describe('date phrases (due: today, due: next wednesday)', () => {
+  // 2026-11-11 is a Wednesday.
+  test('resolveDate reads phrases', () => {
+    expect(resolveDate('next wednesday', ctx.today)).toBe('2026-11-18');
+    expect(resolveDate('next mon', ctx.today)).toBe('2026-11-16');
+    expect(resolveDate('next-sun', ctx.today)).toBe('2026-11-22');
+    expect(resolveDate('next week', ctx.today)).toBe('2026-11-16');
+    expect(resolveDate('this friday', ctx.today)).toBe('2026-11-13');
+    expect(resolveDate('this wed', ctx.today)).toBe('2026-11-11');
+    expect(resolveDate('in 3 days', ctx.today)).toBe('2026-11-14');
+    expect(resolveDate('in 2 weeks', ctx.today)).toBe('2026-11-25');
+    expect(resolveDate('in 1 month', ctx.today)).toBe('2026-12-11');
+    expect(resolveDate('in 1 month', '2027-01-31')).toBe('2027-02-28');
+    expect(resolveDate('dec 20', ctx.today)).toBe('2026-12-20');
+    expect(resolveDate('20 dec', ctx.today)).toBe('2026-12-20');
+    expect(resolveDate('next soon', ctx.today)).toBeNull();
+  });
+  test('a space after due: and multi word dates', () => {
+    expect(parseCapture('Pay rent due: today', ctx)).toMatchObject({ name: 'Pay rent', targetDate: '2026-11-11' });
+    expect(parseCapture('Demo video due: next wednesday !!! #btd', ctx)).toMatchObject({ name: 'Demo video', targetDate: '2026-11-18', priority: 'urgent', projectId: 'p1' });
+    expect(parseCapture('Demo due:next wednesday', ctx)).toMatchObject({ name: 'Demo', targetDate: '2026-11-18' });
+    expect(parseCapture('Lease due: dec 15, call first', ctx)).toMatchObject({ name: 'Lease , call first', targetDate: '2026-12-15' });
+    expect(parseCapture('Trip start: in 2 weeks due: dec 20', ctx)).toMatchObject({ name: 'Trip', startDate: '2026-11-25', targetDate: '2026-12-20' });
+    expect(parseCapture('Count due:fri 3 apples', ctx)).toMatchObject({ name: 'Count 3 apples', targetDate: '2026-11-13' });
+    expect(parseCapture('Standup every weekday until: next friday', ctx).series?.at(-1)).toBe('2026-11-20');
+  });
+  test('a space with no date leaves the words alone', () => {
+    expect(parseCapture('Ask what is due: the essay', ctx)).toMatchObject({ name: 'Ask what is due: the essay', targetDate: null, tokens: [] });
+    expect(parseCapture('Read due:someday', ctx)).toMatchObject({ name: 'Read due:someday', targetDate: null });
+  });
+  test('tokens report where they are, for highlighting', () => {
+    const line = 'Demo due: next wednesday !!!';
+    const due = parseCapture(line, ctx).tokens[0]!;
+    expect(line.slice(due.start, due.end)).toBe('due: next wednesday');
+    expect(due.display).toBe('Wed, Nov 18');
+  });
+});
+
 describe('capturedItem', () => {
   const parse = (line: string, defaultProject: string | null = 'p1') => parseCapture(line, { ...ctx, defaultProject });
   test('a plain line takes the group\'s state and priority', () => {
@@ -148,5 +186,41 @@ describe('capturedItem', () => {
   test('no title or no project makes nothing', () => {
     expect(capturedItem(parse('+HOME @fri'), { projectId: 'p1' }, ctx.states)).toBeNull();
     expect(capturedItem(parse('Loose', null), { projectId: null }, ctx.states)).toBeNull();
+  });
+});
+
+// GOAL-ui.md check 4 unit table. Synthetic: today is Tuesday 2026-12-08.
+describe('GOAL-ui check 4 unit table', () => {
+  const tue: CaptureContext = { ...ctx, today: '2026-12-08',
+    projects: [...ctx.projects, { id: 'p4', identifier: 'CALC', name: 'Calculator', color: '#8f8f8f', archived_on: null }] };
+  const p = (line: string) => parseCapture(line, tue);
+  test.each([
+    ['Pay rent due: today', '2026-12-08'],
+    ['Pay rent due:today', '2026-12-08'],
+    ['Pay rent due: wed', '2026-12-09'],
+    ['Pay rent due: next wednesday', '2026-12-16'],
+    ['Pay rent due:next-wed', '2026-12-16'],
+    ['Pay rent @next-wed', '2026-12-16'],
+    ['Pay rent due: tomorrow', '2026-12-09'],
+    ['Pay rent due: next week', '2026-12-14'],
+    ['Pay rent due: this friday', '2026-12-11'],
+    ['Pay rent due: in 3 days', '2026-12-11'],
+    ['Pay rent due: in 2 weeks', '2026-12-22'],
+  ])('%s', (line, date) => {
+    expect(p(line)).toMatchObject({ targetDate: date, name: 'Pay rent' });
+  });
+  test.each([['!!!', 'urgent'], ['!!', 'high'], ['!', 'medium'], ['p: high', 'high']])('%s priority', (tok, pr) => {
+    expect(p(`Ship ${tok} now`)).toMatchObject({ priority: pr, name: 'Ship now' });
+  });
+  test('#calc and project: calc name the CALC project', () => {
+    expect(p('Fix rounding #calc')).toMatchObject({ projectId: 'p4', name: 'Fix rounding' });
+    expect(p('Fix rounding project: calc')).toMatchObject({ projectId: 'p4', name: 'Fix rounding' });
+  });
+  test('every token leaves the title', () => {
+    expect(p('Demo video due: next wednesday ! #calc')).toMatchObject({ name: 'Demo video', targetDate: '2026-12-16', priority: 'medium', projectId: 'p4' });
+  });
+  test('a "!" after a word stays punctuation; "p:" before prose stays prose', () => {
+    expect(p('Ship it! now')).toMatchObject({ priority: null, name: 'Ship it! now' });
+    expect(p('what is p: the point')).toMatchObject({ priority: null, name: 'what is p: the point' });
   });
 });
