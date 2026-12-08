@@ -16,6 +16,7 @@ import { Palette } from './Palette';
 import { GoalsSide, ScreenSide } from './Sides';
 import { entry, homeSlot, type Slot } from './routes';
 import { typingIn } from './model';
+import { readPrefs } from './prefs';
 import { HomeSlot } from './slots/HomeSlot';
 import { MailSlot } from './slots/MailSlot';
 import { TasksSlot } from './slots/TasksSlot';
@@ -58,12 +59,15 @@ function Frame({ slot }: { slot: Slot }) {
         return;
       }
       if (typingIn(e.target) || pal || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Card 49: Settings > Keyboard can turn single key shortcuts off; ⌘K and Esc above always work.
+      if (!readPrefs().singleKeys) return;
       // Card 45: with a mail open its own keys (s star, t task, 1 to 9 in menus) win; z still undoes.
       if (e.key !== 'z' && document.querySelector('[data-reader]')) return;
       const list = ({ 1: 'toRead', 2: 'toDo', 3: 'toReview' } as const)[e.key as '1'];
       if (list) { if (slot !== 'home') location.hash = '#home'; setPanel(list); return; }
       const page = ({ m: 'mail', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
       if (page) { location.hash = '#' + page; return; }
+      if (e.key === ',') { location.hash = '#settings/mail'; return; }
       if (e.key === 'z') { void undo(); return; }
       if (e.key === '/' || e.key === 'c') { e.preventDefault(); if (slot !== 'home') location.hash = '#home'; setTimeout(() => bar.current?.focus(), 60); return; }
       const rows = [...document.querySelectorAll<HTMLElement>('#panel .row:not([hidden])')], i = rows.indexOf(document.activeElement as HTMLElement);

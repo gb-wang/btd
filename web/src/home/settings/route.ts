@@ -4,7 +4,11 @@
  */
 import { CATEGORIES, settingsTarget } from '../../ui/settings/SettingsPage';
 
-export const MAIL_TABS = [{ value: 'gmail', label: 'Gmail' }, { value: 'signature', label: 'Signature' }, { value: 'inbox', label: 'Inbox' }, { value: 'blocked', label: 'Blocked senders' }];
+/** Card 49: A5's sections, plus Blocked senders. */
+export const MAIL_TABS = [{ value: 'mail', label: 'Mail' }, { value: 'reading', label: 'Reading' }, { value: 'writing', label: 'Writing' },
+  { value: 'keyboard', label: 'Keyboard' }, { value: 'account', label: 'Account' }, { value: 'blocked', label: 'Blocked senders' }];
+/** Card 44's Mail sections, so their links still land. */
+const MAIL_OLD: Record<string, string> = { gmail: 'account', signature: 'writing', inbox: 'mail' };
 /** The old categories plus Mail, in the order the list shows them. */
 export const SETTINGS = [
   ...CATEGORIES.slice(0, 1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
@@ -17,7 +21,8 @@ export function settingsAddress(hash: string, search = ''): [string, string] {
   const query = new URLSearchParams(search);
   const [c, s] = cat ? [cat, sec ?? null] : settingsTarget(query.get('settings'), query.get('section'), ['connections', '']);
   const category = SETTINGS.find((x) => x.id === c) ?? SETTINGS[0]!;
-  const tab = category.tabs.find((t) => t.value === s)?.value ?? category.tabs[0]?.value ?? '';
+  const want = category.id === 'mail' && s ? MAIL_OLD[s] ?? s : s;
+  const tab = category.tabs.find((t) => t.value === want)?.value ?? category.tabs[0]?.value ?? '';
   return [category.id, tab];
 }
 
