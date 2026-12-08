@@ -1,0 +1,113 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+// Card 52: home polish from Gabriel's screenshots of the live home. a) initials centered in the greeting's avatars,
+// b) the new shell's columns share the page background, c) chip labels sit on the sentence baseline, d) Pinned goals
+// and Screen time line up with the greeting (closed and with each list open), e) no dash or empty avatar in the
+// sentence, f) "All mail" shows once with a list open. SHOT_DIR=<dir> also saves screenshots.
+// Run: MATCH=home-polish.check.ts bunx playwright test --config e2e/pages.config.ts. Synthetic data only.
+const BEARER = { authorization: 'Bearer sk-demo-phase2' };
+const get = async <T>(r: APIRequestContext, path: string) => (await (await r.get(path, { headers: BEARER })).json()) as T;
+
+async function seed(request: APIRequestContext) {
+  const feed = await get<{ projects: { id: string }[]; items: { name: string }[] }>(request, '/api/v1/work-items');
+  if (!feed.items.some((i) => i.name === 'Synthetic polish undated')) {
+    const project_id = feed.projects[0]!.id;
+    for (const [name, target_date] of [['Synthetic polish undated', null], ['Synthetic polish due', new Date().toISOString().slice(0, 10)]] as const)
+      await request.post('/api/v1/work-items/create', { headers: BEARER, data: { id: crypto.randomUUID(), project_id, name, priority: 'high', ...(target_date ? { target_date } : {}) } });
+  }
+  await request.post('/api/v1/mail/sync', { headers: BEARER, data: {} });
+}
+
+async function open(page: Page) {
+  await page.goto('/#home');
+  await page.locator('input[name="username"]').fill('synthetic-owner');
+  await page.locator('input[name="password"]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('input[name="password"]')).toHaveCount(0);
+  await seed(page.request);
+  await page.reload();
+  await expect(page.locator('.hello [data-chip="toRead"]')).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+}
+
+const openList = async (page: Page, k: string) => {
+  await page.locator(`.hello [data-chip="${k}"]`).click();
+  await expect(page.locator('#panel .pv')).toBeVisible();
+  await page.waitForTimeout(1200);
+};
+
+const shot = async (page: Page, name: string, project: string) => {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${project}-${name}.png` });
+};
+
+test('card 52: home polish a to f', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const desktop = info.project.name.includes('1440');
+  await open(page);
+  await shot(page, 'home', info.project.name);
+  const bad: string[] = [];
+
+  // a) initials centered in every avatar of the sentence, inside the circle.
+  bad.push(...await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.hello .av')].flatMap((av) => {
+    const t = [...av.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim());
+    if (!t || parseFloat(getComputedStyle(av).fontSize) === 0) return [];
+    const r = document.createRange(); r.selectNodeContents(t);
+    const tb = r.getBoundingClientRect(), cb = av.getBoundingClientRect();
+    const dy = (tb.top + tb.bottom) / 2 - (cb.top + cb.bottom) / 2, dx = (tb.left + tb.right) / 2 - (cb.left + cb.right) / 2;
+    const fits = tb.top >= cb.top - 0.5 && tb.bottom <= cb.bottom + 0.5 && tb.left >= cb.left - 0.5 && tb.right <= cb.right + 0.5;
+    return Math.abs(dy) > 1 || Math.abs(dx) > 1 || !fits ? [`a: "${t.textContent}" off center by ${dx.toFixed(1)},${dy.toFixed(1)}px${fits ? '' : ', clipped'}`] : [];
+  })));
+
+  // b) every element in the new shell's columns paints nothing or the page's own background.
+  bad.push(...await page.evaluate(() => {
+    const page = getComputedStyle(document.querySelector('.btd-home')!).backgroundColor;
+    const els = [...document.querySelectorAll<HTMLElement>('.home-stage, .home-stage > *, .home-col > *, .home-col .anchor')];
+    return els.flatMap((el) => { const bg = getComputedStyle(el).backgroundColor; return bg === 'rgba(0, 0, 0, 0)' || bg === page ? [] : [`b: ${el.tagName.toLowerCase()}.${el.className} is ${bg}, page is ${page}`]; });
+  }));
+
+  // c) each chip's label shares the baseline of the sentence's words on its line.
+  bad.push(...await page.evaluate(() => {
+    const box = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+    const words = [...document.querySelectorAll<HTMLElement>('.hello > .w:not(.chip)')].filter((w) => w.textContent!.trim()).map((w) => ({ w: w.textContent!.trim(), b: box(w.firstChild!) }));
+    return [...document.querySelectorAll<HTMLElement>('.hello .chip u')].flatMap((u) => {
+      const label = [...u.childNodes].find((n) => n.nodeType === 3 && /[a-z]/i.test(n.textContent!))!, lb = box(label);
+      const near = words.map((x) => ({ ...x, o: Math.min(lb.bottom, x.b.bottom) - Math.max(lb.top, x.b.top) })).sort((p, q) => q.o - p.o)[0]!;
+      const d = lb.bottom - near.b.bottom;
+      return Math.abs(d) > 1 ? [`c: "${label.textContent!.trim()}" baseline ${d.toFixed(1)}px off "${near.w}"`] : [];
+    });
+  }));
+
+  // e) no dash, hyphen or empty avatar in the sentence: initials or a named glyph only.
+  bad.push(...await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.hello .av')].flatMap((av) => {
+    const text = av.textContent!.trim(), path = av.querySelector('path')?.getAttribute('d') ?? '';
+    if (/^[–-]$/.test(text) || /^M[\d.]+ [\d.]+h[\d.]+$/.test(path)) return [`e: dash avatar`];
+    return text || av.dataset.glyph ? [] : [`e: empty avatar`];
+  })));
+
+  // d) desktop: the side labels' tops line up with the greeting's top, closed and with each list open. f) one All mail.
+  const sides = async (state: string) => {
+    if (!desktop) return;
+    const d = await page.evaluate(() => {
+      const hello = document.querySelector('.hello')!.getBoundingClientRect().top;
+      return [...document.querySelectorAll('.side .lab')].map((l) => l.getBoundingClientRect().top - hello);
+    });
+    if (d.length !== 2 || d.some((x) => Math.abs(x) > 2)) bad.push(`d (${state}): side tops off the greeting by ${d.map((x) => x.toFixed(0)).join(', ')}px`);
+  };
+  await sides('closed');
+  for (const k of ['toRead', 'toDo', 'toReview']) {
+    await openList(page, k);
+    await sides(`${k} open`);
+    const allMail = await page.locator('[data-slot="home"]').getByText('All mail', { exact: true }).evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent && e.getClientRects().length).length);
+    if (k === 'toRead' && allMail !== 1) bad.push(`f: "All mail" visible ${allMail} times with the list open`);
+    if (k === 'toRead') await shot(page, 'to-read-open', info.project.name);
+  }
+  console.log(`${info.project.name}: ${bad.length ? '\n' + bad.join('\n') : 'all pass'}`);
+  expect(bad).toEqual([]);
+});
+
+test('card 52: /raw keeps its own page background', async ({ page }) => {
+  await open(page);
+  await page.goto('/raw#calendar');
+  const bg = await page.locator('main').first().evaluate((m) => getComputedStyle(m).backgroundColor);
+  expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+});

@@ -7,6 +7,8 @@
 .btd-home .home-top a { transition: color .2s; }
 .btd-home .home-top a:hover, .btd-home .home-top a[aria-current="page"] { color: var(--g1000); }
 .btd-home .home-stage { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr minmax(0, var(--col)) 1fr; padding: 0 var(--s6); }
+/* Card 52: the old UI's global main background (components.css) stays out of the new shell. */
+.btd-home main { background: none; }
 .btd-home .home-col { display: flex; flex-direction: column; height: 100dvh; padding: 72px 0 28px; min-height: 0; }
 .btd-home .slot { margin: auto 0; animation: home-in .45s var(--ease) both; }
 .btd-home .slot-name { margin: 0; font-size: 28px; line-height: 40px; letter-spacing: -.8px; font-weight: 500; color: var(--g700); }

@@ -2,7 +2,8 @@
 .btd-home {
   /* stage: goals, the one column, screen time */
   .home-stage { gap: 56px; }
-  .side { align-self: center; font-size: 13px; width: 200px; }
+  /* Card 52: the margins start level with the greeting (HomeSlot sets --hello-y) and follow it when a list opens. */
+  .side { align-self: start; font-size: 13px; width: 200px; transform: translateY(var(--hello-y, 40vh)); transition: transform .56s cubic-bezier(.22,1,.36,1); }
   .side.l { justify-self: end; }
   .lab { font-size: 12px; color: var(--g600); margin-bottom: 14px; display: flex; justify-content: space-between; }
   .lab a:hover, a.lab:hover { color: var(--g1000); }
@@ -13,10 +14,10 @@
   .w { display: inline-block; opacity: 0; transform: translateY(8px); filter: blur(6px); animation: home-rise .7s var(--ease) forwards; animation-delay: calc(var(--i) * 45ms); white-space: pre; }
   .anchor > .w { display: block; white-space: normal; }
   .anchor > .quick.w { display: flex; }
-  .chip { color: var(--g1000); display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 0 6px; margin: 0 -6px 0 0; transition: background .2s, opacity .3s, color .3s; white-space: nowrap; }
+  .chip { color: var(--g1000); display: inline-flex; align-items: baseline; gap: 8px; border-radius: 10px; padding: 0 6px; margin: 0 -6px 0 0; transition: background .2s, opacity .3s, color .3s; white-space: nowrap; }
   .chip:hover { background: var(--g200); }
-  .chip .stack { display: inline-flex; }
-  .av { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; color: #000; flex: none; }
+  .chip .stack { display: inline-flex; align-self: center; }
+  .av { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 600; color: #000; flex: none; }
   .chip .stack .av { width: 26px; height: 26px; margin-left: -8px; box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ring, transparent); }
   .chip .stack .av:first-child { margin-left: 0; }
   .chip .stack .av[data-u="now"] { --ring: var(--red); }
@@ -32,6 +33,7 @@
   .hello + .bar { margin-top: 22px; }
   .quick { display: flex; gap: 18px; margin-top: 14px; font-size: 13px; color: var(--g600); }
   .quick a:hover { color: var(--g1000); }
+  .home-main[data-panel] .quick { display: none; }
   .cnum { display: inline-block; }
   .cnum.flip { animation: home-flip .45s var(--ease); }
 
