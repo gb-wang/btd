@@ -77,11 +77,11 @@ test.describe('card 37 pages', () => {
     const drawer = page.locator('[data-drawer]');
     await expect(drawer).toBeVisible();
     await expect(drawer).toHaveAttribute('data-drawer', info.project.name.startsWith('phone') ? 'sheet' : 'side');
-    await expect(drawer.getByRole('button', { name: 'Reply', exact: true })).toBeVisible({ timeout: 15_000 });
-    // Card 45: Archive and Snooze stay on the bar; the rest moved into More.
-    for (const action of ['Archive', 'Snooze', 'More']) await expect(drawer.getByRole('button', { name: action, exact: true }).first()).toBeVisible();
+    await expect(drawer.getByRole('button', { name: /^Reply to .+…$|^Reply$/ })).toBeVisible({ timeout: 15_000 });
+    // Card 45 and 47: Archive, Snooze and To do stay on the bar; the rest moved into More (Reply all only with several people).
+    for (const action of ['Archive', 'Snooze', 'To do', 'More']) await expect(drawer.getByRole('button', { name: action, exact: true }).first()).toBeVisible();
     await drawer.getByRole('button', { name: 'More', exact: true }).click();
-    for (const action of ['Set aside', 'Remind me', 'Block sender', 'Labels', 'Trash', 'Reply all', 'Forward']) await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
+    for (const action of ['Set aside', 'Remind me if no reply…', 'Block sender', 'Labels…', 'Move to Trash', 'Forward']) await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await quality(page, 'mail-reader', info);
     await page.keyboard.press('Escape');
@@ -95,7 +95,7 @@ test.describe('card 37 pages', () => {
     await mail.locator('[data-row]').first().click();
     const drawer = page.locator('[data-drawer]');
     const reply = async (marker: string) => {
-      await drawer.getByRole('button', { name: 'Reply', exact: true }).click();
+      await drawer.getByRole('button', { name: /^Reply to .+…$|^Reply$/ }).click();
       const editor = page.getByRole('textbox', { name: 'Message' });
       await expect(editor).toBeFocused(); // card 41: the reply still focuses itself without tiptap's autofocus
       await editor.click(); await page.keyboard.type(marker);
