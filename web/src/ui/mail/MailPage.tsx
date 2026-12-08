@@ -25,7 +25,7 @@ import { goKey, groupBySender, pushUndo, rangeSel, toggleSel, triageSections, un
 import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
 import { htmlPrefs, setHtmlPrefs, type HtmlPrefs } from './html';
 import { MailHtml, PlainBody } from './MailHtml';
-import { shellPrefs } from '../../home/mail/prefs';
+import { readPrefs } from '../../home/prefs';
 import { FOLDERS, RECONNECT, othersOn, sender, formatTime, gmailUrl, mailAction, taskDescription, without,
   type BulkAction, type InboxResponse, type InboxRow, type MailDraft, type MailSettings, type MailMessage, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
 
@@ -208,7 +208,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
     const next = list[at + 1] ?? list[at - 1];
     setLeaving((s) => new Set(s).add(row.id));
     // Card 47: in the reader, After archiving (prefs.afterArchive) opens the next thread or goes back to the list.
-    if (open === row.id) onOpen(reader && shellPrefs().afterArchive === 'next' ? (next?.id ?? null) : null);
+    if (open === row.id) onOpen(reader && readPrefs().afterArchive === 'next' ? (next?.id ?? null) : null);
     setTimeout(async () => {
       try {
         await run();
@@ -365,7 +365,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
     const key = (e: KeyboardEvent) => {
       const action = mailAction(e);
       if (!action || (typing(e.target) && action !== 'close')) return;
-      if (reader && action !== 'close' && !shellPrefs().singleKeys) return;
+      if (reader && action !== 'close' && !readPrefs().singleKeys) return;
       if (compose && action !== 'close') return;
       const here = (document.activeElement as HTMLElement | null)?.closest?.('[role=option]')?.getAttribute('data-id');
       const cur = list.find((r) => r.id === here) ?? current;
@@ -636,7 +636,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
             })}
             {reader ? <div className="btd-mail-reply-bar">
               <button type="button" className="btd-mail-reply-field" disabled={blocked} title={tip}
-                onClick={() => void write(several && shellPrefs().replyDefault === 'all' ? 'replyAll' : 'reply', thread.id)}>{`Reply to ${replyTo?.name ?? replyTo?.email ?? 'sender'}…`}</button>
+                onClick={() => void write(several && readPrefs().replyDefault === 'all' ? 'replyAll' : 'reply', thread.id)}>{`Reply to ${replyTo?.name ?? replyTo?.email ?? 'sender'}…`}</button>
               {several && <Button disabled={blocked} title={tip} onClick={() => void write('replyAll', thread.id)}>Reply all</Button>}
               <Button disabled={blocked} title={tip} onClick={() => void write('forward', thread.id)}>Forward</Button>
             </div> : <div className="flex flex-wrap gap-2">
