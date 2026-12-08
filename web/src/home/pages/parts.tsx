@@ -24,11 +24,12 @@ export function useWide(query = '(min-width: 768px)') {
 type Undo = () => Promise<unknown>;
 /** act runs a change and keeps its inverse; undo (z or the toast) runs the last one. */
 export function useToast() {
-  const [note, setNote] = useState<{ text: string; undo: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: string; undo: boolean; ms?: number } | null>(null);
   const undos = useRef<{ run: Undo; after?: () => unknown }[]>([]);
-  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t); }, [note]);
-  const act = useCallback(async (text: string, run: () => Promise<Undo | void>, after?: () => unknown) => {
-    try { const back = await run(); if (back) undos.current.push({ run: back, after }); setNote({ text, undo: !!back }); }
+  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), note.ms ?? 6000); return () => clearTimeout(t); }, [note]);
+  /** ms keeps the toast longer than 6 s (card 50: Sending stays until the server's sendAt). */
+  const act = useCallback(async (text: string, run: () => Promise<Undo | void>, after?: () => unknown, ms?: number) => {
+    try { const back = await run(); if (back) undos.current.push({ run: back, after }); setNote({ text, undo: !!back, ms }); }
     catch (e) { setNote({ text: `Not saved: ${e instanceof Error ? e.message : String(e)}`, undo: false }); }
     await after?.();
   }, []);

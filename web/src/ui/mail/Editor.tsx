@@ -24,13 +24,16 @@ type Tool = { label: string; text: ReactNode; run: (e: Editor) => void; active?:
 // Card 41: the Link button was an emoji; an inline SVG chain keeps GOAL-ui check 3 (no emoji) on the home and /raw.
 const linkIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
   <path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.7.7" /><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l.7-.7" /></svg>;
+// Card 50: "1." as visible text did not match the name "Numbered list" (axe label-content-name-mismatch); an icon instead.
+const numberedIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+  <path d="M7 4h7M7 8h7M7 12h7" /><path d="M2.5 3.2 3.5 2.5v3" /><path d="M2.4 9.3c.3-.6 1.7-.6 1.7.3 0 .6-1.7 1.4-1.7 2.1h1.8" /></svg>;
 const tools = (link: () => void): Tool[][] => [
   [{ label: 'Bold', text: 'B', run: (e) => e.chain().focus().toggleBold().run(), active: 'bold' },
     { label: 'Italic', text: 'I', run: (e) => e.chain().focus().toggleItalic().run(), active: 'italic' },
     { label: 'Underline', text: 'U', run: (e) => e.chain().focus().toggleUnderline().run(), active: 'underline' }],
   [{ label: 'Link', text: linkIcon, run: link, active: 'link' }, { label: 'Code', text: '</>', run: (e) => e.chain().focus().toggleCode().run(), active: 'code' }],
   [{ label: 'Bulleted list', text: '•', run: (e) => e.chain().focus().toggleBulletList().run(), active: 'bulletList' },
-    { label: 'Numbered list', text: '1.', run: (e) => e.chain().focus().toggleOrderedList().run(), active: 'orderedList' },
+    { label: 'Numbered list', text: numberedIcon, run: (e) => e.chain().focus().toggleOrderedList().run(), active: 'orderedList' },
     { label: 'Quote', text: '❝', run: (e) => e.chain().focus().toggleBlockquote().run(), active: 'blockquote' }],
 ];
 

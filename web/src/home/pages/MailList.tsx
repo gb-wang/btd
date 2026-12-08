@@ -12,6 +12,7 @@ import { MailReader } from '../mail';
 import { FOLDERS, type BulkAction, type InboxResponse, type InboxRow, type MailFolder } from '../../ui/mail/model';
 import { draftFor, snoozePresets } from '../../ui/mail/composeModel';
 import { Compose, type ComposeState } from '../../ui/mail/Compose';
+import { readPrefs } from '../prefs';
 import { groupBySender, type DisplayRow } from '../../ui/mail/triageModel';
 import { localDay } from '../../ui/items/model';
 import { typingIn } from '../model';
@@ -27,7 +28,7 @@ const MENU: { id: MailFolder; label: string }[] = [FOLDERS[0]!, { id: 'new_sende
 /** The group by sender switch keeps the Mail page's own key (MailPage GROUP_KEY). */
 const GROUP_KEY = 'btd.mail.group.v1';
 /** The single key shortcuts pref (GOAL-mail2 prefs contract, btd.prefs.v1); Esc always works. */
-const singleKeys = () => { try { return JSON.parse(localStorage.getItem('btd.prefs.v1') ?? '{}')?.singleKeys !== false; } catch { return true; } };
+const singleKeys = () => readPrefs().singleKeys;
 const ids = (r: DisplayRow) => r.members?.map((m) => m.id) ?? [r.id];
 
 export function MailList() {
@@ -209,8 +210,9 @@ export function MailList() {
         </section>)}
       </div>
       {!wide && !open && !picked.size && !writing && <button type="button" className="pg-fab" aria-label="Compose" onClick={() => void compose()}><Icon name="compose" size={20} /></button>}
-      {writing && <Compose api={api} state={writing} blocked={false} signature={signature} onClose={() => { setWriting(null); void load(); }}
-        onSent={(s, reopen) => { setWriting(null); void act('Sending', async () => async () => { await api.mailCancelSend(s.outboxId); setWriting(reopen); }); }}
+      {writing && <Compose api={api} state={writing} blocked={false} signature={signature} calm onClose={() => { setWriting(null); void load(); }}
+        onSent={(s, reopen) => { setWriting(null); void act('Sending', async () => async () => { await api.mailCancelSend(s.outboxId); setWriting(reopen); }, undefined,
+          Math.max(6000, Date.parse(s.sendAt) - Date.now())); }}
         onScheduled={(at) => { setWriting(null); void act(`Scheduled for ${new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, async () => {}); }} />}
       {open && <div className="pg-scrim" onClick={() => setOpen(null)}>
         <aside className="pg-drawer" data-drawer={wide ? 'side' : 'sheet'} role="dialog" aria-modal="true" aria-label="Mail thread" onClick={(e) => e.stopPropagation()}>

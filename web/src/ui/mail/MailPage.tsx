@@ -10,7 +10,7 @@
  * reminders, due and steps, selection with a bulk bar, group by sender, the greeting, z and g keys.
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import type { WorkItemFeed } from '@btd/shared/work-items';
+import type { WorkItem, WorkItemFeed } from '@btd/shared/work-items';
 import type { Store } from '../../store';
 import type { ItemsStore } from '../items/store';
 import { PageHeader } from '../PageHeader';
@@ -32,7 +32,6 @@ import { FOLDERS, RECONNECT, othersOn, sender, formatTime, gmailUrl, mailAction,
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
 /** The server holds a send 10 s; the countdown runs on this device's clock so clock skew never hides Undo. */
-const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
 type Menu = { kind: 'labels' | 'snooze' | 'remind' | 'more' | 'todo'; row: InboxRow; bulk?: string[] } | { kind: 'display'; row?: undefined; bulk?: undefined };
@@ -447,7 +446,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
   const inlineCompose = !!compose && wide && compose.mode !== 'new' && !!compose.anchor && compose.anchor === open && !!thread;
   const editor = (inline: boolean) => <Compose key={inline ? 'inline' : 'panel'} api={api} state={compose!} blocked={blocked} signature={signature} inline={inline} calm={reader}
     onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
-    onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: new Date(t + UNDO_MS).toISOString(), reopen }]); }}
+    onSent={(s, reopen) => { setNow(Date.now()); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: s.sendAt, reopen }]); }}
     onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
   const stepCount = thread?.stepList?.length ?? openRow?.steps?.total ?? 0;
   const taskPanel = thread && <Details thread={thread} onDue={(date) => void api.mailDue(thread.id, date).then(() => {
@@ -462,7 +461,15 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
   const todoItems: [string, () => void][] = !todo ? [] : [
     ['Done', () => { const done = feed?.states.find((x) => x.project_id === todo.project_id && x.group === 'completed'); if (done) void items.update(todo.id, { state_id: done.id }); }],
     ['Due tomorrow', () => void items.update(todo.id, { target_date: dateIn(1) })], ['Due next week', () => void items.update(todo.id, { target_date: dateIn(7) })],
-    ['Open in All tasks', () => { location.hash = '#tasks'; }], ['Remove', () => void items.remove(todo.id)]];
+    ['Open in All tasks', () => { location.hash = '#tasks'; }], ['Remove', () => void removeTodo(todo)]];
+  /** Card 50: an open to do cannot be archived, so Remove deletes it; Undo and z make it again with the same fields. */
+  const removeTodo = async (t: WorkItem) => {
+    if (!(await items.remove(t.id))) return;
+    const again = () => items.create({ project_id: t.project_id, name: t.name, description: t.description, state_id: t.state_id, priority: t.priority,
+      label_ids: t.label_ids, parent_id: t.parent_id, start_date: t.start_date, target_date: t.target_date });
+    const entry = remember('Removed the to do', again);
+    setToast({ text: 'Removed the to do', undo: () => runUndo(entry) });
+  };
   const markImportant = (row: InboxRow) => { const on = !important; setImportant(on);
     void api.setImportance('mail', row.id, on || null, 'Marked by hand').catch((e) => { setImportant(!on); setError(message(e)); }); };
   /** Card 47: A5's More, groups split by rules; 1 to 9 and the arrow keys pick. null is a rule. */
