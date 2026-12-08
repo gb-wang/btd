@@ -16,10 +16,14 @@ export const SETTINGS = [
   ...CATEGORIES.slice(1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
 ];
 
+/** Card 51: only `#settings` and `#settings/...` are Settings addresses; `#mail` and the rest belong to other slots. */
+export const isSettingsHash = (hash: string) => /^#\/?settings(\/|$)/.test(hash);
+
+/** A bare `#settings` with no old query opens Mail (A5's entry). */
 export function settingsAddress(hash: string, search = ''): [string, string] {
   const [, cat, sec] = hash.replace(/^#\/?/, '').split('/');
   const query = new URLSearchParams(search);
-  const [c, s] = cat ? [cat, sec ?? null] : settingsTarget(query.get('settings'), query.get('section'), ['connections', '']);
+  const [c, s] = cat ? [cat, sec ?? null] : settingsTarget(query.get('settings'), query.get('section'), ['mail', '']);
   const category = SETTINGS.find((x) => x.id === c) ?? SETTINGS[0]!;
   const want = category.id === 'mail' && s ? MAIL_OLD[s] ?? s : s;
   const tab = category.tabs.find((t) => t.value === want)?.value ?? category.tabs[0]?.value ?? '';

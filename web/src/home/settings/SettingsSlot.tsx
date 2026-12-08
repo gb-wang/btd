@@ -10,19 +10,21 @@ import { settingsContent } from '../../ui/settings/SettingsPage';
 import { Group, Row } from '../../ui/settings/parts';
 import { pageData } from '../pages/data';
 import { MailSettings } from './MailSettings';
-import { SETTINGS, settingsAddress, settingsHash } from './route';
+import { SETTINGS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
 export function SettingsSlot() {
   const { store, items } = pageData();
   const [[category, tab], setAddress] = useState(() => settingsAddress(location.hash, location.search));
   const [preset, setPreset] = useState<string | null>(null);
   useEffect(() => {
-    const read = () => setAddress(settingsAddress(location.hash, location.search));
+    // Card 51: a hash outside #settings means the shell is leaving Settings; it is not ours to read.
+    const read = () => { if (isSettingsHash(location.hash)) setAddress(settingsAddress(location.hash, location.search)); };
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
   }, []);
   // The address always says where Settings is; an old ?settings=&section= query is spent once it is read.
   useEffect(() => {
+    if (!isSettingsHash(location.hash)) return; // leaving: never rewrite another slot's address
     const query = new URLSearchParams(location.search); query.delete('settings'); query.delete('section');
     const want = `${location.pathname}${query.toString() ? `?${query}` : ''}${settingsHash(category, tab)}`;
     if (want !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', want);

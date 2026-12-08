@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { entry, homeSlot, rawTarget } from '../routes';
-import { MAIL_TABS, settingsAddress, settingsHash } from './route';
+import { MAIL_TABS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
 describe('card 44: Settings lives in the new shell', () => {
   test('#settings is a slot, not a redirect; /raw#settings stays the old page', () => {
@@ -15,7 +15,7 @@ describe('card 44: Settings lives in the new shell', () => {
     expect(settingsAddress('#settings/mail')).toEqual(['mail', 'mail']);
     expect(settingsAddress('#settings/general/nope')).toEqual(['general', 'account']);
     expect(settingsAddress('#settings/about')).toEqual(['about', '']);
-    expect(settingsAddress('#settings')).toEqual(['connections', 'overview']);
+    expect(settingsAddress('#settings')).toEqual(['mail', 'mail']);
   });
   test('card 49: the Mail sections are A5\'s, and card 44\'s section links still land', () => {
     expect(MAIL_TABS.map((t) => t.value)).toEqual(['mail', 'reading', 'writing', 'keyboard', 'account', 'blocked']);
@@ -32,5 +32,9 @@ describe('card 44: Settings lives in the new shell', () => {
   test('settingsHash writes the address back', () => {
     expect(settingsHash('mail', 'blocked')).toBe('#settings/mail/blocked');
     expect(settingsHash('about', '')).toBe('#settings/about');
+  });
+  test('card 51: only #settings addresses are Settings addresses, so leaving never reads as one', () => {
+    for (const h of ['#settings', '#/settings', '#settings/mail/reading', '#settings/about']) expect(isSettingsHash(h)).toBe(true);
+    for (const h of ['#mail', '#tasks', '#home', '', '#', '#settingsx', '#calendar']) expect(isSettingsHash(h)).toBe(false);
   });
 });
