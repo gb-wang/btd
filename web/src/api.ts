@@ -11,6 +11,7 @@ import type { Label, State, WorkItem, WorkItemActivity, WorkItemFeed } from '@bt
 /** `due.days` are days before the due date (0 is the day itself), `due.hour` the local hour; null is off. */
 export type NotificationSettings = { due: { days: number[]; hour: number } | null };
 import type { ScreenDayReport } from '@btd/shared/screen-report';
+import type { Goal, Home as HomeSummary } from '@btd/shared/goals';
 
 export const BTD_PLATFORM = 'web';
 /** An access token as the server makes them, so a pasted one can be told from a password. */
@@ -312,6 +313,17 @@ export class BtdClient {
   mailSignature(): Promise<{ html: string }> { return this.request('/api/v1/mail/signature'); }
   mailSetSignature(html: string): Promise<{ html: string }> { return this.request('/api/v1/mail/signature', { method: 'PUT', body: JSON.stringify({ html }) }); }
   async mailContacts(q: string): Promise<MailContact[]> { return listOf<MailContact>(await this.request('/api/v1/mail/contacts', { query: { q } }), 'contacts'); }
+  // Card 37: the new shell's pages (goals, importance marks, the home summary for importance bars).
+  goals(archived = false): Promise<{ goals: Goal[] }> { return this.request('/api/v1/goals', archived ? { query: { archived: '1' } } : {}); }
+  goalCreate(input: { title: string; why?: string; targetDate?: string; progress?: number }): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/create', input); }
+  goalUpdate(input: { id: string; title?: string; why?: string | null; targetDate?: string | null; progress?: number }): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/update', input); }
+  goalPin(id: string, pinned: boolean): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/pin', { id, pinned }); }
+  goalReorder(ids: string[]): Promise<{ goals: Goal[] }> { return this.post('/api/v1/goals/reorder', { ids }); }
+  goalArchive(id: string, archived = true): Promise<{ goal: Goal }> { return this.post('/api/v1/goals/archive', { id, archived }); }
+  markImportant(kind: 'mail' | 'task', id: string, important: boolean | null, reason?: string): Promise<unknown> {
+    return this.request('/api/v1/importance', { method: 'PUT', body: JSON.stringify({ kind, id, important, ...(reason ? { reason } : {}) }) });
+  }
+  homeSummary(): Promise<HomeSummary> { return this.request('/api/v1/home'); }
   dataSummary(): Promise<DataSummary> { return this.request('/api/v1/data/summary'); }
   mcpTools(): Promise<{ url: string; tools: McpTool[] }> { return this.request('/api/v1/mcp/tools'); }
   updateScreenTimeSettings(change: Record<string, unknown>): Promise<Record<string, unknown>> { return this.post('/api/v1/screen-time/settings', change); }

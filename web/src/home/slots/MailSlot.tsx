@@ -1,4 +1,7 @@
-/** The #mail slot of the new shell: an empty placeholder until its card fills it (GOAL-ui.md). */
+/** The #mail slot of the new shell, filled by card 37 (pages/MailList.tsx). */
+import '../pages/pages.css';
+import { MailList } from '../pages/MailList';
+
 export function MailSlot() {
-  return <section className="slot" data-slot="mail" aria-label="Mail"><p className="slot-name">Mail</p></section>;
+  return <MailList />;
 }
