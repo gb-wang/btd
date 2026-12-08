@@ -295,3 +295,11 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .btd-peek-prop { align-items: revert-layer; min-height: revert-layer; padding: revert-layer; border: revert-layer; border-radius: revert-layer; }
   .btd-peek-prop button { min-height: revert-layer; min-width: revert-layer; justify-content: revert-layer; }
 }
+
+/* Card 29: on a phone the new sender's Allow and Block sit on a third line, and the section's Select and Mark all done stay visible. */
+@media not all and (min-width: 768px) {
+  .btd-mail-gate .btd-button { flex: 1; min-height: 36px; }
+  .btd-mail-section-bar > .btd-button { display: inline-flex; }
+  .btd-mail-pick { display: inline-block; width: 18px; height: 18px; }
+  .btd-mail-bulk { top: 0; }
+}

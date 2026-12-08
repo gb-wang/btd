@@ -11,6 +11,7 @@ import { Button, Input } from '../primitives';
 import { UploadChips, type UploadChip } from './Attachments';
 import { MODE_TITLE, parseAddresses, sendLaterPresets, toAddress, type ComposeMode, type DraftFields } from './composeModel';
 import { RichEditor } from './Editor';
+import { RemindItems } from './Triage';
 import { RECONNECT, mailAction, sender, type DraftInput, type MailAttachment, type MailContact, type MailUpload } from './model';
 import { OVER_LIMIT, htmlToText, messageHtml, overLimit, pastedAddresses, suggestKey, textToHtml } from './rich';
 
@@ -75,6 +76,7 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [later, setLater] = useState(false);
+  const [remindAt, setRemindAt] = useState<string | null>(null);
   const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -150,7 +152,7 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
     try {
       const id = await save(true);
       const fields = input(current.current);
-      const sent = await api.mailSend({ ...fields, id: undefined, draftId: id, ...(sendAt ? { sendAt } : {}) });
+      const sent = await api.mailSend({ ...fields, id: undefined, draftId: id, ...(sendAt ? { sendAt } : {}), ...(remindAt ? { remindAt } : {}) });
       const now = current.current;
       if (sendAt) onScheduled(sent.sendAt ?? sendAt);
       else onSent(sent, { mode: state.mode, fields: { ...now.f, quote: '' }, draftId: id, html: full(now), anchor: state.anchor,
@@ -209,8 +211,12 @@ export function Compose({ api, state, blocked, onClose, onSent, onScheduled, sig
             <input type="datetime-local" aria-label="Send at" className="btd-field" value={pick} onChange={(e) => setPick(e.target.value)} />
             <Button disabled={!pick || Date.parse(pick) <= Date.now()} onClick={() => { setLater(false); void send(new Date(pick).toISOString()); }}>Schedule</Button>
           </div>
+          <p className="btd-mail-menu-title">Remind me if no reply</p>
+          <RemindItems onPick={(at) => { setLater(false); setRemindAt(at); }} />
         </div>}
       </span>
+      {remindAt && <span className="text-caption-sm-regular text-tertiary">{`Reminder ${local(remindAt)}`}
+        <Button tone="quiet" aria-label="Cancel reminder" onClick={() => setRemindAt(null)}>Cancel</Button></span>}
       <Button tone="quiet" aria-label="Formatting" title="Formatting" aria-expanded={bar} onClick={() => setBar((b) => !b)}>Aa</Button>
       <Button tone="quiet" aria-label="Attach files" title="Attach files" onClick={() => picker.current?.click()}>📎</Button>
       <input ref={picker} type="file" multiple hidden onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) attach(list); }} />

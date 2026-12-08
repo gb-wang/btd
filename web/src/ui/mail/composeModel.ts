@@ -63,13 +63,13 @@ export function toAddress(text: string): Address {
 
 // ── Times in a zone ─────────────────────────────────────────────────────
 type Wall = { y: number; m: number; d: number; h: number; min: number; weekday: number };
-function wall(t: number, tz?: string): Wall {
+export function wall(t: number, tz?: string): Wall {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
     hour: 'numeric', minute: 'numeric', weekday: 'short' }).formatToParts(t).map((x) => [x.type, x.value]));
   return { y: +p.year!, m: +p.month!, d: +p.day!, h: +p.hour! % 24, min: +p.minute!, weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday!) };
 }
 /** The instant a wall clock time (day may overflow) has in the zone. */
-function at(y: number, m: number, d: number, h: number, tz?: string): number {
+export function at(y: number, m: number, d: number, h: number, tz?: string): number {
   const guess = Date.UTC(y, m - 1, d, h);
   const offset = (t: number) => { const w = wall(t, tz); return Date.UTC(w.y, w.m - 1, w.d, w.h, w.min) - Math.floor(t / 60000) * 60000; };
   const first = guess - offset(guess);

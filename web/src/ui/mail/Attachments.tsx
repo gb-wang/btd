@@ -1,7 +1,7 @@
 /**
  * Card 27: files. Chips under a received message (icon by type, name, size, download; images show
- * a thumbnail from the inline route), a preview layer for images and PDFs (a PDF in a sandboxed
- * frame with no scripts), and the editor's chips for uploads and forwarded files. Links use the
+ * a thumbnail from the inline route), a preview layer for images, PDFs in a new tab (card 29 10:
+ * Chrome shows no PDF in a sandboxed frame), and the editor's chips for uploads and forwarded files. Links use the
  * signed URLs of card 26 B, which load without a token; the server decides what may show inline.
  */
 import { useEffect, useRef } from 'react';
@@ -12,14 +12,18 @@ const KIND: [RegExp, string][] = [[/^image\//, 'IMG'], [/pdf$/, 'PDF'], [/(zip|c
 const kind = (type: string) => KIND.find(([r]) => r.test(type.toLowerCase()))?.[1] ?? 'FILE';
 export const inlineUrl = (url: string) => `${url}${url.includes('?') ? '&' : '?'}inline=1`;
 const THUMB = /^image\/(png|gif|jpeg|webp)$/;
+const isPdf = (f: { type: string }) => f.type.toLowerCase() === 'application/pdf';
+/** Files the layer shows: images only. */
+export const layerFiles = <T extends FileInfo>(files: T[]) => files.filter((f) => previewable(f) && !isPdf(f));
 
-export function FileChips({ files, href, onPreview }: { files: FileInfo[]; href: (f: FileInfo) => string; onPreview: (index: number) => void }) {
+export function FileChips({ files, href, onPreview }: { files: FileInfo[]; href: (f: FileInfo) => string; onPreview: (f: FileInfo) => void }) {
   if (!files.length) return null;
   return <ul aria-label="Files" className="btd-mail-files">
-    {files.map((f, i) => <li key={f.id} className="btd-mail-file">
+    {files.map((f) => <li key={f.id} className="btd-mail-file">
       {THUMB.test(f.type.toLowerCase()) ? <img className="btd-mail-file-icon" alt={f.name} src={inlineUrl(href(f))} loading="lazy" referrerPolicy="no-referrer" />
         : <span className="btd-mail-file-icon" aria-hidden>{kind(f.type)}</span>}
-      {previewable(f) ? <button type="button" className="btd-mail-file-name" aria-label={`Preview ${f.name}`} onClick={() => onPreview(i)}>{f.name || 'Untitled'}</button>
+      {isPdf(f) ? <a className="btd-mail-file-name" href={inlineUrl(href(f))} target="_blank" rel="noopener noreferrer" aria-label={`Open ${f.name}`}>{f.name || 'Untitled'}</a>
+        : previewable(f) ? <button type="button" className="btd-mail-file-name" aria-label={`Preview ${f.name}`} onClick={() => onPreview(f)}>{f.name || 'Untitled'}</button>
         : <span className="btd-mail-file-name">{f.name || 'Untitled'}</span>}
       <span className="btd-mail-file-size">{formatSize(f.size)}</span>
       <a className="btd-mail-file-get" href={href(f)} download={f.name || true} aria-label={`Download ${f.name}`} rel="noopener noreferrer">↓</a>
@@ -49,10 +53,6 @@ export function Preview({ files, index, href, onIndex, onClose }: { files: FileI
       </header>
       <div className="btd-mail-preview-body">
         {!previewable(f) ? <p className="text-secondary">No preview for this file. Download it to open it.</p>
-          : f.type.toLowerCase() === 'application/pdf' ? <>
-            <iframe title={f.name} sandbox="" referrerPolicy="no-referrer" src={inlineUrl(href(f))} />
-            {/* The frame runs no scripts, so some browsers (Chrome among them) show no PDF viewer in it. */}
-            <p className="text-caption-sm-regular text-tertiary">No preview showing? Download opens the PDF.</p></>
           : <img alt={f.name} src={inlineUrl(href(f))} referrerPolicy="no-referrer" />}
       </div>
     </div>

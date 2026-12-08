@@ -24,7 +24,7 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
-import type { DraftInput, InboxResponse, InboxRow, MailChanges, MailContact, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, MailUpload, OutboxItem, ThreadResponse } from './ui/mail/model';
+import type { BulkAction, DraftInput, InboxResponse, InboxRow, MailChanges, MailContact, MailSettings, MailStep, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, MailUpload, OutboxItem, ThreadResponse } from './ui/mail/model';
 /** A list route may answer with the array or with it under a key. */
 const listOf = <T>(value: unknown, key: string): T[] => Array.isArray(value) ? value as T[] : ((value as Record<string, T[]> | null)?.[key] ?? []);
 export type TokenActivity = { at: string; via: string; action: string; status: number };
@@ -277,6 +277,18 @@ export class BtdClient {
   mailSend(input: Partial<DraftInput> & { draftId?: string; sendAt?: string }): Promise<{ outboxId: string; sendAt: string }> { return this.post('/api/v1/mail/send', input); }
   mailCancelSend(outboxId: string): Promise<unknown> { return this.post('/api/v1/mail/send/cancel', { outboxId }); }
   async mailOutbox(): Promise<OutboxItem[]> { return listOf<OutboxItem>(await this.request('/api/v1/mail/outbox'), 'items'); }
+  // ── Card 28: triage ──
+  mailAside(id: string, aside: boolean): Promise<unknown> { return this.post('/api/v1/mail/aside', { id, aside }); }
+  mailSender(email: string, status: 'allowed' | 'blocked' | 'new'): Promise<unknown> { return this.post('/api/v1/mail/senders', { email, status }); }
+  mailRemind(id: string, at: string | null): Promise<unknown> { return this.post('/api/v1/mail/remind', { id, at }); }
+  mailDue(id: string, date: string | null, time?: string): Promise<unknown> { return this.post('/api/v1/mail/due', time ? { id, date, time } : { id, date }); }
+  mailSteps(id: string, steps: MailStep[]): Promise<unknown> { return this.post('/api/v1/mail/steps', { id, steps }); }
+  mailBulk(ids: string[], action: BulkAction, params?: { add?: string[]; remove?: string[]; until?: string }): Promise<{ results: { id: string; ok: boolean; error?: string }[]; undo: string }> {
+    return this.post('/api/v1/mail/bulk', params ? { ids, action, params } : { ids, action });
+  }
+  mailBulkUndo(token: string): Promise<unknown> { return this.post('/api/v1/mail/bulk/undo', { token }); }
+  mailSettings(): Promise<MailSettings> { return this.request('/api/v1/mail/settings'); }
+  mailSetSettings(s: MailSettings): Promise<MailSettings> { return this.request('/api/v1/mail/settings', { method: 'PUT', body: JSON.stringify(s) }); }
   // ── Card 26: files, signature and recipient suggestions ──
   /** One file per call; XHR so the chip can show upload progress (0 to 1). */
   mailUpload(file: File, progress?: (done: number) => void): Promise<MailUpload> {

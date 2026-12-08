@@ -203,3 +203,21 @@ describe('card 27: recipient suggestions', () => {
     expect(s.getByText('Name <c@d.com>')).toBeTruthy();
   });
 });
+
+describe('card 29: follow up from the editor', () => {
+  test('the send menu sets "Remind me if no reply"; it shows quietly with Cancel and goes out as remindAt', async () => {
+    const { s, api } = open(fresh());
+    fireEvent.click(s.getByRole('button', { name: 'Send later' }));
+    const menu = s.getByRole('menu', { name: 'Send later' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /In 3 days/ }));
+    const note = s.getByText(/^Reminder /);
+    fireEvent.click(within(note).getByRole('button', { name: 'Cancel reminder' }));
+    expect(s.queryByText(/^Reminder /)).toBeNull();
+    fireEvent.click(s.getByRole('button', { name: 'Send later' }));
+    fireEvent.click(within(s.getByRole('menu', { name: 'Send later' })).getByRole('menuitem', { name: /In 1 day/ }));
+    await act(async () => { fireEvent.click(s.getByRole('button', { name: 'Send' })); });
+    await waitFor(() => expect(api.mailSend).toHaveBeenCalled());
+    const sent = api.mailSend.mock.calls.at(-1)![0] as { remindAt?: string };
+    expect(Date.parse(sent.remindAt!)).toBeGreaterThan(Date.now());
+  });
+});

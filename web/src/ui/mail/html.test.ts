@@ -47,7 +47,7 @@ describe('HTML mail frame (card 25)', () => {
     expect(forwardKey(key('j'), false, page)).toBe(true);
     expect(forwardKey(key('Escape'), false, page)).toBe(true);
     expect(forwardKey(key('j'), true, page)).toBe(false);
-    expect(forwardKey(key('x'), false, page)).toBe(false);
+    expect(forwardKey(key('q'), false, page)).toBe(false);
     expect(forwardKey(key('c', { metaKey: true }), false, page)).toBe(false);
     expect(got).toEqual(['j', 'Escape']);
   });

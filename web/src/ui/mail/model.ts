@@ -8,8 +8,15 @@ export type MailKind = 'people' | 'newsletter' | 'notification';
 export type InboxRow = { id: string; accountId: string; from: Address; subject: string; snippet: string; time: string; count: number
   labels: string[]; unread: boolean; pinned: boolean; kind: MailKind
   /** cards/19.md B; optional so rows from older servers still render. */
-  starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
-export type InboxResponse = { pinned: InboxRow[]; people: InboxRow[]; newsletters: InboxRow[]; notifications: InboxRow[] };
+  starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] } & Partial<Triage>;
+/** Card 28: btd's own triage on rows and threads (optional, so older servers still render). */
+export type Triage = { newSender: boolean; blocked: boolean; waiting: boolean; noReply: boolean; aside: string | null
+  due: { date: string; time: string | null; overdue: boolean } | null; steps: { done: number; total: number } | null; remindAt: string | null; groupKey: string };
+export type MailSummary = { people: number; newSenders: number; dueToday: number; overdue: number; waiting: number; noReply: number };
+export type MailStep = { id?: string; text: string; done: boolean };
+export type MailSettings = { gatekeeper: boolean; waitingDays: number };
+export type BulkAction = 'done' | 'undone' | 'read' | 'unread' | 'star' | 'unstar' | 'label' | 'snooze' | 'aside' | 'unaside' | 'trash' | 'untrash';
+export type InboxResponse = { pinned: InboxRow[]; people: InboxRow[]; newsletters: InboxRow[]; notifications: InboxRow[]; summary?: MailSummary };
 export type MailMessage = { id: string; threadId: string; from: Address; to: Address[]; cc: Address[]; subject: string; snippet: string
   bodyText: string; date: string; labelIds: string[]; unread: boolean
   /** Card 24: an HTML part is kept, sanitized, at /api/v1/mail/messages/:id/html. Optional for older servers. */
@@ -18,7 +25,7 @@ export type MailMessage = { id: string; threadId: string; from: Address; to: Add
   attachments?: MailAttachment[] };
 export type MailAttachment = { id: string; name: string; type: string; size: number; inline: boolean; cid: string | null; url?: string };
 export type ThreadResponse = { id: string; accountId: string; subject: string; kind: MailKind; labels: string[]; messages: MailMessage[]
-  starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] };
+  starred?: boolean; snoozedUntil?: string | null; labelIds?: string[]; stepList?: MailStep[] } & Partial<Triage>;
 export type MailStatus = { connected: boolean; email: string | null; syncedAt: string | null; error: string | null; threads: number; unread: number
   /** cards/19.md A: changes need gmail.modify; a readonly grant asks to reconnect. */
   canModify?: boolean; needsReconnect?: boolean
@@ -29,13 +36,16 @@ export type MailStatus = { connected: boolean; email: string | null; syncedAt: s
 export type MailSyncError = { status: number; reason: string; message: string; hint: string; kind?: 'disabled' | 'permission' | 'rateLimit' | 'other'; at: string | null };
 export const GMAIL_API_CONSOLE = 'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
 export type MailLabel = { id: string; name: string; system: boolean; color: string | null };
-export type MailFolder = 'inbox' | 'starred' | 'snoozed' | 'scheduled' | 'drafts' | 'sent' | 'archive' | 'trash';
+export type MailFolder = 'inbox' | 'starred' | 'snoozed' | 'scheduled' | 'drafts' | 'sent' | 'archive' | 'trash' | 'aside' | 'waiting' | 'blocked' | 'due' | 'new_senders';
 export const FOLDERS: { id: MailFolder; label: string }[] = [{ id: 'inbox', label: 'Inbox' }, { id: 'starred', label: 'Starred' }, { id: 'snoozed', label: 'Snoozed' },
-  { id: 'scheduled', label: 'Scheduled' }, { id: 'drafts', label: 'Drafts' }, { id: 'sent', label: 'Sent' }, { id: 'archive', label: 'Archive' }, { id: 'trash', label: 'Trash' }];
+  { id: 'aside', label: 'Set aside' }, { id: 'waiting', label: 'Waiting' }, { id: 'scheduled', label: 'Scheduled' }, { id: 'drafts', label: 'Drafts' }, { id: 'sent', label: 'Sent' },
+  { id: 'archive', label: 'Archive' }, { id: 'blocked', label: 'Blocked' }, { id: 'trash', label: 'Trash' }];
 /** What the client sends to save a draft or send (cards/19.md C and D). */
 export type DraftInput = { id?: string; threadId?: string; replyTo?: string; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; body: string
   /** Card 26 E: rich text (sanitized again by the server), upload ids and files of a message btd holds. */
-  html?: string; attachments?: string[]; forwardAttachments?: { messageId: string; attId: string }[] };
+  html?: string; attachments?: string[]; forwardAttachments?: { messageId: string; attId: string }[]
+  /** Card 28 D: a follow up reminder when it is sent. */
+  remindAt?: string };
 export type MailDraft = Omit<DraftInput, 'html' | 'attachments'> & { id: string; updatedAt?: string; html?: string | null; messageId?: string | null; attachments?: MailAttachment[] };
 export type MailUpload = { id: string; name: string; type: string; size: number };
 export type MailContact = { name: string | null; email: string; count: number; lastAt: string };
@@ -54,23 +64,26 @@ export function sections(inbox: InboxResponse) {
 export const flatRows = (inbox: InboxResponse, collapsed: ReadonlySet<string> = new Set()) =>
   sections(inbox).filter((s) => !collapsed.has(s.key)).flatMap((s) => s.rows);
 export const without = (inbox: InboxResponse, id: string): InboxResponse =>
-  ({ pinned: inbox.pinned.filter((r) => r.id !== id), people: inbox.people.filter((r) => r.id !== id),
+  ({ ...inbox, pinned: inbox.pinned.filter((r) => r.id !== id), people: inbox.people.filter((r) => r.id !== id),
     newsletters: inbox.newsletters.filter((r) => r.id !== id), notifications: inbox.notifications.filter((r) => r.id !== id) });
 
 export type MailAction = 'next' | 'previous' | 'open' | 'close' | 'pin' | 'search' | 'task' | 'archive' | 'unread' | 'star' | 'labels' | 'trash' | 'snooze'
-  | 'reply' | 'replyAll' | 'forward' | 'compose' | 'send';
+  | 'reply' | 'replyAll' | 'forward' | 'compose' | 'send' | 'aside' | 'select' | 'allDone' | 'undo';
 /** pigeon's single keys (useKeys), btd's p, / and t, and Gmail's action keys. Arrow keys move like j and k. */
 export const MAIL_KEYS: Record<string, MailAction> = { j: 'next', ArrowDown: 'next', k: 'previous', ArrowUp: 'previous', Enter: 'open', o: 'open',
   Escape: 'close', e: 'archive', p: 'pin', '/': 'search', t: 'task', u: 'unread', s: 'star', l: 'labels', '#': 'trash', h: 'snooze',
-  r: 'reply', a: 'replyAll', f: 'forward', c: 'compose' };
+  r: 'reply', a: 'replyAll', f: 'forward', c: 'compose', x: 'select', z: 'undo' };
 export const MAIL_KEY_HELP: [string, string][] = [['j / k', 'Next or previous thread'], ['Enter', 'Open the thread'], ['Escape', 'Close the thread or editor'],
   ['e', 'Archive'], ['u', 'Mark read or unread'], ['s', 'Star'], ['l', 'Labels'], ['#', 'Trash'], ['h', 'Snooze'],
   ['r', 'Reply'], ['a', 'Reply all'], ['f', 'Forward'], ['c', 'Compose'], ['⌘ Enter', 'Send from the editor'],
-  ['p', 'Pin or unpin the sender'], ['/', 'Search mail'], ['t', 'Make a task from the thread']];
+  ['p', 'Pin or unpin the sender'], ['/', 'Search mail'], ['t', 'Make a task from the thread'],
+  ['Shift A', 'Set aside'], ['x', 'Select the thread (Shift click for a range)'], ['Shift E', 'Mark all done in the section'], ['z', 'Undo the last action'],
+  ['g then i p w d s h', 'Go to Inbox, Pinned, Waiting, Done, Set aside or Snoozed'], ['1 to 9', 'Pick an item in an open menu']];
 /** The action a key asks for; in the editor only ⌘ or Ctrl Enter (send) and Escape count, so typing never fires one. */
 export function mailAction(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>, inEditor = false): MailAction | null {
   if (inEditor) return (e.metaKey || e.ctrlKey) && e.key === 'Enter' ? 'send' : e.key === 'Escape' ? 'close' : null;
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  if ((e as { shiftKey?: boolean }).shiftKey && /^[aAeE]$/.test(e.key)) return e.key.toLowerCase() === 'a' ? 'aside' : 'allDone';
   return MAIL_KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key] ?? null;
 }
 export const RECONNECT = 'Reconnect Gmail to archive, label and send';

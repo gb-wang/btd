@@ -5,7 +5,9 @@
  * full screen on a phone. Every change goes to Gmail through gmail.modify; a readonly grant reads
  * only and shows one Reconnect step. Card 27: files under each message with a preview layer, a
  * signature (set in the Display menu), replies inline under the thread on wide screens, older
- * messages folded behind one line and a details table per message.
+ * messages folded behind one line and a details table per message. Card 29: triage like pigeon:
+ * Due, New senders, No reply yet and Waiting sections, set aside, allow and block, follow up
+ * reminders, due and steps, selection with a bulk bar, group by sender, the greeting, z and g keys.
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkItemFeed } from '@btd/shared/work-items';
@@ -14,15 +16,17 @@ import type { ItemsStore } from '../items/store';
 import { PageHeader } from '../PageHeader';
 import { Badge, Banner } from '../geist';
 import { Button, EmptyState, SearchField, Select } from '../primitives';
-import { FileChips, Preview } from './Attachments';
+import { FileChips, Preview, layerFiles } from './Attachments';
 import { Compose, type ComposeState } from './Compose';
 import { RichEditor } from './Editor';
 import { chipsShown, type FileInfo } from './rich';
+import { BulkBar, Details, Greeting, RemindItems, dueLabel, type BulkVerb } from './Triage';
+import { goKey, groupBySender, pushUndo, rangeSel, toggleSel, triageSections, undoLast, type DisplayRow, type TriageKey, type UndoEntry } from './triageModel';
 import { countdown, draftFor, snoozePresets, type ComposeMode } from './composeModel';
 import { htmlPrefs, setHtmlPrefs, type HtmlPrefs } from './html';
 import { MailHtml, PlainBody } from './MailHtml';
-import { FOLDERS, RECONNECT, flatRows, sender, formatTime, gmailUrl, mailAction, sections, taskDescription, without,
-  type InboxResponse, type InboxRow, type MailDraft, type MailMessage, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
+import { FOLDERS, RECONNECT, sender, formatTime, gmailUrl, mailAction, taskDescription, without,
+  type BulkAction, type InboxResponse, type InboxRow, type MailDraft, type MailSettings, type MailMessage, type MailFolder, type MailLabel, type MailStatus, type OutboxItem, type ThreadResponse, gmailNotice } from './model';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
@@ -30,15 +34,19 @@ const COLLAPSE_MS = 200;
 const UNDO_MS = 10_000;
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
-type Menu = { kind: 'labels' | 'snooze'; row: InboxRow } | { kind: 'display'; row?: undefined };
+type Menu = { kind: 'labels' | 'snooze' | 'remind'; row: InboxRow; bulk?: string[] } | { kind: 'display'; row?: undefined; bulk?: undefined };
+const GROUP_KEY = 'btd.mail.group.v1';
+const idsOf = (r: DisplayRow) => r.members?.map((m) => m.id) ?? [r.id];
+const emailOf = (r: { groupKey?: string; from: { email: string } }) => (r.groupKey ?? r.from.email).toLowerCase();
 const WIDE = '(min-width: 768px)';
+const MENU_TITLE = { labels: 'Labels', display: 'Display', snooze: 'Snooze until', remind: 'Remind me if no reply' } as const;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
 const CONNECT = '?settings=connections&section=overview#settings';
 const GOOGLE = '?settings=calendar&section=google#settings';
 const subjectOf = (r: { subject: string }) => r.subject || '(no subject)';
 const local = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxResponse =>
-  ({ pinned: i.pinned.map((r) => r.id === id ? { ...r, ...p } : r), people: i.people.map((r) => r.id === id ? { ...r, ...p } : r),
+  ({ ...i, pinned: i.pinned.map((r) => r.id === id ? { ...r, ...p } : r), people: i.people.map((r) => r.id === id ? { ...r, ...p } : r),
     newsletters: i.newsletters.map((r) => r.id === id ? { ...r, ...p } : r), notifications: i.notifications.map((r) => r.id === id ? { ...r, ...p } : r) });
 
 export function MailPage({ store, feed, items, open, onOpen }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void }) {
@@ -54,7 +62,16 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const [threadError, setThreadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set(['waiting']));
+  const [waitingRows, setWaitingRows] = useState<InboxRow[]>([]);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  const [undos, setUndos] = useState<UndoEntry[]>([]);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [grouped, setGrouped] = useState(() => localStorage.getItem(GROUP_KEY) === '1');
+  const [settings, setSettings] = useState<MailSettings | null>(null);
+  const [confirmAll, setConfirmAll] = useState<string | null>(null);
+  const goAt = useRef<number | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
@@ -92,7 +109,11 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     try {
       const next = await api.mailStatus(); setStatus(next);
       if (next.connected) {
-        if (folderNow.current === 'inbox') setInbox(await api.mailInbox(query.current)); else await loadFolder(folderNow.current);
+        if (folderNow.current === 'inbox') {
+          const next = await api.mailInbox(query.current); setInbox(next);
+          // Card 29: Waiting lists sent threads, which mostly sit outside the inbox.
+          if (next.summary?.waiting) api.mailFolder('waiting').then(setWaitingRows, () => {}); else setWaitingRows([]);
+        } else await loadFolder(folderNow.current);
         setError(null);
       }
     } catch (e) { setError(message(e)); }
@@ -107,6 +128,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   useEffect(() => { if (!status?.connected) return; const t = setTimeout(() => void load(), 250); return () => clearTimeout(t); }, [q]);
   useEffect(() => { if (status?.connected) api.mailLabels().then(setLabels, () => {}); }, [status?.connected]);
   useEffect(() => { if (status?.connected) api.mailSignature().then((s) => setSignature(s.html), () => {}); }, [status?.connected]);
+  useEffect(() => { if (status?.connected) api.mailSettings().then(setSettings, () => {}); }, [status?.connected]);
   useEffect(() => {
     const again = () => void load();
     addEventListener('btd:dirty', again); addEventListener('focus', again);
@@ -122,9 +144,11 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
 
   const projects = feed?.projects.filter((p) => !p.archived_on) ?? [];
   const target = projects.find((p) => p.id === project) ?? projects[0];
-  const source = folder === 'inbox' ? (inbox ? flatRows(inbox, collapsed) : []) : (folderRows ?? []);
-  const list = source.filter((r) => !leaving.has(r.id));
-  const all = folder === 'inbox' ? (inbox ? flatRows(inbox) : []) : (folderRows ?? []);
+  const sects: { key: string; title: string; rows: InboxRow[]; count: number }[] = folder === 'inbox' ? (inbox ? triageSections(inbox, waitingRows) : [])
+    : folderRows ? [{ key: folder, title: '', rows: folderRows, count: folderRows.length }] : [];
+  const shown = (rows: InboxRow[]): DisplayRow[] => grouped ? groupBySender(rows, expanded) : rows;
+  const list = sects.filter((x) => !collapsed.has(x.key)).flatMap((x) => shown(x.rows)).filter((r) => !leaving.has(r.id));
+  const all = sects.flatMap((x) => x.rows);
   const current = (focusId && list.find((r) => r.id === focusId)) || null;
   const openRow = all.find((r) => r.id === open) ?? null;
   const userLabels = labels.filter((l) => !l.system);
@@ -149,6 +173,13 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     const at = list.findIndex((r) => r.id === (document.activeElement?.getAttribute('data-id') ?? focusId));
     focusRow(list[at < 0 ? (step > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, at + step))]!.id);
   };
+  /** Card 29: every reversible action joins the z stack; its toast Undo runs the same entry once. */
+  const remember = (text: string, undo: () => Promise<unknown>) => { const e = { text, undo }; setUndos((u) => pushUndo(u, e)); return e; };
+  const runUndo = (e: UndoEntry) => { setUndos((u) => u.filter((x) => x !== e)); void e.undo().then(load).catch((err) => setError(message(err))); };
+  const undoZ = async () => {
+    try { const r = await undoLast(undos); setUndos(r.stack); if (r.text) { await load(); setToast({ text: `Undone: ${r.text}` }); } else setToast({ text: 'Nothing to undo' }); }
+    catch (e) { setError(message(e)); }
+  };
   const refuse = () => { if (blocked) setToast({ text: RECONNECT, href: GOOGLE, link: 'Reconnect' }); return blocked; };
   /** Actions that take a thread out of this list: it folds away, then the change, then a toast with Undo. */
   const leave = (row: InboxRow, run: () => Promise<unknown>, text: string, undo: () => Promise<unknown>) => {
@@ -162,7 +193,8 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
         await run();
         setInbox((i) => i && without(i, row.id)); setFolderRows((r) => r && r.filter((x) => x.id !== row.id));
         if (next) focusRow(next.id);
-        setToast({ text, undo: () => void undo().then(load).catch((e) => setError(message(e))) });
+        const entry = remember(text, undo);
+        setToast({ text, undo: () => runUndo(entry) });
       } catch (e) { setError(message(e)); }
       finally { setLeaving((s) => { const n = new Set(s); n.delete(row.id); return n; }); }
     }, COLLAPSE_MS);
@@ -173,16 +205,18 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   const trash = (row: InboxRow) => folder === 'trash'
     ? leave(row, () => api.mailTrash(row.id, false), `Restored: ${subjectOf(row)}`, () => api.mailTrash(row.id))
     : leave(row, () => api.mailTrash(row.id), `Moved to Trash: ${subjectOf(row)}`, () => api.mailTrash(row.id, false));
-  const snooze = (row: InboxRow, until: string | null) => { setMenu(null); until
+  const snooze = (row: InboxRow, until: string | null) => { if (menu?.bulk && until) { void bulk(menu.bulk, 'snooze', { until }); return; } setMenu(null); until
     ? leave(row, () => api.mailSnooze(row.id, until), `Snoozed until ${local(until)}`, () => api.mailSnooze(row.id, null))
     : leave(row, () => api.mailSnooze(row.id, null), `Back in the Inbox: ${subjectOf(row)}`, () => api.mailSnooze(row.id, row.snoozedUntil ?? null)); };
   async function setRead(row: InboxRow, read: boolean) {
     if (refuse()) return;
-    try { await api.mailRead(row.id, read); patch(row.id, { unread: !read }); } catch (e) { setError(message(e)); }
+    try { await api.mailRead(row.id, read); patch(row.id, { unread: !read }); if (!(read && row.id === open)) remember(`Marked ${read ? 'read' : 'unread'}: ${subjectOf(row)}`, () => api.mailRead(row.id, !read)); }
+    catch (e) { setError(message(e)); }
   }
   const star = async (row: InboxRow) => {
     if (refuse()) return;
-    try { await api.mailStar(row.id, !row.starred); patch(row.id, { starred: !row.starred }); } catch (e) { setError(message(e)); }
+    try { await api.mailStar(row.id, !row.starred); patch(row.id, { starred: !row.starred }); remember(`${row.starred ? 'Unstarred' : 'Starred'}: ${subjectOf(row)}`, () => api.mailStar(row.id, !!row.starred)); }
+    catch (e) { setError(message(e)); }
   };
   const toggleLabel = async (row: InboxRow, id: string, on: boolean) => {
     if (refuse()) return;
@@ -190,7 +224,69 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       await api.mailLabel(row.id, on ? [id] : [], on ? [] : [id]);
       const next = on ? [...(row.labelIds ?? []), id] : (row.labelIds ?? []).filter((x) => x !== id);
       patch(row.id, { labelIds: next }); setMenu((m) => m?.row ? { ...m, row: { ...m.row, labelIds: next } } : m);
+      remember(`Label changed: ${subjectOf(row)}`, () => api.mailLabel(row.id, on ? [] : [id], on ? [id] : []));
     } catch (e) { setError(message(e)); }
+  };
+  const aside = (row: InboxRow) => folder === 'aside'
+    ? leave(row, () => api.mailAside(row.id, false), `Back in the Inbox: ${subjectOf(row)}`, () => api.mailAside(row.id, true))
+    : leave(row, () => api.mailAside(row.id, true), `Set aside: ${subjectOf(row)}`, () => api.mailAside(row.id, false));
+  /** Gatekeeper: Allow keeps the sender; Block archives their mail now and on later syncs (z or Unblock reverses the flag). */
+  const gate = async (r: { groupKey?: string; from: { email: string }; newSender?: boolean }, status: 'allowed' | 'blocked') => {
+    if (refuse()) return;
+    const email = emailOf(r);
+    try {
+      await api.mailSender(email, status);
+      setThread((t) => t && emailOf(t.messages.at(-1) ? { groupKey: t.groupKey, from: t.messages.at(-1)!.from } : { from: { email: '' } }) === email ? { ...t, newSender: false, blocked: status === 'blocked' } : t);
+      if (status === 'blocked') {
+        const prev = r.newSender ? 'new' : 'allowed';
+        const gone = all.filter((x) => emailOf(x) === email).map((x) => x.id);
+        setInbox((i) => i && gone.reduce(without, i)); if (gone.includes(open ?? '')) onOpen(null);
+        const entry = remember(`Blocked ${email}`, () => api.mailSender(email, prev));
+        setToast({ text: `Blocked ${email}. Their mail skips the inbox.`, undo: () => runUndo(entry) });
+      } else if (folder === 'blocked') { setFolderRows((x) => x && x.map((y) => emailOf(y) === email ? { ...y, blocked: false } : y)); setToast({ text: `Unblocked ${email}` }); }
+      else { setInbox((i) => i && all.filter((x) => emailOf(x) === email).reduce((acc, x) => patchInbox(acc, x.id, { newSender: false }), i)); setToast({ text: `Allowed ${email}` }); }
+    } catch (e) { setError(message(e)); }
+  };
+  const remind = async (id: string, at: string | null) => {
+    setMenu(null);
+    try { await api.mailRemind(id, at); setThread((t) => t && t.id === id ? { ...t, remindAt: at } : t); setToast({ text: at ? `Reminder set for ${local(at)} if no reply` : 'Reminder cancelled' }); }
+    catch (e) { setError(message(e)); }
+  };
+  /** One call for many threads (card 28 F); one toast and one z entry reverse all of it. */
+  const LEAVES: BulkAction[] = ['done', 'snooze', 'aside', 'trash'];
+  const bulk = async (ids: string[], action: BulkAction, params?: { add?: string[]; until?: string }) => {
+    setMenu(null); setConfirmAll(null);
+    if (!ids.length || refuse()) return;
+    try {
+      const res = await api.mailBulk(ids, action, params);
+      const ok = res.results.filter((r) => r.ok).map((r) => r.id), failed = res.results.length - ok.length;
+      if (LEAVES.includes(action)) { setInbox((i) => i && ok.reduce(without, i)); setFolderRows((x) => x && x.filter((y) => !ok.includes(y.id))); setWaitingRows((x) => x.filter((y) => !ok.includes(y.id))); }
+      if (action === 'read' || action === 'unread') ok.forEach((id) => patch(id, { unread: action === 'unread' }));
+      const text = `${{ done: 'Done', snooze: 'Snoozed', aside: 'Set aside', trash: 'Moved to Trash', read: 'Marked read', unread: 'Marked unread', label: 'Labeled' }[action as string] ?? action}: ${ok.length} thread${ok.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`;
+      const entry = remember(text, () => api.mailBulkUndo(res.undo));
+      setSel(new Set()); setToast({ text, undo: () => runUndo(entry) });
+    } catch (e) { setError(message(e)); }
+  };
+  const bulkVerb = (v: BulkVerb) => {
+    const ids = [...sel], first = all.find((r) => sel.has(r.id));
+    if ((v === 'snooze' || v === 'label') && first) setMenu({ kind: v === 'label' ? 'labels' : 'snooze', row: first, bulk: ids });
+    else if (v !== 'snooze' && v !== 'label') void bulk(ids, v);
+  };
+  const select = (r: DisplayRow, range = false) => {
+    setSel((x) => range ? rangeSel(x, list.flatMap(idsOf), anchor.current, r.id) : toggleSel(x, idsOf(r)));
+    anchor.current = r.id;
+  };
+  const jump = (key: TriageKey | string) => {
+    setCollapsed((c) => { const n = new Set(c); n.delete(key); return n; });
+    setTimeout(() => document.getElementById(`mail-${key}`)?.scrollIntoView({ block: 'start' }));
+  };
+  const go = (to: string) => {
+    if (to === 'inbox' || to === 'pinned') { if (folder !== 'inbox') choose('inbox'); if (to === 'pinned') jump('pinned'); }
+    else choose(to === 'done' ? 'archive' : to as MailFolder);
+  };
+  const saveSettings = async (p: Partial<MailSettings>) => {
+    if (!settings) return;
+    try { setSettings(await api.mailSetSettings({ ...settings, ...p })); } catch (e) { setError(message(e)); }
   };
   const pin = async (row: InboxRow) => {
     try { await api.mailPin(row.from.email, !row.pinned); await load(); setToast({ text: `${row.pinned ? 'Unpinned' : 'Pinned'} ${row.from.name ?? row.from.email}` }); }
@@ -236,22 +332,32 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     setSyncing(true);
     try { await api.mailSync(); await load(); } catch (e) { setError(message(e)); } finally { setSyncing(false); }
   };
-  const choose = (next: MailFolder) => { setFolder(next); folderNow.current = next; setFocusId(null); onOpen(null); void load(); };
+  const choose = (next: MailFolder) => { setFolder(next); folderNow.current = next; setFocusId(null); setSel(new Set()); onOpen(null); void load(); };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const action = mailAction(e);
       if (!action || (typing(e.target) && action !== 'close')) return;
       if (compose && action !== 'close') return;
-      const row = openRow ?? current ?? list[0];
+      const here = (document.activeElement as HTMLElement | null)?.closest?.('[role=option]')?.getAttribute('data-id');
+      const cur = list.find((r) => r.id === here) ?? current;
+      const row = openRow ?? cur ?? list[0];
       if (action === 'search') { e.preventDefault(); search.current?.querySelector('input')?.focus(); return; }
       if (preview || sigDraft !== null) return;
-      if (action === 'close') { if (menu) { e.preventDefault(); setMenu(null); } else if (open && !compose) { e.preventDefault(); onOpen(null); setTimeout(() => focusRow(open)); } return; }
+      if (action === 'close') {
+        if (menu) { e.preventDefault(); setMenu(null); } else if (sel.size) { e.preventDefault(); setSel(new Set()); }
+        else if (open && !compose) { e.preventDefault(); onOpen(null); setTimeout(() => focusRow(open)); }
+        return;
+      }
+      if (action === 'undo') { e.preventDefault(); void undoZ(); return; }
       if (action === 'compose') { e.preventDefault(); void write('new'); return; }
       e.preventDefault();
       if (action === 'next') move(1); else if (action === 'previous') move(-1);
       else if (!row) return;
-      else if (action === 'open') onOpen(current?.id ?? row.id);
+      else if (action === 'open') { const r = cur ?? row; if ((r as DisplayRow).members) setExpanded((x) => new Set(x).add(emailOf(r))); else onOpen(r.id); }
+      else if (action === 'select') select(cur ?? row);
+      else if (action === 'aside') aside(row);
+      else if (action === 'allDone') { const sx = sects.find((x) => x.rows.some((y) => y.id === row.id)); if (sx) setConfirmAll(sx.key); }
       else if (action === 'archive') archive(row);
       else if (action === 'trash') trash(row);
       else if (action === 'unread') void setRead(row, row.unread);
@@ -261,8 +367,16 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       else if (action === 'pin') void pin(row);
       else if (action === 'task') void makeTask(row);
     };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
+    // Card 29: g then a letter, caught first so the letter fires nothing else (p would also start the timer).
+    const seq = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || compose || menu || preview || sigDraft !== null) { goAt.current = null; return; }
+      const r = goKey(goAt.current, e.key, Date.now()); goAt.current = r.pendingAt;
+      if (!r.consumed) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (r.go) go(r.go);
+    };
+    addEventListener('keydown', seq, true); addEventListener('keydown', key);
+    return () => { removeEventListener('keydown', seq, true); removeEventListener('keydown', key); };
   });
 
   const header = <PageHeader title="Mail" context={status?.email ? `${status.email}${status.syncedAt ? ` · synced ${formatTime(status.syncedAt)}` : ''}` : undefined}>
@@ -285,12 +399,16 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
   if (notice.problem && !notice.problem.quiet && status.threads === 0) return <div className="btd-mail-page">{header}
     <EmptyState title="Gmail could not sync" action={fix}>{notice.problem.text}</EmptyState></div>;
 
-  const groups = folder === 'inbox' ? (inbox ? sections(inbox) : []) : folderRows ? [{ key: folder, title: '', rows: folderRows, count: folderRows.length }] : [];
+  const groups = sects;
   const first = list[0]?.id;
   const loading = folder === 'inbox' ? !inbox : folder === 'drafts' ? !drafts : folder === 'scheduled' ? !outbox : !folderRows;
   const rowActions = (r: InboxRow) => <span className="btd-mail-row-actions">
     {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Restore: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); trash(r); }}>Restore</Button>
-      : <>
+      : folder === 'blocked' ? <>
+        {r.blocked !== false && <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Unblock ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'allowed'); }}>Unblock</Button>}
+        <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Move back to inbox: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); leave(r, () => api.mailArchive(r.id, false), `Moved to Inbox: ${subjectOf(r)}`, () => api.mailArchive(r.id)); }}>Move back to inbox</Button>
+      </> : <>
+        <Button tone="quiet" disabled={blocked} title={tip} aria-label={`${folder === 'aside' ? 'Back to inbox' : 'Set aside'}: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); aside(r); }}>{folder === 'aside' ? 'Inbox' : 'Aside'}</Button>
         <Button tone="quiet" disabled={blocked} title={tip} aria-label={`${folder === 'archive' ? 'Move to Inbox' : 'Archive'}: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); archive(r); }}>{folder === 'archive' ? 'Inbox' : 'Archive'}</Button>
         <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Snooze: ${subjectOf(r)}`} onClick={(e) => { e.stopPropagation(); setMenu({ kind: 'snooze', row: r }); }}>Snooze</Button>
       </>}
@@ -317,6 +435,8 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
     {error && <p role="alert" className="btd-note px-4" data-tone="error">{error}</p>}
     <div className="btd-mail-layout">
       <div className="btd-mail-list">
+        {folder === 'inbox' && inbox?.summary && !q && <Greeting summary={inbox.summary} onJump={jump} />}
+        {sel.size > 0 && <BulkBar count={sel.size} disabled={blocked} onAction={bulkVerb} onClear={() => setSel(new Set())} />}
         {loading ? <EmptyState title="Loading mail…" loading />
           : folder === 'scheduled' ? (!outbox!.length ? <EmptyState title="Nothing scheduled">Send later puts mail here until it leaves.</EmptyState>
             : <ul className="btd-mail-plain" aria-label="Scheduled">{outbox!.map((o) => <li key={o.id} className="btd-mail-row" data-static="">
@@ -336,22 +456,41 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
           : !groups.length ? <EmptyState title={q && folder === 'inbox' ? 'No matching mail' : folder === 'inbox' ? 'All done' : `Nothing in ${FOLDERS.find((f) => f.id === folder)!.label}`}>
             {folder !== 'inbox' ? null : q ? 'Try another sender, subject or word.' : 'Nothing waits in the inbox. New mail arrives with the next sync.'}</EmptyState>
           : groups.map((s) => <section key={s.key} className="btd-mail-section" aria-labelledby={s.title ? `mail-${s.key}` : undefined} aria-label={s.title ? undefined : FOLDERS.find((f) => f.id === folder)?.label}>
-            {s.title && <h2 id={`mail-${s.key}`}><button type="button" aria-expanded={!collapsed.has(s.key)} className="btd-mail-section-head"
+            {s.title && <div className="btd-mail-section-bar" data-tone={s.key === 'due' ? 'due' : undefined} data-confirm={confirmAll === s.key || undefined}><h2 id={`mail-${s.key}`}><button type="button" aria-expanded={!collapsed.has(s.key)} className="btd-mail-section-head"
               onClick={() => setCollapsed((c) => { const n = new Set(c); if (n.has(s.key)) n.delete(s.key); else n.add(s.key); return n; })}>
-              {s.title}<span className="btd-mail-count">{s.count}</span></button></h2>}
-            {!collapsed.has(s.key) && <div role="listbox" aria-label={s.title || FOLDERS.find((f) => f.id === folder)?.label}>
-              {s.rows.map((r) => <div key={r.id} ref={(el) => { if (el) rows.current.set(r.id, el); else rows.current.delete(r.id); }}
+              {s.title}<span className="btd-mail-count">{s.count}</span></button></h2>
+              <span className="flex-1" />
+              {confirmAll === s.key ? <>
+                <span className="text-caption-sm-regular text-secondary">Mark all {s.count} in {s.title} done?</span>
+                <Button tone="primary" disabled={blocked} onClick={() => void bulk(s.rows.map((r) => r.id), 'done')}>{`Mark ${s.count} done`}</Button>
+                <Button tone="quiet" onClick={() => setConfirmAll(null)}>Cancel</Button>
+              </> : <>
+                <Button tone="quiet" aria-label={`Select ${s.title}`} onClick={() => setSel((x) => toggleSel(x, s.rows.map((r) => r.id)))}>Select</Button>
+                <Button tone="quiet" disabled={blocked} title={tip} aria-label={`Mark all done in ${s.title}`} onClick={() => setConfirmAll(s.key)}>Mark all done</Button>
+              </>}</div>}
+            {!collapsed.has(s.key) && <div role="listbox" aria-multiselectable aria-label={s.title || FOLDERS.find((f) => f.id === folder)?.label}>
+              {shown(s.rows).map((r) => <div key={r.id} ref={(el) => { if (el) rows.current.set(r.id, el); else rows.current.delete(r.id); }}
                 role="option" aria-selected={open === r.id} tabIndex={(focusId ?? first) === r.id ? 0 : -1} data-id={r.id}
-                data-unread={r.unread || undefined} data-leaving={leaving.has(r.id) || undefined} className="btd-mail-row"
-                onClick={() => { setFocusId(r.id); onOpen(r.id); }} onFocus={() => setFocusId(r.id)}>
-                <span className="btd-mail-from">{r.unread && <span className="btd-mail-dot"><span className="sr-only">Unread</span></span>}
+                data-unread={r.unread || undefined} data-leaving={leaving.has(r.id) || undefined} className="btd-mail-row" data-picked={idsOf(r).every((x) => sel.has(x)) || undefined}
+                data-gate={r.newSender || undefined}
+                onClick={(e) => { setFocusId(r.id); if (e.shiftKey) select(r, true); else if (r.members) setExpanded((x) => new Set(x).add(emailOf(r))); else onOpen(r.id); }} onFocus={() => setFocusId(r.id)}>
+                <span className="btd-mail-from"><input type="checkbox" className="btd-mail-pick" aria-label={`Select: ${subjectOf(r)}`} checked={idsOf(r).every((x) => sel.has(x))}
+                  onClick={(e) => { e.stopPropagation(); select(r, e.shiftKey); }} onChange={() => {}} />
+                  {r.unread && <span className="btd-mail-dot"><span className="sr-only">Unread</span></span>}
                   {r.starred && <span className="btd-mail-star" aria-label="Starred">★</span>}
                   <span className="truncate">{r.from.name ?? r.from.email}</span>{r.count > 1 && <span className="btd-mail-count">{r.count}</span>}
+                  {r.members && <Badge>{`${r.members.length} threads`}</Badge>}
+                  {r.due && <span className="btd-mail-tag" data-due="" data-overdue={r.due.overdue ? '' : undefined}>{`Due ${dueLabel(r.due.date)}`}</span>}
+                  {r.steps && r.steps.total > 0 && <span className="btd-mail-tag">{`${r.steps.done}/${r.steps.total}`}</span>}
+                  {r.noReply && <span className="btd-mail-tag" data-due="">No reply yet</span>}
                   {r.pinned && <Badge>Pinned</Badge>}
                   {userLabels.filter((l) => r.labelIds?.includes(l.id)).slice(0, 2).map((l) => <Badge key={l.id}>{l.name}</Badge>)}</span>
                 <time className="btd-mail-time" dateTime={r.snoozedUntil ?? r.time}>{r.snoozedUntil ? `Until ${local(r.snoozedUntil)}` : formatTime(r.time)}</time>
                 <span className="btd-mail-line"><span className="text-primary">{subjectOf(r)}</span> <span className="text-tertiary">{r.snippet}</span></span>
                 {rowActions(r)}
+                {r.newSender && folder === 'inbox' && <span className="btd-mail-gate">
+                  <Button tone="primary" disabled={blocked} aria-label={`Allow ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'allowed'); }}>Allow</Button>
+                  <Button disabled={blocked} aria-label={`Block ${emailOf(r)}`} onClick={(e) => { e.stopPropagation(); void gate(r, 'blocked'); }}>Block</Button></span>}
               </div>)}
             </div>}
           </section>)}
@@ -364,6 +503,10 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
             {folder === 'trash' ? <Button tone="quiet" disabled={blocked} title={tip} onClick={() => trash(openRow)}>Restore</Button>
               : <Button tone="quiet" disabled={blocked} title={tip} onClick={() => archive(openRow)}>{folder === 'archive' ? 'Move to Inbox' : 'Archive'}</Button>}
             <Button tone="quiet" disabled={blocked} title={tip} onClick={() => setMenu({ kind: 'snooze', row: openRow })}>Snooze</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => aside(openRow)}>{folder === 'aside' ? 'Back to inbox' : 'Set aside'}</Button>
+            <Button tone="quiet" disabled={blocked} title={tip} aria-haspopup="menu" onClick={() => setMenu({ kind: 'remind', row: openRow })}>Remind me</Button>
+            {thread?.newSender && <Button tone="quiet" disabled={blocked} title={tip} onClick={() => void gate(thread.messages.at(-1) ? { groupKey: thread.groupKey, from: thread.messages.at(-1)!.from } : openRow, 'allowed')}>Allow sender</Button>}
+            <Button tone="quiet" disabled={blocked} title={tip} onClick={() => void gate({ ...openRow, groupKey: thread?.groupKey ?? openRow.groupKey }, thread?.blocked ? 'allowed' : 'blocked')}>{thread?.blocked ? 'Unblock sender' : 'Block sender'}</Button>
             <Button tone="quiet" disabled={blocked} title={tip} aria-pressed={!!openRow.starred} onClick={() => void star(openRow)}>{openRow.starred ? 'Unstar' : 'Star'}</Button>
             <Button tone="quiet" disabled={blocked} title={tip} onClick={() => void setRead(openRow, openRow.unread)}>{openRow.unread ? 'Mark read' : 'Mark unread'}</Button>
             <Button tone="quiet" disabled={blocked} title={tip} onClick={() => setMenu({ kind: 'labels', row: openRow })}>Labels</Button>
@@ -382,6 +525,13 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>}
               <a className="btd-button btd-button-quiet" href={gmailUrl(thread.id)} target="_blank" rel="noopener noreferrer">Open in Gmail ↗</a>
             </div>
+            {thread.remindAt && <p className="text-caption-sm-regular text-secondary" role="status">{`Reminder ${local(thread.remindAt)}`}
+              <Button tone="quiet" aria-label="Cancel reminder" onClick={() => void remind(thread.id, null)}>Cancel</Button></p>}
+            <Details thread={thread} onDue={(date) => void api.mailDue(thread.id, date).then(() => {
+              const due = date ? { date, time: null, overdue: false } : null; setThread((t) => t && { ...t, due }); patch(thread.id, { due });
+            }, (e) => setError(message(e)))} onSteps={(steps) => void api.mailSteps(thread.id, steps).then(() => {
+              const done = steps.filter((x) => x.done).length; patch(thread.id, { steps: steps.length ? { done, total: steps.length } : null });
+            }, (e) => setError(message(e)))} />
             {thread.messages.map((m, i, all) => {
               // Card 27: the newest two and unread messages show; the rest fold behind one line until asked.
               const shown = i >= all.length - 2 || m.unread || unfolded.has('*older');
@@ -400,7 +550,7 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
                     {details.has(m.id) && <MessageDetails m={m} />}
                     {/* Plain text mail: no markup, no image. HTML mail: a locked frame (MailHtml, card 25). */}
                     {m.hasHtml ? <MailHtml api={api} message={m} editorOpen={!!compose} /> : <PlainBody message={m} />}
-                    <FileChips files={files} href={fileUrl(m.id)} onPreview={(index) => setPreview({ files, index })} />
+                    <FileChips files={files} href={fileUrl(m.id)} onPreview={(f) => { const imgs = layerFiles(files); setPreview({ files: imgs, index: imgs.indexOf(f) }); }} />
                   </>}
               </article>;
             })}
@@ -415,20 +565,38 @@ export function MailPage({ store, feed, items, open, onOpen }: { store: Store; f
       </section>}
     </div>
     {menu && <div className="btd-mail-menu-scrim" onClick={() => setMenu(null)}>
-      <div role="menu" aria-label={menu.kind === 'labels' ? 'Labels' : menu.kind === 'display' ? 'Display' : 'Snooze until'} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); } }}>
-        <p className="btd-mail-menu-title">{menu.kind === 'labels' ? 'Labels' : menu.kind === 'display' ? 'Images' : 'Snooze until'}</p>
-        {menu.kind === 'display' ? <>
+      <div role="menu" aria-label={MENU_TITLE[menu.kind]} className="btd-popover btd-mail-menu" data-sheet="" onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.stopPropagation(); setMenu(null); }
+          // Card 29: 1 to 9 pick the menu's items in order.
+          else if (/^[1-9]$/.test(e.key) && !(e.target instanceof HTMLInputElement)) {
+            const items = e.currentTarget.querySelectorAll<HTMLElement>('[role^=menuitem]'); const item = items[Number(e.key) - 1];
+            if (item) { e.preventDefault(); e.stopPropagation(); item.click(); }
+          }
+        }}>
+        <p className="btd-mail-menu-title">{menu.kind === 'display' ? 'Images' : menu.bulk ? `${MENU_TITLE[menu.kind]} (${menu.bulk.length} threads)` : MENU_TITLE[menu.kind]}</p>
+        {menu.kind === 'remind' ? <RemindItems onPick={(at) => void remind(menu.row.id, at)} />
+        : menu.kind === 'display' ? <>
           {([['show', 'Show, loaded through btd'], ['ask', 'Ask first']] as const).map(([v, label], i) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.images === v}
             autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => setPref({ images: v })}><span className="btd-mail-check" aria-hidden>{prefs.images === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
           <p className="btd-mail-menu-title">Writing</p>
           <button type="button" role="menuitem" className="btd-mail-menu-item" onClick={() => { setMenu(null); setSigDraft(signature); }}>
             <span className="btd-mail-check" aria-hidden /><span className="flex-1">Signature…</span></button>
+          <p className="btd-mail-menu-title">Inbox</p>
+          <button type="button" role="menuitemcheckbox" aria-checked={grouped} className="btd-mail-menu-item"
+            onClick={() => { localStorage.setItem(GROUP_KEY, grouped ? '0' : '1'); setGrouped(!grouped); }}><span className="btd-mail-check" aria-hidden>{grouped ? '✓' : ''}</span><span className="flex-1">Group by sender</span></button>
+          {settings && <>
+            <button type="button" role="menuitemcheckbox" aria-checked={settings.gatekeeper} className="btd-mail-menu-item" onClick={() => void saveSettings({ gatekeeper: !settings.gatekeeper })}>
+              <span className="btd-mail-check" aria-hidden>{settings.gatekeeper ? '✓' : ''}</span><span className="flex-1">Gatekeeper: first time senders wait in New senders</span></button>
+            <p className="btd-mail-menu-title">Waiting on reply after</p>
+            {[1, 2, 3, 5, 7, 14].map((d) => <button key={d} type="button" role="menuitemradio" aria-checked={settings.waitingDays === d} className="btd-mail-menu-item" onClick={() => void saveSettings({ waitingDays: d })}>
+              <span className="btd-mail-check" aria-hidden>{settings.waitingDays === d ? '✓' : ''}</span><span className="flex-1">{d} day{d === 1 ? '' : 's'}</span></button>)}
+          </>}
           <p className="btd-mail-menu-title">HTML mail colors</p>
           {([['dark', 'Dark'], ['original', 'Original']] as const).map(([v, label]) => <button key={v} type="button" role="menuitemradio" aria-checked={prefs.colors === v}
             className="btd-mail-menu-item" onClick={() => setPref({ colors: v })}><span className="btd-mail-check" aria-hidden>{prefs.colors === v ? '✓' : ''}</span><span className="flex-1">{label}</span></button>)}
         </> : menu.kind === 'labels' ? (userLabels.length ? userLabels.map((l, i) => { const on = !!menu.row.labelIds?.includes(l.id);
-          return <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={on} autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => void toggleLabel(menu.row, l.id, !on)}>
+          return <button key={l.id} type="button" role="menuitemcheckbox" aria-checked={on} autoFocus={i === 0} className="btd-mail-menu-item" onClick={() => menu.bulk ? void bulk(menu.bulk, 'label', { add: [l.id] }) : void toggleLabel(menu.row, l.id, !on)}>
             <span className="btd-mail-check" aria-hidden>{on ? '✓' : ''}</span><span className="flex-1">{l.name}</span></button>; })
           : <p className="btd-mail-menu-item text-tertiary">No labels in Gmail yet.</p>)
           : <>

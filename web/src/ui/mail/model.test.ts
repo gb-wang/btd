@@ -29,7 +29,10 @@ describe('keyboard map', () => {
   });
   test('modified keys and others do nothing', () => {
     expect(key('e', { metaKey: true })).toBeNull();
-    expect(key('x')).toBeNull();
+    expect(key('q')).toBeNull();
+  });
+  test('card 29: Shift A sets aside, Shift E marks all done, x selects, z undoes; plain a stays Reply all', () => {
+    expect([key('A', { shiftKey: true }), key('E', { shiftKey: true }), key('x'), key('z'), key('a')]).toEqual(['aside', 'allDone', 'select', 'undo', 'replyAll']);
   });
   test('with the editor focused only send and close work', () => {
     expect(['e', 'r', 'c', '#', 'j', '/', 'Enter'].map((k) => key(k, {}, true))).toEqual([null, null, null, null, null, null, null]);

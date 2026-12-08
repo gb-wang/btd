@@ -30,6 +30,7 @@ function fake(status: Partial<MailStatus> = {}) {
     mailOutbox: mock(async () => [{ id: 'o1', sendAt: '2026-12-08T13:00:00Z', status: 'scheduled', error: null, to: [{ email: 'ada@example.test' }], subject: 'Later note' }]),
     mailSaveDraft: mock(async (d: object) => ({ ...d, id: 'd1' })), mailDeleteDraft: mock(async () => ({})),
     mailSignature: mock(async () => ({ html: '' })), mailSetSignature: mock(async (html: string) => ({ html })), mailContacts: mock(async () => []),
+    mailSettings: mock(async () => ({ gatekeeper: true, waitingDays: 3 })), mailSetSettings: mock(async (x: object) => x),
     mailUpload: mock(async () => ({ id: 'u1', name: 'x', type: 'text/plain', size: 1 })), mailDeleteUpload: mock(async () => ({ ok: true })),
     url: (path: string) => `http://localhost${path}`,
     mailSend: mock(async (_input: object) => ({ outboxId: 'o2', sendAt: new Date(Date.now() + 10_000).toISOString() })), mailCancelSend: mock(async () => ({})),
@@ -243,7 +244,7 @@ describe('Mail page', () => {
     expect(api.mailSignature).toHaveBeenCalled();
   });
 
-  test('card 27: attachment chips; images and PDFs preview in a layer with arrows and Escape; other files download', async () => {
+  test('card 27/29: attachment chips; images preview in a layer, PDFs open in a new tab; other files download', async () => {
     const { api, props } = fake();
     const att = (id: string, name: string, type: string) => ({ id, name, type, size: 2048, inline: false, cid: null, url: `/api/v1/mail/messages/m1/attachments/${id}?s=sig` });
     api.mailThread.mockImplementation((async (id: string) => ({ id, accountId: 'acc', subject: 'Files', kind: 'people', labels: [],
@@ -257,17 +258,14 @@ describe('Mail page', () => {
     expect(within(chips).getByRole('link', { name: 'Download bundle.zip' }).getAttribute('href')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p3?s=sig');
     expect((within(chips).getByRole('img', { name: 'photo.png' }) as HTMLImageElement).getAttribute('src')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p2?s=sig&inline=1');
     expect(within(chips).queryByRole('button', { name: 'Preview bundle.zip' })).toBeNull();
-    fireEvent.click(within(chips).getByRole('button', { name: 'Preview report.pdf' }));
-    const layer = s.getByRole('dialog', { name: 'report.pdf' });
-    const frame = layer.querySelector('iframe')!;
-    expect(frame.getAttribute('sandbox')).toBe('');
-    expect(frame.getAttribute('src')).toBe('http://localhost/api/v1/mail/messages/m1/attachments/p1?s=sig&inline=1');
-    fireEvent.keyDown(layer, { key: 'ArrowRight' });
-    expect(s.getByRole('dialog', { name: 'photo.png' }).querySelector('img')).not.toBeNull();
-    fireEvent.keyDown(s.getByRole('dialog', { name: 'photo.png' }), { key: 'ArrowLeft' });
-    expect(s.getByRole('dialog', { name: 'report.pdf' })).toBeTruthy();
-    fireEvent.keyDown(s.getByRole('dialog', { name: 'report.pdf' }), { key: 'Escape' });
-    expect(s.queryByRole('dialog', { name: 'report.pdf' })).toBeNull();
+    const pdf = within(chips).getByRole('link', { name: 'Open report.pdf' });
+    expect([pdf.getAttribute('href'), pdf.getAttribute('target')]).toEqual(['http://localhost/api/v1/mail/messages/m1/attachments/p1?s=sig&inline=1', '_blank']);
+    fireEvent.click(within(chips).getByRole('button', { name: 'Preview photo.png' }));
+    const layer = s.getByRole('dialog', { name: 'photo.png' });
+    expect(layer.querySelector('img')).not.toBeNull();
+    expect(s.container.querySelector('iframe')).toBeNull();
+    fireEvent.keyDown(layer, { key: 'Escape' });
+    expect(s.queryByRole('dialog', { name: 'photo.png' })).toBeNull();
     expect(onOpen).not.toHaveBeenCalledWith(null);
     fireEvent.keyDown(window, { key: 'f' });
     const editor = await s.findByRole('dialog', { name: 'Forward' });

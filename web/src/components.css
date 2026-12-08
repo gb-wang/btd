@@ -1207,6 +1207,34 @@ html.btd-in-panel, html.btd-in-panel body { background: transparent; }
 button.btd-mail-row { width: 100%; text-align: left; }
 button.btd-mail-row:disabled { cursor: not-allowed; opacity: .6; }
 .btd-mail-row[data-static] { cursor: default; }
+/* Card 29: triage (greeting, section bar, tags, new sender gate, selection, bulk bar, details block) */
+.btd-mail-greeting { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 8px 4px 4px; font-size: 14px; color: var(--txt-secondary); }
+.btd-mail-greeting > :first-child { color: var(--txt-primary); font-weight: 500; }
+.btd-mail-greeting-part { color: var(--txt-secondary); text-decoration: underline; text-decoration-color: var(--geist-gray-400); text-underline-offset: 3px; border-radius: 4px; }
+.btd-mail-greeting-part:hover { color: var(--txt-primary); text-decoration-color: currentColor; }
+.btd-mail-section-bar { display: flex; align-items: center; gap: 2px; }
+.btd-mail-section-bar h2 { flex: none; }
+.btd-mail-section-bar > .btd-button { display: none; }
+.btd-mail-section-bar:is(:hover, :focus-within, [data-confirm]) > .btd-button { display: inline-flex; }
+.btd-mail-section-bar[data-tone=due] .btd-mail-section-head { color: var(--geist-amber-900); }
+.btd-mail-tag { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 500; line-height: 18px; background: var(--geist-gray-200); color: var(--txt-secondary); font-variant-numeric: tabular-nums; }
+.btd-mail-tag[data-due] { background: var(--geist-amber-100); color: var(--geist-amber-900); }
+.btd-mail-tag[data-overdue] { background: var(--geist-amber-400); color: var(--geist-amber-1000, var(--geist-amber-900)); }
+.btd-mail-pick { display: none; flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--geist-blue-700); }
+.btd-mail-row:is(:hover, :focus-within) .btd-mail-pick, .btd-mail-row[data-picked] .btd-mail-pick, .btd-mail-list:has(.btd-mail-bulk) .btd-mail-pick { display: inline-block; }
+.btd-mail-row[data-picked] { background: var(--geist-blue-100); }
+.btd-mail-gate { display: flex; gap: 6px; grid-column: 1 / -1; padding-top: 4px; }
+.btd-mail-row[data-gate] { max-height: 120px; }
+.btd-mail-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 4px 0; padding: 4px 4px 4px 12px; border-radius: var(--btd-radius-control);
+  background: var(--bg-primary, var(--geist-background)); box-shadow: 0 0 0 1px var(--geist-gray-400); }
+.btd-mail-details-block { display: grid; gap: 4px; margin: 8px 0; padding: 8px; border-radius: var(--btd-radius-control); background: var(--geist-gray-100); font-size: 13px; }
+.btd-mail-details-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.btd-mail-details-row[data-top] { align-items: flex-start; }
+.btd-mail-details-label { width: 56px; flex: none; color: var(--txt-tertiary); padding-top: 4px; }
+.btd-mail-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.btd-mail-steps li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.btd-mail-steps input[type=checkbox] { accent-color: var(--geist-green-700); }
+.btd-mail-steps li[data-done] span { color: var(--txt-tertiary); text-decoration: line-through; }
 .btd-mail-plain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
 /* Folders: one scrolling row on a phone, never wrapping. */
 .btd-mail-folders { display: flex; gap: 4px; padding: 0 12px 4px; overflow-x: auto; scrollbar-width: none; flex: none; }
