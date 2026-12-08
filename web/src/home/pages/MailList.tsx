@@ -12,6 +12,7 @@ import { MailReader } from '../mail';
 import { FOLDERS, type BulkAction, type InboxResponse, type InboxRow, type MailFolder } from '../../ui/mail/model';
 import { draftFor, snoozePresets } from '../../ui/mail/composeModel';
 import { Compose, type ComposeState } from '../../ui/mail/Compose';
+import { holdSeconds } from '../../ui/mail/MailPage';
 import { readPrefs } from '../prefs';
 import { groupBySender, type DisplayRow } from '../../ui/mail/triageModel';
 import { localDay } from '../../ui/items/model';
@@ -88,9 +89,11 @@ export function MailList() {
   const pick = (r: DisplayRow) => setPicked((s) => { const n = new Set(s); for (const id of ids(r)) if (s.has(r.id)) n.delete(id); else n.add(id); return n; });
   const sel = [...picked];
   const anyUnread = (rows ?? []).some((r) => picked.has(r.id) && r.unread);
+  const hold = useRef(10);
   const compose = async () => {
     setWriting({ mode: 'new', fields: draftFor('new', null, '') });
     setSignature((await api.mailSignature().catch(() => ({ html: '' }))).html);
+    hold.current = holdSeconds(await api.mailSettings().catch(() => null));
   };
 
   useEffect(() => {
@@ -212,7 +215,7 @@ export function MailList() {
       {!wide && !open && !picked.size && !writing && <button type="button" className="pg-fab" aria-label="Compose" onClick={() => void compose()}><Icon name="compose" size={20} /></button>}
       {writing && <Compose api={api} state={writing} blocked={false} signature={signature} calm onClose={() => { setWriting(null); void load(); }}
         onSent={(s, reopen) => { setWriting(null); void act('Sending', async () => async () => { await api.mailCancelSend(s.outboxId); setWriting(reopen); }, undefined,
-          Math.max(6000, Date.parse(s.sendAt) - Date.now())); }}
+          hold.current * 1000); }}
         onScheduled={(at) => { setWriting(null); void act(`Scheduled for ${new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, async () => {}); }} />}
       {open && <div className="pg-scrim" onClick={() => setOpen(null)}>
         <aside className="pg-drawer" data-drawer={wide ? 'side' : 'sheet'} role="dialog" aria-modal="true" aria-label="Mail thread" onClick={(e) => e.stopPropagation()}>

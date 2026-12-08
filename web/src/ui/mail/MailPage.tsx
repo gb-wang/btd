@@ -33,6 +33,9 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const COLLAPSE_MS = 200;
 /** The server holds a send 10 s; the countdown runs on this device's clock so clock skew never hides Undo. */
 type Toast = { text: string; undo?: () => void; href?: string; link?: string };
+/** Card 50: the server holds sent mail undoSendSeconds (GET mail/settings, default 10); the countdown runs that long on the
+ *  browser's clock, since the server's sendAt is on its own clock. */
+export const holdSeconds = (s: unknown) => { const v = (s as { undoSendSeconds?: unknown } | null)?.undoSendSeconds; return typeof v === 'number' && v > 0 ? v : 10; };
 type Sending = { outboxId: string; sendAt: string; reopen: ComposeState };
 type Menu = { kind: 'labels' | 'snooze' | 'remind' | 'more' | 'todo'; row: InboxRow; bulk?: string[] } | { kind: 'display'; row?: undefined; bulk?: undefined };
 const GROUP_KEY = 'btd.mail.group.v1';
@@ -446,7 +449,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
   const inlineCompose = !!compose && wide && compose.mode !== 'new' && !!compose.anchor && compose.anchor === open && !!thread;
   const editor = (inline: boolean) => <Compose key={inline ? 'inline' : 'panel'} api={api} state={compose!} blocked={blocked} signature={signature} inline={inline} calm={reader}
     onClose={() => { setCompose(null); if (folderNow.current === 'drafts') void loadFolder('drafts'); }}
-    onSent={(s, reopen) => { setNow(Date.now()); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: s.sendAt, reopen }]); }}
+    onSent={(s, reopen) => { const t = Date.now(); setNow(t); setSending((all) => [...all, { outboxId: s.outboxId, sendAt: new Date(t + holdSeconds(settings) * 1000).toISOString(), reopen }]); }}
     onScheduled={(at) => { setToast({ text: `Scheduled for ${local(at)}` }); if (folderNow.current === 'scheduled') void loadFolder('scheduled'); }} />;
   const stepCount = thread?.stepList?.length ?? openRow?.steps?.total ?? 0;
   const taskPanel = thread && <Details thread={thread} onDue={(date) => void api.mailDue(thread.id, date).then(() => {

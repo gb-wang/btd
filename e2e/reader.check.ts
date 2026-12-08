@@ -69,6 +69,8 @@ const closeEditor = async (page: Page) => {
 /** Opens the first #mail row matching q. */
 async function openBy(page: Page, q: string) {
   const mail = page.locator('[data-page="mail"]');
+  // Card 50 (merge of 47 and 48): on a phone search is an icon first.
+  await mail.getByRole('button', { name: 'Search', exact: true }).or(mail.getByRole('searchbox', { name: 'Search mail' })).first().click();
   await mail.getByRole('searchbox', { name: 'Search mail' }).fill(q);
   await expect(mail.locator('[data-row]').first()).toBeVisible({ timeout: 20_000 });
   await mail.locator('[data-row]').first().click();
