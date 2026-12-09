@@ -25,6 +25,10 @@
   .chip .stack .av:nth-child(1) { z-index: 3; }
   .chip .stack .av:nth-child(2) { z-index: 2; }
   .chip .stack .av:nth-child(3) { z-index: 1; }
+  /* Card 52 round 3: a glyph circle (task ring, draft pencil) does not tuck under its neighbour, so the glyph stays whole. */
+  .chip .stack .av[data-glyph]:not(:first-child) { margin-left: 0; }
+  /* Card 52 round 3: the counts read as text like the margin numbers: Geist with even digits, no slashed zero. */
+  .chip .cnum { font-family: var(--sans); font-variant-numeric: tabular-nums; }
   .chip .stack .av[data-u="now"] { --ring: var(--red); }
   .chip .stack .av[data-u="soon"] { --ring: var(--amber); }
   .av-k { background: var(--g1000); color: #000; }

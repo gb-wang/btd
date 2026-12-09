@@ -5,8 +5,12 @@ import { resolveDate } from '../web/src/ui/items/capture';
 // Gmail, with the browser clock fixed. Run: bunx playwright test --config e2e/raw.config.ts home.check.ts
 const BEARER = { authorization: 'Bearer sk-demo-phase2' };
 const NOW = new Date();
-const pad = (n: number) => String(n).padStart(2, '0');
-const TODAY = `${NOW.getFullYear()}-${pad(NOW.getMonth() + 1)}-${pad(NOW.getDate())}`;
+// Card 52 l: "today" is the app's day, in the owner's time zone (the synthetic server's default), not the test
+// process's UTC day; 19:00 to 24:00 Eastern those differ. The browser runs in the same zone, so the bar agrees too.
+const APP_ZONE = 'America/New_York';
+const dayIn = (at: Date, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+const TODAY = dayIn(NOW, APP_ZONE);
+test.use({ timezoneId: APP_ZONE });
 const plus = (n: number) => { const d = new Date(TODAY + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 type Feed = { projects: { id: string; identifier: string }[]; items: { id: string; name: string; priority: string; target_date: string | null; project_id: string; state_id: string }[] };
 type HomeCounts = { counts: { toRead: number; toDo: number; toReview: number }; toRead: { id: string }[]; tonightNotes: number };
@@ -18,6 +22,8 @@ const post = (request: APIRequestContext, path: string, data: unknown) => reques
 async function seed(request: APIRequestContext) {
   const feed = await get<Feed>(request, '/api/v1/work-items');
   const project_id = feed.projects[0]!.id;
+  const app = await get<{ date: string; timeZone: string }>(request, '/api/v1/home');
+  expect([app.timeZone, app.date]).toEqual([APP_ZONE, TODAY]);
   if (!feed.items.some((i) => i.name.startsWith('Synthetic home'))) {
     const make = (name: string, priority: string, target_date: string | null) => post(request, '/api/v1/work-items/create', { id: crypto.randomUUID(), project_id, name, priority, ...(target_date ? { target_date } : {}) });
     await make('Synthetic home late', 'high', plus(-1));
@@ -235,4 +241,10 @@ test.describe('card 36: one screen home and the thoughts bar', () => {
     }).length);
     expect(slow).toBe(0);
   });
+});
+
+test("card 52 l: the spec's today is the app's day at 23:30 and 12:00 Eastern", () => {
+  expect(dayIn(new Date('2026-12-09T04:30:00Z'), APP_ZONE)).toBe('2026-12-08'); // 23:30 EST, already Dec 9 in UTC
+  expect(dayIn(new Date('2026-12-08T17:00:00Z'), APP_ZONE)).toBe('2026-12-08'); // 12:00 EST
+  expect(dayIn(new Date('2026-07-01T03:30:00Z'), APP_ZONE)).toBe('2026-06-30'); // 23:30 EDT
 });

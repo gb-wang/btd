@@ -108,6 +108,24 @@ test('card 52: home polish a to f', async ({ page }, info) => {
     return first.contains(hit) ? [] : [`i: "${first.textContent || first.dataset.glyph || 'avatar'}" is covered by the next circle`];
   })));
 
+  // j) round 3: a glyph circle (task ring, draft pencil) is whole: no other circle covers any edge of its glyph.
+  bad.push(...await page.evaluate(() => {
+    const glyphs = [...document.querySelectorAll<HTMLElement>('.hello .stack .av[data-glyph="task"], .hello .stack .av[data-glyph="draft"]')];
+    const out = glyphs.flatMap((av) => {
+      const r = av.querySelector('svg')!.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2;
+      const pts: [string, number, number][] = [['left', r.left + 0.5, my], ['right', r.right - 0.5, my], ['top', mx, r.top + 0.5], ['bottom', mx, r.bottom - 0.5]];
+      const hidden = pts.filter(([, x, y]) => !av.contains(document.elementFromPoint(x, y))).map(([n]) => n);
+      return hidden.length ? [`j: ${av.dataset.glyph} glyph covered at ${hidden.join(', ')}`] : [];
+    });
+    return glyphs.length ? out : ['j: no task or draft glyph in the sentence'];
+  }));
+
+  // k) round 3: the chip counts are Geist with even digits, not Geist Mono (no slashed zero).
+  bad.push(...await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.hello .chip .cnum')].flatMap((el) => {
+    const cs = getComputedStyle(el);
+    return /mono/i.test(cs.fontFamily) || !cs.fontVariantNumeric.includes('tabular-nums') ? [`k: count "${el.textContent}" is ${cs.fontFamily.split(',')[0]} ${cs.fontVariantNumeric}`] : [];
+  })));
+
   // d) desktop: the side labels' tops line up with the greeting's top, closed and with each list open. f) one All mail.
   const sides = async (state: string) => {
     if (!desktop) return;
