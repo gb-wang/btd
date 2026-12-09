@@ -4,7 +4,7 @@
  * (slots/, filled by later cards). Keys: 1 2 3 lists, m t g s pages, / or c writes, j k move, e done, z undo,
  * Esc closes, ⌘K jumps. The old UI lives on at /raw (routes.ts).
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { Store } from '../store';
 import { Login } from '../ui/Login';
 import { ItemsStore } from '../ui/items/store';
@@ -89,10 +89,7 @@ function Frame({ slot }: { slot: Slot }) {
           <a href="#calendar" aria-current={slot === 'calendar' ? 'page' : undefined}>Calendar</a>
           <a href="#tasks" aria-current={slot === 'tasks' ? 'page' : undefined}>Tasks</a>
           <button type="button" onClick={() => setPal(true)}>Jump <span className="kbd">⌘K</span></button>
-          {/* Card 44: Settings is an icon; the classic UI's link moved into Settings > About. */}
-          <a href="#settings" aria-label="Settings" title="Settings" aria-current={slot === 'settings' ? 'page' : undefined}>
-            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" /></svg></a>
+          <a href="#settings" aria-current={slot === 'settings' ? 'page' : undefined}>Settings</a>
         </nav>
       </header>
       {slot === 'home'
@@ -114,9 +111,20 @@ export function Home({ store }: { store: Store }) {
   const feed = useSyncExternalStore(items.subscribe, items.snapshot).feed;
   const [events, setEvents] = useState<CalendarEvent[] | null>(null);
   const slot = useSlot();
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onPointer = () => { if (rootRef.current) rootRef.current.dataset.input = 'pointer'; };
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Tab' && e.key !== 'Shift' && rootRef.current) rootRef.current.dataset.input = 'key'; };
+    addEventListener('pointerdown', onPointer, true);
+    addEventListener('keydown', onKey, true);
+    return () => {
+      removeEventListener('pointerdown', onPointer, true);
+      removeEventListener('keydown', onKey, true);
+    };
+  }, []);
   if (!session) return <Login store={store} />;
   return (
-    <div className="btd-home" data-view={slot}>
+    <div className="btd-home" data-view={slot} ref={rootRef}>
       <Background api={api} token={session.token} items={items} timer={timer} onEvents={setEvents} />
       <HomeProvider api={api} feed={feed} next={nextEvent(events)}><Frame slot={slot} /></HomeProvider>
     </div>
