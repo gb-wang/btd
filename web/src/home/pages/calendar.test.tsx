@@ -205,4 +205,86 @@ describe('modern minimalistic Calendar', () => {
     const dayInd = view.container.querySelector<HTMLElement>('.cal-time-head > .ind');
     expect(dayInd?.style.opacity).toBe('0');
   });
+
+  test('renders SVG task ring, N done summary, phone dots, empty-day Next button, and trimmed hours', async () => {
+    const tomorrow = addDays(today, 1);
+    const dayAfter = addDays(today, 2);
+    const base = setup();
+    const doneItem: WorkItem = {
+      ...base.feed.items[0]!,
+      id: 'item-done',
+      key: 'SYN-3',
+      name: 'Completed synthetic task',
+      state_id: 'st-done',
+      completed_at: new Date().toISOString(),
+    };
+    const feed: WorkItemFeed = { ...base.feed, items: [...base.feed.items, doneItem] };
+    const api = {
+      ...base.api,
+      calendarDays: mock(async (from: string, to: string) => ({
+        from,
+        to,
+        timeZone: 'UTC',
+        days: [
+          {
+            date: today,
+            events: [{
+              calendarId: 'primary',
+              id: 'ev-1',
+              title: 'Design sync',
+              allDay: false,
+              start: `${today}T10:00:00`,
+              end: `${today}T10:45:00`,
+              location: 'Room 4',
+            }],
+            screenTime: { total: 5400, byProject: [] },
+          },
+          {
+            date: dayAfter,
+            events: [{
+              calendarId: 'primary',
+              id: 'ev-next',
+              title: 'Morning run',
+              allDay: false,
+              start: `${dayAfter}T08:30:00`,
+              end: `${dayAfter}T09:15:00`,
+              location: null,
+            }],
+            screenTime: null,
+          },
+        ],
+      })),
+    } as unknown as BtdClient;
+
+    const view = render(<CalendarView store={{ api }} items={base.items} feed={feed} />);
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+
+    // Task ring uses SVG inside .cal-item-time.
+    const ring = view.getByRole('button', { name: 'Done: Review synthetic calendar' });
+    expect(ring.closest('.cal-item-time')).toBeTruthy();
+    expect(ring.querySelector('svg circle')).toBeTruthy();
+    expect(ring.querySelector('svg path')).toBeTruthy();
+
+    // Month cell summarizes done tasks as "1 done" instead of showing struck-through rows, and includes phone dots.
+    const todayCell = view.container.querySelector<HTMLElement>(`.cal-cell[data-day="${today}"]`)!;
+    expect(within(todayCell).getByText('1 done')).toBeTruthy();
+    expect(within(todayCell).queryByText('Completed synthetic task')).toBeNull();
+    expect(todayCell.querySelectorAll('.cal-cell-dots i').length).toBeGreaterThan(0);
+
+    // Selecting an empty day shows "Nothing on <Weekday>." and "Next, ..." button that jumps to that day.
+    const tomorrowCell = view.container.querySelector<HTMLElement>(`.cal-cell[data-day="${tomorrow}"]`)!;
+    fireEvent.click(tomorrowCell);
+    await waitFor(() => expect(view.container.querySelector('.cal-empty')?.textContent).toMatch(/^Nothing on /));
+    const nextBtn = view.container.querySelector<HTMLButtonElement>('.cal-next')!;
+    expect(nextBtn.textContent).toContain('Next,');
+    expect(nextBtn.textContent).toContain('Morning run');
+    fireEvent.click(nextBtn);
+    expect(view.container.querySelector<HTMLElement>(`.cal-cell[data-day="${dayAfter}"]`)?.hasAttribute('data-selected')).toBe(true);
+
+    // Week view trims hours instead of rendering all 24 hours.
+    fireEvent.click(view.getByRole('button', { name: 'Week' }));
+    const hourLines = view.container.querySelectorAll(`.cal-col[data-day="${dayAfter}"] .cal-hour-line`);
+    expect(hourLines.length).toBeLessThan(24);
+    expect(hourLines.length).toBeGreaterThanOrEqual(10);
+  });
 });

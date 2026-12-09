@@ -24,7 +24,7 @@ import { typingIn } from '../model';
 import { isKeyInput, place } from '../quiet';
 import { pageData, useFeed } from './data';
 import { urgencyFor } from './model';
-import { Bars, useWide } from './parts';
+import { useWide } from './parts';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const LOCALE = typeof navigator === 'undefined' ? 'en-US' : navigator.language;
@@ -36,14 +36,9 @@ const FIRST_DAY = (() => {
   } catch { return 0; }
 })();
 const VIEWS: { mode: CalendarMode; label: string }[] = [{ mode: 'day', label: 'Day' }, { mode: 'week', label: 'Week' }, { mode: 'month', label: 'Month' }];
-const LEVEL: Record<string, 1 | 2 | 3 | undefined> = { urgent: 3, high: 2, medium: 1 };
-const HOUR_PX = 52;
-const DAY_HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 const asDate = (day: string) => new Date(day + 'T12:00:00');
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => asDate(day).toLocaleDateString(LOCALE, opts);
-const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
-const fmtHour = (h: number) => h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const tm = (m: number) => {
   const h = Math.floor(m / 60), mm = m % 60, h12 = ((h + 11) % 12) + 1;
@@ -153,6 +148,7 @@ export function CalendarView({ store, items, feed }: {
   const [removing, setRemoving] = useState<Set<string>>(() => new Set());
   const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); });
   const rootRef = useRef<HTMLElement>(null);
+  const timeWrapRef = useRef<HTMLDivElement>(null);
   const hoursRef = useRef<HTMLDivElement>(null);
   const viewsRef = useRef<HTMLElement>(null);
   const viewsIndRef = useRef<HTMLElement>(null);
@@ -281,13 +277,6 @@ export function CalendarView({ store, items, feed }: {
   useEffect(() => { void daysStore.load(gridDays[0]!, gridDays.at(-1)!); }, [daysStore, gridDays[0], gridDays.at(-1)]);
   useEffect(() => { void daysStore.load(miniDays[0]!, miniDays.at(-1)!); }, [daysStore, miniDays[0], miniDays.at(-1)]);
 
-  // Scroll the Week/Day time grid quietly to ~7:30am on open or mode switch.
-  useEffect(() => {
-    if ((mode === 'week' || mode === 'day') && hoursRef.current) {
-      hoursRef.current.scrollTop = Math.max(0, 7.5 * HOUR_PX);
-    }
-  }, [mode]);
-
   // Keyboard navigation inside Calendar (arrows step period, Esc closes popover, z undoes).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -319,7 +308,10 @@ export function CalendarView({ store, items, feed }: {
   const placed = useMemo(() => feed ? itemsByDay(feed, allDays, today, ZONE) : { byDay: new Map<string, { due: WorkItem[]; done: WorkItem[] }>(), overdue: [] as WorkItem[] }, [feed, allDays, today]);
   const statesById = useMemo(() => new Map((feed?.states ?? []).map((s) => [s.id, s])), [feed]);
 
-  const eventsOn = (day: string): CalendarEvent[] => days.get(day)?.events ?? [];
+  const eventsOn = useCallback((day: string): CalendarEvent[] => {
+    const list = days.get(day)?.events ?? [];
+    return [...list].sort((a, b) => (Number(b.allDay) - Number(a.allDay)) || (Date.parse(a.start) - Date.parse(b.start)));
+  }, [days]);
   const screenOn = (day: string) => days.get(day)?.screenTime?.total ?? 0;
   const colorOf = (ev: CalendarEvent) => calendarColors.get(ev.calendarId) ?? 'var(--blue)';
 
@@ -371,16 +363,92 @@ export function CalendarView({ store, items, feed }: {
   const selectedDayItems = placed.byDay.get(selected) ?? { due: [], done: [] };
   const selectedEvents = eventsOn(selected);
   const selectedScreen = screenOn(selected);
+  const isEmptyDay = selectedEvents.length === 0 && selectedDayItems.due.length === 0 && selectedDayItems.done.length === 0 && (selected !== today || placed.overdue.length === 0);
+
+  // Never an empty surface: when a day is empty, load up to 45 days ahead to find the next event.
+  useEffect(() => {
+    if (!isEmptyDay) return;
+    void daysStore.load(addDays(selected, 1), addDays(selected, 45));
+  }, [daysStore, isEmptyDay, selected]);
+
+  const nextUpcoming = useMemo(() => {
+    if (!isEmptyDay) return null;
+    for (let k = 1; k <= 45; k++) {
+      const d = addDays(selected, k);
+      const evs = eventsOn(d);
+      if (evs.length > 0) {
+        const chosen = evs.find((e) => !e.allDay) ?? evs[0]!;
+        return { day: d, event: chosen };
+      }
+    }
+    return null;
+  }, [isEmptyDay, selected, eventsOn]);
+
   const dowHeaders = useMemo(() => dayRange(startOfWeek(today, FIRST_DAY), 7).map((d) => ({
     narrow: fmt(d, { weekday: 'narrow' }),
     short: fmt(d, { weekday: 'short' }),
   })), [today]);
 
-  const titleLabel = mode === 'day'
-    ? fmt(selected, { weekday: 'long', month: 'long', day: 'numeric' })
-    : mode === 'week'
-      ? `${fmt(gridDays[0]!, { month: 'short', day: 'numeric' })} – ${fmt(gridDays[6]!, { month: 'short', day: 'numeric', year: 'numeric' })}`
-      : fmt(selected, { month: 'long', year: 'numeric' });
+  const titleParts = useMemo(() => {
+    const yr = selected.slice(0, 4);
+    if (mode === 'month') return { text: fmt(selected, { month: 'long' }), yr };
+    if (mode === 'week') {
+      const s = gridDays[0]!, e = gridDays[6]!;
+      const text = monthOf(s) === monthOf(e)
+        ? `${fmt(s, { month: 'short' })} ${Number(s.slice(8))} – ${Number(e.slice(8))}`
+        : `${fmt(s, { month: 'short', day: 'numeric' })} – ${fmt(e, { month: 'short', day: 'numeric' })}`;
+      return { text, yr };
+    }
+    return { text: fmt(selected, { weekday: 'long', month: 'short', day: 'numeric' }), yr };
+  }, [mode, selected, gridDays]);
+
+  // Week and day views: trim hours to the events (minimum 8 AM to 6 PM, widened for now on today) and fit hour height to viewport.
+  const timeCols = useMemo(() => (narrow ? [selected] : gridDays), [narrow, selected, gridDays]);
+  const timedByDay = useMemo(() => {
+    if (mode === 'month') return new Map<string, ReturnType<typeof layoutTimed>>();
+    return new Map(timeCols.map((d) => [d, layoutTimed(eventsOn(d), d, ZONE)]));
+  }, [mode, timeCols, eventsOn]);
+
+  const { loHour, spanHours } = useMemo(() => {
+    let lo = 8;
+    let hi = 18;
+    for (const blocks of timedByDay.values()) {
+      for (const b of blocks) {
+        lo = Math.min(lo, Math.floor(b.top / 60));
+        hi = Math.max(hi, Math.ceil((b.top + b.height) / 60));
+      }
+    }
+    if (timeCols.includes(today)) {
+      lo = Math.min(lo, Math.floor(nowMin / 60));
+      hi = Math.max(hi, Math.ceil(nowMin / 60));
+    }
+    lo = Math.max(0, lo);
+    hi = Math.min(24, Math.max(lo + 1, hi));
+    return { loHour: lo, spanHours: hi - lo };
+  }, [timedByDay, timeCols, today, nowMin]);
+
+  const hasAllDay = useMemo(() => mode !== 'month' && timeCols.some((d) =>
+    eventsOn(d).some((e) => e.allDay) || (placed.byDay.get(d)?.due.length ?? 0) > 0,
+  ), [mode, timeCols, eventsOn, placed]);
+
+  const fitHourHeight = useCallback(() => {
+    const sc = hoursRef.current;
+    const wrap = timeWrapRef.current;
+    if (!sc || !wrap) return;
+    const fit = sc.clientHeight > 0 ? Math.max(narrow ? 44 : 40, Math.floor(sc.clientHeight / spanHours)) : 52;
+    wrap.style.setProperty('--hour', `${fit}px`);
+  }, [narrow, spanHours]);
+
+  useLayoutEffect(() => {
+    if (mode === 'month') return;
+    fitHourHeight();
+  }, [mode, spanHours, hasAllDay, narrow, fitHourHeight]);
+
+  useEffect(() => {
+    if (mode === 'month') return;
+    addEventListener('resize', fitHourHeight);
+    return () => removeEventListener('resize', fitHourHeight);
+  }, [mode, fitHourHeight]);
 
   const refreshCalendar = async () => {
     daysStore.stale();
@@ -451,14 +519,41 @@ export function CalendarView({ store, items, feed }: {
   const openTask = pop?.kind === 'task' ? feed?.items.find((x) => x.id === pop.item.id) ?? pop.item : null;
   const activeEventKey = pop?.kind === 'event' && !popLeaving ? eventKey(pop.event) : null;
 
+  const renderTaskRow = (item: WorkItem, done: boolean, overdue: boolean) => {
+    const u = done ? '' : overdue ? 'late' : urgencyFor(item.target_date, today);
+    return (
+      <div key={item.id} className="cal-item" data-task={item.id}
+        data-done={done ? '' : undefined}
+        data-removing={removing.has(item.id) ? '' : undefined}>
+        <span className="cal-item-time">
+          <button type="button" className="cal-ring"
+            data-done={done ? '' : undefined}
+            data-u={u}
+            aria-label={`${done ? 'Reopen' : 'Done'}: ${item.name}`}
+            onClick={() => toggleItem(item)}>
+            <svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.3" /><path d="M4.2 7.2l1.9 1.9 3.8-4.2" /></svg>
+          </button>
+        </span>
+        <button type="button" className="cal-item-main" data-open-task={item.id}
+          onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
+          <span className="cal-item-title"><b>{item.name}</b></span>
+          <span className="cal-item-sub" data-u={done ? '' : u}>
+            {item.key}
+            {done ? ' · done' : (item.target_date && item.target_date < today) ? ` · due ${fmt(item.target_date, { month: 'short', day: 'numeric' })}` : ''}
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   return (
     <section className="pg cal" data-page="calendar" data-slot="calendar" aria-label="Calendar" ref={rootRef}>
       <header className="cal-head">
         <div className="cal-title-wrap">
-          <h1>{titleLabel}</h1>
+          <h1><span className="t">{titleParts.text}<span className="yr">{titleParts.yr}</span></span></h1>
           <nav className="cal-nav" aria-label="Calendar navigation">
             <button type="button" aria-label="Previous" onClick={() => setSelected(step(mode, selected, -1))}>←</button>
-            <button type="button" data-at-today={selected === today} onClick={() => setSelected(today)}>Today</button>
+            <button type="button" data-at-today={String(gridDays.includes(today) && selected === today)} onClick={() => setSelected(today)}>Today</button>
             <button type="button" aria-label="Next" onClick={() => setSelected(step(mode, selected, 1))}>→</button>
           </nav>
         </div>
@@ -506,7 +601,7 @@ export function CalendarView({ store, items, feed }: {
             <div className="cal-add-row">
               <input
                 aria-label={addKind === 'task' ? `Add task for ${selected}` : `Add event for ${selected}`}
-                placeholder={addKind === 'task' ? `Add task for ${fmt(selected, { month: 'short', day: 'numeric' })}…` : `New all-day event on ${fmt(selected, { month: 'short', day: 'numeric' })}…`}
+                placeholder={`${addKind === 'task' ? 'Add a task for' : 'Add an all day event on'} ${fmt(selected, { weekday: 'short', month: 'short', day: 'numeric' })}`}
                 value={draftLine}
                 onChange={(e) => setDraftLine(e.target.value)}
               />
@@ -526,23 +621,14 @@ export function CalendarView({ store, items, feed }: {
 
           <div className="cal-agenda">
             <div className="cal-agenda-day">
-              <h2>{fmt(selected, { weekday: 'long', month: 'short', day: 'numeric' })}</h2>
+              <h2>{fmt(selected, { weekday: 'long' })}<span>{fmt(selected, { month: 'short', day: 'numeric' })}</span></h2>
               {selectedScreen > 0 && <span className="cal-agenda-meta">{hours(selectedScreen)}</span>}
             </div>
 
             {selected === today && placed.overdue.length > 0 && (
               <div>
                 <p className="cal-group-label" data-u="late">Overdue · {placed.overdue.length}</p>
-                {placed.overdue.map((item) => (
-                  <div key={item.id} className="cal-item" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
-                    <button type="button" className="cal-ring" data-u="late" aria-label={`Done: ${item.name}`} onClick={() => toggleItem(item)} />
-                    <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
-                      <span className="cal-item-title">{item.name}</span>
-                      <span className="cal-item-sub" data-u="late">{item.key} · {item.target_date}</span>
-                    </button>
-                    {LEVEL[item.priority] && <Bars level={LEVEL[item.priority]!} />}
-                  </div>
-                ))}
+                {placed.overdue.map((item) => renderTaskRow(item, false, true))}
               </div>
             )}
 
@@ -551,18 +637,22 @@ export function CalendarView({ store, items, feed }: {
                 <p className="cal-group-label">Events</p>
                 {selectedEvents.map((ev) => {
                   const key = eventKey(ev);
+                  const startClock = !ev.allDay ? zonedClock(ev.start, ZONE) : null;
+                  const mins = !ev.allDay ? Math.max(1, Math.round((Date.parse(ev.end) - Date.parse(ev.start)) / 60_000)) : 0;
                   return (
                     <button key={key} type="button" className="cal-item" data-open={key}
                       data-removing={removing.has(key) ? '' : undefined}
                       style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
                       onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
-                      <span className="cal-ev-bar" aria-hidden />
+                      <span className="cal-item-time">{ev.allDay ? 'All day' : fmtMinutes(startClock!.minutes)}</span>
                       <span className="cal-item-main">
-                        <span className="cal-item-title">{ev.title}</span>
-                        <span className="cal-item-sub">
-                          {ev.allDay ? 'All day' : `${fmtTime(ev.start)} – ${fmtTime(ev.end)}`}
-                          {ev.location ? ` · ${ev.location}` : ''}
-                        </span>
+                        <span className="cal-item-title"><i className="cal-dot" aria-hidden="true" /><b>{ev.title}</b></span>
+                        {!ev.allDay && (
+                          <span className="cal-item-sub">
+                            {fmtDurMin(mins)}
+                            {ev.location ? ` · ${ev.location}` : ev.meeting ? ` · ${MEETING_NAMES[ev.meetingProvider ?? 'other']}` : ''}
+                          </span>
+                        )}
                       </span>
                     </button>
                   );
@@ -573,33 +663,24 @@ export function CalendarView({ store, items, feed }: {
             {(selectedDayItems.due.length > 0 || selectedDayItems.done.length > 0) && (
               <div>
                 <p className="cal-group-label">Tasks</p>
-                {selectedDayItems.due.map((item) => {
-                  const u = urgencyFor(item.target_date, today);
-                  return (
-                    <div key={item.id} className="cal-item" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
-                      <button type="button" className="cal-ring" data-u={u} aria-label={`Done: ${item.name}`} onClick={() => toggleItem(item)} />
-                      <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
-                        <span className="cal-item-title">{item.name}</span>
-                        <span className="cal-item-sub" data-u={u}>{item.key}</span>
-                      </button>
-                      {LEVEL[item.priority] && <Bars level={LEVEL[item.priority]!} />}
-                    </div>
-                  );
-                })}
-                {selectedDayItems.done.map((item) => (
-                  <div key={item.id} className="cal-item" data-done="" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
-                    <button type="button" className="cal-ring" data-done="" aria-label={`Reopen: ${item.name}`} onClick={() => toggleItem(item)} />
-                    <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
-                      <span className="cal-item-title">{item.name}</span>
-                      <span className="cal-item-sub">{item.key} · done</span>
-                    </button>
-                  </div>
-                ))}
+                {selectedDayItems.due.map((item) => renderTaskRow(item, false, false))}
+                {selectedDayItems.done.map((item) => renderTaskRow(item, true, false))}
               </div>
             )}
 
-            {selectedEvents.length === 0 && selectedDayItems.due.length === 0 && selectedDayItems.done.length === 0 && (selected !== today || placed.overdue.length === 0) && (
-              <p className="cal-empty">Nothing scheduled.</p>
+            {isEmptyDay && (
+              <>
+                <p className="cal-empty">Nothing on {fmt(selected, { weekday: 'long' })}.</p>
+                {nextUpcoming && (
+                  <button type="button" className="cal-next" onClick={() => setSelected(nextUpcoming.day)}>
+                    Next, {fmt(nextUpcoming.day, { weekday: 'short', month: 'short', day: 'numeric' })}
+                    <b>
+                      {nextUpcoming.event.title}
+                      {nextUpcoming.event.allDay ? '' : ` at ${fmtMinutes(zonedClock(nextUpcoming.event.start, ZONE).minutes)}`}
+                    </b>
+                  </button>
+                )}
+              </>
             )}
           </div>
         </aside>
@@ -615,13 +696,13 @@ export function CalendarView({ store, items, feed }: {
                   const evs = eventsOn(d);
                   const di = placed.byDay.get(d) ?? { due: [], done: [] };
                   const st = screenOn(d);
-                  const rows: ({ kind: 'ev'; ev: CalendarEvent } | { kind: 'item'; item: WorkItem; done: boolean })[] = [
+                  const rows: ({ kind: 'ev'; ev: CalendarEvent } | { kind: 'item'; item: WorkItem })[] = [
                     ...evs.map((ev) => ({ kind: 'ev' as const, ev })),
-                    ...di.due.map((item) => ({ kind: 'item' as const, item, done: false })),
-                    ...di.done.map((item) => ({ kind: 'item' as const, item, done: true })),
+                    ...di.due.map((item) => ({ kind: 'item' as const, item })),
                   ];
-                  const shown = rows.slice(0, 4);
-                  const extra = rows.length - shown.length;
+                  const shown = rows.slice(0, 3);
+                  const more = rows.length - shown.length;
+                  const tail = [more > 0 ? `${more} more` : '', di.done.length > 0 ? `${di.done.length} done` : ''].filter(Boolean).join(' · ');
                   return (
                     <div key={d} className="cal-cell" role="gridcell"
                       data-day={d}
@@ -640,20 +721,23 @@ export function CalendarView({ store, items, feed }: {
                           data-removing={removing.has(eventKey(r.ev)) ? '' : undefined}
                           style={{ '--ev-c': colorOf(r.ev) } as React.CSSProperties}
                           onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'event', event: r.ev }, e.currentTarget); }}>
-                          <i className="cal-cell-line" aria-hidden />
+                          <i className="cal-dot" aria-hidden="true" />
                           <span>{r.ev.title}</span>
                         </button>
                       ) : (
                         <button key={`t:${r.item.id}`} type="button" className="cal-cell-row"
                           data-open-task={r.item.id}
                           data-removing={removing.has(r.item.id) ? '' : undefined}
-                          data-done={r.done || undefined}
                           onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'task', item: r.item }, e.currentTarget); }}>
-                          <i className="cal-cell-dot" data-u={r.done ? undefined : urgencyFor(r.item.target_date, today)} data-done={r.done || undefined} aria-hidden />
+                          <i className="cal-cell-ring" data-u={urgencyFor(r.item.target_date, today)} aria-hidden="true" />
                           <span>{r.item.name}</span>
                         </button>
                       ))}
-                      {extra > 0 && <span className="cal-cell-more">+{extra} more</span>}
+                      {tail && <span className="cal-cell-more">{tail}</span>}
+                      <span className="cal-cell-dots" aria-hidden="true">
+                        {evs.slice(0, 3).map((ev) => <i key={eventKey(ev)} style={{ '--ev-c': colorOf(ev) } as React.CSSProperties} />)}
+                        {di.due.length > 0 && <i />}
+                      </span>
                     </div>
                   );
                 })}
@@ -661,8 +745,9 @@ export function CalendarView({ store, items, feed }: {
               </div>
             </div>
           ) : (
-            <div className="cal-time-wrap" style={{ '--cols': gridDays.length } as React.CSSProperties}>
-              <div className="cal-time-head" ref={timeHeadRef}>
+            <div className="cal-time-wrap" ref={timeWrapRef}
+              style={{ '--cols': timeCols.length, '--span': spanHours, '--hour': '52px' } as React.CSSProperties}>
+              <div className="cal-time-head" ref={timeHeadRef} style={{ '--cols': gridDays.length } as React.CSSProperties}>
                 <span />
                 {gridDays.map((d) => (
                   <button key={d} type="button" className="cal-time-day"
@@ -676,71 +761,80 @@ export function CalendarView({ store, items, feed }: {
                 ))}
                 <i className="ind" aria-hidden="true" ref={timeIndRef} />
               </div>
-              <div className="cal-allday">
-                <span className="cal-allday-label">All day</span>
-                {gridDays.map((d) => {
-                  const allDayEvs = eventsOn(d).filter((e) => e.allDay);
-                  const dueItems = placed.byDay.get(d)?.due ?? [];
-                  return (
-                    <div key={d} className="cal-allday-col">
-                      {allDayEvs.map((ev) => (
-                        <button key={eventKey(ev)} type="button" className="cal-cell-row"
-                          data-open={eventKey(ev)}
-                          data-removing={removing.has(eventKey(ev)) ? '' : undefined}
-                          style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
-                          onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
-                          <i className="cal-cell-line" aria-hidden /><span>{ev.title}</span>
-                        </button>
-                      ))}
-                      {dueItems.map((item) => (
-                        <button key={item.id} type="button" className="cal-cell-row"
-                          data-open-task={item.id}
-                          data-removing={removing.has(item.id) ? '' : undefined}
-                          onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
-                          <i className="cal-cell-dot" data-u={urgencyFor(item.target_date, today)} aria-hidden /><span>{item.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
+              {hasAllDay && (
+                <div className="cal-allday" style={{ '--cols': timeCols.length } as React.CSSProperties}>
+                  <span className="cal-allday-label">All day</span>
+                  {timeCols.map((d) => {
+                    const allDayEvs = eventsOn(d).filter((e) => e.allDay);
+                    const dueItems = placed.byDay.get(d)?.due ?? [];
+                    return (
+                      <div key={d} className="cal-allday-col">
+                        {allDayEvs.map((ev) => (
+                          <button key={eventKey(ev)} type="button" className="cal-cell-row"
+                            data-open={eventKey(ev)}
+                            data-removing={removing.has(eventKey(ev)) ? '' : undefined}
+                            style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
+                            onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
+                            <i className="cal-dot" aria-hidden="true" /><span>{ev.title}</span>
+                          </button>
+                        ))}
+                        {dueItems.map((item) => (
+                          <button key={item.id} type="button" className="cal-cell-row"
+                            data-open-task={item.id}
+                            data-removing={removing.has(item.id) ? '' : undefined}
+                            onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
+                            <i className="cal-cell-ring" data-u={urgencyFor(item.target_date, today)} aria-hidden="true" /><span>{item.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="cal-hours-scroll" ref={hoursRef}>
-                <div className="cal-hours-grid">
-                  <div className="cal-axis" aria-hidden>
-                    {DAY_HOURS.slice(1).map((h) => <span key={h} style={{ top: `${h * HOUR_PX}px` }}>{fmtHour(h)}</span>)}
+                <div className="cal-hours-grid" style={{ '--cols': timeCols.length } as React.CSSProperties}>
+                  <div className="cal-axis" aria-hidden="true">
+                    {Array.from({ length: Math.max(0, spanHours - 1) }, (_, k) => loHour + k + 1).map((h) => (
+                      <span key={h} style={{ top: `calc(${h - loHour} * var(--hour))` }}>{fmtMinutes(h * 60)}</span>
+                    ))}
                   </div>
-                  {gridDays.map((d) => {
-                    const blocks = layoutTimed(eventsOn(d), d, ZONE);
+                  {timeCols.map((d) => {
+                    const blocks = timedByDay.get(d) ?? [];
                     return (
                       <div key={d} className="cal-col" data-day={d}>
-                        {DAY_HOURS.map((h) => (
-                          <div key={h} className="cal-hour-line" data-h={h} style={{ top: `${h * HOUR_PX}px` }}
+                        {Array.from({ length: spanHours }, (_, k) => loHour + k).map((h, k) => (
+                          <div key={h} className="cal-hour-line" data-h={h} style={{ top: `calc(${k} * var(--hour))` }}
                             onClick={(e) => { setSelected(d); openNewEvent(d, h, e.currentTarget); }} />
                         ))}
-                        {d === today && <div className="cal-now" style={{ top: `${(nowMin / 60) * HOUR_PX}px` }} />}
+                        {d === today && (
+                          <div className="cal-now" style={{ top: `calc(${((nowMin / 60) - loHour).toFixed(3)} * var(--hour))` }} />
+                        )}
                         {blocks.map((b) => {
                           const key = eventKey(b.event);
+                          const hgt = b.height / 60;
+                          const past = d < today || (d === today && b.top + b.height < nowMin);
                           return (
                             <button key={key} type="button" className="cal-block"
                               data-open={key}
+                              data-past={past ? '' : undefined}
                               data-active={activeEventKey === key ? '' : undefined}
                               data-removing={removing.has(key) ? '' : undefined}
                               style={{
                                 '--ev-c': colorOf(b.event),
-                                top: `${(b.top / 60) * HOUR_PX}px`,
-                                height: `${Math.max(22, (b.height / 60) * HOUR_PX - 2)}px`,
+                                top: `calc(${((b.top / 60) - loHour).toFixed(3)} * var(--hour) + 1px)`,
+                                height: `max(22px, calc(${hgt.toFixed(3)} * var(--hour) - 2px))`,
                                 left: `calc(${(b.column / b.columns) * 100}% + 2px)`,
                                 width: `calc(${(1 / b.columns) * 100}% - 4px)`,
                               } as React.CSSProperties}
                               onClick={(e) => { e.stopPropagation(); openPop({ kind: 'event', event: b.event }, e.currentTarget); }}>
                               <span className="cal-block-title">{b.event.title}</span>
-                              {b.height >= 35 && <span className="cal-block-time">{fmtTime(b.event.start)}</span>}
+                              {hgt >= 0.7 && <span className="cal-block-time">{fmtRangeMin(b.top, b.top + b.height)}</span>}
                             </button>
                           );
                         })}
                         {ghost && ghost.day === d && (
                           <div ref={ghostRef} className="cal-block" data-ghost=""
-                            style={{ top: `${ghost.startHour * HOUR_PX + 1}px`, height: `${HOUR_PX - 2}px`, left: '2px', width: 'calc(100% - 4px)' }}>
+                            style={{ top: `calc(${ghost.startHour - loHour} * var(--hour) + 1px)`, height: 'calc(var(--hour) - 2px)', left: '2px', width: 'calc(100% - 4px)' }}>
                             <span className="cal-block-title">New event</span>
                           </div>
                         )}
