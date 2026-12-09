@@ -17,10 +17,11 @@ import { readPrefs } from '../prefs';
 import { groupBySender, type DisplayRow } from '../../ui/mail/triageModel';
 import { localDay } from '../../ui/items/model';
 import { typingIn } from '../model';
+import { isKeyInput } from '../quiet';
 import { pageData } from './data';
 import { Icon } from './icons';
 import { MAIL_FILTERS, SEARCH_TIP, groupByDay, mailKind, matchesMail, urgencyOf, type MailFilter } from './model';
-import { Avatar, Bars, useToast, useWide } from './parts';
+import { Avatar, Bars, useFilterWash, usePageEnter, useToast, useWide } from './parts';
 
 const rowsOf = (i: InboxResponse) => [...i.pinned, ...i.people, ...i.newsletters, ...i.notifications];
 const clock = (iso: string, today: string) => localDay(new Date(iso)) === today
@@ -76,6 +77,9 @@ export function MailList() {
   const inbox = folder === 'inbox';
   const shown = useMemo(() => (rows ?? []).filter((r) => matchesMail(r, inbox ? filter : 'all', q, important)), [rows, inbox, filter, q, important]);
   const groups = useMemo(() => groupByDay(shown, today).map((g) => ({ ...g, rows: localStorage.getItem(GROUP_KEY) === '1' ? groupBySender(g.rows, new Set()) : g.rows as DisplayRow[] })), [shown, today]);
+  const rootRef = useRef<HTMLElement>(null);
+  const { navRef, indRef } = useFilterWash(`${folder}:${filter}`);
+  usePageEnter(rootRef, `${folder}:${filter}:${rows !== null}`);
   const list = useRef<HTMLDivElement>(null);
   const go = (f: MailFolder) => { setMenu(null); setPicked(new Set()); setRows(null); setFolder(f); };
 
@@ -143,7 +147,7 @@ export function MailList() {
   const title = MENU.find((f) => f.id === folder)!.label;
   const field = wide || searching || q;
   return (
-    <section className="pg" data-page="mail" data-slot="mail" aria-label="All mail">
+    <section className="pg" data-page="mail" data-slot="mail" aria-label="All mail" ref={rootRef}>
       <header className="pg-head pg-mailhead">
         <h1><button type="button" className="pg-folder" aria-label={`Folder: ${title}`} aria-haspopup="menu" aria-expanded={menu === 'folders'}
           onClick={() => setMenu(menu === 'folders' ? null : 'folders')}>{title}<Icon name="down" /></button></h1>
@@ -159,9 +163,10 @@ export function MailList() {
           {wide && <button type="button" className="pg-compose" onClick={() => void compose()}><Icon name="compose" />Compose</button>}
         </span>
       </header>
-      {inbox && <nav className="pg-filters pg-tabs" aria-label="Mail filters">
+      {inbox && <nav className="pg-filters pg-tabs" aria-label="Mail filters" ref={navRef}>
         {MAIL_FILTERS.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id}
-          onClick={() => { const go = () => setFilter(id); 'startViewTransition' in document && !matchMedia('(prefers-reduced-motion: reduce)').matches ? (document as any).startViewTransition(go) : go(); }}>{label}</button>)}
+          onClick={() => { const go = () => setFilter(id); 'startViewTransition' in document && !isKeyInput(rootRef.current) && !matchMedia('(prefers-reduced-motion: reduce)').matches ? (document as any).startViewTransition(go) : go(); }}>{label}</button>)}
+        <i className="ind" aria-hidden="true" ref={indRef} />
       </nav>}
       {inbox && waiting > 0 && <p className="pg-gate">{waiting} new sender{waiting === 1 ? '' : 's'} waiting · <button type="button" onClick={() => go('new_senders')}>Review</button></p>}
       {picked.size > 0 && <div className="pg-bulk" role="toolbar" aria-label="Selected mail">

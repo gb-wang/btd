@@ -3,13 +3,13 @@
  * (All, Important, This week, No date) and one add line that reads btd's grammar (capture.ts), as in
  * "Call the bank due: next wednesday !! #home". Done marks a task complete; z or Undo puts it back.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { WorkItem } from '@btd/shared/work-items';
 import { capturedItem, parseCapture } from '../../ui/items/capture';
 import { localDay } from '../../ui/items/model';
 import { pageData, useFeed } from './data';
 import { TASK_FILTERS, groupTasks, urgencyFor, type TaskFilter } from './model';
-import { Bars, Ring, useToast } from './parts';
+import { Bars, Ring, useFilterWash, usePageEnter, useToast } from './parts';
 
 const LEVEL = { urgent: 3, high: 2, medium: 1 } as Record<string, 1 | 2 | 3 | undefined>;
 
@@ -19,8 +19,11 @@ export function TasksPage() {
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [line, setLine] = useState('');
   const { toast, act } = useToast();
+  const rootRef = useRef<HTMLElement>(null);
+  const { navRef, indRef } = useFilterWash(filter);
   const today = localDay();
   const groups = useMemo(() => feed ? groupTasks(feed, filter, today) : [], [feed, filter, today]);
+  usePageEnter(rootRef, `${filter}:${feed !== null}`);
   const capture = useMemo(() => feed && line.trim() ? parseCapture(line, { projects: feed.projects, states: feed.states, labels: feed.labels,
     defaultProject: feed.projects.find((p) => !p.archived_on)?.id ?? null, today }) : null, [feed, line, today]);
 
@@ -36,14 +39,15 @@ export function TasksPage() {
   };
 
   return (
-    <section className="pg" data-page="tasks" data-slot="tasks" aria-label="All tasks">
+    <section className="pg" data-page="tasks" data-slot="tasks" aria-label="All tasks" ref={rootRef}>
       <header className="pg-head"><h1>All tasks</h1></header>
       <form className="pg-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input aria-label="Add a task" placeholder="Add a task: due: fri !! #project" value={line} onChange={(e) => setLine(e.target.value)} />
         {capture && <span className="pg-chips" aria-live="polite">{capture.tokens.filter((t) => t.ok).map((t) => <span key={t.start} className="pg-chip" data-k={t.kind}>{t.display}</span>)}</span>}
       </form>
-      <nav className="pg-filters" aria-label="Task filters">
+      <nav className="pg-filters" aria-label="Task filters" ref={navRef}>
         {TASK_FILTERS.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+        <i className="ind" aria-hidden="true" ref={indRef} />
       </nav>
       <div className="pg-list">
         {!feed && <p className="pg-note">Loading tasks…</p>}
@@ -52,7 +56,9 @@ export function TasksPage() {
           <h2 id={`p-${g.project.id}`} className="pg-day pg-proj"><Ring value={g.total ? g.done / g.total : 0} label={`${g.done} of ${g.total} done`} />
             <span>{g.project.name}</span><span className="faint mono">{g.done}/{g.total}</span></h2>
           {g.open.map((i) => <div key={i.id} className="pr" data-row={i.id} data-u={urgencyFor(i.target_date, today)}>
-            <button type="button" className="pr-check" aria-label={`Done: ${i.name}`} onClick={() => finish(i)} />
+            <button type="button" className="pr-check" aria-label={`Done: ${i.name}`} onClick={() => finish(i)}>
+              <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><path d="M4.2 7.2l2 2 3.8-4" /></svg>
+            </button>
             <span className="pr-main"><span className="pr-sub">{i.name}</span>
               <span className="pr-snip mono">{i.key}{i.target_date ? ` · due ${i.target_date}` : ''}</span></span>
             {LEVEL[i.priority] && <Bars level={LEVEL[i.priority]!} />}

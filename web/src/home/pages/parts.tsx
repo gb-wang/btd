@@ -1,5 +1,6 @@
-/** Small parts the new shell's pages share (card 37): avatar, importance bars, progress ring, toast with undo. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+/** Small parts the new shell's pages share (card 37): avatar, importance bars, progress ring, toast with undo, Quiet Geist wash & entrance hooks. */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isKeyInput, place, type WashShape } from '../quiet';
 
 const HUES = [210, 150, 35, 280, 330, 190, 0, 100];
 export function Avatar({ name }: { name: string }) {
@@ -20,6 +21,42 @@ export function useWide(query = '(min-width: 768px)') {
   const [wide, setWide] = useState(() => matchMedia(query).matches);
   useEffect(() => { const m = matchMedia(query); const on = () => setWide(m.matches); m.addEventListener('change', on); return () => m.removeEventListener('change', on); }, [query]);
   return wide;
+}
+/** Gliding clip-path selection wash for filter/tab strips, re-placed on resize and font load. */
+export function useFilterWash(activeKey: string, shape: WashShape = 'rail') {
+  const navRef = useRef<HTMLElement>(null);
+  const indRef = useRef<HTMLElement>(null);
+  const sync = useCallback((resetReady = false) => {
+    if (resetReady && indRef.current) delete indRef.current.dataset.ready;
+    place(indRef.current, navRef.current?.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="page"]') ?? null, shape);
+  }, [shape]);
+  useLayoutEffect(() => { sync(false); }, [activeKey, sync]);
+  useEffect(() => {
+    const onResize = () => sync(true);
+    addEventListener('resize', onResize);
+    let cancelled = false;
+    document.fonts?.ready.then(() => { if (!cancelled) sync(false); });
+    return () => { cancelled = true; removeEventListener('resize', onResize); };
+  }, [sync]);
+  return { navRef, indRef };
+}
+/** Staggered Quiet Geist page entrance (never set under keyboard input, cleared after 1.1s). */
+export function usePageEnter(rootRef: React.RefObject<HTMLElement | null>, triggerKey: string) {
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const index = () => {
+      let i = 0;
+      root.querySelectorAll<HTMLElement>('.pg-day, .pr, .ps-card').forEach((n) => {
+        n.style.setProperty('--i', String(i++));
+      });
+    };
+    index();
+    if (!isKeyInput(root)) root.dataset.enter = 'load';
+    else delete root.dataset.enter;
+    const timer = setTimeout(() => { delete root.dataset.enter; }, 1100);
+    return () => clearTimeout(timer);
+  }, [rootRef, triggerKey]);
 }
 type Undo = () => Promise<unknown>;
 /** act runs a change and keeps its inverse; undo (z or the toast) runs the last one. */

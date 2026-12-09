@@ -1,148 +1,217 @@
-/* Card 37: the new shell's pages (#mail, #tasks, #goals, #screen) in A3's kit (Shared/artifacts/btd-home-a3
- * kit.css): quiet heads, pill filters, designed rows with urgency edges, a drawer or sheet for the reader. */
+/* Quiet Geist pages (#mail, #tasks, #goals, #screen — DESIGN.md v1.2):
+ * no divider lines, no pills, tinted resting surfaces, gliding clip-path filter washes, word buttons with
+ * negative-margin washes, floating #101010 layers, keyboard silence, and reduced-motion opacity fades. */
 .btd-home .pg { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.btd-home .pg:not(.cal, .set) { gap: var(--s3); animation: pg-in .35s var(--ease) both; }
+.btd-home .pg:not(.cal, .set) { gap: 16px; }
 .btd-home .pg-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); }
-.btd-home .pg-head h1 { margin: 0; font-size: 24px; line-height: 32px; letter-spacing: -.6px; font-weight: 500; }
-.btd-home .pg-big { font-size: 24px; line-height: 32px; }
-.btd-home .pg-search, .btd-home .pg-add input, .btd-home .pr-edit { font: inherit; color: var(--g1000); background: var(--g100); border: 1px solid var(--g300); border-radius: var(--r-sm); padding: 6px 10px; min-width: 0; }
-.btd-home .pg-search { width: 220px; max-width: 50%; }
-.btd-home .pg-search:focus, .btd-home .pg-add input:focus, .btd-home .pr-edit:focus { outline: none; border-color: var(--g500); }
-.btd-home .pg-add { display: grid; gap: 6px; }
-.btd-home .pg-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.btd-home .pg-chip { font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--g200); color: var(--g900); }
-.btd-home .pg-filters { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex: none; }
-.btd-home .pg-filters button { flex: none; font-size: 13px; padding: 4px 12px; border-radius: 999px; color: var(--g900); border: 1px solid var(--g300); transition: background-color .2s, color .2s, border-color .2s; }
-.btd-home .pg-filters button:hover { color: var(--g1000); }
-.btd-home .pg-filters button[aria-pressed="true"] { background: var(--g1000); color: var(--bg); border-color: var(--g1000); }
-.btd-home .pg-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--s6); overscroll-behavior: contain; view-transition-name: pg-list; }
-.btd-home .pg-note { color: var(--g700); margin: var(--s4) 0; }
-.btd-home .pg-day { position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 0 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--g700); background: var(--bg); }
-.btd-home .pg-proj { display: flex; align-items: center; gap: 8px; color: var(--g900); font-size: 13px; }
+.btd-home .pg-head h1 { margin: 0; font-size: 24px; line-height: 32px; letter-spacing: -.5px; font-weight: 500; }
+.btd-home .pg-big { font-family: var(--sans); font-size: 24px; line-height: 32px; letter-spacing: -.5px; font-weight: 500; color: var(--g900); font-variant-numeric: tabular-nums; }
 
-/* A row: avatar or check, two lines, importance bars, hover actions; the left edge shows urgency by color only. */
+/* Inputs: tinted surface at rest, hover wash, focus wash-on; zero borders. */
+.btd-home .pg-search,
+.btd-home .pg-add input { font: inherit; font-size: 13px; color: var(--g1000); background: var(--tint); border: 0; border-radius: var(--r-md); padding: 9px 14px; min-width: 0; outline: none; transition: background-color var(--t-fast) ease; }
+.btd-home .pg-search { width: 220px; max-width: 50%; padding: 6px 12px; }
+.btd-home .pg-search::placeholder,
+.btd-home .pg-add input::placeholder { color: var(--g600); }
+.btd-home .pg-search:focus,
+.btd-home .pg-add input:focus { background: var(--wash-on); }
+.btd-home .pg-add { display: grid; gap: 8px; }
+.btd-home .pg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.btd-home .pg-chip { font-size: 12px; line-height: 18px; padding: 1px 8px; border-radius: var(--r-sm); background: var(--wash); color: var(--g900); }
+
+/* Filter & tab strips: words only with one gliding clip-path selection wash, zero lines, zero pills. */
+.btd-home .pg-filters { position: relative; isolation: isolate; display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; flex: none; padding: 4px 12px 8px; margin: 0 -12px; }
+.btd-home .pg-filters button { position: relative; flex: none; font-size: 13px; line-height: 20px; padding: 6px 0; border: 0; border-radius: var(--r-md); color: var(--g600); background: transparent; transition: color var(--t-fast) ease; }
+.btd-home .pg-filters button[aria-pressed="true"] { color: var(--g1000); font-weight: 400; }
+.btd-home .pg-filters button:not([aria-pressed="true"])::before { content: ""; position: absolute; inset: 0 -10px; z-index: -1; border-radius: var(--r-md); background: var(--wash); opacity: 0; transition: opacity var(--t-fast) ease; }
+.btd-home .pg-tabs { border-bottom: 0; }
+
+.btd-home .pg-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 16px var(--s6); margin: 0 -16px; overscroll-behavior: contain; view-transition-name: pg-list; }
+.btd-home .pg-note { color: var(--g600); font-size: 13px; margin: var(--s4) 0; }
+.btd-home .pg-day { position: sticky; top: 0; z-index: 1; margin: 0; padding: 20px 0 8px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--g600); background: var(--bg); }
+.btd-home .pg-list > :first-child > .pg-day,
+.btd-home .pg-list > .pg-day:first-child { padding-top: 6px; }
+.btd-home .pg-proj { display: flex; align-items: center; gap: 8px; color: var(--g900); font-size: 13px; }
+.btd-home .pg-proj .mono { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--g500); }
+
+/* Rows: whitespace and hover wash only; left edge carries urgency color. */
 .btd-home .pr { position: relative; display: flex; align-items: center; gap: var(--s3); min-width: 0; padding: 10px 12px; margin: 0 -12px; border-radius: var(--r-md); cursor: default;
-  transition: background-color .15s; animation: pr-in .3s var(--ease) both; }
+  touch-action: pan-y; transition: background-color var(--t-fast) ease, translate var(--t-move) var(--ease); }
 .btd-home .pr[role="button"] { cursor: pointer; }
 .btd-home .pr::before { content: ""; position: absolute; left: 2px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: transparent; }
 .btd-home .pr[data-u="late"]::before, .btd-home .pr[data-u="today"]::before { background: var(--red); }
 .btd-home .pr[data-u="soon"]::before { background: var(--amber); }
-.btd-home .pr:hover, .btd-home .pr:focus-visible, .btd-home .pr:has(.pr-open:focus-visible) { background: var(--g100); outline: none; }
+.btd-home .pr:focus-visible, .btd-home .pr:has(.pr-open:focus-visible) { background: var(--wash-on); outline: none; }
 .btd-home .pr-open { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .btd-home .pr-open:focus-visible { outline: none; }
-.btd-home .pr-main { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.btd-home .pr-main { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .btd-home .pr-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.btd-home .pr-who { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btd-home .pr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex: none; }
-.btd-home .pr-time { margin-left: auto; font-size: 12px; color: var(--g700); flex: none; }
-.btd-home .pr-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-home .pr-who { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--g1000); }
+.btd-home .pr-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); flex: none; }
+.btd-home .pr-time { margin-left: auto; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--g600); flex: none; }
+.btd-home .pr-sub { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btd-home .pr[data-unread] .pr-sub { color: var(--g1000); }
 .btd-home .pr:not([data-unread]) .pr-sub { color: var(--g900); }
-.btd-home .pr-snip { font-size: 12px; color: var(--g700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.btd-home .pr-acts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .15s; }
+.btd-home .pr-snip { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--g600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-home .pr-acts { display: flex; gap: 6px; flex: none; opacity: 0; transition: opacity var(--t-fast) ease; }
 .btd-home .pr:hover .pr-acts, .btd-home .pr:focus-within .pr-acts, .btd-home .pr-acts[data-always] { opacity: 1; }
 /* Touch screens have no hover: invisible buttons would catch taps meant for the row, so the reader carries them. */
 @media (hover: none) { .btd-home .pr-acts:not([data-always]) { display: none; } }
-.btd-home .pr-acts button { font-size: 12px; padding: 4px 8px; border-radius: var(--r-sm); color: var(--g900); }
-.btd-home .pr-acts button:hover { background: var(--g300); color: var(--g1000); }
-.btd-home .pr-acts button[aria-pressed="true"] { color: var(--amber); }
+.btd-home .pr-acts button { display: inline-grid; place-items: center; font-size: 12px; padding: 4px 10px; border-radius: var(--r-md); color: var(--g600); transition: background-color var(--t-fast) ease, color var(--t-fast) ease, opacity var(--t-press) ease; }
+.btd-home .pr-acts button[aria-pressed="true"] { color: var(--g1000); font-weight: 500; }
+.btd-home .pr-acts button:active:not(:disabled) { background: var(--wash-on); opacity: .7; transition-duration: var(--t-press); }
 .btd-home .pr-acts button:disabled { opacity: .35; cursor: default; }
-.btd-home .pr-check { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.5px solid var(--g500); transition: border-color .15s, background-color .15s; }
-.btd-home .pr-check:hover { border-color: var(--green); background: color-mix(in srgb, var(--green) 20%, transparent); }
+
+/* Task ring: matches Calendar's SVG task ring. */
+.btd-home .pr-check { position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center; transition: transform var(--t-press) var(--ease); }
+.btd-home .pr-check:active { transform: scale(.9); }
+.btd-home .pr-check svg { width: 14px; height: 14px; overflow: visible; }
+.btd-home .pr-check circle { fill: transparent; stroke: var(--g500); stroke-width: 1.5; transition: stroke var(--t-fast) ease, fill var(--t-fast) ease; }
+.btd-home .pr-check path { fill: none; stroke: var(--bg); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; transition: stroke-dashoffset var(--t-move) var(--ease); }
+
 .btd-home .pg-goal input[type="range"] { width: 100%; accent-color: var(--g1000); }
-.btd-home .pr-edit { background: transparent; border-color: transparent; padding: 2px 4px; margin-left: -4px; }
-.btd-home .pa { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600;
-  color: hsl(var(--h) 80% 80%); background: hsl(var(--h) 45% 22%); }
+.btd-home .pr-edit { font: inherit; font-size: 13px; color: var(--g1000); background: transparent; border: 0; border-radius: var(--r-sm); padding: 3px 8px; margin-left: -8px; outline: none; transition: background-color var(--t-fast) ease; }
+.btd-home .pr-edit:focus { background: var(--wash-on); }
+.btd-home .pa { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 500;
+  color: hsl(var(--h) 70% 80%); background: hsl(var(--h) 38% 20%); }
 .btd-home .pb { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: none; }
 .btd-home .pb i { width: 3px; border-radius: 1px; background: var(--g400); }
 .btd-home .pb i:nth-child(1) { height: 5px; } .btd-home .pb i:nth-child(2) { height: 8px; } .btd-home .pb i:nth-child(3) { height: 12px; }
 .btd-home .pb i[data-on] { background: var(--g1000); }
 .btd-home .pring { flex: none; transform: rotate(-90deg); }
-.btd-home .pring circle { fill: none; stroke: var(--g300); stroke-width: 2.5; }
-.btd-home .pring circle[data-v] { stroke: var(--green); stroke-linecap: round; transition: stroke-dashoffset .4s var(--ease); }
+.btd-home .pring circle { fill: none; stroke: var(--wash-on); stroke-width: 2.2; }
+.btd-home .pring circle[data-v] { stroke: var(--g1000); stroke-linecap: round; transition: stroke-dashoffset var(--t-enter) var(--ease); }
 
-/* Screen time */
+/* Screen time: tinted section surfaces, monochrome bars with current hour/day highlighted. */
+.btd-home .ps-card { padding: 14px 16px; border-radius: var(--r-lg); background: var(--tint); }
+.btd-home .ps-card .pr { margin: 0 -8px; padding: 8px; }
+.btd-home .ps-card .pg-note { margin: 4px 0; }
 .btd-home .ps-hours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 3px; height: 96px; }
-.btd-home .ps-hours i { display: block; min-height: 2px; border-radius: 2px; background: var(--blue7); transition: height .4s var(--ease); }
-.btd-home .ps-axis { display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px; }
-.btd-home .ps-bar { display: block; height: 4px; border-radius: 2px; background: var(--g200); margin-top: 4px; }
+.btd-home .ps-hours i { display: block; min-height: 2px; border-radius: 2px; background: var(--g500); transition: height var(--t-enter) var(--ease); }
+.btd-home .ps-hours i[data-now] { background: var(--g1000); }
+.btd-home .ps-axis { display: flex; justify-content: space-between; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--g500); margin-top: 6px; }
+.btd-home .ps-bar { display: block; height: 3px; border-radius: 2px; background: var(--wash); margin-top: 6px; }
 .btd-home .ps-bar i { display: block; height: 100%; border-radius: 2px; background: var(--g900); }
 .btd-home .ps-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 96px; }
-.btd-home .ps-week > span { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; gap: 4px; font-size: 11px; }
-.btd-home .ps-week i { display: block; width: 100%; min-height: 2px; border-radius: 3px; background: var(--g500); }
+.btd-home .ps-week > span { display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: end; gap: 6px; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; }
+.btd-home .ps-week i { display: block; width: 100%; min-height: 2px; border-radius: var(--r-xs); background: var(--g500); }
+.btd-home .ps-week i[data-now] { background: var(--g1000); }
 
-/* The reader: a drawer from the right on wide screens, a bottom sheet on a phone. */
-.btd-home .pg-scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .45); animation: pg-fade .2s both; }
-.btd-home .pg-drawer { position: absolute; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--g300); overflow: hidden; }
-.btd-home .pg-drawer[data-drawer="side"] { top: 8px; right: 8px; bottom: 8px; width: min(720px, calc(100vw - 16px)); border-radius: var(--r-lg); animation: pg-side .3s var(--ease) both; }
-/* Card 43: the sheet fills its scrim less 8px, never the viewport. The page's entrance keeps a transform on .pg, so
-   the scrim lies inside it, below the fixed header (y 56); 100dvh poked 32px up under the header and its taps. */
-.btd-home .pg-drawer[data-drawer="sheet"] { left: 0; right: 0; bottom: 0; height: calc(100% - 8px); border-radius: var(--r-lg) var(--r-lg) 0 0; animation: pg-sheet .32s var(--ease) both; }
+/* Floating reader drawer/sheet and toasts: #101010 surface, 1px subtle ring, soft shadow, --r-xl / --r-lg. */
+.btd-home .pg-scrim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .45); animation: pg-fade var(--t-move) ease both; }
+.btd-home .pg-drawer { position: absolute; display: flex; flex-direction: column; background: #101010; border: 0; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 24px 48px -16px rgb(0 0 0 / .8); overflow: hidden; }
+.btd-home .pg-drawer[data-drawer="side"] { top: 10px; right: 10px; bottom: 10px; width: min(720px, calc(100vw - 20px)); border-radius: var(--r-xl); animation: pg-side var(--t-enter) var(--ease) both; }
+/* Card 43: the sheet fills its scrim less 8px, never the viewport. */
+.btd-home .pg-drawer[data-drawer="sheet"] { left: 0; right: 0; bottom: 0; height: calc(100% - 8px); border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation: pg-sheet var(--t-sheet) var(--ease-drawer) both; }
 .btd-home .reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.btd-home .reader .btd-mail-page { flex: 1; height: auto; }
+.btd-home .reader .btd-mail-page { flex: 1; height: auto; background: transparent; }
 .btd-home .reader .btd-mail-layout { display: flex; flex: 1; min-height: 0; }
-.btd-home .reader .btd-mail-thread { position: static; inset: auto; flex: 1; width: 100%; max-width: none; border: 0; }
-/* The shell resets plain buttons; give the mail page's own buttons their look back inside the reader. */
-.btd-home .reader .btd-button { padding: 0 12px; border: 1px solid transparent; border-radius: var(--btd-radius-control); }
-.btd-home .reader .btd-button-primary { background: var(--geist-gray-1000); color: var(--geist-background-100); }
-.btd-home .reader .btd-button-secondary { background: var(--geist-background-100); border-color: var(--geist-gray-400); color: var(--txt-primary); }
-.btd-home .reader .btd-button-quiet { color: var(--txt-secondary); }
-.btd-home .reader .btd-button:hover { background: var(--geist-gray-200); }
-.btd-home .ptoast { position: fixed; left: 50%; bottom: 24px; z-index: 60; translate: -50% 0; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: var(--r-md);
-  background: var(--g100); border: 1px solid var(--g300); box-shadow: 0 8px 30px rgb(0 0 0 / .5); font-size: 13px; animation: pg-up .25s var(--ease) both; }
-.btd-home .ptoast button { padding: 4px 8px; border-radius: var(--r-sm); background: var(--g200); }
+.btd-home .reader .btd-mail-thread { position: static; inset: auto; flex: 1; width: 100%; max-width: none; border: 0; background: transparent; }
+/* Quiet word buttons inside the mail reader. */
+.btd-home .reader .btd-button { min-height: 0; height: auto; padding: 4px 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--g600); transition: color var(--t-fast) ease, background-color var(--t-fast) ease; }
+.btd-home .reader .btd-button-primary { color: var(--g1000); font-weight: 500; }
+.btd-home .reader .btd-button-secondary { color: var(--g900); }
+.btd-home .reader .btd-button-quiet { color: var(--g600); }
+.btd-home .ptoast { position: fixed; left: 50%; bottom: 28px; z-index: 60; translate: -50% 0; display: flex; align-items: baseline; gap: 16px; padding: 11px 16px; border-radius: var(--r-lg);
+  background: #101010; color: var(--g900); border: 0; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 16px 32px -12px rgb(0 0 0 / .8); font-size: 13px; white-space: nowrap; animation: pg-up var(--t-enter) var(--ease) both; }
+.btd-home .ptoast button { padding: 4px 10px; margin: -4px -10px; border-radius: var(--r-md); color: var(--g1000); font-weight: 500; background: transparent; transition: background-color var(--t-fast) ease, opacity var(--t-press) ease; }
 
-/* Card 48 (A5): the #mail head is the folder title, the count, search, settings and Compose; plain tabs; icon bulk bar. */
-.btd-home .pg-mailhead { position: relative; align-items: center; justify-content: flex-start; gap: var(--s3); }
-.btd-home .pg-folder { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
-.btd-home .pg-folder svg { color: var(--g700); transition: rotate .2s var(--ease); }
+/* #mail header: folder word, tabular count, quiet search/settings, Compose as a primary word action. */
+.btd-home .pg-mailhead { position: relative; align-items: center; justify-content: flex-start; gap: 14px; }
+.btd-home .pg-folder { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; margin: -4px -10px; border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; transition: background-color var(--t-fast) ease; }
+.btd-home .pg-folder svg { color: var(--g600); transition: rotate var(--t-move) var(--ease); }
 .btd-home .pg-folder[aria-expanded="true"] svg { rotate: 180deg; }
-.btd-home .pg-count { font-size: 13px; color: var(--g700); }
-.btd-home .pg-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
-.btd-home .pg-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); color: var(--g900); }
-.btd-home .pg-icon:hover, .btd-home .pg-icon[aria-expanded="true"] { background: var(--g200); color: var(--g1000); }
-.btd-home .pg-compose { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-sm); background: var(--g1000); color: var(--bg); font-size: 13px; font-weight: 500; }
-.btd-home .pg-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; min-width: 180px; padding: 4px; border-radius: var(--r-md);
-  background: var(--g100); border: 1px solid var(--g300); box-shadow: 0 8px 30px rgb(0 0 0 / .5); animation: pg-fade .15s both; }
-.btd-home .pg-menu button { text-align: left; padding: 6px 10px; border-radius: var(--r-sm); font-size: 13px; color: var(--g900); }
-.btd-home .pg-menu button:hover, .btd-home .pg-menu button:focus-visible, .btd-home .pg-menu button[aria-current] { background: var(--g200); color: var(--g1000); }
-.btd-home .pg-tabs { gap: var(--s4); border-bottom: 1px solid var(--g300); }
-.btd-home .pg-tabs button { padding: 6px 0; border: 0; border-radius: 0; color: var(--g700); box-shadow: inset 0 -2px 0 transparent; transition: color .2s, box-shadow .2s var(--ease); }
-.btd-home .pg-tabs button[aria-pressed="true"] { background: none; color: var(--g1000); box-shadow: inset 0 -2px 0 var(--g1000); }
-.btd-home .pg-gate { margin: 0; font-size: 13px; color: var(--g700); }
-.btd-home .pg-gate button { color: var(--g1000); text-decoration: underline; text-underline-offset: 3px; }
-.btd-home .pg-bulk { position: relative; display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 12px; border-radius: var(--r-md); background: var(--g100); border: 1px solid var(--g300); }
-.btd-home .pg-bulk-n { font-size: 13px; margin-right: var(--s2); white-space: nowrap; }
-.btd-home .pg-bulk-end { display: flex; gap: 2px; margin-left: auto; }
-.btd-home .pg-bulk-end button { font-size: 13px; padding: 4px 8px; border-radius: var(--r-sm); color: var(--g900); white-space: nowrap; }
-.btd-home .pg-bulk-end button:hover { background: var(--g200); color: var(--g1000); }
-.btd-home .pg-menu-bulk { left: auto; right: 0; }
+.btd-home .pg-count { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 13px; color: var(--g600); }
+.btd-home .pg-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; min-width: 0; }
+.btd-home .pg-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: var(--r-md); color: var(--g600); transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.btd-home .pg-icon[aria-expanded="true"] { background: var(--wash-on); color: var(--g1000); }
+.btd-home .pg-compose { display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 4px 10px; margin: -4px -10px -4px 4px; border-radius: var(--r-md); background: transparent; color: var(--g1000); font-size: 13px; font-weight: 500; transition: background-color var(--t-fast) ease, opacity var(--t-press) ease; }
+.btd-home .pg-compose:active { background: var(--wash-on); opacity: .7; transition-duration: var(--t-press); }
+.btd-home .pg-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; display: grid; min-width: 180px; padding: 6px; border-radius: var(--r-lg);
+  background: #101010; border: 0; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 24px 48px -16px rgb(0 0 0 / .8); animation: pg-pop var(--t-fast) var(--ease) both; transform-origin: top left; }
+.btd-home .pg-menu button { text-align: left; padding: 6px 10px; border-radius: var(--r-sm); font-size: 13px; color: var(--g900); transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.btd-home .pg-menu button:focus-visible, .btd-home .pg-menu button[aria-current] { background: var(--wash-on); color: var(--g1000); }
+.btd-home .pg-gate { margin: 0; font-size: 13px; color: var(--g600); }
+.btd-home .pg-gate button { color: var(--g1000); font-weight: 500; padding: 4px 10px; margin: -4px -10px; border-radius: var(--r-md); transition: background-color var(--t-fast) ease; }
+.btd-home .pg-bulk { position: relative; display: flex; align-items: center; gap: 4px; padding: 6px 10px 6px 14px; border-radius: var(--r-lg); background: var(--tint); border: 0; }
+.btd-home .pg-bulk-n { font-size: 13px; color: var(--g1000); margin-right: var(--s2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.btd-home .pg-bulk-end { display: flex; gap: 6px; margin-left: auto; }
+.btd-home .pg-bulk-end button { font-size: 13px; padding: 4px 10px; border-radius: var(--r-md); color: var(--g600); white-space: nowrap; transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.btd-home .pg-menu-bulk { left: auto; right: 0; transform-origin: top right; }
 .btd-home .pr-pick { display: grid; place-items: center; flex: none; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; }
-.btd-home .pr-picked { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--g1000); color: var(--bg); }
-.btd-home .pr[data-picked] { background: var(--g100); }
-.btd-home .pr-n { font-size: 11px; color: var(--g700); }
-.btd-home .pr-acts button { display: inline-grid; place-items: center; }
+.btd-home .pr-picked { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--g1000); color: var(--bg); }
+.btd-home .pr[data-picked] { background: var(--wash-on); }
+.btd-home .pr-n { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--g500); }
 /* A phone swipe: the row follows the finger (no transition while held) and springs back after. */
-.btd-home .pr { touch-action: pan-y; transition: background-color .15s, translate .2s var(--ease); }
 .btd-home .pr[data-swipe] { transition: none; }
-.btd-home .pr[data-swipe="archive"] { background: color-mix(in srgb, var(--green) 18%, var(--bg)); }
-.btd-home .pr[data-swipe="snooze"] { background: color-mix(in srgb, var(--amber) 18%, var(--bg)); }
-.btd-home .pg-fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 30; width: 52px; height: 52px; display: grid; place-items: center;
-  border-radius: 50%; background: var(--g1000); color: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / .5); animation: pg-fade .2s both; }
+.btd-home .pr[data-swipe="archive"] { background: color-mix(in srgb, var(--green) 14%, var(--bg)); }
+.btd-home .pr[data-swipe="snooze"] { background: color-mix(in srgb, var(--amber) 14%, var(--bg)); }
+/* Phone Compose FAB: soft rounded square (never a 50% circle on a button per DESIGN.md 5). */
+.btd-home .pg-fab { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 30; width: 48px; height: 48px; display: grid; place-items: center;
+  border-radius: var(--r-lg); background: #101010; color: var(--g1000); box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 16px 32px -12px rgb(0 0 0 / .8); animation: pg-fade var(--t-fast) ease both; }
 /* While a thread is open, toasts sit at the top so they never cover Send. */
 .btd-home .pg-toasts[data-top] .ptoast { top: 12px; bottom: auto; }
 .btd-home .pg-drawer .btd-mail-toast { position: absolute; top: 56px; bottom: auto; left: 12px; right: 12px; max-width: none; z-index: 60; }
 @media (min-width: 768px) { .btd-home .pg-drawer .btd-toast.btd-mail-toast { left: auto; right: 16px; bottom: auto; max-width: 420px; } }
 
-@keyframes pg-in { from { opacity: 0; transform: translateY(6px); } }
-@keyframes pr-in { from { opacity: 0; } }
-@keyframes pg-fade { from { opacity: 0; } }
-@keyframes pg-side { from { transform: translateX(24px); opacity: 0; } }
-@keyframes pg-sheet { from { transform: translateY(100%); } }
-@keyframes pg-up { from { opacity: 0; translate: -50% 8px; } }
-::view-transition-old(pg-list), ::view-transition-new(pg-list) { animation-duration: .2s; }
+/* Hover washes only on fine pointers (DESIGN.md 8). */
+@media (hover: hover) and (pointer: fine) {
+  .btd-home .pg-filters button:hover { color: var(--g1000); }
+  .btd-home .pg-filters button:not([aria-pressed="true"]):hover::before { opacity: 1; }
+  .btd-home .pg-search:hover:not(:focus),
+  .btd-home .pg-add input:hover:not(:focus),
+  .btd-home .pr-edit:hover:not(:focus),
+  .btd-home .pr:hover,
+  .btd-home .pg-folder:hover,
+  .btd-home .pg-compose:hover,
+  .btd-home .pg-gate button:hover,
+  .btd-home .ptoast button:hover { background: var(--wash); }
+  .btd-home .pg-icon:hover,
+  .btd-home .pg-bulk-end button:hover,
+  .btd-home .pg-menu button:hover,
+  .btd-home .pr-acts button:hover:not(:disabled),
+  .btd-home .reader .btd-button:hover { background: var(--wash); color: var(--g1000); }
+  .btd-home .pr-acts button[data-tone="danger"]:hover:not(:disabled) { color: var(--red); }
+  .btd-home .pr-check:hover circle { stroke: var(--g900); }
+}
 
-@media (max-width: 1080px) { .btd-home .pg:not(.cal, .set) { padding-bottom: 24px; } }
+/* Staggered page entrance (never set under keyboard input). */
+.btd-home .pg[data-enter]:not(.cal, .set) .pg-day,
+.btd-home .pg[data-enter]:not(.cal, .set) .pr,
+.btd-home .pg[data-enter]:not(.cal, .set) .ps-card { animation: pg-rise var(--t-enter) var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * var(--stagger)); }
+
+@keyframes pg-rise { from { opacity: 0; transform: translateY(var(--rise)); } }
+@keyframes pg-fade { from { opacity: 0; } }
+@keyframes pg-pop { from { opacity: 0; transform: scale(var(--pop)); } }
+@keyframes pg-side { from { transform: translateX(var(--nudge)); opacity: 0; } }
+@keyframes pg-sheet { from { transform: translateY(100%); } }
+@keyframes pg-up { from { opacity: 0; translate: -50% var(--rise); } }
+::view-transition-old(pg-list), ::view-transition-new(pg-list) { animation-duration: var(--t-fast); }
+
+/* Keyboard actions never animate (DESIGN.md 7.3). */
+.btd-home[data-input="key"] .pg:not(.cal, .set) :is(.pg-list *, .pg-filters .ind, .pg-drawer, .pg-scrim, .pg-menu) { animation: none !important; transition: none !important; }
+
+@media (max-width: 1080px) {
+  .btd-home .pg:not(.cal, .set) { padding-bottom: 24px; }
+  .btd-home .pg-list { padding: 0 0 var(--s6); margin: 0; }
+  .btd-home .pr { margin: 0; }
+  .btd-home .ps-card { padding: 12px 14px; }
+  .btd-home .ps-card .pr { margin: 0 -6px; padding: 8px 6px; }
+}
+@media (max-width: 720px) {
+  .btd-home .pg-goal { flex-wrap: wrap; row-gap: 8px; }
+  .btd-home .pg-goal .pr-main { flex-basis: calc(100% - 34px); }
+  .btd-home .pg-goal .pr-acts { width: 100%; padding-left: 34px; margin-left: -10px; }
+}
+
+/* Reduced motion: opacity-only fades beating Propel's global 0.01ms !important rule, still off under keyboard input. */
 @media (prefers-reduced-motion: reduce) {
-  .btd-home .pg:not(.cal, .set), .btd-home .pg:not(.cal, .set) *, .btd-home .pg-scrim, .btd-home .pg-drawer, .btd-home .ptoast, .btd-home .pg-fab { animation: none !important; transition: none !important; }
+  .btd-home:not([data-input="key"]) .pg[data-enter]:not(.cal, .set) :is(.pg-day, .pr, .ps-card),
+  .btd-home:not([data-input="key"]) .ptoast { animation-duration: var(--t-enter) !important; }
+  .btd-home:not([data-input="key"]) .pg-scrim,
+  .btd-home:not([data-input="key"]) .pg-drawer,
+  .btd-home:not([data-input="key"]) .pg-menu,
+  .btd-home:not([data-input="key"]) .pg-fab { animation-duration: var(--t-fast) !important; }
+  .btd-home .pg-drawer[data-drawer="sheet"] { animation-name: pg-fade; }
+  .btd-home:not([data-input="key"]) .pg-filters .ind { transition-property: opacity; transition-duration: var(--t-fast) !important; }
 }
