@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { HomeRow } from '@btd/shared/goals';
 import { useHome, type ListKey } from './context';
 import { avatarColor, dueLabel, IMPORTANCE, initials, reviewGroups, sortRows, timeLabel, tone, type Tone } from './model';
+import { isKeyInput } from './quiet';
 import { MailReader } from './mail';
 
 export const Spark = () => <svg className="spark" viewBox="0 0 16 16" aria-hidden><path d="M8 1l1.6 4.4L14 7l-4.4 1.6L8 13l-1.6-4.4L2 7l4.4-1.6z" fill="currentColor" /></svg>;
@@ -27,7 +28,8 @@ function Row({ row, list, index, open, onOpen }: { row: HomeRow; list: ListKey; 
     const state = feed?.states.find((s) => s.project_id === item?.project_id && s.group === 'completed');
     if (!item || !state) return;
     setDone(true);
-    setTimeout(() => void act('Done', update({ state_id: state.id }, { state_id: item.state_id })), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
+    const delay = isKeyInput() || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240;
+    setTimeout(() => void act('Done', update({ state_id: state.id }, { state_id: item.state_id })), delay);
   };
   const click = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button, a, input')) return;

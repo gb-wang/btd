@@ -10,9 +10,9 @@
 /* Card 52: the old UI's global main background (components.css) stays out of the new shell. */
 .btd-home main { background: none; }
 .btd-home .home-col { display: flex; flex-direction: column; height: 100dvh; padding: 72px 0 28px; min-height: 0; }
-.btd-home .slot { margin: auto 0; animation: home-in .45s var(--ease) both; }
+.btd-home .slot { margin: auto 0; animation: home-in var(--t-enter) var(--ease) both; }
 .btd-home .slot-name { margin: 0; font-size: 28px; line-height: 40px; letter-spacing: -.8px; font-weight: 500; color: var(--g700); }
-@keyframes home-in { from { opacity: 0; transform: translateY(8px); filter: blur(4px); } }
+@keyframes home-in { from { opacity: 0; transform: translateY(var(--rise)); } }
 
 @media (max-width: 1080px) {
   .btd-home .home-stage { grid-template-columns: minmax(0, 1fr); padding: 0 20px; }
@@ -22,7 +22,16 @@
 /* Shell, quiet edition: the shortcut hint is text, not a key cap; Settings is a word like its neighbors (the gear read as a sun). */
 .btd-home .kbd { border: 0; padding: 0; color: var(--g500); font-family: var(--sans); font-size: 12px; }
 /* Soft geometry: top nav words get the same rounded hover wash as every other word button. It grows into negative margin, so nothing moves. */
+.btd-home .home-top > a,
 .btd-home .home-top nav :is(a, button) { padding: 4px 10px; margin: -4px -10px; border-radius: var(--r-md); transition: color var(--t-fast) ease, background-color var(--t-fast) ease; }
 .btd-home .home-top nav { gap: 22px; }
-@media (hover: hover) and (pointer: fine) { .btd-home .home-top nav :is(a, button):hover { background: var(--wash); } }
+@media (hover: hover) and (pointer: fine) {
+  .btd-home .home-top > a:hover,
+  .btd-home .home-top nav :is(a, button):hover { background: var(--wash); color: var(--g1000); }
+}
+.btd-home .home-top > a:active,
 .btd-home .home-top nav :is(a, button):active { background: var(--wash-on); transition-duration: var(--t-press); }
+.btd-home[data-input="key"] :is(.slot, .home-stage, .home-stage *, .ind) { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .btd-home:not([data-input="key"]) .slot { animation-duration: var(--t-enter) !important; }
+}

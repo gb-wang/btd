@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useHome, LISTS, type ListKey } from '../context';
 import { greeting, initials, reviewGroups, sortRows, tone } from '../model';
+import { isKeyInput } from '../quiet';
 import { Av, Panel } from '../Rows';
 import { Bar } from '../Bar';
 import { Strip } from '../Sides';
@@ -30,11 +31,11 @@ export function HomeSlot() {
   const { home, panel, setPanel, next, reading } = useHome();
   const anchor = useRef<HTMLDivElement>(null), top = useRef<number | null>(null), was = useRef(panel), dir = useRef(0);
   if (was.current !== panel) { dir.current = was.current && panel ? Math.sign(LISTS.indexOf(panel) - LISTS.indexOf(was.current)) : 0; was.current = panel; }
-  // FLIP: the anchor slides between the middle and the top instead of jumping.
+  // FLIP: the anchor slides between the middle and the top instead of jumping (instant on keyboard or reduced motion).
   useLayoutEffect(() => {
     const el = anchor.current; if (!el) return;
     const now = el.getBoundingClientRect().top, before = top.current; top.current = now;
-    if (before !== null && before !== now && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ transform: `translateY(${before - now}px)` }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.22,1,.36,1)' });
+    if (before !== null && before !== now && !isKeyInput(el) && !matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ transform: `translateY(${before - now}px)` }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.22,1,.36,1)' });
   }, [!!panel]);
   // Card 52: the margins line up with the greeting. Its offset in the stage (layout only, no transforms) goes to --hello-y.
   useEffect(() => {
