@@ -1,0 +1,171 @@
+import { useDom } from '../../test/dom';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import type { WorkItem, WorkItemFeed } from '@btd/shared/work-items';
+import type { BtdClient } from '../../api';
+import { addDays } from '../../ui/calendar/model';
+import { localDay } from '../../ui/items/model';
+import { CalendarView } from './CalendarPage';
+
+useDom();
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const today = localDay();
+const yesterday = addDays(today, -1);
+
+function syntheticFeed(): WorkItemFeed {
+  const now = new Date().toISOString();
+  const item = (overrides: Partial<WorkItem>): WorkItem => ({
+    id: 'item-1',
+    project_id: 'proj-1',
+    sequence_id: 1,
+    key: 'SYN-1',
+    name: 'Ship quiet calendar',
+    description: 'Minimalistic text and lines',
+    state_id: 'st-todo',
+    priority: 'high',
+    label_ids: [],
+    target_date: today,
+    start_date: null,
+    parent_id: null,
+    sub_issues_count: 0,
+    sort_order: 1,
+    completed_at: null,
+    archived_at: null,
+    created_at: now,
+    updated_at: now,
+    ...overrides,
+  });
+  return {
+    projects: [{ id: 'proj-1', name: 'Synthetic', identifier: 'SYN', color: '#52a8ff', archived_on: null }],
+    states: [
+      { id: 'st-todo', project_id: 'proj-1', name: 'Todo', group: 'unstarted', color: '#878787', sequence: 1, default: true },
+      { id: 'st-done', project_id: 'proj-1', name: 'Done', group: 'completed', color: '#62c073', sequence: 2, default: false },
+    ],
+    labels: [],
+    items: [
+      item({ id: 'item-today', key: 'SYN-1', name: 'Review synthetic calendar', target_date: today }),
+      item({ id: 'item-late', key: 'SYN-2', name: 'Overdue synthetic task', target_date: yesterday, priority: 'urgent' }),
+    ],
+  };
+}
+
+function setup(writable = true) {
+  const events = [
+    {
+      calendarId: 'primary',
+      id: 'ev-1',
+      title: 'Design sync',
+      allDay: false,
+      start: `${today}T10:00:00`,
+      end: `${today}T10:45:00`,
+      location: 'Room 4',
+      description: 'Quiet review',
+      meeting: 'https://meet.example.test/abc',
+      meetingProvider: 'meet' as const,
+    },
+  ];
+  const api = {
+    googleStatus: mock(async () => ({
+      connected: true,
+      calendars: [{ id: 'primary', name: 'Primary', color: '#52a8ff', primary: true, writable, enabled: true }],
+    })),
+    calendarDays: mock(async (from: string, to: string) => ({
+      from,
+      to,
+      timeZone: 'UTC',
+      days: [{ date: today, events, screenTime: { total: 5400, byProject: [] } }],
+    })),
+    createCalendarEvent: mock(async (input: { calendarId: string; title: string; start: string; end: string; allDay?: boolean }) => ({
+      id: 'ev-new',
+      ...input,
+      allDay: Boolean(input.allDay),
+    })),
+    deleteCalendarEvent: mock(async () => ({ ok: true })),
+  } as unknown as BtdClient;
+
+  const items = {
+    create: mock(async (input: { project_id: string; name: string; target_date?: string }) => ({ id: 'item-created', ...input } as WorkItem)),
+    update: mock(async () => ({} as WorkItem)),
+    remove: mock(async () => true),
+  };
+
+  return { api, items, feed: syntheticFeed() };
+}
+
+describe('modern minimalistic Calendar', () => {
+  test('renders Month grid, agenda events, overdue tasks, screen time and switches to Week/Day', async () => {
+    const { api, items, feed } = setup();
+    const view = render(<CalendarView store={{ api }} items={items} feed={feed} />);
+
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+    expect(view.getByText('Overdue · 1')).toBeTruthy();
+    expect(view.getAllByText('Overdue synthetic task').length).toBeGreaterThan(0);
+    expect(view.getAllByText('Review synthetic calendar').length).toBeGreaterThan(0);
+    expect(view.getAllByText('1h 30m').length).toBeGreaterThan(0);
+
+    // Switch to Week view and Day view via quiet view tabs.
+    fireEvent.click(view.getByRole('button', { name: 'Week' }));
+    expect(view.getByRole('button', { name: 'Week' }).getAttribute('aria-pressed')).toBe('true');
+    expect(view.container.querySelector('.cal-hours-grid')).toBeTruthy();
+
+    fireEvent.click(view.getByRole('button', { name: 'Day' }));
+    expect(view.getByRole('button', { name: 'Day' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('completes a task inline with Undo, opens event & task sheets, and captures a task for selected day', async () => {
+    const { api, items, feed } = setup();
+    const view = render(<CalendarView store={{ api }} items={items} feed={feed} />);
+
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+
+    // Toggle task completion and verify Undo restores original state.
+    fireEvent.click(view.getByRole('button', { name: 'Done: Review synthetic calendar' }));
+    await waitFor(() => expect(items.update).toHaveBeenCalledWith('item-today', { state_id: 'st-done' }));
+    fireEvent.click(view.getByRole('button', { name: /Undo/ }));
+    await waitFor(() => expect(items.update).toHaveBeenCalledWith('item-today', { state_id: 'st-todo' }));
+
+    // Open event drawer, inspect details, close via button.
+    const aside = view.getByLabelText('Day agenda');
+    fireEvent.click(within(aside).getByText('Design sync'));
+    const dialog = await view.findByRole('dialog', { name: 'Design sync' });
+    expect(within(dialog).getByText('Room 4')).toBeTruthy();
+    expect(within(dialog).getByText('Join Google Meet')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+
+    // Inline task capture defaults due date to selected day.
+    const input = view.getByLabelText(`Add task for ${today}`);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Draft release notes !high' } });
+    fireEvent.keyUp(input, { key: 'Shift' });
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(items.create).toHaveBeenCalledWith(expect.objectContaining({
+      project_id: 'proj-1',
+      name: 'Draft release notes',
+      priority: 'high',
+      target_date: today,
+    })));
+  });
+
+  test('navigates periods with buttons and keyboard, and closes open sheet on Escape', async () => {
+    const { api, items, feed } = setup();
+    const view = render(<CalendarView store={{ api }} items={items} feed={feed} />);
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+
+    const initialTitle = view.getByRole('heading', { level: 1 }).textContent;
+    fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    expect(view.getByRole('heading', { level: 1 }).textContent).not.toBe(initialTitle);
+    fireEvent.keyDown(window, { key: '0' });
+    expect(view.getByRole('heading', { level: 1 }).textContent).toBe(initialTitle);
+
+    const aside = view.getByLabelText('Day agenda');
+    fireEvent.click(within(aside).getByText('Review synthetic calendar'));
+    expect(await view.findByRole('dialog', { name: 'Review synthetic calendar' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(view.queryByRole('dialog')).toBeNull();
+  });
+});

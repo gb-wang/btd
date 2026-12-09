@@ -66,7 +66,7 @@ export function HomeSlot() {
         </h1>
         {next && <p className="next w" style={{ '--i': 14 } as React.CSSProperties}>Next: <b>{next}</b></p>}
         <Bar />
-        <nav className="quick w" style={{ '--i': 18 } as React.CSSProperties} aria-label="All data"><a href="#mail">All mail</a><a href="#tasks">All tasks</a></nav>
+        <nav className="quick w" style={{ '--i': 18 } as React.CSSProperties} aria-label="All data"><a href="#mail">All mail</a><a href="#calendar">Calendar</a><a href="#tasks">All tasks</a></nav>
         <Strip />
       </div>
       <section className="panel" id="panel" aria-live="polite">{panel && <Panel key={panel} list={panel} dir={dir.current} />}</section>

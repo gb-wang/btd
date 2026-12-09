@@ -1,22 +1,438 @@
-/* Card 44: Settings in the new shell. A category list beside the sections on desktop; one column on the phone. */
-.btd-home .set-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--s6); }
-.btd-home .set-cats { display: flex; flex-direction: column; gap: 2px; }
-.btd-home .set-cats a, .btd-home .set-tabs a { padding: 6px 10px; border-radius: var(--r-sm); color: var(--g900); font-size: 14px; transition: background-color .2s, color .2s; }
-.btd-home .set-cats a:hover, .btd-home .set-tabs a:hover { color: var(--g1000); background: var(--g100); }
-.btd-home .set-cats a[aria-current="page"] { color: var(--g1000); background: var(--g200); }
-.btd-home .set-main { min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--s6); overscroll-behavior: contain; }
-.btd-home .set-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-bottom: var(--s4); }
-.btd-home .set-tabs a { flex: none; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--g300); }
-.btd-home .set-tabs a[aria-current="page"] { background: var(--g1000); color: var(--bg); border-color: var(--g1000); }
-.btd-home .set-section { max-width: 760px; }
-.btd-home .set-editor { flex: 1; width: 100%; min-width: 0; min-height: 120px; border: 1px solid var(--g300); border-radius: var(--r-sm); padding: 8px; }
-.btd-home .set-editor .btd-mail-editor, .btd-home .set-editor .btd-mail-editor-scroll, .btd-home .set-editor .btd-mail-editor-text { display: block; min-height: 100px; height: auto; }
-.btd-home .set-links { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-.btd-home .set-links a { display: inline-block; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--g300); color: var(--g1000); font-size: 13px; }
-.btd-home .set-links a:hover { background: var(--g100); }
-@media (max-width: 720px) {
-  .btd-home .set-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: var(--s3); }
-  .btd-home .set-cats { flex-direction: row; overflow-x: auto; scrollbar-width: none; }
-  .btd-home .set-cats a { flex: none; }
+/* Quiet, minimalistic Settings in the new shell: hierarchy through text contrast and single 1px hairlines.
+ * Eliminates boxed fieldset cards, rounded pill tabs, filled nav blocks and restores button/toggle specificity
+ * over .btd-home's global button reset so every control works cleanly without visual noise. */
+.btd-home .set {
+  gap: 0;
 }
-@media (prefers-reduced-motion: reduce) { .btd-home .set-cats a, .btd-home .set-tabs a { transition: none; } }
+.btd-home .set .pg-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--g200);
+}
+.btd-home .set-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 0;
+}
+
+/* Category rail: pure text with a subtle left indicator line, separated by one vertical hairline. */
+.btd-home .set-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 20px 24px 0;
+  border-right: 1px solid var(--g200);
+}
+.btd-home .set-cats a {
+  padding: 6px 0 6px 10px;
+  margin-left: -10px;
+  border-left: 1.5px solid transparent;
+  color: var(--g700);
+  font-size: 13px;
+  line-height: 20px;
+  transition: color .15s, border-color .15s;
+}
+.btd-home .set-cats a:hover { color: var(--g1000); }
+.btd-home .set-cats a[aria-current="page"] {
+  color: var(--g1000);
+  font-weight: 500;
+  border-left-color: var(--g1000);
+}
+
+.btd-home .set-main {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 0 var(--s7) 32px;
+  overscroll-behavior: contain;
+}
+
+/* Section tabs: plain text over one hairline, zero pills or boxes (matches Mail A5 tabs). */
+.btd-home .set-tabs {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--g200);
+}
+.btd-home .set-tabs a {
+  flex: none;
+  font-size: 13px;
+  line-height: 20px;
+  padding: 6px 0 8px;
+  color: var(--g700);
+  box-shadow: inset 0 -1.5px 0 transparent;
+  transition: color .15s, box-shadow .2s var(--ease);
+}
+.btd-home .set-tabs a:hover { color: var(--g1000); }
+.btd-home .set-tabs a[aria-current="page"] {
+  color: var(--g1000);
+  font-weight: 500;
+  box-shadow: inset 0 -1.5px 0 var(--g1000);
+}
+
+.btd-home .set-section { max-width: 680px; }
+
+/* Strip boxed cards (.btd-fieldset, .btd-panel) into quiet hairline-divided sections. */
+.btd-home .set .btd-fieldset {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.btd-home .set .btd-fieldset + .btd-fieldset {
+  margin-top: 28px;
+}
+.btd-home .set .btd-fieldset-heading {
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--g300);
+}
+.btd-home .set .btd-fieldset-heading h3 {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--g600);
+}
+.btd-home .set .btd-fieldset-body > * + * {
+  border-top: 1px solid var(--g200);
+}
+.btd-home .set .btd-settings-row {
+  padding: 14px 0;
+}
+.btd-home .set .btd-settings-help {
+  color: var(--g600);
+  font-size: 12px;
+  line-height: 18px;
+  margin-top: 3px;
+}
+
+/* Connections overview: hairline-divided quiet list instead of boxed cards. */
+.btd-home .set .btd-connection-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid var(--g200);
+}
+.btd-home .set .btd-panel.btd-connection-card {
+  border: 0;
+  border-bottom: 1px solid var(--g200);
+  border-radius: 0;
+  background: transparent;
+  padding: 14px 0;
+  gap: 6px;
+}
+.btd-home .set .btd-connection-card > .btd-button {
+  margin-left: 0;
+}
+.btd-home .set .btd-panel {
+  border: 0;
+  border-top: 1px solid var(--g200);
+  border-radius: 0;
+  background: transparent;
+}
+.btd-home .set .btd-token-panel {
+  border: 0;
+  border-left: 1px solid var(--g300);
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 0 10px 14px;
+}
+.btd-home .set .btd-segments {
+  border: 0;
+  border-bottom: 1px solid var(--g200);
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  gap: 12px;
+}
+.btd-home .set .btd-segments [data-slot="segmented-control-item"] {
+  height: 26px;
+  padding: 0 2px;
+  border-radius: 0;
+  color: var(--g700);
+  font-weight: 400;
+}
+.btd-home .set .btd-segments [data-slot="segmented-control-item"][data-checked] {
+  color: var(--g1000);
+  font-weight: 500;
+  box-shadow: inset 0 -1.5px 0 var(--g1000);
+}
+.btd-home .set .btd-segments [data-slot="segmented-control-indicator"] {
+  display: none;
+}
+.btd-home .set .btd-book-lengths {
+  gap: 14px;
+}
+.btd-home .set .btd-book-lengths > button {
+  height: auto;
+  padding: 2px 0 4px;
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--g700);
+  font-size: 13px;
+  font-weight: 400;
+}
+.btd-home .set .btd-book-lengths > button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--g1000);
+  font-weight: 500;
+  border-bottom-color: var(--g1000);
+}
+
+/* Restore toggle switch styling over .btd-home's button reset (higher specificity: .btd-home .set button.btd-toggle). */
+.btd-home .set button.btd-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 18px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--g400);
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.btd-home .set button.btd-toggle [data-slot="switch-thumb"] {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--bg);
+  transition: translate .15s;
+}
+.btd-home .set button.btd-toggle[data-checked] {
+  background: var(--g1000);
+}
+.btd-home .set button.btd-toggle[data-checked] [data-slot="switch-thumb"] {
+  translate: 16px 0;
+}
+.btd-home .set button.btd-toggle[data-disabled] {
+  background: var(--g200);
+  cursor: not-allowed;
+}
+
+/* Restore checkbox styling over .btd-home's button reset. */
+.btd-home .set button.btd-checkbox {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--g500);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bg);
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+.btd-home .set button.btd-checkbox:hover { border-color: var(--g700); }
+.btd-home .set button.btd-checkbox[data-checked] {
+  background: var(--g1000);
+  border-color: var(--g1000);
+}
+.btd-home .set button.btd-checkbox[data-disabled] {
+  border-color: var(--g300);
+  cursor: not-allowed;
+}
+
+/* Quiet text-and-line buttons (restoring clean affordance over .btd-home button reset without heavy boxes). */
+.btd-home .set :is(button, a).btd-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--g400);
+  border-radius: 0;
+  background: transparent;
+  color: var(--g900);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  transition: color .15s, border-color .15s;
+}
+.btd-home .set :is(button, a).btd-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--g1000);
+  border-bottom-color: var(--g1000);
+}
+.btd-home .set :is(button, a).btd-button-primary {
+  color: var(--g1000);
+  font-weight: 500;
+  border-bottom: 1.5px solid var(--g1000);
+}
+.btd-home .set :is(button, a).btd-button-primary:hover:not(:disabled) {
+  background: transparent;
+  color: var(--g1000);
+  border-bottom-color: var(--g700);
+}
+.btd-home .set :is(button, a).btd-button-quiet {
+  color: var(--g700);
+  border-bottom-color: transparent;
+}
+.btd-home .set :is(button, a).btd-button-quiet:hover:not(:disabled) {
+  background: transparent;
+  color: var(--g1000);
+  border-bottom-color: var(--g500);
+}
+.btd-home .set :is(button, a).btd-button-danger {
+  color: var(--red);
+  border-bottom-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+.btd-home .set :is(button, a).btd-button-danger:hover:not(:disabled) {
+  background: transparent;
+  color: var(--red);
+  border-bottom-color: var(--red);
+}
+.btd-home .set :is(button, a).btd-button:disabled {
+  color: var(--g500);
+  border-bottom-color: var(--g200);
+  background: transparent;
+  cursor: not-allowed;
+}
+.btd-home .set button.btd-icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-bottom: 0;
+  border-radius: 6px;
+}
+.btd-home .set button.btd-icon-button:hover:not(:disabled) {
+  background: var(--g100);
+}
+
+/* Inputs & selects: borderless bottom-hairline fields instead of gray boxes. */
+.btd-home .set .btd-field {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--g300);
+  border-radius: 0;
+  padding: 4px 2px;
+  height: 30px;
+  font-size: 13px;
+  color: var(--g1000);
+  color-scheme: dark;
+}
+.btd-home .set .btd-field:hover { border-bottom-color: var(--g500); }
+.btd-home .set .btd-field:focus { border-bottom-color: var(--g1000); }
+.btd-home .set select.btd-field {
+  cursor: pointer;
+  padding-right: 16px;
+}
+.btd-home .set .btd-textarea {
+  height: auto;
+  min-height: 76px;
+  padding: 6px 0;
+}
+
+/* Quiet badges, notes, and tables: pure text & hairlines. */
+.btd-home .set .btd-badge {
+  background: none;
+  padding: 0;
+  min-height: 0;
+  color: var(--g600);
+  font-weight: 400;
+}
+.btd-home .set .btd-note {
+  border: 0;
+  border-left: 2px solid var(--g400);
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0 2px 12px;
+  font-size: 12px;
+  color: var(--g700);
+}
+.btd-home .set .btd-note[data-tone="error"] { border-left-color: var(--red); color: var(--red); }
+.btd-home .set .btd-note[data-tone="ok"] { border-left-color: var(--green); color: var(--green); }
+.btd-home .set .btd-fieldset-body > .btd-data-wrap > .btd-data-table {
+  margin: 0;
+  width: 100%;
+}
+
+/* Signature editor: quiet bottom hairline. */
+.btd-home .set-editor {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 100px;
+  border: 0;
+  border-bottom: 1px solid var(--g300);
+  border-radius: 0;
+  padding: 6px 0;
+}
+.btd-home .set-editor:focus-within { border-bottom-color: var(--g700); }
+.btd-home .set-editor .btd-mail-editor,
+.btd-home .set-editor .btd-mail-editor-scroll,
+.btd-home .set-editor .btd-mail-editor-text {
+  display: block;
+  min-height: 92px;
+  height: auto;
+}
+
+/* Other settings links: quiet text links instead of bordered pills. */
+.btd-home .set-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 12px 0;
+  margin: 0;
+  list-style: none;
+}
+.btd-home .set-links a {
+  display: inline-block;
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  color: var(--g900);
+  font-size: 13px;
+  transition: color .15s, border-color .15s;
+}
+.btd-home .set-links a:hover {
+  color: var(--g1000);
+  border-bottom-color: var(--g700);
+}
+
+@media (max-width: 720px) {
+  .btd-home .set-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0;
+  }
+  .btd-home .set-cats {
+    flex-direction: row;
+    gap: 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 10px 0 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--g200);
+  }
+  .btd-home .set-cats a {
+    flex: none;
+    margin-left: 0;
+    padding: 6px 0 8px;
+    border-left: 0;
+    box-shadow: inset 0 -1.5px 0 transparent;
+  }
+  .btd-home .set-cats a[aria-current="page"] {
+    box-shadow: inset 0 -1.5px 0 var(--g1000);
+  }
+  .btd-home .set-main {
+    padding: 14px 0 var(--s6) 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btd-home .set, .btd-home .set * { transition: none !important; animation: none !important; }
+}

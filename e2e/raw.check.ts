@@ -83,7 +83,7 @@ test.describe(`card 32 against base ${BASE}`, () => {
   test('old hashes at / land on /raw#<same>; /#menubar stays and opens the panel', async ({ page, request }) => {
     const feed = await (await request.get('/api/v1/work-items', { headers: BEARER })).json() as { projects: { id: string }[]; items: { id: string }[] };
     await signIn(page);
-    for (const hash of ['#dashboard', '#calendar', '#items', `#items/${feed.items[0]!.id}`, `#project/${feed.projects[0]!.id}`,
+    for (const hash of ['#dashboard', '#items', `#calendar/${feed.items[0]!.id}`, `#items/${feed.items[0]!.id}`, `#project/${feed.projects[0]!.id}`,
       '#mail/thread-1', `#tasks/${feed.items[0]!.id}`, '#screentime']) {
       await page.goto(`/${hash}`);
       await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === hash);
@@ -94,8 +94,8 @@ test.describe(`card 32 against base ${BASE}`, () => {
     errors.splice(0, errors.length, ...errors.filter((e) => !missing.includes(e)));
     // A hash set later at / (the Mac shell does this for notifications) moves to /raw as well.
     await page.goto('/#home');
-    await page.evaluate(() => { location.hash = '#calendar'; });
-    await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === '#calendar');
+    await page.evaluate(() => { location.hash = '#dashboard'; });
+    await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === '#dashboard');
     await page.goto('/#menubar');
     await expect(page.locator('[data-slot]')).toHaveCount(0);
     await expect(page).toHaveURL((u) => u.pathname === '/' && u.hash === '#menubar');
@@ -105,8 +105,8 @@ test.describe(`card 32 against base ${BASE}`, () => {
 
   test('the new shell renders each slot, with a quiet link to /raw', async ({ page }) => {
     await signIn(page);
-    // Card 44: #settings is a slot now (no redirect); /raw#settings keeps the old page (the text test above).
-    for (const slot of ['home', 'mail', 'tasks', 'goals', 'screen', 'settings']) {
+    // #settings and #calendar are slots now (no redirect); /raw#settings and /raw#calendar keep the old pages.
+    for (const slot of ['home', 'mail', 'calendar', 'tasks', 'goals', 'screen', 'settings']) {
       await page.goto(`/#${slot}`);
       await expect(page.locator(`[data-slot="${slot}"]`)).toBeVisible();
       await expect(page).toHaveURL((u) => u.pathname === '/');

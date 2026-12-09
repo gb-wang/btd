@@ -19,12 +19,13 @@ import { typingIn } from './model';
 import { readPrefs } from './prefs';
 import { HomeSlot } from './slots/HomeSlot';
 import { MailSlot } from './slots/MailSlot';
+import { CalendarSlot } from './slots/CalendarSlot';
 import { TasksSlot } from './slots/TasksSlot';
 import { GoalsSlot } from './slots/GoalsSlot';
 import { ScreenSlot } from './slots/ScreenSlot';
 import { SettingsSlot } from './settings/SettingsSlot';
 
-const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot, settings: SettingsSlot };
+const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, calendar: CalendarSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot, settings: SettingsSlot };
 const LIST_HASH: Record<string, (typeof LISTS)[number]> = { read: 'toRead', todo: 'toDo', review: 'toReview', toRead: 'toRead', toDo: 'toDo', toReview: 'toReview' };
 
 /** The slot named by the hash; an old App hash set later (a link, a Mac notification click) moves to /raw. */
@@ -65,7 +66,7 @@ function Frame({ slot }: { slot: Slot }) {
       if (e.key !== 'z' && document.querySelector('[data-reader]')) return;
       const list = ({ 1: 'toRead', 2: 'toDo', 3: 'toReview' } as const)[e.key as '1'];
       if (list) { if (slot !== 'home') location.hash = '#home'; setPanel(list); return; }
-      const page = ({ m: 'mail', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
+      const page = ({ m: 'mail', a: 'calendar', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
       if (page) { location.hash = '#' + page; return; }
       if (e.key === ',') { location.hash = '#settings/mail'; return; }
       if (e.key === 'z') { void undo(); return; }
@@ -85,6 +86,7 @@ function Frame({ slot }: { slot: Slot }) {
         <a href="#home" aria-label="btd home">btd</a>
         <nav aria-label="Top">
           <a href="#mail" aria-current={slot === 'mail' ? 'page' : undefined}>Mail</a>
+          <a href="#calendar" aria-current={slot === 'calendar' ? 'page' : undefined}>Calendar</a>
           <a href="#tasks" aria-current={slot === 'tasks' ? 'page' : undefined}>Tasks</a>
           <button type="button" onClick={() => setPal(true)}>Jump <span className="kbd">⌘K</span></button>
           {/* Card 44: Settings is an icon; the classic UI's link moved into Settings > About. */}

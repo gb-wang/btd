@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { cp, readFile, readdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import pkg from '../package.json';
@@ -41,8 +42,11 @@ await Bun.write(resolve(root, 'web/dist/build-info.json'), JSON.stringify(build)
 // The manifest, icons and service worker are served as they are, from the site root.
 await cp(resolve(root, 'web/public'), resolve(root, 'web/dist'), { recursive: true });
 // The UI's own fonts, which web/src/foundations.css loads from /fonts/.
+const geistFonts = existsSync(resolve(root, 'web/node_modules/geist/dist/fonts'))
+  ? resolve(root, 'web/node_modules/geist/dist/fonts')
+  : resolve(root, 'node_modules/geist/dist/fonts');
 for (const font of ['geist-sans/Geist-Variable.woff2', 'geist-mono/GeistMono-Variable.woff2']) {
-  await cp(resolve(root, 'web/node_modules/geist/dist/fonts', font), resolve(root, 'web/dist/fonts', font.split('/')[1]!));
+  await cp(resolve(geistFonts, font), resolve(root, 'web/dist/fonts', font.split('/')[1]!));
 }
 // Every file the UI may load, for the service worker to fetch a build whole (web/public/sw.js).
 // The worker itself and the build checks are not part of the UI.

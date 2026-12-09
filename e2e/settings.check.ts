@@ -81,7 +81,7 @@ test.describe('card 44: Settings in the new shell', () => {
     await expect(page).toHaveURL((u) => u.pathname === '/' && u.hash.startsWith('#settings'));
     const nav = page.getByRole('navigation', { name: 'Top' });
     expect(await nav.locator('a, button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent!.replace(/⌘K/, '').trim())))
-      .toEqual(['Mail', 'Tasks', 'Jump', 'Settings']);
+      .toEqual(['Mail', 'Calendar', 'Tasks', 'Jump', 'Settings']);
     await expect(nav.getByRole('link', { name: 'Settings' }).locator('svg')).toHaveCount(1);
     const found: string[] = [];
     for (const [cat, secs] of SECTIONS) for (const sec of secs) {
