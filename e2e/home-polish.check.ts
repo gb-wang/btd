@@ -84,6 +84,30 @@ test('card 52: home polish a to f', async ({ page }, info) => {
     return text || av.dataset.glyph ? [] : [`e: empty avatar`];
   })));
 
+  // g) round 2: a chip that starts a wrapped line starts at the greeting's left edge (A3's margin 0 -6px).
+  bad.push(...await page.evaluate(() => {
+    const left = document.querySelector('.hello')!.getBoundingClientRect().left;
+    const items = [...document.querySelectorAll<HTMLElement>('.hello > .w')].map((w) => ({ w, r: w.getBoundingClientRect() }));
+    const starts = items.filter(({ w, r }) => w.classList.contains('chip') && !items.some((o) => o.w !== w && Math.abs(o.r.top - r.top) < 8 && o.r.left < r.left));
+    const out = starts.flatMap(({ w }) => { const d = w.querySelector('.stack')!.getBoundingClientRect().left - left; return Math.abs(d) > 1 ? [`g: "${w.textContent!.trim()}" starts its line ${d.toFixed(1)}px in`] : []; });
+    return starts.length ? out : ['g: no chip starts a wrapped line'];
+  }));
+
+  // h) round 2: numbers in the margins are Geist with even digits, not Geist Mono.
+  bad.push(...await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.side .mono, .side .st-total, .m-strip .mono')].filter((el) => el.getClientRects().length).flatMap((el) => {
+    const cs = getComputedStyle(el);
+    return /mono/i.test(cs.fontFamily) || !cs.fontVariantNumeric.includes('tabular-nums') ? [`h: "${el.textContent}" is ${cs.fontFamily.split(',')[0]} ${cs.fontVariantNumeric}`] : [];
+  })));
+  if (desktop) expect(await page.locator('.side .st-total').count()).toBe(1);
+
+  // i) round 2: in each avatar stack the first circle is on top, so the next one never covers it.
+  bad.push(...await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.hello .stack')].flatMap((s) => {
+    const [first, second] = [...s.querySelectorAll<HTMLElement>('.av')]; if (!first || !second) return [];
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect(); if (b.left >= a.right) return [];
+    const hit = document.elementFromPoint((b.left + a.right) / 2, (a.top + a.bottom) / 2);
+    return first.contains(hit) ? [] : [`i: "${first.textContent || first.dataset.glyph || 'avatar'}" is covered by the next circle`];
+  })));
+
   // d) desktop: the side labels' tops line up with the greeting's top, closed and with each list open. f) one All mail.
   const sides = async (state: string) => {
     if (!desktop) return;
