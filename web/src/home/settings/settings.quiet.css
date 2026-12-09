@@ -1,0 +1,111 @@
+/* Settings, quiet edition (Studio, DESIGN.md). Loads after dc53a2b's settings.css and overrides only what changes:
+ * no hairline under the head or beside the rail, no underline on resting buttons, a text switch instead of a pill,
+ * notes without side bars, moving indicators for the category and the section, and a staggered section entrance. */
+
+.btd-home .set .pg-head { border-bottom: 0; padding-bottom: 20px; }
+.btd-home .set-body { grid-template-columns: 184px minmax(0, 1fr); }
+
+/* Level 1, categories: words only. One soft rounded wash glides down the rail to the open one. */
+.btd-home .set-cats { position: relative; isolation: isolate; border-right: 0; padding: 4px 24px 24px 0; gap: 0; }
+.btd-home .set-cats a { margin-left: 0; padding: 6px 0; border-left: 0; color: var(--g600); font-weight: 400; transition: color var(--t-fast) ease; }
+.btd-home .set-cats a[aria-current="page"] { color: var(--g1000); font-weight: 400; }
+@media (hover: hover) and (pointer: fine) { .btd-home .set-cats a:hover { color: var(--g1000); } }
+.btd-home :is(.set-cats, .set-tabs) a { position: relative; }
+.btd-home :is(.set-cats, .set-tabs) a:not([aria-current])::before { content: ""; position: absolute; inset: 0 -10px; z-index: -1; border-radius: var(--r-md); background: var(--wash); opacity: 0; transition: opacity var(--t-fast) ease; }
+@media (hover: hover) and (pointer: fine) { .btd-home :is(.set-cats, .set-tabs) a:not([aria-current]):hover::before { opacity: 1; } }
+
+/* Level 2, sections: words only; the same wash glides to the open one. */
+.btd-home .set-main { padding: 0 0 56px 24px; }
+.btd-home .set-tabs { position: relative; isolation: isolate; gap: 22px; margin-bottom: 28px; padding-bottom: 8px; overflow: visible; }
+.btd-home .set-tabs a { color: var(--g600); font-weight: 400; box-shadow: none; padding: 6px 0; transition: color var(--t-fast) ease; }
+.btd-home .set-tabs a[aria-current="page"] { color: var(--g1000); font-weight: 400; box-shadow: none; }
+@media (hover: hover) and (pointer: fine) { .btd-home .set-tabs a:hover { color: var(--g1000); } }
+
+/* Level 3, groups: a quiet label, then rows on one tinted surface (last block). */
+.btd-home .set .btd-fieldset + .btd-fieldset { margin-top: 36px; }
+.btd-home .set .btd-fieldset-heading { padding: 0 0 10px; border-bottom: 1px solid var(--g200); }
+.btd-home .set .btd-fieldset-heading h3 { margin: 0; color: var(--g600); font-size: 12px; font-weight: 400; }
+.btd-home .set .btd-settings-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 14px 0; }
+.btd-home .set .btd-settings-row-description { min-width: 0; }
+.btd-home .set .btd-settings-row-description label { font-size: 13px; color: var(--g1000); font-weight: 400; }
+.btd-home .set .btd-settings-row-controls { flex: none; display: flex; align-items: baseline; gap: 22px; }
+
+/* Buttons are words. Resting: nothing around them. Hover: a soft rounded wash that grows into negative margin, so layout never moves. */
+.btd-home .set :is(button, a).btd-button { min-height: 0; height: auto; padding: 4px 10px; margin: -4px -10px; border: 0; border-radius: var(--r-md); color: var(--g900);
+  background: transparent; transition: color var(--t-fast) ease, background-color var(--t-fast) ease; }
+.btd-home .set :is(button, a).btd-button-primary { color: var(--g1000); font-weight: 500; border-bottom: 0; }
+.btd-home .set :is(button, a).btd-button-quiet { color: var(--g700); }
+.btd-home .set :is(button, a).btd-button-danger { color: var(--g700); border-bottom: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .btd-home .set :is(button, a).btd-button:hover:not(:disabled) { background: var(--wash); color: var(--g1000); }
+  .btd-home .set :is(button, a).btd-button-danger:hover:not(:disabled) { color: var(--red); }
+}
+.btd-home .set :is(button, a).btd-button:active:not(:disabled) { background: var(--wash-on); opacity: .7; transition-duration: var(--t-press); }
+.btd-home .set :is(button, a).btd-button:disabled { color: var(--g500); border-bottom: 0; }
+
+/* The switch is a word: On or Off. The word rolls when it changes. */
+.btd-home .set button.btd-toggle { position: relative; width: 2.4em; height: 20px; padding: 0; border-radius: 0; background: none; overflow: hidden; font-size: 13px; text-align: right; }
+.btd-home .set button.btd-toggle::before, .btd-home .set button.btd-toggle::after { position: absolute; right: 0; top: 0; line-height: 20px;
+  transition: transform var(--t-move) var(--ease), opacity var(--t-fast) ease; }
+.btd-home .set button.btd-toggle::before { content: "On"; color: var(--g1000); transform: translateY(-100%); opacity: 0; }
+.btd-home .set button.btd-toggle::after { content: "Off"; color: var(--g600); }
+.btd-home .set button.btd-toggle[data-checked] { background: none; }
+.btd-home .set button.btd-toggle[data-checked]::before { transform: none; opacity: 1; }
+.btd-home .set button.btd-toggle[data-checked]::after { transform: translateY(100%); opacity: 0; }
+.btd-home .set button.btd-toggle [data-slot="switch-thumb"] { display: none; }
+.btd-home .set button.btd-toggle { border-radius: var(--r-xs); box-shadow: 0 0 0 6px transparent; transition: box-shadow var(--t-fast) ease; }
+@media (hover: hover) and (pointer: fine) { .btd-home .set button.btd-toggle:hover:not([data-disabled]) { box-shadow: 0 0 0 6px var(--wash); } }
+.btd-home .set button.btd-toggle:active:not([data-disabled]) { box-shadow: 0 0 0 6px var(--wash-on); }
+.btd-home .set button.btd-toggle[data-disabled] { background: none; opacity: .5; }
+
+/* Notes and status: a 5px dot and words, never a side bar. */
+.btd-home .set .btd-note { border-left: 0; padding: 0; display: inline-flex; align-items: baseline; gap: 8px; animation: rise var(--t-fast) var(--ease) both; }
+.btd-home .set .btd-note::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; transform: translateY(-1px); }
+.btd-home .set .btd-status { display: inline-flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--g900); }
+.btd-home .set .btd-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--sc, var(--g600)); transform: translateY(-1px); }
+.btd-home .set .btd-status[data-tone="ok"] { --sc: var(--green); }
+.btd-home .set .btd-status[data-tone="warn"] { --sc: var(--amber); }
+
+/* Fields: no line until hover or focus; focus draws it in full. */
+.btd-home .set .btd-field { border: 0; border-radius: var(--r-sm); padding: 4px 8px; margin-right: -8px; height: auto; background-color: transparent; transition: background-color var(--t-fast) ease; text-align: right; }
+.btd-home .set select.btd-field { -webkit-appearance: none; appearance: none; padding-right: 24px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23878787' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E") no-repeat right 8px center; }
+.btd-home .set .btd-field:focus { background-color: var(--wash-on); }
+@media (hover: hover) and (pointer: fine) { .btd-home .set .btd-field:hover:not(:focus) { background-color: var(--wash); } }
+
+/* A section, when it opens: groups, then their rows, rise in order. */
+.btd-home .set-section[data-enter] .btd-fieldset-heading,
+.btd-home .set-section[data-enter] .btd-settings-row { animation: rise var(--t-enter) var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * var(--stagger)); }
+.btd-home[data-input="key"] .set :is(.set-section *, .ind) { animation: none !important; transition: none !important; }
+
+@media (max-width: 720px) {
+  .btd-home .set-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .btd-home .set-cats { flex-direction: row; gap: 22px; padding: 4px 12px 8px; margin: 0 -12px; border-bottom: 0; }
+  .btd-home .set-tabs { padding: 4px 12px 8px; margin: 0 -12px 24px; }
+  .btd-home .set-cats a { flex: none; }
+  .btd-home .set-tabs { overflow-x: auto; scrollbar-width: none; }
+  .btd-home .set-tabs a { flex: none; }
+  .btd-home .set .btd-settings-row-controls button.btd-toggle::before, .btd-home .set .btd-settings-row-controls button.btd-toggle::after { right: auto; left: 0; }
+  .btd-home .set-cats a { padding: 6px 0; box-shadow: none; }
+  .btd-home .set-cats a[aria-current="page"] { box-shadow: none; }
+  .btd-home .set-main { padding: 20px 0 40px; }
+  .btd-home .set .btd-settings-row { flex-direction: column; gap: 8px; }
+  .btd-home .set .btd-settings-row-controls { align-self: stretch; justify-content: flex-start; }
+  .btd-home .set .btd-field { text-align: left; margin: 0 0 0 -8px; }
+}
+/* dc53a2b's last block (reduced motion: transition none, animation none) is deleted. tokens.css already zeroes travel and keeps fades. */
+
+/* ---------- Sections without lines (DESIGN.md 4) ----------
+ * A group is a quiet label over one soft tinted surface. Rows inside it are separated by space only. The surface grows into
+ * negative margin, so row text stays on the same column as the tabs and the label. */
+.btd-home .set-tabs { border-bottom: 0; padding-bottom: 0; margin-bottom: 30px; }
+.btd-home .set .btd-fieldset + .btd-fieldset { margin-top: 40px; }
+.btd-home .set .btd-fieldset-heading { border-bottom: 0; padding: 0 0 10px; }
+.btd-home .set .btd-fieldset-body { margin: 0 -16px; padding: 6px 16px; border-radius: var(--r-lg); background: var(--tint); }
+.btd-home .set .btd-fieldset-body > * + * { border-top: 0; }
+.btd-home .set .btd-settings-row { padding: 12px 0; }
+.btd-home .set :is(.btd-connection-grid, .btd-panel, .btd-panel.btd-connection-card, .btd-segments) { border: 0; }
+.btd-home .set .btd-token-panel { border: 0; padding: 10px 14px; border-radius: var(--r-md); background: var(--tint); }
+.btd-home .set-editor { border: 0; padding: 8px 10px; margin: 0 -10px; width: calc(100% + 20px); border-radius: var(--r-md); background: var(--tint); transition: background-color var(--t-fast) ease; }
+.btd-home .set-editor:focus-within { background: var(--wash-on); }
+@media (max-width: 720px) { .btd-home .set-tabs { margin-bottom: 24px; } .btd-home .set .btd-fieldset-body { margin: 0; padding: 4px 14px; } .btd-home .set .btd-fieldset-heading { padding-left: 14px; } }

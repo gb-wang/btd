@@ -1,6 +1,7 @@
 /* Card 37: the new shell's pages (#mail, #tasks, #goals, #screen) in A3's kit (Shared/artifacts/btd-home-a3
  * kit.css): quiet heads, pill filters, designed rows with urgency edges, a drawer or sheet for the reader. */
-.btd-home .pg { display: flex; flex-direction: column; min-height: 0; height: 100%; gap: var(--s3); animation: pg-in .35s var(--ease) both; }
+.btd-home .pg { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.btd-home .pg:not(.cal, .set) { gap: var(--s3); animation: pg-in .35s var(--ease) both; }
 .btd-home .pg-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s4); }
 .btd-home .pg-head h1 { margin: 0; font-size: 24px; line-height: 32px; letter-spacing: -.6px; font-weight: 500; }
 .btd-home .pg-big { font-size: 24px; line-height: 32px; }
@@ -141,7 +142,7 @@
 @keyframes pg-up { from { opacity: 0; translate: -50% 8px; } }
 ::view-transition-old(pg-list), ::view-transition-new(pg-list) { animation-duration: .2s; }
 
-@media (max-width: 1080px) { .btd-home .pg { padding-bottom: 24px; } }
+@media (max-width: 1080px) { .btd-home .pg:not(.cal, .set) { padding-bottom: 24px; } }
 @media (prefers-reduced-motion: reduce) {
-  .btd-home .pg, .btd-home .pg *, .btd-home .pg-scrim, .btd-home .pg-drawer, .btd-home .ptoast, .btd-home .pg-fab { animation: none !important; transition: none !important; }
+  .btd-home .pg:not(.cal, .set), .btd-home .pg:not(.cal, .set) *, .btd-home .pg-scrim, .btd-home .pg-drawer, .btd-home .ptoast, .btd-home .pg-fab { animation: none !important; transition: none !important; }
 }

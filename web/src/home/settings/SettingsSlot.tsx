@@ -5,6 +5,7 @@
  */
 import '../pages/pages.css';
 import './settings.css';
+import './settings.quiet.css';
 import { useEffect, useState } from 'react';
 import { settingsContent } from '../../ui/settings/SettingsPage';
 import { Group, Row } from '../../ui/settings/parts';

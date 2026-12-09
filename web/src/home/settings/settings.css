@@ -433,6 +433,4 @@
     padding: 14px 0 var(--s6) 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .btd-home .set, .btd-home .set * { transition: none !important; animation: none !important; }
-}
+/* Studio: the reduced motion block that was here is removed; see settings.quiet.css and DESIGN.md. */
