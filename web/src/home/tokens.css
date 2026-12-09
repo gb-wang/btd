@@ -12,7 +12,11 @@
   --ease-in-out: cubic-bezier(.65, 0, .35, 1);
   /* spacing and radii the kit uses */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 56px;
-  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+  --r-xs: 4px; --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px;
+  /* washes: the only fills. Hover is faint, selected is firmer; both are white over the page, so they work on any gray */
+  --wash: rgb(255 255 255 / .045); --wash-on: rgb(255 255 255 / .075);
+  /* sections: tone instead of lines. tint marks a resting group; whisper is the hour grid, the only reading line left */
+  --tint: rgb(255 255 255 / .022); --whisper: rgb(255 255 255 / .04);
   --side: 200px; --col: 660px;
 
   background: var(--bg); color: var(--g1000); font-family: var(--sans);
@@ -42,9 +46,14 @@
 .btd-home .imp.bars i:nth-child(3) { height: 12px; }
 .btd-home .imp.bars[data-i="1"] i:nth-child(-n+1), .btd-home .imp.bars[data-i="2"] i:nth-child(-n+2), .btd-home .imp.bars[data-i="3"] i { background: var(--uc); }
 
-/* Motion: every transition and animation stops with the system's reduce motion setting. */
+/* Motion tokens (Studio quiet standard). Existing --ease and --ease-in-out stay; these extend them. */
+.btd-home {
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+  --t-press: 120ms; --t-fast: 180ms; --t-move: 240ms; --t-enter: 320ms; --t-sheet: 420ms;
+  --stagger: 32ms;
+  --rise: 6px; --nudge: 16px; --pop: .96;
+}
+/* Reduced motion is fewer and gentler, not zero: nothing travels or scales, opacity still eases so nothing teleports. */
 @media (prefers-reduced-motion: reduce) {
-  .btd-home, .btd-home *, .btd-home *::before, .btd-home *::after {
-    animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; transition-delay: 0ms !important;
-  }
+  .btd-home { --rise: 0px; --nudge: 0px; --pop: 1; --stagger: 0ms; --t-move: 0ms; }
 }
