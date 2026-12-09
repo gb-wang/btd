@@ -88,7 +88,7 @@
   .btd-home .set .btd-settings-row-controls button.btd-toggle::before, .btd-home .set .btd-settings-row-controls button.btd-toggle::after { right: auto; left: 0; }
   .btd-home .set-cats a { padding: 6px 0; box-shadow: none; }
   .btd-home .set-cats a[aria-current="page"] { box-shadow: none; }
-  .btd-home .set-main { padding: 20px 0 40px; }
+  .btd-home .set-main { padding: 20px 12px 40px; margin: 0 -12px; }
   .btd-home .set .btd-settings-row { flex-direction: column; gap: 8px; }
   .btd-home .set .btd-settings-row-controls { align-self: stretch; justify-content: flex-start; }
   .btd-home .set .btd-field { text-align: left; margin: 0 0 0 -8px; }
@@ -109,3 +109,10 @@
 .btd-home .set-editor { border: 0; padding: 8px 10px; margin: 0 -10px; width: calc(100% + 20px); border-radius: var(--r-md); background: var(--tint); transition: background-color var(--t-fast) ease; }
 .btd-home .set-editor:focus-within { background: var(--wash-on); }
 @media (max-width: 720px) { .btd-home .set-tabs { margin-bottom: 24px; } .btd-home .set .btd-fieldset-body { margin: 0; padding: 4px 14px; } .btd-home .set .btd-fieldset-heading { padding-left: 14px; } }
+@media (prefers-reduced-motion: reduce) {
+  /* Beat Propel's global 0.01ms !important rule so Quiet Geist entrances still fade smoothly (zero travel/stagger). */
+  .btd-home:not([data-input="key"]) .set-section[data-enter] :is(.btd-fieldset-heading, .btd-settings-row) { animation-duration: var(--t-enter) !important; }
+  .btd-home:not([data-input="key"]) .set .btd-note { animation-duration: var(--t-fast) !important; }
+  .btd-home:not([data-input="key"]) .set button.btd-toggle::before,
+  .btd-home:not([data-input="key"]) .set button.btd-toggle::after { transition-property: opacity; transition-duration: var(--t-fast) !important; }
+}

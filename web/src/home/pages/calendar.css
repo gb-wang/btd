@@ -277,13 +277,31 @@
 
 /* Reduced motion: fewer and gentler, not zero. Nothing travels or draws; everything that appeared still fades so the change is legible. */
 @media (prefers-reduced-motion: reduce) {
-  .btd-home .cal-pop[data-sheet] .cal-pop-in { animation-name: fade; animation-duration: var(--t-fast); }
+  /* Propel's global reduced-motion stylesheet sets 0.01ms !important on * and *::before/*::after.
+   * Restore Quiet Geist fade durations here (zero travel/scale/stagger via tokens.css) except under keyboard input. */
+  .btd-home:not([data-input="key"]) .cal[data-enter="load"] :is(.cal-head, .cal-aside > *),
+  .btd-home:not([data-input="key"]) .cal-main[data-enter="load"] :is(.cal-cell, .cal-col),
+  .btd-home:not([data-input="key"]) .cal-main[data-enter="view"] :is(.cal-cell, .cal-col, .cal-time-day),
+  .btd-home:not([data-input="key"]) .cal-agenda[data-enter] :is(.cal-agenda-day, .cal-item, .cal-group-label, .cal-empty, .cal-next),
+  .btd-home:not([data-input="key"]) .cal-pop-in > * { animation-duration: var(--t-enter) !important; }
+  .btd-home:not([data-input="key"]) .cal-pop-in,
+  .btd-home:not([data-input="key"]) .cal-pop[data-sheet] .cal-pop-in,
+  .btd-home:not([data-input="key"]) .cal-main[data-enter] .cal-now,
+  .btd-home:not([data-input="key"]) .cal-main[data-enter] .cal-block::before,
+  .btd-home:not([data-input="key"]) .cal-block[data-ghost],
+  .btd-home:not([data-input="key"]) .cal-block[data-ghost]::before { animation-duration: var(--t-fast) !important; }
+  .btd-home:not([data-input="key"]) .cal-pop[data-leaving] .cal-pop-in,
+  .btd-home:not([data-input="key"]) .cal-pop[data-sheet][data-leaving] .cal-pop-in { animation-duration: 140ms !important; }
+  .btd-home:not([data-input="key"]) .cal-scrim[data-leaving],
+  .btd-home:not([data-input="key"]) [data-removing] { animation-duration: 200ms !important; }
+  .btd-home .cal-pop[data-sheet] .cal-pop-in { animation-name: fade; }
   .btd-home .cal-pop[data-sheet][data-leaving] .cal-pop-in { animation-name: fade-out; }
   .btd-home .cal-main[data-enter] .cal-now,
   .btd-home .cal-main[data-enter] .cal-block::before,
   .btd-home .cal-block[data-ghost]::before { animation-name: fade; }
   .btd-home .cal-ring path { transition-duration: 0ms; }
-  .btd-home .ind { transition-property: opacity; }
+  .btd-home:not([data-input="key"]) .ind { transition-property: opacity; transition-duration: var(--t-fast) !important; }
+  .btd-home:not([data-input="key"]) .qtoast { transition-property: opacity; transition-duration: var(--t-fast) !important; }
 }
 
 /* ---------- Soft geometry (Gabriel, 2026-12-09: more roundness, never an oval) ----------
