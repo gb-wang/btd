@@ -6,7 +6,8 @@
  * daily screen time on one calm surface: Month, Week and Day beside a borderless mini-month and
  * selected-day agenda. Supports inline task capture (btd grammar) and quick event creation/editing.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { isClosedGroup, PRIORITIES, type WorkItem, type WorkItemFeed } from '@btd/shared/work-items';
 import type { GoogleStatus } from '../../api';
 import type { Store } from '../../store';
@@ -15,14 +16,15 @@ import { capturedItem, parseCapture } from '../../ui/items/capture';
 import { localDay, steppedState } from '../../ui/items/model';
 import { DaysStore } from '../../ui/calendar/store';
 import {
-  MEETING_NAMES, addDays, dayRange, hours, itemsByDay, layoutTimed, monthOf, startOfWeek, step, visibleDays, zonedInstant,
+  MEETING_NAMES, addDays, dayRange, hours, itemsByDay, layoutTimed, monthOf, startOfWeek, step, visibleDays, zonedClock, zonedInstant,
   type CalendarEvent, type CalendarMode,
 } from '../../ui/calendar/model';
 import { readPrefs } from '../prefs';
 import { typingIn } from '../model';
+import { isKeyInput } from '../quiet';
 import { pageData, useFeed } from './data';
 import { urgencyFor } from './model';
-import { Bars, useToast, useWide } from './parts';
+import { Bars, useWide } from './parts';
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const LOCALE = typeof navigator === 'undefined' ? 'en-US' : navigator.language;
@@ -43,11 +45,79 @@ const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => asDate(day).toLoc
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
 const fmtHour = (h: number) => h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
 const pad2 = (n: number) => String(n).padStart(2, '0');
+const tm = (m: number) => {
+  const h = Math.floor(m / 60), mm = m % 60, h12 = ((h + 11) % 12) + 1;
+  return mm ? `${h12}:${String(mm).padStart(2, '0')}` : `${h12}`;
+};
+const ap = (m: number) => (Math.floor(m / 60) % 24) < 12 ? 'AM' : 'PM';
+const fmtMinutes = (m: number) => `${tm(m)} ${ap(m)}`;
+const fmtRangeMin = (s: number, e: number) => ap(s) === ap(e) ? `${tm(s)} – ${tm(e)} ${ap(e)}` : `${fmtMinutes(s)} – ${fmtMinutes(e)}`;
+const fmtDurMin = (m: number) => m % 60 === 0 ? `${m / 60} hr` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`;
+const shortMeet = (provider?: CalendarEvent['meetingProvider']) => {
+  const full = MEETING_NAMES[provider ?? 'other'];
+  return full.split(' ').pop() ?? full;
+};
+const eventKey = (ev: Pick<CalendarEvent, 'calendarId' | 'id'>) => `${ev.calendarId}:${ev.id}`;
 
-type Sheet =
+type PopTarget =
   | { kind: 'event'; event: CalendarEvent }
   | { kind: 'task'; item: WorkItem }
   | { kind: 'newEvent'; day: string; startHour: number };
+
+type PopState = PopTarget & { anchor: HTMLElement | null; moved: boolean; seq: number };
+
+type UndoFn = () => Promise<unknown>;
+
+function useQuietToast(portalTarget: () => HTMLElement) {
+  const [note, setNote] = useState<{ text: string; undo: boolean; on: boolean } | null>(null);
+  const undos = useRef<UndoFn[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const show = useCallback((text: string, undo?: UndoFn) => {
+    if (timer.current) clearTimeout(timer.current);
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    if (undo) undos.current.push(undo);
+    setNote({ text, undo: !!undo, on: true });
+    timer.current = setTimeout(() => {
+      setNote((n) => (n ? { ...n, on: false } : null));
+      clearTimer.current = setTimeout(() => setNote(null), 260);
+    }, 4000);
+  }, []);
+
+  const act = useCallback(async (text: string, run: () => Promise<UndoFn | void>) => {
+    try {
+      const back = await run();
+      show(text, back ?? undefined);
+    } catch (e) {
+      show(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [show]);
+
+  const undo = useCallback(async () => {
+    const last = undos.current.pop();
+    if (!last) return;
+    if (timer.current) clearTimeout(timer.current);
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    setNote((n) => (n ? { ...n, on: false } : null));
+    await last().catch(() => {});
+  }, []);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+  }, []);
+
+  const toast = note ? createPortal(
+    <div className="qtoast" role="status" data-on={note.on ? '' : undefined}>
+      <span>{note.text}</span>
+      {note.undo && <button type="button" onClick={() => void undo()}>Undo</button>}
+    </div>,
+    portalTarget(),
+  ) : null;
+
+  return { toast, act, undo };
+}
 
 function defaultProject(feed: WorkItemFeed | null): string | null {
   return feed?.projects.find((p) => !p.archived_on)?.id ?? null;
@@ -77,12 +147,53 @@ export function CalendarView({ store, items, feed }: {
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
   const [addKind, setAddKind] = useState<'task' | 'event'>('task');
   const [draftLine, setDraftLine] = useState('');
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [pop, setPop] = useState<PopState | null>(null);
+  const [popLeaving, setPopLeaving] = useState(false);
+  const [ghost, setGhost] = useState<{ day: string; startHour: number } | null>(null);
+  const [removing, setRemoving] = useState<Set<string>>(() => new Set());
   const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); });
+  const rootRef = useRef<HTMLElement>(null);
   const hoursRef = useRef<HTMLDivElement>(null);
-  const wide = useWide();
-  const { toast, act, undo } = useToast();
+  const popRef = useRef<HTMLDivElement>(null);
+  const popInRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const popCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const popSeq = useRef(0);
+  const narrow = !useWide('(min-width: 721px)');
+  const portalTarget = useCallback(() => rootRef.current?.closest<HTMLElement>('.btd-home') ?? document.querySelector<HTMLElement>('.btd-home') ?? document.body, []);
+  const { toast, act, undo } = useQuietToast(portalTarget);
 
+  const closePop = useCallback((now = false) => {
+    if (popCloseTimer.current) { clearTimeout(popCloseTimer.current); popCloseTimer.current = null; }
+    setGhost(null);
+    if (now || isKeyInput(rootRef.current)) {
+      setPopLeaving(false);
+      setPop(null);
+      return;
+    }
+    setPop((cur) => {
+      if (!cur) return null;
+      setPopLeaving(true);
+      popCloseTimer.current = setTimeout(() => {
+        popCloseTimer.current = null;
+        setPopLeaving(false);
+        setPop(null);
+      }, 240);
+      return cur;
+    });
+  }, []);
+
+  const openPop = useCallback((target: PopTarget, anchor: HTMLElement | null) => {
+    if (popCloseTimer.current) { clearTimeout(popCloseTimer.current); popCloseTimer.current = null; }
+    if (target.kind !== 'newEvent') setGhost(null);
+    setPopLeaving(false);
+    setPop((cur) => {
+      const moving = Boolean(cur && !popLeaving && !narrow);
+      return { ...target, anchor, moved: moving && !isKeyInput(rootRef.current), seq: ++popSeq.current };
+    });
+  }, [narrow, popLeaving]);
+
+  useEffect(() => () => { if (popCloseTimer.current) clearTimeout(popCloseTimer.current); }, []);
   useEffect(() => { try { localStorage.setItem('btd.home.cal.mode', mode); } catch {} }, [mode]);
   useEffect(() => { setMiniAnchor(selected); }, [selected]);
   useEffect(() => { store.api.googleStatus().then(setGoogle, () => {}); }, [store]);
@@ -90,6 +201,43 @@ export function CalendarView({ store, items, feed }: {
     const t = setInterval(() => { const d = new Date(); setNowMin(d.getHours() * 60 + d.getMinutes()); }, 60_000);
     return () => clearInterval(t);
   }, []);
+
+  // Close popover on route change.
+  useEffect(() => {
+    const onHash = () => closePop(true);
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, [closePop]);
+
+  // Outside pointerdown closes desktop popover (phone sheet uses scrim click).
+  useEffect(() => {
+    if (!pop || narrow) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest('.cal-pop, [data-open], [data-open-task], .cal-hour-line, .qtoast')) return;
+      closePop();
+    };
+    addEventListener('pointerdown', onDown, true);
+    return () => removeEventListener('pointerdown', onDown, true);
+  }, [pop, narrow, closePop]);
+
+  // Position desktop popover beside its anchor (right if it fits, else left; y clamped).
+  useLayoutEffect(() => {
+    if (!pop || narrow) return;
+    const p = popRef.current;
+    const inner = popInRef.current;
+    const anchor = pop.kind === 'newEvent' && ghostRef.current ? ghostRef.current : pop.anchor;
+    if (!p || !inner || !anchor) return;
+    const r = anchor.getBoundingClientRect();
+    const w = 320;
+    const h = inner.offsetHeight;
+    const right = r.right + 12 + w < window.innerWidth - 16;
+    const xPos = right ? r.right + 12 : Math.max(16, r.left - 12 - w);
+    const yPos = Math.min(Math.max(64, r.top - 10), Math.max(64, window.innerHeight - h - 16));
+    const oy = Math.min(Math.max(r.top + r.height / 2 - yPos, 0), h);
+    if (!pop.moved) inner.style.setProperty('--origin', `${right ? 0 : 100}% ${oy}px`);
+    p.style.transform = `translate(${Math.round(xPos)}px, ${Math.round(yPos)}px)`;
+  }, [pop, narrow, ghost]);
 
   const gridDays = useMemo(() => visibleDays(mode, selected, FIRST_DAY), [mode, selected]);
   const miniDays = useMemo(() => visibleDays('month', miniAnchor, FIRST_DAY), [miniAnchor]);
@@ -104,11 +252,16 @@ export function CalendarView({ store, items, feed }: {
     }
   }, [mode]);
 
-  // Keyboard navigation inside Calendar (arrows step period, Esc closes drawer, z undoes).
+  // Keyboard navigation inside Calendar (arrows step period, Esc closes popover, z undoes).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && sheet) { e.stopImmediatePropagation(); setSheet(null); return; }
-      if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || sheet) return;
+      if (e.key === 'Escape' && pop) {
+        e.stopImmediatePropagation();
+        if (typingIn(e.target)) (e.target as HTMLElement).blur();
+        closePop(true);
+        return;
+      }
+      if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || pop) return;
       if (!readPrefs().singleKeys) return;
       if (e.key === 'ArrowLeft') { e.preventDefault(); setSelected((d) => step(mode, d, -1)); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); setSelected((d) => step(mode, d, 1)); }
@@ -117,9 +270,10 @@ export function CalendarView({ store, items, feed }: {
     };
     addEventListener('keydown', onKey, true);
     return () => removeEventListener('keydown', onKey, true);
-  }, [mode, sheet, today, undo]);
+  }, [mode, pop, closePop, today, undo]);
 
   const calendarColors = useMemo(() => new Map((google?.calendars ?? []).map((c) => [c.id, c.color])), [google]);
+  const calendarById = useMemo(() => new Map((google?.calendars ?? []).map((c) => [c.id, c])), [google]);
   const writableCalendar = useMemo(() => {
     const cals = (google?.calendars ?? []).filter((c) => c.enabled && c.writable);
     return cals.find((c) => c.primary) ?? cals[0] ?? null;
@@ -197,11 +351,72 @@ export function CalendarView({ store, items, feed }: {
     await daysStore.load(gridDays[0]!, gridDays.at(-1)!, true);
   };
 
-  // Keep open task sheet synchronized with feed updates.
-  const openTask = sheet?.kind === 'task' ? feed?.items.find((x) => x.id === sheet.item.id) ?? sheet.item : null;
+  const openNewEvent = (day: string, startHour: number, anchor: HTMLElement | null) => {
+    if (!writableCalendar) return;
+    if (mode !== 'month') {
+      setGhost({ day, startHour });
+      openPop({ kind: 'newEvent', day, startHour }, null);
+    } else {
+      setGhost(null);
+      openPop({ kind: 'newEvent', day, startHour }, anchor);
+    }
+  };
+
+  const deleteEvent = (ev: CalendarEvent) => {
+    const key = eventKey(ev);
+    closePop();
+    const wait = isKeyInput(rootRef.current) ? 0 : 200;
+    setRemoving((prev) => new Set(prev).add(key));
+    setTimeout(() => {
+      void act(`Deleted: ${ev.title}`, async () => {
+        await store.api.deleteCalendarEvent(ev.calendarId, ev.id);
+        setRemoving((prev) => { const next = new Set(prev); next.delete(key); return next; });
+        await refreshCalendar();
+        return async () => {
+          await store.api.createCalendarEvent({
+            calendarId: ev.calendarId,
+            title: ev.title,
+            allDay: ev.allDay,
+            start: ev.start,
+            end: ev.end,
+            ...(ev.location ? { location: ev.location } : {}),
+            ...(ev.description ? { description: ev.description } : {}),
+          });
+          await refreshCalendar();
+        };
+      });
+    }, wait);
+  };
+
+  const deleteTask = (item: WorkItem) => {
+    closePop();
+    const wait = isKeyInput(rootRef.current) ? 0 : 200;
+    setRemoving((prev) => new Set(prev).add(item.id));
+    setTimeout(() => {
+      void act(`Deleted: ${item.name}`, async () => {
+        await items.remove(item.id);
+        setRemoving((prev) => { const next = new Set(prev); next.delete(item.id); return next; });
+        return async () => {
+          await items.create({
+            project_id: item.project_id,
+            name: item.name,
+            state_id: item.state_id,
+            priority: item.priority,
+            ...(item.target_date ? { target_date: item.target_date } : {}),
+            ...(item.start_date ? { start_date: item.start_date } : {}),
+            ...(item.description ? { description: item.description } : {}),
+          });
+        };
+      });
+    }, wait);
+  };
+
+  // Keep open task popover synchronized with feed updates.
+  const openTask = pop?.kind === 'task' ? feed?.items.find((x) => x.id === pop.item.id) ?? pop.item : null;
+  const activeEventKey = pop?.kind === 'event' && !popLeaving ? eventKey(pop.event) : null;
 
   return (
-    <section className="pg cal" data-page="calendar" data-slot="calendar" aria-label="Calendar">
+    <section className="pg cal" data-page="calendar" data-slot="calendar" aria-label="Calendar" ref={rootRef}>
       <header className="cal-head">
         <div className="cal-title-wrap">
           <h1>{titleLabel}</h1>
@@ -280,9 +495,9 @@ export function CalendarView({ store, items, feed }: {
               <div>
                 <p className="cal-group-label" data-u="late">Overdue · {placed.overdue.length}</p>
                 {placed.overdue.map((item) => (
-                  <div key={item.id} className="cal-item" data-task={item.id}>
+                  <div key={item.id} className="cal-item" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
                     <button type="button" className="cal-ring" data-u="late" aria-label={`Done: ${item.name}`} onClick={() => toggleItem(item)} />
-                    <button type="button" className="cal-item-main" onClick={() => setSheet({ kind: 'task', item })}>
+                    <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
                       <span className="cal-item-title">{item.name}</span>
                       <span className="cal-item-sub" data-u="late">{item.key} · {item.target_date}</span>
                     </button>
@@ -295,20 +510,24 @@ export function CalendarView({ store, items, feed }: {
             {selectedEvents.length > 0 && (
               <div>
                 <p className="cal-group-label">Events</p>
-                {selectedEvents.map((ev) => (
-                  <button key={`${ev.calendarId}:${ev.id}`} type="button" className="cal-item"
-                    style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
-                    onClick={() => setSheet({ kind: 'event', event: ev })}>
-                    <span className="cal-ev-bar" aria-hidden />
-                    <span className="cal-item-main">
-                      <span className="cal-item-title">{ev.title}</span>
-                      <span className="cal-item-sub">
-                        {ev.allDay ? 'All day' : `${fmtTime(ev.start)} – ${fmtTime(ev.end)}`}
-                        {ev.location ? ` · ${ev.location}` : ''}
+                {selectedEvents.map((ev) => {
+                  const key = eventKey(ev);
+                  return (
+                    <button key={key} type="button" className="cal-item" data-open={key}
+                      data-removing={removing.has(key) ? '' : undefined}
+                      style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
+                      onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
+                      <span className="cal-ev-bar" aria-hidden />
+                      <span className="cal-item-main">
+                        <span className="cal-item-title">{ev.title}</span>
+                        <span className="cal-item-sub">
+                          {ev.allDay ? 'All day' : `${fmtTime(ev.start)} – ${fmtTime(ev.end)}`}
+                          {ev.location ? ` · ${ev.location}` : ''}
+                        </span>
                       </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -318,9 +537,9 @@ export function CalendarView({ store, items, feed }: {
                 {selectedDayItems.due.map((item) => {
                   const u = urgencyFor(item.target_date, today);
                   return (
-                    <div key={item.id} className="cal-item" data-task={item.id}>
+                    <div key={item.id} className="cal-item" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
                       <button type="button" className="cal-ring" data-u={u} aria-label={`Done: ${item.name}`} onClick={() => toggleItem(item)} />
-                      <button type="button" className="cal-item-main" onClick={() => setSheet({ kind: 'task', item })}>
+                      <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
                         <span className="cal-item-title">{item.name}</span>
                         <span className="cal-item-sub" data-u={u}>{item.key}</span>
                       </button>
@@ -329,9 +548,9 @@ export function CalendarView({ store, items, feed }: {
                   );
                 })}
                 {selectedDayItems.done.map((item) => (
-                  <div key={item.id} className="cal-item" data-done="" data-task={item.id}>
+                  <div key={item.id} className="cal-item" data-done="" data-task={item.id} data-removing={removing.has(item.id) ? '' : undefined}>
                     <button type="button" className="cal-ring" data-done="" aria-label={`Reopen: ${item.name}`} onClick={() => toggleItem(item)} />
-                    <button type="button" className="cal-item-main" onClick={() => setSheet({ kind: 'task', item })}>
+                    <button type="button" className="cal-item-main" data-open-task={item.id} onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
                       <span className="cal-item-title">{item.name}</span>
                       <span className="cal-item-sub">{item.key} · done</span>
                     </button>
@@ -371,21 +590,26 @@ export function CalendarView({ store, items, feed }: {
                       data-today={d === today || undefined}
                       data-selected={d === selected || undefined}
                       onClick={() => setSelected(d)}
-                      onDoubleClick={() => { if (writableCalendar) setSheet({ kind: 'newEvent', day: d, startHour: 9 }); }}>
+                      onDoubleClick={(e) => { if (!(e.target instanceof Element && e.target.closest('button'))) openNewEvent(d, 9, e.currentTarget); }}>
                       <div className="cal-cell-top">
                         <span className="cal-cell-num">{Number(d.slice(8))}</span>
                         {st > 0 && <span className="cal-cell-st">{hours(st)}</span>}
                       </div>
                       {shown.map((r) => r.kind === 'ev' ? (
-                        <button key={`e:${r.ev.calendarId}:${r.ev.id}`} type="button" className="cal-cell-row"
+                        <button key={`e:${eventKey(r.ev)}`} type="button" className="cal-cell-row"
+                          data-open={eventKey(r.ev)}
+                          data-removing={removing.has(eventKey(r.ev)) ? '' : undefined}
                           style={{ '--ev-c': colorOf(r.ev) } as React.CSSProperties}
-                          onClick={(e) => { e.stopPropagation(); setSelected(d); setSheet({ kind: 'event', event: r.ev }); }}>
+                          onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'event', event: r.ev }, e.currentTarget); }}>
                           <i className="cal-cell-line" aria-hidden />
                           <span>{r.ev.title}</span>
                         </button>
                       ) : (
-                        <button key={`t:${r.item.id}`} type="button" className="cal-cell-row" data-done={r.done || undefined}
-                          onClick={(e) => { e.stopPropagation(); setSelected(d); setSheet({ kind: 'task', item: r.item }); }}>
+                        <button key={`t:${r.item.id}`} type="button" className="cal-cell-row"
+                          data-open-task={r.item.id}
+                          data-removing={removing.has(r.item.id) ? '' : undefined}
+                          data-done={r.done || undefined}
+                          onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'task', item: r.item }, e.currentTarget); }}>
                           <i className="cal-cell-dot" data-u={r.done ? undefined : urgencyFor(r.item.target_date, today)} data-done={r.done || undefined} aria-hidden />
                           <span>{r.item.name}</span>
                         </button>
@@ -418,14 +642,19 @@ export function CalendarView({ store, items, feed }: {
                   return (
                     <div key={d} className="cal-allday-col">
                       {allDayEvs.map((ev) => (
-                        <button key={`${ev.calendarId}:${ev.id}`} type="button" className="cal-cell-row"
+                        <button key={eventKey(ev)} type="button" className="cal-cell-row"
+                          data-open={eventKey(ev)}
+                          data-removing={removing.has(eventKey(ev)) ? '' : undefined}
                           style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
-                          onClick={() => setSheet({ kind: 'event', event: ev })}>
+                          onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
                           <i className="cal-cell-line" aria-hidden /><span>{ev.title}</span>
                         </button>
                       ))}
                       {dueItems.map((item) => (
-                        <button key={item.id} type="button" className="cal-cell-row" onClick={() => setSheet({ kind: 'task', item })}>
+                        <button key={item.id} type="button" className="cal-cell-row"
+                          data-open-task={item.id}
+                          data-removing={removing.has(item.id) ? '' : undefined}
+                          onClick={(e) => openPop({ kind: 'task', item }, e.currentTarget)}>
                           <i className="cal-cell-dot" data-u={urgencyFor(item.target_date, today)} aria-hidden /><span>{item.name}</span>
                         </button>
                       ))}
@@ -443,24 +672,36 @@ export function CalendarView({ store, items, feed }: {
                     return (
                       <div key={d} className="cal-col" data-day={d}>
                         {DAY_HOURS.map((h) => (
-                          <div key={h} className="cal-hour-line" style={{ top: `${h * HOUR_PX}px` }}
-                            onClick={() => { setSelected(d); if (writableCalendar) setSheet({ kind: 'newEvent', day: d, startHour: h }); }} />
+                          <div key={h} className="cal-hour-line" data-h={h} style={{ top: `${h * HOUR_PX}px` }}
+                            onClick={(e) => { setSelected(d); openNewEvent(d, h, e.currentTarget); }} />
                         ))}
                         {d === today && <div className="cal-now" style={{ top: `${(nowMin / 60) * HOUR_PX}px` }} />}
-                        {blocks.map((b) => (
-                          <button key={`${b.event.calendarId}:${b.event.id}`} type="button" className="cal-block"
-                            style={{
-                              '--ev-c': colorOf(b.event),
-                              top: `${(b.top / 60) * HOUR_PX}px`,
-                              height: `${Math.max(22, (b.height / 60) * HOUR_PX - 2)}px`,
-                              left: `calc(${(b.column / b.columns) * 100}% + 2px)`,
-                              width: `calc(${(1 / b.columns) * 100}% - 4px)`,
-                            } as React.CSSProperties}
-                            onClick={(e) => { e.stopPropagation(); setSheet({ kind: 'event', event: b.event }); }}>
-                            <span className="cal-block-title">{b.event.title}</span>
-                            {b.height >= 35 && <span className="cal-block-time">{fmtTime(b.event.start)}</span>}
-                          </button>
-                        ))}
+                        {blocks.map((b) => {
+                          const key = eventKey(b.event);
+                          return (
+                            <button key={key} type="button" className="cal-block"
+                              data-open={key}
+                              data-active={activeEventKey === key ? '' : undefined}
+                              data-removing={removing.has(key) ? '' : undefined}
+                              style={{
+                                '--ev-c': colorOf(b.event),
+                                top: `${(b.top / 60) * HOUR_PX}px`,
+                                height: `${Math.max(22, (b.height / 60) * HOUR_PX - 2)}px`,
+                                left: `calc(${(b.column / b.columns) * 100}% + 2px)`,
+                                width: `calc(${(1 / b.columns) * 100}% - 4px)`,
+                              } as React.CSSProperties}
+                              onClick={(e) => { e.stopPropagation(); openPop({ kind: 'event', event: b.event }, e.currentTarget); }}>
+                              <span className="cal-block-title">{b.event.title}</span>
+                              {b.height >= 35 && <span className="cal-block-time">{fmtTime(b.event.start)}</span>}
+                            </button>
+                          );
+                        })}
+                        {ghost && ghost.day === d && (
+                          <div ref={ghostRef} className="cal-block" data-ghost=""
+                            style={{ top: `${ghost.startHour * HOUR_PX + 1}px`, height: `${HOUR_PX - 2}px`, left: '2px', width: 'calc(100% - 4px)' }}>
+                            <span className="cal-block-title">New event</span>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -471,91 +712,111 @@ export function CalendarView({ store, items, feed }: {
         </div>
       </div>
 
-      {sheet && (
-        <div className="pg-scrim" onClick={(e) => { if (e.target === e.currentTarget) setSheet(null); }}>
-          <div className="pg-drawer" data-drawer={wide ? 'side' : 'sheet'} role="dialog" aria-modal="true"
-            aria-label={sheet.kind === 'event' ? sheet.event.title : sheet.kind === 'task' ? openTask!.name : 'New event'}>
-            {sheet.kind === 'event' && (
-              <EventSheet event={sheet.event} canDelete={Boolean(writableCalendar && google?.calendars.some((c) => c.id === sheet.event.calendarId && c.writable))}
-                onClose={() => setSheet(null)}
-                onDelete={async () => {
-                  const ev = sheet.event;
-                  setSheet(null);
-                  await act(`Deleted: ${ev.title}`, async () => {
-                    await store.api.deleteCalendarEvent(ev.calendarId, ev.id);
-                    await refreshCalendar();
-                  });
-                }} />
-            )}
-            {sheet.kind === 'task' && openTask && feed && (
-              <TaskSheet item={openTask} feed={feed} onClose={() => setSheet(null)}
-                onToggle={() => toggleItem(openTask)}
-                onUpdate={(patch) => void act('Updated task', async () => {
-                  await items.update(openTask.id, patch);
-                })}
-                onDelete={() => {
-                  setSheet(null);
-                  void act(`Deleted: ${openTask.name}`, async () => { await items.remove(openTask.id); });
-                }} />
-            )}
-            {sheet.kind === 'newEvent' && writableCalendar && (
-              <NewEventSheet day={sheet.day} startHour={sheet.startHour} calendarName={writableCalendar.name}
-                onClose={() => setSheet(null)}
-                onSave={async ({ title, startTime, endTime, allDay, location }) => {
-                  setSheet(null);
-                  await act(`Added: ${title}`, async () => {
-                    const ev = await store.api.createCalendarEvent({
-                      calendarId: writableCalendar.id, title, allDay,
-                      start: allDay ? sheet.day : zonedInstant(sheet.day, startTime, ZONE).toISOString(),
-                      end: allDay ? addDays(sheet.day, 1) : zonedInstant(sheet.day, endTime, ZONE).toISOString(),
-                      ...(location ? { location } : {}),
+      {pop && createPortal(
+        <>
+          {narrow && <div className="cal-scrim" data-leaving={popLeaving ? '' : undefined} onClick={() => closePop()} />}
+          <div ref={popRef} className="cal-pop" role="dialog"
+            aria-label={pop.kind === 'event' ? pop.event.title : pop.kind === 'task' ? (openTask?.name ?? pop.item.name) : 'New event'}
+            data-kind={pop.kind === 'newEvent' ? 'new' : pop.kind}
+            data-sheet={narrow ? '' : undefined}
+            data-moved={pop.moved ? '' : undefined}
+            data-leaving={popLeaving ? '' : undefined}>
+            <div ref={popInRef} className="cal-pop-in" key={pop.seq}>
+              {pop.kind === 'event' && (
+                <EventPop
+                  event={pop.event}
+                  calendarName={calendarById.get(pop.event.calendarId)?.name ?? pop.event.calendarId}
+                  calendarColor={colorOf(pop.event)}
+                  canDelete={Boolean(writableCalendar && calendarById.get(pop.event.calendarId)?.writable)}
+                  onDelete={() => deleteEvent(pop.event)}
+                />
+              )}
+              {pop.kind === 'task' && openTask && feed && (
+                <TaskPop
+                  item={openTask}
+                  feed={feed}
+                  onToggle={() => { closePop(); toggleItem(openTask); }}
+                  onUpdate={(patch) => void act('Updated task', async () => {
+                    await items.update(openTask.id, patch);
+                  })}
+                  onDelete={() => deleteTask(openTask)}
+                />
+              )}
+              {pop.kind === 'newEvent' && writableCalendar && (
+                <NewEventPop
+                  day={pop.day}
+                  startHour={pop.startHour}
+                  calendarName={writableCalendar.name}
+                  calendarColor={writableCalendar.color}
+                  onSave={async ({ title, startTime, endTime, location }) => {
+                    closePop();
+                    await act(`Added: ${title}`, async () => {
+                      const startDate = zonedInstant(pop.day, startTime, ZONE);
+                      let endDate = zonedInstant(pop.day, endTime, ZONE);
+                      if (endDate.getTime() <= startDate.getTime()) endDate = new Date(startDate.getTime() + 15 * 60_000);
+                      const ev = await store.api.createCalendarEvent({
+                        calendarId: writableCalendar.id,
+                        title,
+                        allDay: false,
+                        start: startDate.toISOString(),
+                        end: endDate.toISOString(),
+                        ...(location ? { location } : {}),
+                      });
+                      await refreshCalendar();
+                      return async () => { await store.api.deleteCalendarEvent(ev.calendarId, ev.id); await refreshCalendar(); };
                     });
-                    await refreshCalendar();
-                    return async () => { await store.api.deleteCalendarEvent(ev.calendarId, ev.id); await refreshCalendar(); };
-                  });
-                }} />
-            )}
+                  }}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        </>,
+        portalTarget(),
       )}
       {toast}
     </section>
   );
 }
 
-function EventSheet({ event, canDelete, onClose, onDelete }: { event: CalendarEvent; canDelete: boolean; onClose: () => void; onDelete: () => Promise<void> }) {
+const stagger = (n: number) => ({ '--i': n } as React.CSSProperties);
+
+function EventPop({ event, calendarName, calendarColor, canDelete, onDelete }: {
+  event: CalendarEvent; calendarName: string; calendarColor: string; canDelete: boolean; onDelete: () => void;
+}) {
+  let i = 0;
+  const guests = (event.attendees ?? []).filter((a) => !a.self).map((a) => a.name || a.email);
+  const startClock = !event.allDay ? zonedClock(event.start, ZONE) : null;
+  const endClock = !event.allDay ? zonedClock(event.end, ZONE) : null;
+  const mins = !event.allDay ? Math.max(1, Math.round((Date.parse(event.end) - Date.parse(event.start)) / 60_000)) : 0;
   return (
-    <div className="cal-sheet">
-      <header className="cal-sheet-head">
-        <h2>{event.title}</h2>
-        <button type="button" className="cal-sheet-close" onClick={onClose}>Close</button>
-      </header>
-      <dl className="cal-sheet-rows">
-        <div className="cal-sheet-row">
-          <dt>When</dt>
-          <dd className="mono">{event.allDay ? fmt(event.start.slice(0, 10), { weekday: 'long', month: 'long', day: 'numeric' })
-            : `${fmt(localDay(new Date(event.start)), { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtTime(event.start)} – ${fmtTime(event.end)}`}</dd>
-        </div>
-        {event.location && <div className="cal-sheet-row"><dt>Location</dt><dd>{event.location}</dd></div>}
-        {event.attendees && event.attendees.length > 0 && (
-          <div className="cal-sheet-row">
-            <dt>Guests</dt>
-            <dd>{event.attendees.filter((a) => !a.self).map((a) => a.name || a.email).join(', ') || 'Only you'}</dd>
-          </div>
-        )}
-      </dl>
-      {event.description && <p className="cal-sheet-desc">{event.description}</p>}
-      <div className="cal-sheet-actions">
-        {event.meeting && <a className="cal-text-action" data-tone="primary" href={event.meeting} target="_blank" rel="noopener noreferrer">Join {MEETING_NAMES[event.meetingProvider ?? 'other']}</a>}
-        {event.link && <a className="cal-text-action" href={event.link} target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>}
-        {canDelete && <button type="button" className="cal-text-action" data-tone="danger" onClick={() => void onDelete()}>Delete event</button>}
+    <>
+      <h2 style={stagger(i++)}>{event.title}</h2>
+      <div className="cal-pop-when" style={stagger(i++)}>
+        {event.allDay
+          ? fmt(event.start.slice(0, 10), { weekday: 'long', month: 'long', day: 'numeric' })
+          : <>
+              {fmt(startClock!.day, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtRangeMin(startClock!.minutes, endClock!.minutes)}{' '}
+              <span>· {fmtDurMin(mins)}</span>
+            </>}
       </div>
-    </div>
+      {event.location && <div className="cal-pop-line" style={stagger(i++)}>{event.location}</div>}
+      {guests.length > 0 && <div className="cal-pop-line" style={stagger(i++)}><span>With</span> {guests.join(', ')}</div>}
+      {event.description && <p className="cal-pop-desc" style={stagger(i++)}>{event.description}</p>}
+      <div className="cal-acts" style={stagger(i++)}>
+        {event.meeting && <a href={event.meeting} target="_blank" rel="noopener noreferrer" data-tone="primary">Join {shortMeet(event.meetingProvider)}</a>}
+        {event.link && <a href={event.link} target="_blank" rel="noopener noreferrer">Open in Google</a>}
+        {canDelete && <button type="button" data-tone="danger" onClick={onDelete}>Delete</button>}
+        <span className="cal-src">
+          <i className="cal-dot" style={{ '--ev-c': calendarColor } as React.CSSProperties} aria-hidden="true" />
+          {calendarName}
+        </span>
+      </div>
+    </>
   );
 }
 
-function TaskSheet({ item, feed, onClose, onToggle, onUpdate, onDelete }: {
-  item: WorkItem; feed: WorkItemFeed; onClose: () => void; onToggle: () => void;
+function TaskPop({ item, feed, onToggle, onUpdate, onDelete }: {
+  item: WorkItem; feed: WorkItemFeed; onToggle: () => void;
   onUpdate: (patch: Partial<Pick<WorkItem, 'name' | 'target_date' | 'priority' | 'state_id'>>) => void; onDelete: () => void;
 }) {
   const [name, setName] = useState(item.name);
@@ -563,53 +824,45 @@ function TaskSheet({ item, feed, onClose, onToggle, onUpdate, onDelete }: {
   const project = feed.projects.find((p) => p.id === item.project_id);
   const done = isClosedGroup(states.find((s) => s.id === item.state_id)?.group ?? 'unstarted');
   useEffect(() => { setName(item.name); }, [item.name]);
+  let i = 0;
   return (
-    <div className="cal-sheet">
-      <header className="cal-sheet-head">
-        <h2>{item.key}</h2>
-        <button type="button" className="cal-sheet-close" onClick={onClose}>Close</button>
-      </header>
-      <div className="cal-sheet-rows">
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-task-name">Title</label>
-          <input id="cal-task-name" className="cal-sheet-input" value={name} onChange={(e) => setName(e.target.value)}
-            onBlur={() => { const t = name.trim(); if (t && t !== item.name) onUpdate({ name: t }); }} />
-        </div>
-        {project && <div className="cal-sheet-row"><span className="cal-sheet-k">Project</span><span className="cal-sheet-v">{project.name}</span></div>}
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-task-due">Due</label>
-          <input id="cal-task-due" type="date" className="cal-sheet-input mono" value={item.target_date ?? ''}
-            onChange={(e) => onUpdate({ target_date: e.target.value || null })} />
-        </div>
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-task-state">State</label>
-          <select id="cal-task-state" className="cal-sheet-select" value={item.state_id} onChange={(e) => onUpdate({ state_id: e.target.value })}>
-            {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </div>
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-task-priority">Priority</label>
-          <select id="cal-task-priority" className="cal-sheet-select" value={item.priority}
-            onChange={(e) => onUpdate({ priority: e.target.value as WorkItem['priority'] })}>
-            {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </div>
+    <>
+      <input className="cal-title-input" style={stagger(i++)} value={name} aria-label="Title"
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => { const t = name.trim(); if (t && t !== item.name) onUpdate({ name: t }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget).blur(); }} />
+      <div className="cal-pop-when" style={stagger(i++)}>
+        {item.key}{project ? ` · ${project.name}` : ''}{done && <> · <span>done</span></>}
       </div>
-      {item.description && <p className="cal-sheet-desc">{item.description}</p>}
-      <div className="cal-sheet-actions">
-        <button type="button" className="cal-text-action" data-tone="primary" onClick={onToggle}>{done ? 'Reopen task' : 'Mark done'}</button>
-        <button type="button" className="cal-text-action" data-tone="danger" onClick={onDelete}>Delete</button>
+      <label className="cal-field" style={stagger(i++)}>
+        <span>Due</span>
+        <input type="date" value={item.target_date ?? ''} onChange={(e) => onUpdate({ target_date: e.target.value || null })} />
+      </label>
+      <label className="cal-field" style={stagger(i++)}>
+        <span>State</span>
+        <select value={item.state_id} onChange={(e) => onUpdate({ state_id: e.target.value })}>
+          {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </label>
+      <label className="cal-field" style={stagger(i++)}>
+        <span>Priority</span>
+        <select value={item.priority} onChange={(e) => onUpdate({ priority: e.target.value as WorkItem['priority'] })}>
+          {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </label>
+      <div className="cal-acts" style={stagger(i++)}>
+        <button type="button" data-tone="primary" onClick={onToggle}>{done ? 'Reopen' : 'Mark done'}</button>
+        <button type="button" data-tone="danger" onClick={onDelete}>Delete</button>
       </div>
-    </div>
+    </>
   );
 }
 
-function NewEventSheet({ day, startHour, calendarName, onClose, onSave }: {
-  day: string; startHour: number; calendarName: string; onClose: () => void;
-  onSave: (v: { title: string; startTime: string; endTime: string; allDay: boolean; location: string }) => Promise<void>;
+function NewEventPop({ day, startHour, calendarName, calendarColor, onSave }: {
+  day: string; startHour: number; calendarName: string; calendarColor: string;
+  onSave: (v: { title: string; startTime: string; endTime: string; location: string }) => Promise<void>;
 }) {
   const [title, setTitle] = useState('');
-  const [allDay, setAllDay] = useState(false);
   const [startTime, setStartTime] = useState(`${pad2(startHour)}:00`);
   const [endTime, setEndTime] = useState(`${pad2(Math.min(23, startHour + 1))}:00`);
   const [location, setLocation] = useState('');
@@ -617,44 +870,32 @@ function NewEventSheet({ day, startHour, calendarName, onClose, onSave }: {
     e.preventDefault();
     const t = title.trim();
     if (!t) return;
-    void onSave({ title: t, startTime, endTime, allDay, location: location.trim() });
+    void onSave({ title: t, startTime, endTime, location: location.trim() });
   };
+  let i = 0;
   return (
-    <form className="cal-sheet" onSubmit={submit}>
-      <header className="cal-sheet-head">
-        <h2>New event · {fmt(day, { month: 'short', day: 'numeric' })}</h2>
-        <button type="button" className="cal-sheet-close" onClick={onClose}>Close</button>
-      </header>
-      <div className="cal-sheet-rows">
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-ev-title">Title</label>
-          <input id="cal-ev-title" autoFocus className="cal-sheet-input" placeholder="Event title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        </div>
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-ev-allday">All day</label>
-          <input id="cal-ev-allday" type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
-        </div>
-        {!allDay && (
-          <>
-            <div className="cal-sheet-row">
-              <label htmlFor="cal-ev-start">Start</label>
-              <input id="cal-ev-start" type="time" className="cal-sheet-input mono" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-            </div>
-            <div className="cal-sheet-row">
-              <label htmlFor="cal-ev-end">End</label>
-              <input id="cal-ev-end" type="time" className="cal-sheet-input mono" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-            </div>
-          </>
-        )}
-        <div className="cal-sheet-row">
-          <label htmlFor="cal-ev-loc">Location</label>
-          <input id="cal-ev-loc" className="cal-sheet-input" placeholder="Optional" value={location} onChange={(e) => setLocation(e.target.value)} />
-        </div>
-        <div className="cal-sheet-row"><span className="cal-sheet-k">Calendar</span><span className="cal-sheet-v dim">{calendarName}</span></div>
+    <form data-new="" onSubmit={submit}>
+      <input className="cal-title-input" style={stagger(i++)} placeholder="New event" aria-label="Title" autoFocus
+        value={title} onChange={(e) => setTitle(e.target.value)} />
+      <div className="cal-pop-when cal-times" style={stagger(i++)}>
+        {fmt(day, { weekday: 'short', month: 'short', day: 'numeric' })} ·
+        <span className="cal-field" style={{ display: 'inline', margin: 0 }}>
+          <input type="time" value={startTime} aria-label="Start" onChange={(e) => setStartTime(e.target.value)} />
+        </span>–
+        <span className="cal-field" style={{ display: 'inline', margin: 0 }}>
+          <input type="time" value={endTime} aria-label="End" onChange={(e) => setEndTime(e.target.value)} />
+        </span>
       </div>
-      <div className="cal-sheet-actions">
-        <button type="submit" className="cal-text-action" data-tone="primary">Save event</button>
-        <button type="button" className="cal-text-action" onClick={onClose}>Cancel</button>
+      <label className="cal-field" style={stagger(i++)}>
+        <span>Where</span>
+        <input placeholder="Add a place" value={location} onChange={(e) => setLocation(e.target.value)} />
+      </label>
+      <div className="cal-acts" style={stagger(i++)}>
+        <button type="submit" data-tone="primary">Save</button>
+        <span className="cal-src">
+          <i className="cal-dot" style={{ '--ev-c': calendarColor } as React.CSSProperties} aria-hidden="true" />
+          {calendarName}
+        </span>
       </div>
     </form>
   );

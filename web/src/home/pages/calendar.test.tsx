@@ -128,13 +128,15 @@ describe('modern minimalistic Calendar', () => {
     fireEvent.click(view.getByRole('button', { name: /Undo/ }));
     await waitFor(() => expect(items.update).toHaveBeenCalledWith('item-today', { state_id: 'st-todo' }));
 
-    // Open event drawer, inspect details, close via button.
+    // Open event popover, inspect details (Join Meet, no Close button), close via Escape.
     const aside = view.getByLabelText('Day agenda');
     fireEvent.click(within(aside).getByText('Design sync'));
     const dialog = await view.findByRole('dialog', { name: 'Design sync' });
+    expect(dialog.classList.contains('cal-pop')).toBe(true);
     expect(within(dialog).getByText('Room 4')).toBeTruthy();
-    expect(within(dialog).getByText('Join Google Meet')).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(within(dialog).getByText('Join Meet')).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(view.queryByRole('dialog')).toBeNull();
 
     // Inline task capture defaults due date to selected day.
@@ -151,7 +153,7 @@ describe('modern minimalistic Calendar', () => {
     })));
   });
 
-  test('navigates periods with buttons and keyboard, and closes open sheet on Escape', async () => {
+  test('navigates periods with buttons and keyboard, closes open popover on Escape, and deletes with Undo toast', async () => {
     const { api, items, feed } = setup();
     const view = render(<CalendarView store={{ api }} items={items} feed={feed} />);
     await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
@@ -167,5 +169,17 @@ describe('modern minimalistic Calendar', () => {
     expect(await view.findByRole('dialog', { name: 'Review synthetic calendar' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(view.queryByRole('dialog')).toBeNull();
+
+    // Delete event from popover shows .qtoast with Undo that recreates it.
+    fireEvent.click(within(aside).getByText('Design sync'));
+    const evDialog = await view.findByRole('dialog', { name: 'Design sync' });
+    fireEvent.click(within(evDialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.deleteCalendarEvent).toHaveBeenCalledWith('primary', 'ev-1'));
+    const undoBtn = await view.findByRole('button', { name: 'Undo' });
+    fireEvent.click(undoBtn);
+    await waitFor(() => expect(api.createCalendarEvent).toHaveBeenCalledWith(expect.objectContaining({
+      calendarId: 'primary',
+      title: 'Design sync',
+    })));
   });
 });
