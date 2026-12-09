@@ -147,6 +147,14 @@ export function CalendarView({ store, items, feed }: {
   const [ghost, setGhost] = useState<{ day: string; startHour: number } | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(() => new Set());
   const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); });
+  const [motion, setMotion] = useState<{
+    cal?: 'load' | 'step';
+    main?: 'load' | 'next' | 'prev' | 'view';
+    agenda?: 'day';
+    step?: 'next' | 'prev';
+    stepSeq: number;
+    agendaSeq: number;
+  }>(() => (isKeyInput() ? { stepSeq: 0, agendaSeq: 0 } : { cal: 'load', main: 'load', stepSeq: 0, agendaSeq: 0 }));
   const rootRef = useRef<HTMLElement>(null);
   const timeWrapRef = useRef<HTMLDivElement>(null);
   const hoursRef = useRef<HTMLDivElement>(null);
@@ -162,10 +170,24 @@ export function CalendarView({ store, items, feed }: {
   const popInRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
   const popCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const enterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const popSeq = useRef(0);
   const narrow = !useWide('(min-width: 721px)');
   const portalTarget = useCallback(() => rootRef.current?.closest<HTMLElement>('.btd-home') ?? document.querySelector<HTMLElement>('.btd-home') ?? document.body, []);
   const { toast, act, undo } = useQuietToast(portalTarget);
+
+  const clearEnterSoon = useCallback(() => {
+    if (enterTimer.current) clearTimeout(enterTimer.current);
+    enterTimer.current = setTimeout(() => {
+      enterTimer.current = null;
+      setMotion((m) => (m.cal || m.main || m.agenda || m.step ? { ...m, cal: undefined, main: undefined, agenda: undefined, step: undefined } : m));
+    }, 1100);
+  }, []);
+
+  useEffect(() => {
+    clearEnterSoon();
+    return () => { if (enterTimer.current) clearTimeout(enterTimer.current); };
+  }, [clearEnterSoon]);
 
   const placeWashes = useCallback((resetReady = false) => {
     if (resetReady) {
@@ -274,10 +296,65 @@ export function CalendarView({ store, items, feed }: {
   const gridDays = useMemo(() => visibleDays(mode, selected, FIRST_DAY), [mode, selected]);
   const miniDays = useMemo(() => visibleDays('month', miniAnchor, FIRST_DAY), [miniAnchor]);
 
+  const selectDay = useCallback((nextDay: string, forceDir?: 'next' | 'prev', silent = false) => {
+    if (nextDay === selected) return;
+    const before = visibleDays(mode, selected, FIRST_DAY);
+    const after = visibleDays(mode, nextDay, FIRST_DAY);
+    const rangeChanged = !after.every((x, i) => x === before[i]) || (narrow && mode !== 'month');
+    const dir = forceDir ?? (nextDay > selected ? 'next' : 'prev');
+    setSelected(nextDay);
+    if (silent || isKeyInput(rootRef.current)) {
+      if (enterTimer.current) { clearTimeout(enterTimer.current); enterTimer.current = null; }
+      setMotion((m) => ({ ...m, cal: undefined, main: undefined, agenda: undefined, step: undefined }));
+      return;
+    }
+    if (rangeChanged) {
+      setMotion((m) => ({
+        cal: 'step',
+        main: narrow && mode !== 'month' ? undefined : dir,
+        agenda: 'day',
+        step: dir,
+        stepSeq: m.stepSeq + 1,
+        agendaSeq: m.agendaSeq + 1,
+      }));
+    } else {
+      setMotion((m) => ({
+        ...m,
+        cal: undefined,
+        main: undefined,
+        agenda: 'day',
+        step: undefined,
+        agendaSeq: m.agendaSeq + 1,
+      }));
+    }
+    clearEnterSoon();
+  }, [mode, narrow, selected, clearEnterSoon]);
+
+  const stepPeriod = useCallback((dir: 1 | -1, silent = false) => {
+    selectDay(step(mode, selected, dir), dir > 0 ? 'next' : 'prev', silent);
+  }, [mode, selected, selectDay]);
+
+  const goToday = useCallback((silent = false) => {
+    if (gridDays.includes(today) && selected === today) return;
+    selectDay(today, today > selected ? 'next' : 'prev', silent);
+  }, [gridDays, today, selected, selectDay]);
+
+  const switchMode = useCallback((nextMode: CalendarMode) => {
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    if (isKeyInput(rootRef.current)) {
+      if (enterTimer.current) { clearTimeout(enterTimer.current); enterTimer.current = null; }
+      setMotion((m) => ({ ...m, cal: undefined, main: undefined, agenda: undefined, step: undefined }));
+      return;
+    }
+    setMotion((m) => ({ ...m, cal: undefined, main: 'view', agenda: undefined, step: undefined }));
+    clearEnterSoon();
+  }, [mode, clearEnterSoon]);
+
   useEffect(() => { void daysStore.load(gridDays[0]!, gridDays.at(-1)!); }, [daysStore, gridDays[0], gridDays.at(-1)]);
   useEffect(() => { void daysStore.load(miniDays[0]!, miniDays.at(-1)!); }, [daysStore, miniDays[0], miniDays.at(-1)]);
 
-  // Keyboard navigation inside Calendar (arrows step period, Esc closes popover, z undoes).
+  // Keyboard navigation inside Calendar (arrows step period, Esc closes popover, z undoes) — zero animation.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && pop) {
@@ -288,14 +365,14 @@ export function CalendarView({ store, items, feed }: {
       }
       if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey || pop) return;
       if (!readPrefs().singleKeys) return;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); setSelected((d) => step(mode, d, -1)); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); setSelected((d) => step(mode, d, 1)); }
-      else if (e.key === '0' || e.key === '.') { e.preventDefault(); setSelected(today); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stepPeriod(-1, true); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepPeriod(1, true); }
+      else if (e.key === '0' || e.key === '.') { e.preventDefault(); goToday(true); }
       else if (e.key === 'z') { e.preventDefault(); e.stopImmediatePropagation(); void undo(); }
     };
     addEventListener('keydown', onKey, true);
     return () => removeEventListener('keydown', onKey, true);
-  }, [mode, pop, closePop, today, undo]);
+  }, [pop, closePop, stepPeriod, goToday, undo]);
 
   const calendarColors = useMemo(() => new Map((google?.calendars ?? []).map((c) => [c.id, c.color])), [google]);
   const calendarById = useMemo(() => new Map((google?.calendars ?? []).map((c) => [c.id, c])), [google]);
@@ -442,7 +519,7 @@ export function CalendarView({ store, items, feed }: {
   useLayoutEffect(() => {
     if (mode === 'month') return;
     fitHourHeight();
-  }, [mode, spanHours, hasAllDay, narrow, fitHourHeight]);
+  }, [mode, spanHours, hasAllDay, narrow, gridDays[0], fitHourHeight]);
 
   useEffect(() => {
     if (mode === 'month') return;
@@ -519,12 +596,14 @@ export function CalendarView({ store, items, feed }: {
   const openTask = pop?.kind === 'task' ? feed?.items.find((x) => x.id === pop.item.id) ?? pop.item : null;
   const activeEventKey = pop?.kind === 'event' && !popLeaving ? eventKey(pop.event) : null;
 
+  let agendaIdx = 0;
   const renderTaskRow = (item: WorkItem, done: boolean, overdue: boolean) => {
     const u = done ? '' : overdue ? 'late' : urgencyFor(item.target_date, today);
     return (
       <div key={item.id} className="cal-item" data-task={item.id}
         data-done={done ? '' : undefined}
-        data-removing={removing.has(item.id) ? '' : undefined}>
+        data-removing={removing.has(item.id) ? '' : undefined}
+        style={stagger(agendaIdx++)}>
         <span className="cal-item-time">
           <button type="button" className="cal-ring"
             data-done={done ? '' : undefined}
@@ -547,19 +626,19 @@ export function CalendarView({ store, items, feed }: {
   };
 
   return (
-    <section className="pg cal" data-page="calendar" data-slot="calendar" aria-label="Calendar" ref={rootRef}>
+    <section className="pg cal" data-page="calendar" data-slot="calendar" data-enter={motion.cal} aria-label="Calendar" ref={rootRef}>
       <header className="cal-head">
         <div className="cal-title-wrap">
-          <h1><span className="t">{titleParts.text}<span className="yr">{titleParts.yr}</span></span></h1>
+          <h1 data-step={motion.step}><span className="t" key={motion.stepSeq}>{titleParts.text}<span className="yr">{titleParts.yr}</span></span></h1>
           <nav className="cal-nav" aria-label="Calendar navigation">
-            <button type="button" aria-label="Previous" onClick={() => setSelected(step(mode, selected, -1))}>←</button>
-            <button type="button" data-at-today={String(gridDays.includes(today) && selected === today)} onClick={() => setSelected(today)}>Today</button>
-            <button type="button" aria-label="Next" onClick={() => setSelected(step(mode, selected, 1))}>→</button>
+            <button type="button" aria-label="Previous" onClick={() => stepPeriod(-1)}>←</button>
+            <button type="button" data-at-today={String(gridDays.includes(today) && selected === today)} onClick={() => goToday()}>Today</button>
+            <button type="button" aria-label="Next" onClick={() => stepPeriod(1)}>→</button>
           </nav>
         </div>
         <nav className="cal-views" aria-label="Calendar view" ref={viewsRef}>
           {VIEWS.map((v) => (
-            <button key={v.mode} type="button" data-mode={v.mode} aria-pressed={mode === v.mode} onClick={() => setMode(v.mode)}>{v.label}</button>
+            <button key={v.mode} type="button" data-mode={v.mode} aria-pressed={mode === v.mode} onClick={() => switchMode(v.mode)}>{v.label}</button>
           ))}
           <i className="ind" aria-hidden="true" ref={viewsIndRef} />
         </nav>
@@ -569,7 +648,7 @@ export function CalendarView({ store, items, feed }: {
 
       <div className="cal-body">
         <aside className="cal-aside" aria-label="Day agenda">
-          <div className="cal-mini">
+          <div className="cal-mini" style={stagger(0)}>
             <div className="cal-mini-head">
               <span>{fmt(miniAnchor, { month: 'long', year: 'numeric' })}</span>
               <span className="cal-mini-arrows">
@@ -590,14 +669,14 @@ export function CalendarView({ store, items, feed }: {
                     data-today={d === today || undefined}
                     data-selected={d === selected || undefined}
                     data-has={has || undefined}
-                    onClick={() => setSelected(d)}>{Number(d.slice(8))}</button>
+                    onClick={() => selectDay(d)}>{Number(d.slice(8))}</button>
                 );
               })}
               <i className="ind" aria-hidden="true" ref={miniIndRef} />
             </div>
           </div>
 
-          <form className="cal-add" onSubmit={(e) => { e.preventDefault(); void submitAdd(); }}>
+          <form className="cal-add" style={stagger(1)} onSubmit={(e) => { e.preventDefault(); void submitAdd(); }}>
             <div className="cal-add-row">
               <input
                 aria-label={addKind === 'task' ? `Add task for ${selected}` : `Add event for ${selected}`}
@@ -619,22 +698,22 @@ export function CalendarView({ store, items, feed }: {
             )}
           </form>
 
-          <div className="cal-agenda">
-            <div className="cal-agenda-day">
+          <div className="cal-agenda" key={motion.agendaSeq} data-enter={motion.agenda} style={stagger(2)}>
+            <div className="cal-agenda-day" style={stagger(agendaIdx++)}>
               <h2>{fmt(selected, { weekday: 'long' })}<span>{fmt(selected, { month: 'short', day: 'numeric' })}</span></h2>
               {selectedScreen > 0 && <span className="cal-agenda-meta">{hours(selectedScreen)}</span>}
             </div>
 
             {selected === today && placed.overdue.length > 0 && (
               <div>
-                <p className="cal-group-label" data-u="late">Overdue · {placed.overdue.length}</p>
+                <p className="cal-group-label" data-u="late" style={stagger(agendaIdx++)}>Overdue · {placed.overdue.length}</p>
                 {placed.overdue.map((item) => renderTaskRow(item, false, true))}
               </div>
             )}
 
             {selectedEvents.length > 0 && (
               <div>
-                <p className="cal-group-label">Events</p>
+                <p className="cal-group-label" style={stagger(agendaIdx++)}>Events</p>
                 {selectedEvents.map((ev) => {
                   const key = eventKey(ev);
                   const startClock = !ev.allDay ? zonedClock(ev.start, ZONE) : null;
@@ -642,7 +721,7 @@ export function CalendarView({ store, items, feed }: {
                   return (
                     <button key={key} type="button" className="cal-item" data-open={key}
                       data-removing={removing.has(key) ? '' : undefined}
-                      style={{ '--ev-c': colorOf(ev) } as React.CSSProperties}
+                      style={{ '--i': agendaIdx++, '--ev-c': colorOf(ev) } as React.CSSProperties}
                       onClick={(e) => openPop({ kind: 'event', event: ev }, e.currentTarget)}>
                       <span className="cal-item-time">{ev.allDay ? 'All day' : fmtMinutes(startClock!.minutes)}</span>
                       <span className="cal-item-main">
@@ -662,7 +741,7 @@ export function CalendarView({ store, items, feed }: {
 
             {(selectedDayItems.due.length > 0 || selectedDayItems.done.length > 0) && (
               <div>
-                <p className="cal-group-label">Tasks</p>
+                <p className="cal-group-label" style={stagger(agendaIdx++)}>Tasks</p>
                 {selectedDayItems.due.map((item) => renderTaskRow(item, false, false))}
                 {selectedDayItems.done.map((item) => renderTaskRow(item, true, false))}
               </div>
@@ -670,9 +749,9 @@ export function CalendarView({ store, items, feed }: {
 
             {isEmptyDay && (
               <>
-                <p className="cal-empty">Nothing on {fmt(selected, { weekday: 'long' })}.</p>
+                <p className="cal-empty" style={stagger(agendaIdx++)}>Nothing on {fmt(selected, { weekday: 'long' })}.</p>
                 {nextUpcoming && (
-                  <button type="button" className="cal-next" onClick={() => setSelected(nextUpcoming.day)}>
+                  <button type="button" className="cal-next" style={stagger(agendaIdx++)} onClick={() => selectDay(nextUpcoming.day)}>
                     Next, {fmt(nextUpcoming.day, { weekday: 'short', month: 'short', day: 'numeric' })}
                     <b>
                       {nextUpcoming.event.title}
@@ -685,14 +764,14 @@ export function CalendarView({ store, items, feed }: {
           </div>
         </aside>
 
-        <div className="cal-main">
+        <div className="cal-main" data-enter={motion.main}>
           {mode === 'month' ? (
             <div className="cal-month" role="grid" aria-label="Month grid">
               <div className="cal-dow-row" role="row">
                 {dowHeaders.map((d, idx) => <span key={idx} role="columnheader">{d.short}</span>)}
               </div>
-              <div className="cal-month-grid" ref={monthGridRef}>
-                {gridDays.map((d) => {
+              <div className="cal-month-grid" key={gridDays[0]} ref={monthGridRef}>
+                {gridDays.map((d, idx) => {
                   const evs = eventsOn(d);
                   const di = placed.byDay.get(d) ?? { due: [], done: [] };
                   const st = screenOn(d);
@@ -706,10 +785,11 @@ export function CalendarView({ store, items, feed }: {
                   return (
                     <div key={d} className="cal-cell" role="gridcell"
                       data-day={d}
+                      style={{ '--w': Math.floor(idx / 7) } as React.CSSProperties}
                       data-out={monthOf(d) !== monthOf(selected) || undefined}
                       data-today={d === today || undefined}
                       data-selected={d === selected || undefined}
-                      onClick={() => setSelected(d)}
+                      onClick={() => selectDay(d)}
                       onDoubleClick={(e) => { if (!(e.target instanceof Element && e.target.closest('button'))) openNewEvent(d, 9, e.currentTarget); }}>
                       <div className="cal-cell-top">
                         <span className="cal-cell-num">{Number(d.slice(8))}</span>
@@ -720,7 +800,7 @@ export function CalendarView({ store, items, feed }: {
                           data-open={eventKey(r.ev)}
                           data-removing={removing.has(eventKey(r.ev)) ? '' : undefined}
                           style={{ '--ev-c': colorOf(r.ev) } as React.CSSProperties}
-                          onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'event', event: r.ev }, e.currentTarget); }}>
+                          onClick={(e) => { e.stopPropagation(); selectDay(d); openPop({ kind: 'event', event: r.ev }, e.currentTarget); }}>
                           <i className="cal-dot" aria-hidden="true" />
                           <span>{r.ev.title}</span>
                         </button>
@@ -728,7 +808,7 @@ export function CalendarView({ store, items, feed }: {
                         <button key={`t:${r.item.id}`} type="button" className="cal-cell-row"
                           data-open-task={r.item.id}
                           data-removing={removing.has(r.item.id) ? '' : undefined}
-                          onClick={(e) => { e.stopPropagation(); setSelected(d); openPop({ kind: 'task', item: r.item }, e.currentTarget); }}>
+                          onClick={(e) => { e.stopPropagation(); selectDay(d); openPop({ kind: 'task', item: r.item }, e.currentTarget); }}>
                           <i className="cal-cell-ring" data-u={urgencyFor(r.item.target_date, today)} aria-hidden="true" />
                           <span>{r.item.name}</span>
                         </button>
@@ -745,16 +825,17 @@ export function CalendarView({ store, items, feed }: {
               </div>
             </div>
           ) : (
-            <div className="cal-time-wrap" ref={timeWrapRef}
+            <div className="cal-time-wrap" key={`${mode}:${gridDays[0]}`} ref={timeWrapRef}
               style={{ '--cols': timeCols.length, '--span': spanHours, '--hour': '52px' } as React.CSSProperties}>
               <div className="cal-time-head" ref={timeHeadRef} style={{ '--cols': gridDays.length } as React.CSSProperties}>
                 <span />
-                {gridDays.map((d) => (
+                {gridDays.map((d, c) => (
                   <button key={d} type="button" className="cal-time-day"
                     data-d={d}
+                    style={{ '--c': c } as React.CSSProperties}
                     data-today={d === today || undefined}
                     data-selected={d === selected || undefined}
-                    onClick={() => setSelected(d)}>
+                    onClick={() => selectDay(d)}>
                     <span>{fmt(d, { weekday: 'short' })}</span>
                     <b>{Number(d.slice(8))}</b>
                   </button>
@@ -798,13 +879,13 @@ export function CalendarView({ store, items, feed }: {
                       <span key={h} style={{ top: `calc(${h - loHour} * var(--hour))` }}>{fmtMinutes(h * 60)}</span>
                     ))}
                   </div>
-                  {timeCols.map((d) => {
+                  {timeCols.map((d, c) => {
                     const blocks = timedByDay.get(d) ?? [];
                     return (
-                      <div key={d} className="cal-col" data-day={d}>
+                      <div key={d} className="cal-col" data-day={d} style={{ '--c': c } as React.CSSProperties}>
                         {Array.from({ length: spanHours }, (_, k) => loHour + k).map((h, k) => (
                           <div key={h} className="cal-hour-line" data-h={h} style={{ top: `calc(${k} * var(--hour))` }}
-                            onClick={(e) => { setSelected(d); openNewEvent(d, h, e.currentTarget); }} />
+                            onClick={(e) => { selectDay(d); openNewEvent(d, h, e.currentTarget); }} />
                         ))}
                         {d === today && (
                           <div className="cal-now" style={{ top: `calc(${((nowMin / 60) - loHour).toFixed(3)} * var(--hour))` }} />
@@ -821,6 +902,7 @@ export function CalendarView({ store, items, feed }: {
                               data-removing={removing.has(key) ? '' : undefined}
                               style={{
                                 '--ev-c': colorOf(b.event),
+                                '--c': c,
                                 top: `calc(${((b.top / 60) - loHour).toFixed(3)} * var(--hour) + 1px)`,
                                 height: `max(22px, calc(${hgt.toFixed(3)} * var(--hour) - 2px))`,
                                 left: `calc(${(b.column / b.columns) * 100}% + 2px)`,

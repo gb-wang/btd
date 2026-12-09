@@ -287,4 +287,49 @@ describe('modern minimalistic Calendar', () => {
     expect(hourLines.length).toBeLessThan(24);
     expect(hourLines.length).toBeGreaterThanOrEqual(10);
   });
+
+  test('sets choreography attributes on pointer actions and never under data-input="key"', async () => {
+    const { api, items, feed } = setup();
+    const view = render(
+      <div className="btd-home" data-input="pointer">
+        <CalendarView store={{ api }} items={items} feed={feed} />
+      </div>,
+    );
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+
+    const cal = view.container.querySelector<HTMLElement>('.cal')!;
+    const main = view.container.querySelector<HTMLElement>('.cal-main')!;
+    expect(cal.getAttribute('data-enter')).toBe('load');
+    expect(main.getAttribute('data-enter')).toBe('load');
+
+    const cells = view.container.querySelectorAll<HTMLElement>('.cal-cell');
+    expect(cells[0]!.style.getPropertyValue('--w')).toBe('0');
+    expect(cells[7]!.style.getPropertyValue('--w')).toBe('1');
+    expect(view.container.querySelector<HTMLElement>('.cal-mini')!.style.getPropertyValue('--i')).toBe('0');
+    expect(view.container.querySelector<HTMLElement>('.cal-add')!.style.getPropertyValue('--i')).toBe('1');
+
+    // Pointer step sets data-enter="next" and h1[data-step="next"].
+    fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    expect(main.getAttribute('data-enter')).toBe('next');
+    expect(view.getByRole('heading', { level: 1 }).getAttribute('data-step')).toBe('next');
+    expect(view.container.querySelector<HTMLElement>('.cal-agenda')?.getAttribute('data-enter')).toBe('day');
+
+    // View switch sets data-enter="view" and --c on week columns & headers.
+    fireEvent.click(view.getByRole('button', { name: 'Week' }));
+    expect(main.getAttribute('data-enter')).toBe('view');
+    expect(view.container.querySelectorAll<HTMLElement>('.cal-col')[2]!.style.getPropertyValue('--c')).toBe('2');
+    expect(view.container.querySelectorAll<HTMLElement>('.cal-time-day')[3]!.style.getPropertyValue('--c')).toBe('3');
+
+    // Under data-input="key", stepping with arrows or clicking sets zero choreography attributes.
+    const home = view.container.querySelector<HTMLElement>('.btd-home')!;
+    home.dataset.input = 'key';
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(cal.getAttribute('data-enter')).toBeNull();
+    expect(main.getAttribute('data-enter')).toBeNull();
+    expect(view.getByRole('heading', { level: 1 }).getAttribute('data-step')).toBeNull();
+    expect(view.container.querySelector<HTMLElement>('.cal-agenda')?.getAttribute('data-enter')).toBeNull();
+
+    fireEvent.click(view.getByRole('button', { name: 'Month' }));
+    expect(main.getAttribute('data-enter')).toBeNull();
+  });
 });
