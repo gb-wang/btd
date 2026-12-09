@@ -21,7 +21,7 @@ import {
 } from '../../ui/calendar/model';
 import { readPrefs } from '../prefs';
 import { typingIn } from '../model';
-import { isKeyInput } from '../quiet';
+import { isKeyInput, place } from '../quiet';
 import { pageData, useFeed } from './data';
 import { urgencyFor } from './model';
 import { Bars, useWide } from './parts';
@@ -154,6 +154,14 @@ export function CalendarView({ store, items, feed }: {
   const [nowMin, setNowMin] = useState(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); });
   const rootRef = useRef<HTMLElement>(null);
   const hoursRef = useRef<HTMLDivElement>(null);
+  const viewsRef = useRef<HTMLElement>(null);
+  const viewsIndRef = useRef<HTMLElement>(null);
+  const miniGridRef = useRef<HTMLDivElement>(null);
+  const miniIndRef = useRef<HTMLElement>(null);
+  const monthGridRef = useRef<HTMLDivElement>(null);
+  const monthIndRef = useRef<HTMLElement>(null);
+  const timeHeadRef = useRef<HTMLDivElement>(null);
+  const timeIndRef = useRef<HTMLElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const popInRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -162,6 +170,34 @@ export function CalendarView({ store, items, feed }: {
   const narrow = !useWide('(min-width: 721px)');
   const portalTarget = useCallback(() => rootRef.current?.closest<HTMLElement>('.btd-home') ?? document.querySelector<HTMLElement>('.btd-home') ?? document.body, []);
   const { toast, act, undo } = useQuietToast(portalTarget);
+
+  const placeWashes = useCallback((resetReady = false) => {
+    if (resetReady) {
+      rootRef.current?.querySelectorAll<HTMLElement>('.ind').forEach((n) => { delete n.dataset.ready; });
+    }
+    place(viewsIndRef.current, viewsRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null, 'word');
+    place(miniIndRef.current, miniGridRef.current?.querySelector<HTMLElement>('[data-selected]') ?? null, 'mini');
+    if (mode === 'month') {
+      place(monthIndRef.current, monthGridRef.current?.querySelector<HTMLElement>('.cal-cell[data-selected]') ?? null, narrow ? 'cellPhone' : 'cell');
+    } else {
+      place(timeIndRef.current, mode === 'day' ? null : timeHeadRef.current?.querySelector<HTMLElement>('.cal-time-day[data-selected]') ?? null, 'day');
+    }
+  }, [mode, narrow]);
+
+  useLayoutEffect(() => {
+    placeWashes(false);
+  }, [mode, selected, miniAnchor, narrow, placeWashes]);
+
+  useEffect(() => {
+    const onResize = () => placeWashes(true);
+    addEventListener('resize', onResize);
+    let cancelled = false;
+    document.fonts?.ready.then(() => { if (!cancelled) placeWashes(false); });
+    return () => {
+      cancelled = true;
+      removeEventListener('resize', onResize);
+    };
+  }, [placeWashes]);
 
   const closePop = useCallback((now = false) => {
     if (popCloseTimer.current) { clearTimeout(popCloseTimer.current); popCloseTimer.current = null; }
@@ -426,10 +462,11 @@ export function CalendarView({ store, items, feed }: {
             <button type="button" aria-label="Next" onClick={() => setSelected(step(mode, selected, 1))}>→</button>
           </nav>
         </div>
-        <nav className="cal-views" aria-label="Calendar view">
+        <nav className="cal-views" aria-label="Calendar view" ref={viewsRef}>
           {VIEWS.map((v) => (
-            <button key={v.mode} type="button" aria-pressed={mode === v.mode} onClick={() => setMode(v.mode)}>{v.label}</button>
+            <button key={v.mode} type="button" data-mode={v.mode} aria-pressed={mode === v.mode} onClick={() => setMode(v.mode)}>{v.label}</button>
           ))}
+          <i className="ind" aria-hidden="true" ref={viewsIndRef} />
         </nav>
       </header>
 
@@ -445,12 +482,13 @@ export function CalendarView({ store, items, feed }: {
                 <button type="button" aria-label="Next month" onClick={() => setMiniAnchor(step('month', miniAnchor, 1))}>→</button>
               </span>
             </div>
-            <div className="cal-mini-grid">
+            <div className="cal-mini-grid" ref={miniGridRef}>
               {dowHeaders.map((d, idx) => <span key={idx} className="cal-mini-dow">{d.narrow}</span>)}
               {miniDays.map((d) => {
                 const has = eventsOn(d).length > 0 || (placed.byDay.get(d)?.due.length ?? 0) > 0;
                 return (
                   <button key={d} type="button" className="cal-mini-day"
+                    data-d={d}
                     aria-label={fmt(d, { weekday: 'long', month: 'long', day: 'numeric' })}
                     aria-current={d === today ? 'date' : undefined}
                     data-out={monthOf(d) !== monthOf(miniAnchor) || undefined}
@@ -460,6 +498,7 @@ export function CalendarView({ store, items, feed }: {
                     onClick={() => setSelected(d)}>{Number(d.slice(8))}</button>
                 );
               })}
+              <i className="ind" aria-hidden="true" ref={miniIndRef} />
             </div>
           </div>
 
@@ -571,7 +610,7 @@ export function CalendarView({ store, items, feed }: {
               <div className="cal-dow-row" role="row">
                 {dowHeaders.map((d, idx) => <span key={idx} role="columnheader">{d.short}</span>)}
               </div>
-              <div className="cal-month-grid">
+              <div className="cal-month-grid" ref={monthGridRef}>
                 {gridDays.map((d) => {
                   const evs = eventsOn(d);
                   const di = placed.byDay.get(d) ?? { due: [], done: [] };
@@ -618,14 +657,16 @@ export function CalendarView({ store, items, feed }: {
                     </div>
                   );
                 })}
+                <i className="ind cal-sel" aria-hidden="true" ref={monthIndRef} />
               </div>
             </div>
           ) : (
             <div className="cal-time-wrap" style={{ '--cols': gridDays.length } as React.CSSProperties}>
-              <div className="cal-time-head">
+              <div className="cal-time-head" ref={timeHeadRef}>
                 <span />
                 {gridDays.map((d) => (
                   <button key={d} type="button" className="cal-time-day"
+                    data-d={d}
                     data-today={d === today || undefined}
                     data-selected={d === selected || undefined}
                     onClick={() => setSelected(d)}>
@@ -633,6 +674,7 @@ export function CalendarView({ store, items, feed }: {
                     <b>{Number(d.slice(8))}</b>
                   </button>
                 ))}
+                <i className="ind" aria-hidden="true" ref={timeIndRef} />
               </div>
               <div className="cal-allday">
                 <span className="cal-allday-label">All day</span>

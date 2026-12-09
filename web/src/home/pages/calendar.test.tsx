@@ -182,4 +182,27 @@ describe('modern minimalistic Calendar', () => {
       title: 'Design sync',
     })));
   });
+
+  test('places clip-path selection washes and hides the day-header wash in Day view', async () => {
+    const { api, items, feed } = setup();
+    const view = render(<CalendarView store={{ api }} items={items} feed={feed} />);
+    await waitFor(() => expect(view.getAllByText('Design sync').length).toBeGreaterThan(0));
+
+    const viewInd = view.container.querySelector<HTMLElement>('.cal-views > .ind');
+    const miniInd = view.container.querySelector<HTMLElement>('.cal-mini-grid > .ind');
+    const monthInd = view.container.querySelector<HTMLElement>('.cal-month-grid > .ind.cal-sel');
+    expect(viewInd?.style.opacity).toBe('1');
+    expect(viewInd?.style.clipPath).toContain('round 10px');
+    expect(miniInd?.style.opacity).toBe('1');
+    expect(monthInd?.style.opacity).toBe('1');
+
+    fireEvent.click(view.getByRole('button', { name: 'Week' }));
+    const weekInd = view.container.querySelector<HTMLElement>('.cal-time-head > .ind');
+    expect(weekInd?.style.opacity).toBe('1');
+    expect(weekInd?.style.clipPath).toContain('round 10px');
+
+    fireEvent.click(view.getByRole('button', { name: 'Day' }));
+    const dayInd = view.container.querySelector<HTMLElement>('.cal-time-head > .ind');
+    expect(dayInd?.style.opacity).toBe('0');
+  });
 });
