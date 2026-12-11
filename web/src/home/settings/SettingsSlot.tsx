@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { settingsContent } from './SettingsPage';
 import { pageData } from '../pages/data';
 import { isKeyInput, place } from '../quiet';
+import { Views } from './Views';
 import { MailSettings } from './MailSettings';
 import { SETTINGS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
@@ -81,7 +82,7 @@ export function SettingsSlot() {
 
   const go = (c: string, t?: string) => { location.hash = settingsHash(c, t ?? SETTINGS.find((x) => x.id === c)?.tabs[0]?.value ?? ''); };
   const current = SETTINGS.find((c) => c.id === category)!;
-  const content = category === 'mail' ? <MailSettings api={store.api} tab={tab} />
+  const content = category === 'views' ? <Views tab={tab} /> : category === 'mail' ? <MailSettings api={store.api} tab={tab} />
     : settingsContent({ store, items, category, tab, preset, setPreset, select: go });
   return (
     <section className="pg set" data-page="settings" data-slot="settings" aria-label="Settings" ref={rootRef}>

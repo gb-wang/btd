@@ -119,3 +119,18 @@
   .btd-home:not([data-input="key"]) .set button.btd-toggle::before,
   .btd-home:not([data-input="key"]) .set button.btd-toggle::after { transition-property: opacity; transition-duration: var(--t-fast) !important; }
 }
+
+@media (max-width: 720px) {
+  .btd-home:has(.set) .home-top { padding-inline: 8px; }
+  .btd-home:has(.set) .home-top nav { gap: 0; }
+  .btd-home:has(.set) .home-top :is(a,button), .btd-home .set :is(.set-cats,.set-tabs) a {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 5px;
+  }
+  .btd-home .set :is(.set-tabs,.set-cats) { flex-wrap: wrap; gap: 0 6px; overflow: visible; margin: 0; padding: 0; }
+  .btd-home .set :is(.set-tabs,.set-cats) .ind { display: none; }
+  .btd-home .set :is(.set-tabs,.set-cats) a[aria-current=page] { background: var(--tint); border-radius: var(--r-md); }
+  .btd-home .set :is(button,a,input:not([type=hidden]),select,textarea), .btd-home .set button.btd-toggle {
+    min-height: 44px; min-width: 44px; max-width: 100%;
+  }
+  .btd-home .set .btd-settings-row-controls { flex-wrap: wrap; min-width: 0; gap: 4px 12px; }
+}

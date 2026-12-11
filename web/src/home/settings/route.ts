@@ -13,6 +13,7 @@ const MAIL_OLD: Record<string, string> = { gmail: 'account', signature: 'writing
 export const SETTINGS = [
   ...CATEGORIES.slice(0, 1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
   { id: 'mail', label: 'Mail', tabs: MAIL_TABS },
+  { id: 'views', label: 'Views', tabs: ['calendar','tasks','screen','timer'].map(value => ({ value, label: value === 'screen' ? 'Screen time' : value[0]!.toUpperCase() + value.slice(1) })) },
   ...CATEGORIES.slice(1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
 ];
 
