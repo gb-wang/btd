@@ -35,3 +35,10 @@
 @media (prefers-reduced-motion: reduce) {
   .btd-home:not([data-input="key"]) .slot { animation-duration: var(--t-enter) !important; }
 }
+.btd-home > .btd-banner, .btd-home > .btd-install-banner {
+  position: fixed;
+  z-index: 61;
+  inset: auto max(12px, calc((100vw - 620px) / 2)) calc(16px + env(safe-area-inset-bottom) + var(--btd-native-tabbar, 0px));
+  border: 0;
+  border-radius: var(--r-md);
+}
