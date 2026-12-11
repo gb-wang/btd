@@ -28,6 +28,7 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
+const MAIL_SORT_VERSION = '2';
 export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo', 'mail_sorted', 'mail_rules', 'mail_backfill'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
@@ -203,6 +204,12 @@ export class MailService {
     this.db.exec(`CREATE TABLE IF NOT EXISTS mail_rules(account INTEGER PRIMARY KEY,json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mail_sorted(account INTEGER,id TEXT,folder TEXT,hidden INTEGER,important INTEGER,unread INTEGER,expires INTEGER,json TEXT,PRIMARY KEY(account,id));
       CREATE TRIGGER IF NOT EXISTS mail_sort_change AFTER INSERT ON mail_changes BEGIN DELETE FROM mail_sorted WHERE account=new.account AND id=new.thread_id; END;`);
+    this.db.transaction(() => {
+      const version = this.db.query("SELECT value FROM settings WHERE account=0 AND key='mail_sort_version'").get() as {value:string} | null;
+      if (version?.value === MAIL_SORT_VERSION) return;
+      this.db.exec('DELETE FROM mail_sorted');
+      this.db.query("INSERT OR REPLACE INTO settings(account,key,value) VALUES (0,'mail_sort_version',?)").run(MAIL_SORT_VERSION);
+    }).immediate();
     for (const [table, key] of [['mail_meta','thread_id'], ['mail_pinned',null], ['mail_senders',null], ['mail_state','thread_id'], ['mail_snooze','thread_id']] as const) {
       for (const op of ['INSERT','UPDATE','DELETE']) {
         const ref = op === 'DELETE' ? 'old' : 'new';

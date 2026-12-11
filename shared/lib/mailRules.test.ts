@@ -36,15 +36,18 @@ test('sender, recipient and subject precedence', () => {
   expect(sorted({from:{email:'no-reply@example.org'},subject:'Meter ready'}).folder).toBe('utils');
   expect(sorted({from:{email:'no-reply@example.org'}}).folder).toBe('other');
   expect(sorted({subject:'Verification code'})).toMatchObject({folder:'codes',important:true});
-  expect(sorted({from:{email:'pen@example.org'},subject:'Verification code'})).toMatchObject({folder:'people',important:true});
+  expect(sorted({from:{email:'pen@example.org'},subject:'Verification code',unread:true}, {kind:'people'})).toMatchObject({folder:'people',important:true});
   expect(sorted({from:{email:'pen@example.org'},listUnsubscribe:true}).folder).toBe('other');
 });
 test('Important follows inbox, thread history, time limits, and triage', () => {
   const outbound = {...sample, from:{email:self},labelIds:['SENT'],date:'2026-04-04T10:00:00Z'};
   expect(sorted({}, {messages:[outbound]})).toMatchObject({folder:'other',important:false});
-  expect(sorted({}, {messages:[outbound,sample]}).important).toBe(true);
-  expect(sorted({}, {messages:[{...sample,date:'2026-04-03T00:00:00Z'},outbound]})).toMatchObject({folder:'people',important:false});
-  expect(sorted({}, {messages:[{...sample,unread:true,date:'2026-04-03T00:00:00Z'},outbound]}).important).toBe(true);
+  const answer = {...sample, from:{email:'pen@example.org'}};
+  expect(sorted({}, {messages:[outbound,answer]})).toMatchObject({folder:'people',important:true});
+  const later = {...outbound,date:'2026-04-05T15:01:00Z'};
+  expect(sorted({}, {messages:[outbound,{...answer,unread:true},later]})).toMatchObject({folder:'people',important:false});
+  for (const from of [sample.from, {...answer.from,name:'Pen via Linkup'}])
+    expect(sorted({}, {messages:[outbound,{...answer,from}]}).important).toBe(false);
   expect(sorted({subject:'Security alert',date:'2026-04-04T15:00:00Z'}).important).toBe(false);
   const travel = {from:{email:'no-reply@example.org'},cc:[{email:'trips@example.org'}],unread:true};
   expect(sorted(travel).important).toBe(true);
@@ -56,4 +59,18 @@ test('Important follows inbox, thread history, time limits, and triage', () => {
   expect(sorted({}, {labelIds:['INBOX','STARRED']}).important).toBe(true);
   expect(sorted({}, {labelIds:['STARRED']}).important).toBe(false);
   for (const label of ['SPAM','TRASH']) expect(sorted({}, {labelIds:['INBOX','STARRED',label]})).toMatchObject({folder:null,important:false});
+});
+
+test('stored kind, list headers and relayed display names distinguish people from announcements', () => {
+  const from = { email: 'editor@example.org' };
+  for (const subject of ['April bulletin', 'Weekly Digest', 'Offer expires tonight']) {
+    expect(sorted({ from, subject, unread: true }, { kind: 'newsletter', labelIds: ['INBOX','CATEGORY_PROMOTIONS'] }))
+      .toMatchObject({ folder: 'other', important: false });
+  }
+  expect(sorted({ from, subject: 'Offer expires tonight', listUnsubscribe: true }, {kind:'people'}).important).toBe(false);
+  expect(sorted({ from: {...from, name:'Ana Test vIa Linkup'}, unread:true })).toMatchObject({folder:'other',important:false});
+  expect(sorted({ from:{email:'notifications@example.org'}, unread:true }, {kind:'people'}).folder).toBe('other');
+  expect(sorted({ from, subject:'Action advised' })).toMatchObject({folder:'other',important:true});
+  for (const unread of [false,true])
+    expect(sorted({ from, unread }, {kind:'people'})).toMatchObject({folder:'people',important:unread});
 });

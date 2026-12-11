@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isNoReply } from './classify';
 import type { Thread } from './mail';
 
 const entries = z.array(z.string().trim().min(1).max(320)).max(1000);
@@ -44,25 +45,27 @@ export function sortThread(t: Sortable, rules: MailRules, selfEmails: string[], 
   if (hidden || excluded) return { folder: null, hidden, important: false, why: hidden ? 'muted sender' : 'spam or trash' };
   const subject = (source?.subject ?? t.subject).toLowerCase();
   const received = new Set([...(source?.to ?? []), ...(source?.cc ?? []), ...(source?.deliveredTo ?? [])].map(a => recipient(a.email)));
-  const firstInbound = inbound[0];
-  const replied = firstInbound && messages.some(m => mine(m) && Date.parse(m.date) > Date.parse(firstInbound.date));
-  const person = source && !source.listUnsubscribe && !/no[._-]?reply|do[._-]?not[._-]?reply/.test(sender.split('@')[0]!);
+  const newest = messages.at(-1)!;
+  const ownerWrote = messages.some(mine);
+  const newsletter = t.kind === 'newsletter' || !!source?.listUnsubscribe;
+  const humanSender = source && !isNoReply(sender)
+    && !/no[._-]?reply|do[._-]?not[._-]?reply/.test(sender.split('@')[0]!)
+    && !/\S\s+via\s+\S/i.test(source.from.name ?? '');
+  const person = humanSender && (ownerWrote || (t.kind === 'people' && !newsletter));
   const find = (predicate: (f: MailRules['folders'][number]) => boolean) => rules.folders.find(predicate);
   const slug = (f: MailRules['folders'][number]) => f.slug ?? folderSlug(f.name);
-  const match = ((person || replied) && find(f => slug(f) === 'people'))
+  const match = (person && find(f => slug(f) === 'people'))
     || (source && hasWord(subject, rules.codeWords) && find(f => slug(f) === 'codes'))
     || find(f => f.senders.some(e => address(e) === sender))
     || find(f => f.senders.some(e => senderMatches(sender,e)) || hasWord(subject,f.words))
     || find(f => f.addresses.some(e => received.has(recipient(e))));
   const folder = match ? slug(match) : 'other';
-  const newest = messages.at(-1)!;
   const age = now.valueOf() - Date.parse(source?.date ?? newest.date);
   const unread = messages.some(m => m.unread);
-  const why = (folder === 'people' && (unread || !mine(newest)) && 'person awaiting reply')
-    || (source && messages.some(m => m.labelIds.includes('SENT') && Date.parse(m.date) < Date.parse(source.date)) && 'reply')
+  const why = (folder === 'people' && !mine(newest) && (unread || ownerWrote) && 'person awaiting reply')
     || (folder === 'codes' && age < 86400000 && 'recent code')
     || (folder === 'travel' && unread && age < 14 * 86400000 && 'recent travel')
-    || (hasWord(subject,['action required','action advised','activate','expires','payment failed','past due']) && 'action requested')
+    || (!newsletter && hasWord(subject,['action required','action advised','activate','expires','payment failed','past due']) && 'action requested')
     || (t.labelIds.includes('STARRED') && 'starred') || (t.pinned && 'pinned') || (t.dueNow && 'due') || (t.noReply && 'reminder');
   return { folder, hidden: false, important: !!why && t.labelIds.includes('INBOX'), why: why || folder };
 }

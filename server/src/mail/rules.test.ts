@@ -40,3 +40,28 @@ test('local rules refile existing mail without fetching messages again', async (
     expect(fake.hits('threads/')).toBe(calls);
   } finally { fake.stop(); store.db.close(); }
 });
+
+test('startup invalidates old folder decisions once across accounts', () => {
+  const store = new TaskDatabase(':memory:');
+  const start = () => new MailService(store, () => null);
+  try {
+    start();
+    const date = '2026-01-01T10:00:00Z';
+    const msg = {id:'m',threadId:'t',from:{email:'editor@example.org'},to:[],cc:[],subject:'Weekly Digest',
+      snippet:'',bodyText:'',hasHtml:false,attachments:[],date,labelIds:['INBOX'],unread:true};
+    for (const account of [1,2]) {
+      store.db.query('INSERT INTO mail_threads(account,id,subject,kind,latest_at,labels) VALUES (?,?,?,?,?,?)')
+        .run(account,'t',msg.subject,'newsletter',date,'["INBOX","CATEGORY_PROMOTIONS"]');
+      store.db.query('INSERT INTO mail_messages VALUES (?,?,?,?,?,?)').run(account,'m','t',date,1,JSON.stringify(msg));
+      store.db.query('INSERT INTO mail_sorted VALUES (?,?,?,?,?,?,?,?)').run(account,'t','people',0,1,1,Number.MAX_SAFE_INTEGER,'{}');
+    }
+    store.db.exec("DELETE FROM settings WHERE account=0 AND key='mail_sort_version'");
+    const mail = start();
+    for (const account of [1,2]) {
+      expect(mail.sortedRows(account,'important')).toHaveLength(0);
+      expect(mail.sortedRows(account,'other')).toHaveLength(1);
+    }
+    start();
+    expect(store.db.query('SELECT count(*) AS n FROM mail_sorted').get()).toEqual({n:2});
+  } finally { store.db.close(); }
+});
