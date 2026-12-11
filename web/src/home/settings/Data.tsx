@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import type { DataSummary } from '../../api';
 import type { Store } from '../../store';
-import { EmptyState } from '../primitives';
+import { EmptyState } from '../../ui/primitives';
 import { Group, Note, message } from './parts';
 import { relative } from './tokenScopes';
 

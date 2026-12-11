@@ -3,9 +3,9 @@
  * its label and help on the left and its control on the right, a switch, inputs and
  * buttons in propel's tokens, and a note that says what happened to a change.
  */
-import type { ReactNode } from 'react';
-export { Button, Input } from '../primitives';
-import { Badge, Fieldset, GeistToggle } from '../geist';
+import { useEffect, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
+export { Input } from '../../ui/primitives';
+import { Badge, Fieldset, GeistToggle, LoadingDots } from '../../ui/geist';
 
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -38,4 +38,19 @@ export function Toggle({ checked, label, onChange, disabled }: { checked: boolea
 export function Note({ text, tone }: { text: string | null; tone?: 'ok' | 'error' }) {
   if (!text) return null;
   return <span role={tone === 'error' ? 'alert' : 'status'} className="btd-note" data-tone={tone ?? 'info'}>{text}</span>;
+}
+
+type Tone = 'primary' | 'secondary' | 'quiet' | 'danger';
+
+export function Button({ tone = 'secondary', className = '', type = 'button', busy, children, disabled, ...props }: ComponentPropsWithRef<'button'> & { tone?: Tone; busy?: boolean }) {
+  return <button type={type} aria-busy={busy || undefined} disabled={disabled || busy} {...props} className={`set-action set-action-${tone} ${className}`}>
+    {busy ? <LoadingDots size={3}>{children}</LoadingDots> : children}</button>;
+}
+
+export function CopyButton({ value, label = 'Copy' }: { value: string; label?: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => { if (state === 'idle') return; const timer = setTimeout(() => setState('idle'), 2500); return () => clearTimeout(timer); }, [state]);
+  return <Button aria-live="polite" onClick={async () => {
+    try { await navigator.clipboard.writeText(value); setState('copied'); } catch { setState('failed'); }
+  }}>{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}</Button>;
 }

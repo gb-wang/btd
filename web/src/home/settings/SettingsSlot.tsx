@@ -1,14 +1,8 @@
-/**
- * Card 44: Settings in the new shell. Every /raw category and section at /#settings/<category>/<section>, drawn
- * by the old page's own components (settingsContent), plus the Mail category. A category list, then its sections;
- * one column on the phone. About also holds the way back to the classic UI at /raw.
- */
 import '../pages/pages.css';
 import './settings.css';
 import './settings.quiet.css';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { settingsContent } from '../../ui/settings/SettingsPage';
-import { Group, Row } from '../../ui/settings/parts';
+import { settingsContent } from './SettingsPage';
 import { pageData } from '../pages/data';
 import { isKeyInput, place } from '../quiet';
 import { MailSettings } from './MailSettings';
@@ -104,9 +98,6 @@ export function SettingsSlot() {
           </nav>}
           <div className="set-section space-y-6" data-section={`${category}/${tab}`} key={`${category}/${tab}`} ref={sectionRef}>
             {content}
-            {category === 'about' && <Group title="Classic btd">
-              <Row label="The full btd UI, as it was" help="Every old page, unchanged."><a className="btd-button btd-button-secondary" href="/raw">Open the classic btd (/raw)</a></Row>
-            </Group>}
           </div>
         </div>
       </div>

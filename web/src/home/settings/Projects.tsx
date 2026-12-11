@@ -4,16 +4,16 @@
  * (docs/PROJECTS.md). The same server state the Mac edits.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { confirmAction } from '../banners';
+import { confirmAction } from '../../ui/banners';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
 import { projectKey, type ProjectRule, type RuleKind, type RuleSuggestion } from '@btd/shared/projects';
 import { formatDuration, type ProjectsState } from '../../api';
 import type { Store } from '../../store';
-import type { ItemsStore } from '../items/store';
-import { localDay } from '../items/model';
+import type { ItemsStore } from '../../ui/items/store';
+import { localDay } from '../../ui/items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
-import { CheckBox } from '../primitives';
-import { ColorPicker } from '../ColorPicker';
+import { CheckBox } from '../../ui/primitives';
+import { ColorPicker } from '../../ui/ColorPicker';
 
 const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
   { kind: 'site', label: 'Site', hint: 'webwork.jhu.edu or github.com/jhu-ip/' },

@@ -5,9 +5,9 @@
 import { useEffect, useState } from 'react';
 import type { McpTool } from '../../api';
 import type { Store } from '../../store';
-import { Badge, CopyButton } from '../geist';
-import { EmptyState } from '../primitives';
-import { Button, Group, Note, Row, message } from './parts';
+import { Badge } from '../../ui/geist';
+import { EmptyState } from '../../ui/primitives';
+import { Button, CopyButton, Group, Note, Row, message } from './parts';
 import { Snippets, mcpUrlOf } from './Tokens';
 
 export function AgentsMcp({ store, onCreate }: { store: Store; onCreate: () => void }) {

@@ -3,7 +3,7 @@ import { useDom } from '../../test/dom';
 import { describe, expect, test } from 'bun:test';
 import { render, within } from '@testing-library/react';
 import type { GoogleStatus } from '../../api';
-import type { MailStatus } from '../mail/model';
+import type { MailStatus } from '../../ui/mail/model';
 import type { Store } from '../../store';
 import { Connections } from './Connections';
 

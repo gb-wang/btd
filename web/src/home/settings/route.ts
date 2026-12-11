@@ -2,7 +2,7 @@
  * Card 44: where the new shell's Settings opens. `/#settings/<category>/<section>`; a bare `#settings` with an old
  * `?settings=&section=` query (links from /raw, mail's Connect Gmail) maps through the old page's own rules.
  */
-import { CATEGORIES, settingsTarget } from '../../ui/settings/SettingsPage';
+import { CATEGORIES, settingsTarget } from './SettingsPage';
 
 /** Card 49: A5's sections, plus Blocked senders. */
 export const MAIL_TABS = [{ value: 'mail', label: 'Mail' }, { value: 'reading', label: 'Reading' }, { value: 'writing', label: 'Writing' },

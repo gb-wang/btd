@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { OpenApiDocument, OpenApiOperation } from '../../api';
 import type { Store } from '../../store';
 import { message } from './parts';
-import { EmptyState, SearchField } from '../primitives';
+import { EmptyState, SearchField } from '../../ui/primitives';
 
 const METHOD: Record<string, string> = { GET: 'text-success-primary', POST: 'text-accent-primary' };
 

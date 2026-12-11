@@ -3,8 +3,8 @@
  * change it, and Reset to go back to the default. Kept in this browser.
  */
 import { useEffect, useState } from 'react';
-import { KbdCombo } from '../geist';
-import { SHORTCUTS, comboOf, conflictOf, isDefault, resetAllShortcuts, resetShortcut, setShortcut, shortcutKeys, useShortcutMap, type ShortcutId } from '../shortcuts';
+import { KbdCombo } from '../../ui/geist';
+import { SHORTCUTS, comboOf, conflictOf, isDefault, resetAllShortcuts, resetShortcut, setShortcut, shortcutKeys, useShortcutMap, type ShortcutId } from '../../ui/shortcuts';
 import { Button, Group, Note, Row } from './parts';
 
 export function ShortcutSettings() {
