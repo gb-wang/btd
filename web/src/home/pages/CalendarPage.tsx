@@ -20,6 +20,10 @@ import {
   type CalendarEvent, type CalendarMode,
 } from '../../ui/calendar/model';
 import { readPrefs } from '../prefs';
+import { quickAddProject, useView, viewValue } from '../prefs';
+import { useCalendarSets } from '../../ui/calendar/sets';
+import { useExtraZones } from '../../ui/calendar/zones';
+import { sunTimes, usePlace } from '../../ui/calendar/sun';
 import { typingIn } from '../model';
 import { isKeyInput, place } from '../quiet';
 import { pageData, useFeed } from './data';
@@ -35,7 +39,7 @@ const FIRST_DAY = (() => {
     return first ? first % 7 : 0;
   } catch { return 0; }
 })();
-const VIEWS: { mode: CalendarMode; label: string }[] = [{ mode: 'day', label: 'Day' }, { mode: 'week', label: 'Week' }, { mode: 'month', label: 'Month' }];
+const VIEWS: { mode: CalendarMode; label: string }[] = [{ mode: 'day', label: 'Day' }, { mode: 'week', label: 'Week' }, { mode: 'fiveDay', label: 'Five days' }, { mode: 'month', label: 'Month' }];
 
 const asDate = (day: string) => new Date(day + 'T12:00:00');
 const fmt = (day: string, opts: Intl.DateTimeFormatOptions) => asDate(day).toLocaleDateString(LOCALE, opts);
@@ -115,7 +119,7 @@ function useQuietToast(portalTarget: () => HTMLElement) {
 }
 
 function defaultProject(feed: WorkItemFeed | null): string | null {
-  return feed?.projects.find((p) => !p.archived_on)?.id ?? null;
+  return quickAddProject(feed?.projects ?? [], viewValue('calendar.project'));
 }
 
 export function CalendarPage() {
@@ -134,12 +138,23 @@ export function CalendarView({ store, items, feed }: {
   const daysStore = useMemo(() => new DaysStore(api, ZONE), [store]);
   const { days, error } = useSyncExternalStore(daysStore.subscribe, daysStore.snapshot);
   const [mode, setMode] = useState<CalendarMode>(() => {
-    try { const saved = localStorage.getItem('btd.home.cal.mode'); if (saved === 'day' || saved === 'week' || saved === 'month') return saved; } catch {}
+    try { const saved = localStorage.getItem('btd.home.cal.mode'); if (saved === 'fiveDay' || saved === 'day' || saved === 'week' || saved === 'month') return saved; } catch {}
     return 'month';
   });
   const [selected, setSelected] = useState(today);
   const [miniAnchor, setMiniAnchor] = useState(today);
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
+  const { hidden } = useCalendarSets();
+  const zones = useExtraZones(), placeForSun = usePlace();
+  const sun = placeForSun && sunTimes(selected, placeForSun.lat, placeForSun.lon);
+  const showTasks = useView('calendar.gtasks', 'open') === 'open';
+  const [googleTasks, setGoogleTasks] = useState<{id:string;listId:string;title:string;done:boolean}[]>([]);
+  useEffect(() => {
+    if (!showTasks || !google?.canTasks) return;
+    let active = true;
+    store.api.googleTasks().then(res => { if (active) setGoogleTasks(res.tasks); }, () => {});
+    return () => { active = false; };
+  }, [store, showTasks, google?.canTasks]);
   const [addKind, setAddKind] = useState<'task' | 'event'>('task');
   const [draftLine, setDraftLine] = useState('');
   const [pop, setPop] = useState<PopState | null>(null);
@@ -387,8 +402,8 @@ export function CalendarView({ store, items, feed }: {
 
   const eventsOn = useCallback((day: string): CalendarEvent[] => {
     const list = days.get(day)?.events ?? [];
-    return [...list].sort((a, b) => (Number(b.allDay) - Number(a.allDay)) || (Date.parse(a.start) - Date.parse(b.start)));
-  }, [days]);
+    return list.filter(event => !hidden.includes(event.calendarId)).sort((a, b) => (Number(b.allDay) - Number(a.allDay)) || (Date.parse(a.start) - Date.parse(b.start)));
+  }, [days, hidden]);
   const screenOn = (day: string) => days.get(day)?.screenTime?.total ?? 0;
   const colorOf = (ev: CalendarEvent) => calendarColors.get(ev.calendarId) ?? 'var(--blue)';
 
@@ -469,8 +484,8 @@ export function CalendarView({ store, items, feed }: {
   const titleParts = useMemo(() => {
     const yr = selected.slice(0, 4);
     if (mode === 'month') return { text: fmt(selected, { month: 'long' }), yr };
-    if (mode === 'week') {
-      const s = gridDays[0]!, e = gridDays[6]!;
+    if (mode === 'week' || mode === 'fiveDay') {
+      const s = gridDays[0]!, e = gridDays.at(-1)!;
       const text = monthOf(s) === monthOf(e)
         ? `${fmt(s, { month: 'short' })} ${Number(s.slice(8))} – ${Number(e.slice(8))}`
         : `${fmt(s, { month: 'short', day: 'numeric' })} – ${fmt(e, { month: 'short', day: 'numeric' })}`;
@@ -698,6 +713,9 @@ export function CalendarView({ store, items, feed }: {
             )}
           </form>
 
+          {zones.length > 0 && <div>{zones.map(zone => <p key={zone}>{zone} · {new Date().toLocaleTimeString([], { timeZone: zone, hour: 'numeric', minute: '2-digit' })}</p>)}</div>}
+          {sun && <p>Sunrise {sun.rise?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) ?? 'unavailable'} · Sunset {sun.set?.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) ?? 'unavailable'}</p>}
+          {showTasks && google?.canTasks && googleTasks.some(t => !t.done) && <section aria-label="Google Tasks"><h3>Google Tasks</h3>{googleTasks.filter(t => !t.done).map(t => <p key={t.listId+t.id}>{t.title}</p>)}</section>}
           <div className="cal-agenda" key={motion.agendaSeq} data-enter={motion.agenda} style={stagger(2)}>
             <div className="cal-agenda-day" style={stagger(agendaIdx++)}>
               <h2>{fmt(selected, { weekday: 'long' })}<span>{fmt(selected, { month: 'short', day: 'numeric' })}</span></h2>

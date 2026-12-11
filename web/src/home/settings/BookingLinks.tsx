@@ -7,11 +7,10 @@
 import { useEffect, useState } from 'react';
 import type { BookingLink, BookingRecord, GoogleStatus } from '../../api';
 import type { Store } from '../../store';
-import { confirmAction } from '../banners';
-import { CopyButton } from '../geist';
-import { Select, Textarea } from '../primitives';
-import { bookingUrl } from '../calendar/sharing';
-import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
+import { confirmAction } from '../../ui/banners';
+import { Select, Textarea } from '../../ui/primitives';
+import { bookingUrl } from '../../ui/calendar/sharing';
+import { Button, CopyButton, Group, Input, Note, Row, Toggle, message } from './parts';
 
 const LENGTHS = [15, 20, 30, 45, 60, 90, 120];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -78,7 +77,7 @@ export function BookingLinks({ store }: { store: Store }) {
         {bookings.filter((b) => b.status !== 'pending').map((b) => (
           <Row key={b.id} label={<>{b.name}<span className="font-normal text-tertiary">{b.email}</span>{b.status !== 'confirmed' && <span className="font-normal text-tertiary">{STATUS[b.status]}</span>}</>}
             help={bookingHelp(b)}>
-            {b.status === 'confirmed' && <a className="btd-button btd-button-quiet" href={`#calendar/${new Date(b.start).toISOString().slice(0, 10)}`}>Show</a>}
+            {b.status === 'confirmed' && <a className="set-action set-action-quiet" href={`#calendar/${new Date(b.start).toISOString().slice(0, 10)}`}>Show</a>}
           </Row>
         ))}
       </Group>

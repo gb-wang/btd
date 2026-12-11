@@ -6,11 +6,11 @@
 import { useState } from 'react';
 import type { GoogleStatus } from '../../api';
 import type { Store } from '../../store';
-import { Select } from '../primitives';
-import { parseIcs, toIcs, type ImportedEvent } from '../calendar/ics';
-import { addDays } from '../calendar/model';
-import { setPlace, usePlace } from '../calendar/sun';
-import { localDay } from '../items/model';
+import { Select } from '../../ui/primitives';
+import { parseIcs, toIcs, type ImportedEvent } from '../../ui/calendar/ics';
+import { addDays } from '../../ui/calendar/model';
+import { setPlace, usePlace } from '../../ui/calendar/sun';
+import { localDay } from '../../ui/items/model';
 import { Button, Group, Note, Row, message } from './parts';
 
 export function SunPlace() {
@@ -101,7 +101,7 @@ export function CalendarFiles({ store, status }: { store: Store; status: GoogleS
           </Select>
           <Button tone="quiet" disabled={busy} onClick={() => setFile(null)}>Cancel</Button>
           <Button tone="primary" busy={busy} onClick={() => void importAll()}>{busy && progress ? `${progress.done + progress.failed} of ${file.events.length}` : `Add ${file.events.length}`}</Button>
-        </> : <label className="btd-button btd-button-secondary cursor-pointer">Choose a file…
+        </> : <label className="set-action set-action-secondary cursor-pointer">Choose a file…
           <input type="file" accept=".ics,text/calendar" className="sr-only" onChange={(e) => void choose(e.currentTarget)} /></label>}
       </Row>}
       <Note text={note} />

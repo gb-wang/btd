@@ -4,15 +4,14 @@
  * says whether one is set and how it ends.
  */
 import { useEffect, useState } from 'react';
-import { confirmAction } from '../banners';
-import { CopyButton } from '../geist';
-import { ColorPicker } from '../ColorPicker';
+import { confirmAction } from '../../ui/banners';
+import { ColorPicker } from '../../ui/ColorPicker';
 import type { GoogleStatus, ServerField, ServerSettings } from '../../api';
-import { gmailNotice } from '../mail/model';
+import { gmailNotice } from '../../ui/mail/model';
 import { NewTabArrowOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
-import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
-import { Select } from '../primitives';
+import { Button, CopyButton, Group, Input, Note, Row, Toggle, message } from './parts';
+import { Select } from '../../ui/primitives';
 import { askBrowserPermission, nativeNotifications } from '../../notifications';
 import { CalendarFiles, SunPlace } from './CalendarFiles';
 
@@ -146,9 +145,9 @@ export function CalendarSettings({ store }: { store: Store }) {
         <Row label="Gmail" badge={status.gmail?.granted ? (status.gmail.syncing ? 'Syncing' : gn?.paused ? 'Paused' : gn?.problem ? 'Error' : status.gmail.needsReconnect ? 'Reconnect needed' : 'Connected') : 'Not connected'}
           help={status.gmail?.granted ? `${gn?.progress ? `${gn.progress}.` : `${status.gmail.syncedAt ? `Synced ${new Date(status.gmail.syncedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not synced yet'} · ${status.gmail.threads} threads.`} ${[gn?.paused, gn?.problem?.text, gn?.detail].filter(Boolean).map((t) => `${t} `).join('')}${status.gmail.needsReconnect ? 'Read only for now: reconnect to let btd archive, label and send. ' : 'btd can archive, label, trash and send; it never deletes mail for good. '}`
             : 'Adds Gmail to this Google connection: btd can read, archive, label, trash and send. It never deletes mail for good.'}>
-          {gn?.problem?.link && <a className="btd-button btd-button-primary" href={gn.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>}
+          {gn?.problem?.link && <a className="set-action set-action-primary" href={gn.problem.link} target="_blank" rel="noreferrer">Open the Gmail API page</a>}
           {(!status.gmail?.granted || status.gmail.needsReconnect || gn?.problem?.reconnect) && <Button tone="primary" disabled={waiting || !status.configured} onClick={() => void connect({ gmail: true })}>{waiting ? 'Waiting for Google…' : status.gmail?.granted ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>}
-          {status.gmail?.granted && <a className="btd-button btd-button-secondary" href="#mail">Open Mail</a>}
+          {status.gmail?.granted && <a className="set-action set-action-secondary" href="#mail">Open Mail</a>}
         </Row>
       </Group>
     )}

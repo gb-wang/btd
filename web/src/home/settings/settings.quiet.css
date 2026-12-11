@@ -2,6 +2,7 @@
  * no hairline under the head or beside the rail, no underline on resting buttons, a text switch instead of a pill,
  * notes without side bars, moving indicators for the category and the section, and a staggered section entrance. */
 
+.btd-home:has(.set) .home-top .kbd { color: var(--g600); }
 .btd-home .set .pg-head { border-bottom: 0; padding-bottom: 20px; }
 .btd-home .set-body { grid-template-columns: 184px minmax(0, 1fr); }
 
@@ -30,18 +31,20 @@
 .btd-home .set .btd-settings-row-description label { font-size: 13px; color: var(--g1000); font-weight: 400; }
 .btd-home .set .btd-settings-row-controls { flex: none; display: flex; align-items: baseline; gap: 22px; }
 
+.btd-home .set .btd-settings-row.is-wide > .btd-settings-row-controls { align-self: stretch; }
+
 /* Buttons are words. Resting: nothing around them. Hover: a soft rounded wash that grows into negative margin, so layout never moves. */
-.btd-home .set :is(button, a).btd-button { min-height: 0; height: auto; padding: 4px 10px; margin: -4px -10px; border: 0; border-radius: var(--r-md); color: var(--g900);
+.btd-home .set .set-action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 400; min-height: 0; height: auto; padding: 4px 10px; margin: -4px -10px; border: 0; border-radius: var(--r-md); color: var(--g900);
   background: transparent; transition: color var(--t-fast) ease, background-color var(--t-fast) ease; }
-.btd-home .set :is(button, a).btd-button-primary { color: var(--g1000); font-weight: 500; border-bottom: 0; }
-.btd-home .set :is(button, a).btd-button-quiet { color: var(--g700); }
-.btd-home .set :is(button, a).btd-button-danger { color: var(--g700); border-bottom: 0; }
+.btd-home .set .set-action-primary { color: var(--g1000); font-weight: 500; border-bottom: 0; }
+.btd-home .set .set-action-quiet { color: var(--g700); }
+.btd-home .set .set-action-danger { color: var(--g700); border-bottom: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .btd-home .set :is(button, a).btd-button:hover:not(:disabled) { background: var(--wash); color: var(--g1000); }
-  .btd-home .set :is(button, a).btd-button-danger:hover:not(:disabled) { color: var(--red); }
+  .btd-home .set .set-action:hover:not(:disabled) { background: var(--wash); color: var(--g1000); }
+  .btd-home .set .set-action-danger:hover:not(:disabled) { color: var(--red); }
 }
-.btd-home .set :is(button, a).btd-button:active:not(:disabled) { background: var(--wash-on); opacity: .7; transition-duration: var(--t-press); }
-.btd-home .set :is(button, a).btd-button:disabled { color: var(--g500); border-bottom: 0; }
+.btd-home .set .set-action:active:not(:disabled) { background: var(--wash-on); opacity: .7; transition-duration: var(--t-press); }
+.btd-home .set .set-action:disabled { cursor: not-allowed; color: var(--g500); border-bottom: 0; }
 
 /* The switch is a word: On or Off. The word rolls when it changes. */
 .btd-home .set button.btd-toggle { position: relative; width: 2.4em; height: 20px; padding: 0; border-radius: 0; background: none; overflow: hidden; font-size: 13px; text-align: right; }
@@ -115,4 +118,19 @@
   .btd-home:not([data-input="key"]) .set .btd-note { animation-duration: var(--t-fast) !important; }
   .btd-home:not([data-input="key"]) .set button.btd-toggle::before,
   .btd-home:not([data-input="key"]) .set button.btd-toggle::after { transition-property: opacity; transition-duration: var(--t-fast) !important; }
+}
+
+@media (max-width: 720px) {
+  .btd-home:has(.set) .home-top { padding-inline: 8px; }
+  .btd-home:has(.set) .home-top nav { gap: 0; }
+  .btd-home:has(.set) .home-top :is(a,button), .btd-home .set :is(.set-cats,.set-tabs) a {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 5px;
+  }
+  .btd-home .set :is(.set-tabs,.set-cats) { flex-wrap: wrap; gap: 0 6px; overflow: visible; margin: 0; padding: 0; }
+  .btd-home .set :is(.set-tabs,.set-cats) .ind { display: none; }
+  .btd-home .set :is(.set-tabs,.set-cats) a[aria-current=page] { background: var(--tint); border-radius: var(--r-md); }
+  .btd-home .set :is(button,a,input:not([type=hidden]),select,textarea), .btd-home .set button.btd-toggle {
+    min-height: 44px; min-width: 44px; max-width: 100%;
+  }
+  .btd-home .set .btd-settings-row-controls { flex-wrap: wrap; min-width: 0; gap: 4px 12px; }
 }

@@ -4,12 +4,12 @@
  * Read and write matrix; a token's secret is shown once, with MCP setup lines filled in.
  */
 import { useEffect, useRef, useState } from 'react';
-import { confirmAction } from '../banners';
-import { Badge, CopyButton } from '../geist';
+import { confirmAction } from '../../ui/banners';
+import { Badge } from '../../ui/geist';
 import type { AccessToken, TokenActivity } from '../../api';
 import type { Store } from '../../store';
-import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
-import { EmptyState, SegmentedControl, Select } from '../primitives';
+import { Button, CopyButton, Group, Input, Note, Row, Toggle, message } from './parts';
+import { EmptyState, SegmentedControl, Select } from '../../ui/primitives';
 import { AREAS, EMPTY, LEVELS, PRESETS, SEND_WARNING, editScopes, fromScopes, relative, snippets, toScopes, tokenSummary, type Level, type Matrix } from './tokenScopes';
 
 type Days = 30 | 90 | 365 | null;

@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 
 // Card 44 (GOAL-mail2 checks 3 and 4): Settings in the new shell. Every /raw category and section at
 // /#settings/<category>/<section>, the new Mail category round trips on the fake server and survives a reload,
-// the top nav is Mail, Tasks, Jump and a Settings icon, /raw moved into Settings > About. Synthetic data only.
+// the top nav is Mail, Tasks, Jump and a Settings link, and About stays inside the new shell. Synthetic data only.
 // Card 49 (check 3, round 2): the Mail category becomes A5's sections Mail, Reading, Writing, Keyboard and Account
 // (plus Blocked senders from GET /api/v1/mail/senders?status=blocked); every change saves at once with an Undo toast
 // that names it, z undoes, and it survives a reload; Settings opens from the icon, /#settings/mail, ⌘K and the , key.
@@ -82,12 +83,17 @@ test.describe('card 44: Settings in the new shell', () => {
     const nav = page.getByRole('navigation', { name: 'Top' });
     expect(await nav.locator('a, button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent!.replace(/⌘K/, '').trim())))
       .toEqual(['Mail', 'Calendar', 'Tasks', 'Jump', 'Settings']);
-    await expect(nav.getByRole('link', { name: 'Settings' }).locator('svg')).toHaveCount(1);
+    await expect(nav.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     const found: string[] = [];
     for (const [cat, secs] of SECTIONS) for (const sec of secs) {
       await openSection(page, cat, sec);
       await page.waitForTimeout(600);
+      await expect(page.locator('[data-page=settings] .btd-button')).toHaveCount(0);
       expect((await section(page, cat, sec).innerText()).trim().length, `${cat}/${sec} has content`).toBeGreaterThan(10);
+      if (process.env.SETTINGS_SHOTS && page.viewportSize()?.width === 1440 &&
+          [['connections', 'overview'], ['projects', 'projects'], ['calendar', 'google']].some(([c, t]) => c === cat && t === sec)) {
+        await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, cat + '.png'), animations: 'disabled' });
+      }
       for (const v of await quality(page, `${cat}/${sec}`)) found.push(`${cat}/${sec}: ${v}`);
     }
     expect(found).toEqual([]);
@@ -96,10 +102,8 @@ test.describe('card 44: Settings in the new shell', () => {
     await expect(section(page, 'calendar', 'booking')).toBeVisible();
     await page.goto('/?settings=access&section=tokens#settings');
     await expect(section(page, 'connections', 'tokens')).toBeVisible();
-    // /raw moved into Settings > About.
     await openSection(page, 'about', '');
-    await page.getByRole('link', { name: 'Open the classic btd (/raw)' }).click();
-    await expect(page).toHaveURL((u) => u.pathname === '/raw');
+    await expect(section(page, 'about', '').locator('a[href="/raw"]')).toHaveCount(0);
     await page.goto('/raw#settings');
     await expect(page.locator('.btd-settings-page')).toBeVisible();
     await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === '#settings');
@@ -255,7 +259,7 @@ test.describe('card 44: Settings in the new shell', () => {
     await page.evaluate(() => { localStorage.removeItem('btd.prefs.v1'); localStorage.removeItem('btd.mail.html.v1'); localStorage.removeItem('btd.mail.group.v1'); });
   });
 
-  test('Settings opens from the top bar icon, /#settings/mail, ⌘K "Settings" and the , key; old Mail section links still land', async ({ page }) => {
+  test('Settings opens from the top bar link, /#settings/mail, ⌘K "Settings" and the , key; old Mail section links still land', async ({ page }) => {
     await signIn(page);
     await page.goto('/#home');
     await page.getByRole('navigation', { name: 'Top' }).getByRole('link', { name: 'Settings' }).click();
@@ -279,12 +283,27 @@ test.describe('card 44: Settings in the new shell', () => {
     }
   });
 
-  test('reduced motion: no running transition or animation on a Settings section', async ({ page }) => {
+  test('reduced motion: section entrances can fade without travel or stagger', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);
     await openSection(page, 'mail', 'mail');
     await page.locator('[data-slot="settings"] nav a').nth(1).click();
     await page.waitForTimeout(50);
-    expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && ((a.effect as KeyframeEffect)?.getComputedTiming().duration as number) > 1).length)).toBe(0);
+    const sectionStyle = await page.locator('.set-section').evaluate(el => {
+      const style = getComputedStyle(el);
+      return ['--rise', '--stagger', '--t-move'].map(property => Number.parseFloat(style.getPropertyValue(property)));
+    });
+    expect(sectionStyle).toEqual([0, 0, 0]);
+    const travel = await page.locator('.set-section').evaluate(el => el.getAnimations({ subtree: true }).some(animation => {
+      const effect = animation.effect;
+      if (!(effect instanceof KeyframeEffect) || !(effect.target instanceof Element)) return false;
+      animation.pause();
+      animation.currentTime = 0;
+      const start = effect.target.getBoundingClientRect();
+      animation.finish();
+      const end = effect.target.getBoundingClientRect();
+      return Math.abs(start.x - end.x) > 0.5 || Math.abs(start.y - end.y) > 0.5;
+    }));
+    expect(travel).toBe(false);
   });
 });

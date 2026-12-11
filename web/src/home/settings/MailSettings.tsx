@@ -11,7 +11,7 @@ import type { BtdClient } from '../../api';
 import type { MailStatus } from '../../ui/mail/model';
 import { RichEditor } from '../../ui/mail/Editor';
 import { htmlPrefs, setHtmlPrefs } from '../../ui/mail/html';
-import { Button, Group, Note, Row, Toggle, message } from '../../ui/settings/parts';
+import { Button, Group, Note, Row, Toggle, message } from './parts';
 import { Select } from '../../ui/primitives';
 import { useHome } from '../context';
 import { usePrefs, writePrefs, type Prefs } from '../prefs';

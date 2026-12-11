@@ -4,10 +4,9 @@
  * records is chosen here, on the web.
  */
 import { useEffect, useState } from 'react';
-import { CopyButton } from '../geist';
 import type { Store } from '../../store';
-import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
-import { Textarea } from '../primitives';
+import { Button, CopyButton, Group, Input, Note, Row, Toggle, message } from './parts';
+import { Textarea } from '../../ui/primitives';
 
 type RecorderSettings = {
   recording: boolean | null; idleMinutes: number; excludedApps: string[];

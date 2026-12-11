@@ -125,7 +125,7 @@
   padding: 14px 0;
   gap: 6px;
 }
-.btd-home .set .btd-connection-card > .btd-button {
+.btd-home .set .btd-connection-card > .set-action {
   margin-left: 0;
 }
 .btd-home .set .btd-panel {
@@ -243,64 +243,6 @@
   cursor: not-allowed;
 }
 
-/* Quiet text-and-line buttons (restoring clean affordance over .btd-home button reset without heavy boxes). */
-.btd-home .set :is(button, a).btd-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: auto;
-  min-height: 28px;
-  padding: 4px 0;
-  border: 0;
-  border-bottom: 1px solid var(--g400);
-  border-radius: 0;
-  background: transparent;
-  color: var(--g900);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 400;
-  transition: color .15s, border-color .15s;
-}
-.btd-home .set :is(button, a).btd-button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--g1000);
-  border-bottom-color: var(--g1000);
-}
-.btd-home .set :is(button, a).btd-button-primary {
-  color: var(--g1000);
-  font-weight: 500;
-  border-bottom: 1.5px solid var(--g1000);
-}
-.btd-home .set :is(button, a).btd-button-primary:hover:not(:disabled) {
-  background: transparent;
-  color: var(--g1000);
-  border-bottom-color: var(--g700);
-}
-.btd-home .set :is(button, a).btd-button-quiet {
-  color: var(--g700);
-  border-bottom-color: transparent;
-}
-.btd-home .set :is(button, a).btd-button-quiet:hover:not(:disabled) {
-  background: transparent;
-  color: var(--g1000);
-  border-bottom-color: var(--g500);
-}
-.btd-home .set :is(button, a).btd-button-danger {
-  color: var(--red);
-  border-bottom-color: color-mix(in srgb, var(--red) 45%, transparent);
-}
-.btd-home .set :is(button, a).btd-button-danger:hover:not(:disabled) {
-  background: transparent;
-  color: var(--red);
-  border-bottom-color: var(--red);
-}
-.btd-home .set :is(button, a).btd-button:disabled {
-  color: var(--g500);
-  border-bottom-color: var(--g200);
-  background: transparent;
-  cursor: not-allowed;
-}
 .btd-home .set button.btd-icon-button {
   width: 28px;
   height: 28px;

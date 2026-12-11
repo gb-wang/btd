@@ -3,7 +3,10 @@
  * all from the existing screen time API (GET /api/v1/screen-time/day and /overview).
  */
 import { useEffect, useRef, useState } from 'react';
-import type { ScreenDay, ScreenOverviewDay } from '../../ui/screen/model';
+import { useView } from '../prefs';
+import { projectKey } from '@btd/shared/projects';
+import { CATEGORY_COLORS } from '../../ui/screen/colors';
+import { activityTree, mergeDays, periodRange, type ScreenDay, type ScreenOverviewDay } from '../../ui/screen/model';
 import { addDays } from '../../ui/items/capture';
 import { localDay } from '../../ui/items/model';
 import { pageData } from './data';
@@ -13,6 +16,23 @@ import { usePageEnter } from './parts';
 export function ScreenPage() {
   const api = pageData().store.api;
   const today = localDay();
+  const savedPeriod = useView('screen.period','day'), color = useView('screen.color','category');
+  const activity = useView('screen.activities','unified');
+  const period = savedPeriod === 'week' || savedPeriod === 'month' ? savedPeriod : 'day';
+  const {from,to} = periodRange(period,today,1);
+  const [periodDays,setPeriodDays] = useState<ScreenOverviewDay[]>([]);
+  const [projects,setProjects] = useState<{label:string; seconds:number; color:string}[]>([]);
+  useEffect(() => {
+    let active = true;
+    const fail = (e: Error) => { if (active) setError(e.message); };
+    if (period !== 'day') api.screenOverview(from,to).then(r => { if (active) setPeriodDays(r.days); },fail);
+    if (color === 'project') Promise.all([api.projectTotals(from,to,Intl.DateTimeFormat().resolvedOptions().timeZone), api.projects()])
+      .then(([totals,state]) => { if (active) setProjects(totals.projects.map(p => {
+        const project = state.projects.find(x => projectKey(x.tag) === projectKey(p.project));
+        return {label:project?.name ?? p.project,seconds:p.seconds,color:project?.color ?? 'var(--g600)'};
+      })); },fail);
+    return () => { active = false; };
+  },[api,from,to,period,color]);
   const nowHour = new Date().getHours();
   const [day, setDay] = useState<ScreenDay | null>(null);
   const [week, setWeek] = useState<ScreenOverviewDay[]>([]);
@@ -23,7 +43,7 @@ export function ScreenPage() {
     api.screenOverview(addDays(today, -6), today).then((o) => setWeek(o.days), () => {});
   }, [api, today]);
   usePageEnter(rootRef, String(day !== null));
-  const s = day?.summary;
+  const s = period === 'day' ? day?.summary : mergeDays(periodDays);
   const hours = s ? hourTotals(s.hourly) : Array<number>(24).fill(0);
   const top = Math.max(1, ...hours);
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((d) => ({ d, t: week.find((w) => w.date === d)?.summary.total ?? 0 }));
@@ -35,6 +55,7 @@ export function ScreenPage() {
       {error && <p role="alert" className="pg-note">Screen time is not available: {error}</p>}
       {!day && !error && <p className="pg-note">Loading screen time…</p>}
       {day && <div className="pg-list">
+        {period !== 'day' && <h2 className="pg-day">This {period}</h2>}
         <h2 className="pg-day">By hour</h2>
         <div className="ps-card">
           <div className="ps-hours" role="img" aria-label="Active time by hour">
@@ -42,15 +63,18 @@ export function ScreenPage() {
           </div>
           <div className="ps-axis mono faint" aria-hidden><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
         </div>
+        {color === 'project' && <><h2 className="pg-day">Projects</h2>{projects.length ? projects.map(p => <p key={p.label}><i style={{color:p.color}}>●</i> {p.label} · {duration(p.seconds)}</p>) : <p>No project time in this period.</p>}</>}
         <h2 className="pg-day">Apps</h2>
         <div className="ps-card">
-          {!s?.apps.length && <p className="pg-note">Nothing recorded today.</p>}
+          {!s?.apps.length && <p className="pg-note">Nothing recorded {period === 'day' ? 'today' : 'in this period'}.</p>}
           {s?.apps.map((a) => <div key={a.key} className="pr ps-app" data-app={a.key}>
             <span className="pr-main"><span className="pr-sub">{a.label}</span>
-              <span className="ps-bar" aria-hidden><i style={{ width: `${Math.round((a.seconds / Math.max(1, s.apps[0]!.seconds)) * 100)}%` }} /></span></span>
+              <span className="ps-bar" aria-hidden><i style={{ background: color === 'category' ? CATEGORY_COLORS[a.category] : undefined, width: `${Math.round((a.seconds / Math.max(1, s.apps[0]!.seconds)) * 100)}%` }} /></span></span>
             <span className="pr-time mono">{duration(a.seconds)}</span>
           </div>)}
         </div>
+        {day.blocks?.length > 0 && <section aria-label="Today's activities"><h2 className="pg-day">Today’s activities</h2>
+          {activityTree(day.blocks, activity === 'chronological' || activity === 'category' ? activity : 'unified').map(row => <p key={row.id}>{row.label} · {duration(row.seconds)}</p>)}</section>}
         <h2 className="pg-day">Last 7 days</h2>
         <div className="ps-card">
           <div className="ps-week">{days.map(({ d, t }) => <span key={d} data-day={d}>

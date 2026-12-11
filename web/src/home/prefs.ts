@@ -56,3 +56,49 @@ export function subscribePrefs(fn: () => void): () => void {
 export function usePrefs(): Prefs {
   return useSyncExternalStore(subscribePrefs, readPrefs, () => DEFAULT_PREFS);
 }
+
+// Keep page-owned values at their original addresses so both shells share edits.
+type ViewKey = 'home.cal.mode' | 'calendar.gtasks' | 'calendar.project' | 'add.project' | 'items.filters.v2' | 'items.layout'
+  | 'screen.period' | 'screen.color' | 'screen.activities' | 'timer.project';
+
+export function migrateViews() {
+  try {
+    if (localStorage.getItem('btd.views.migrated.v1')) return;
+    const mode = localStorage.getItem('btd.calendar.mode');
+    if (mode && !localStorage.getItem('btd.home.cal.mode')) localStorage.setItem('btd.home.cal.mode', mode);
+    for (const key of ['sidebar.v1', 'sidebar.v2', 'tabbar.v1', 'dashboard.opened']) localStorage.removeItem('btd.' + key);
+    localStorage.setItem('btd.views.migrated.v1', '1');
+  } catch { /* Storage unavailable. Leave migration retryable. */ }
+}
+if (typeof location !== 'undefined' && location.pathname === '/') migrateViews();
+
+export function viewValue(key: ViewKey) {
+  try { return localStorage.getItem('btd.' + key); } catch { return null; }
+}
+
+export function saveView(key: ViewKey, value: string) {
+  localStorage.setItem('btd.' + key, value);
+  window.dispatchEvent(new Event(PREFS_EVENT));
+}
+
+export function useView(key: ViewKey, fallback: string) {
+  return useSyncExternalStore(subscribeViews, () => viewValue(key) ?? fallback, () => fallback);
+}
+function subscribeViews(fn: () => void) {
+  window.addEventListener('storage', fn);
+  window.addEventListener(PREFS_EVENT, fn);
+  return () => { window.removeEventListener('storage', fn); window.removeEventListener(PREFS_EVENT, fn); };
+}
+
+type ProjectChoice = { id: string; archived_on: string | null };
+export function quickAddProject(projects: readonly ProjectChoice[], preferred = viewValue('add.project')) {
+  const open = projects.filter(p => !p.archived_on);
+  return (open.find(p => p.id === preferred) ?? open[0])?.id ?? null;
+}
+
+export function savedTaskFilters(raw = viewValue('items.filters.v2')) {
+  try {
+    const value = JSON.parse(raw ?? '{}');
+    return { ...value, filters: { ...value?.filters } };
+  } catch { return { filters: {} }; }
+}

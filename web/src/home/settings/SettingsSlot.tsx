@@ -1,16 +1,11 @@
-/**
- * Card 44: Settings in the new shell. Every /raw category and section at /#settings/<category>/<section>, drawn
- * by the old page's own components (settingsContent), plus the Mail category. A category list, then its sections;
- * one column on the phone. About also holds the way back to the classic UI at /raw.
- */
 import '../pages/pages.css';
 import './settings.css';
 import './settings.quiet.css';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { settingsContent } from '../../ui/settings/SettingsPage';
-import { Group, Row } from '../../ui/settings/parts';
+import { settingsContent } from './SettingsPage';
 import { pageData } from '../pages/data';
 import { isKeyInput, place } from '../quiet';
+import { Views } from './Views';
 import { MailSettings } from './MailSettings';
 import { SETTINGS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
@@ -87,7 +82,7 @@ export function SettingsSlot() {
 
   const go = (c: string, t?: string) => { location.hash = settingsHash(c, t ?? SETTINGS.find((x) => x.id === c)?.tabs[0]?.value ?? ''); };
   const current = SETTINGS.find((c) => c.id === category)!;
-  const content = category === 'mail' ? <MailSettings api={store.api} tab={tab} />
+  const content = category === 'views' ? <Views tab={tab} /> : category === 'mail' ? <MailSettings api={store.api} tab={tab} />
     : settingsContent({ store, items, category, tab, preset, setPreset, select: go });
   return (
     <section className="pg set" data-page="settings" data-slot="settings" aria-label="Settings" ref={rootRef}>
@@ -104,9 +99,6 @@ export function SettingsSlot() {
           </nav>}
           <div className="set-section space-y-6" data-section={`${category}/${tab}`} key={`${category}/${tab}`} ref={sectionRef}>
             {content}
-            {category === 'about' && <Group title="Classic btd">
-              <Row label="The full btd UI, as it was" help="Every old page, unchanged."><a className="btd-button btd-button-secondary" href="/raw">Open the classic btd (/raw)</a></Row>
-            </Group>}
           </div>
         </div>
       </div>

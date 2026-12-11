@@ -8,7 +8,7 @@ import type { Store } from '../../store';
 import { Button, message } from './parts';
 import { relative, VIA } from './tokenScopes';
 import { mcpUrlOf } from './Tokens';
-import { gmailNotice } from '../mail/model';
+import { gmailNotice } from '../../ui/mail/model';
 
 type Load<T> = { data?: T; error?: string };
 function useLoad<T>(run: () => Promise<T>, deps: unknown[]): Load<T> {

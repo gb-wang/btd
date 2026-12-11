@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import type { NotificationSettings as Settings } from '../../api';
 import type { Store } from '../../store';
 import { askBrowserPermission, nativeNotifications, watchSystemPermission, type SystemPermission } from '../../notifications';
-import { Select } from '../primitives';
+import { Select } from '../../ui/primitives';
 import { Button, Group, message, Note, Row, Toggle } from './parts';
 
 /** Days before the due date, as the server keeps them (most first). */

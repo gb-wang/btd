@@ -2,7 +2,7 @@
  * Card 44: where the new shell's Settings opens. `/#settings/<category>/<section>`; a bare `#settings` with an old
  * `?settings=&section=` query (links from /raw, mail's Connect Gmail) maps through the old page's own rules.
  */
-import { CATEGORIES, settingsTarget } from '../../ui/settings/SettingsPage';
+import { CATEGORIES, settingsTarget } from './SettingsPage';
 
 /** Card 49: A5's sections, plus Blocked senders. */
 export const MAIL_TABS = [{ value: 'mail', label: 'Mail' }, { value: 'reading', label: 'Reading' }, { value: 'writing', label: 'Writing' },
@@ -13,6 +13,7 @@ const MAIL_OLD: Record<string, string> = { gmail: 'account', signature: 'writing
 export const SETTINGS = [
   ...CATEGORIES.slice(0, 1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
   { id: 'mail', label: 'Mail', tabs: MAIL_TABS },
+  { id: 'views', label: 'Views', tabs: ['calendar','tasks','screen','timer'].map(value => ({ value, label: value === 'screen' ? 'Screen time' : value[0]!.toUpperCase() + value.slice(1) })) },
   ...CATEGORIES.slice(1).map((c) => ({ id: c.id as string, label: c.label, tabs: c.tabs })),
 ];
 
