@@ -163,12 +163,12 @@ export class GmailProvider implements MailProvider {
 
   /** `query` is Gmail search (newer_than:30d); `labelIds` narrows to INBOX. */
   /** historyIds: each thread's Gmail historyId, so a full sync can skip threads it already holds unchanged. */
-  async listThreadIds(opts: { pageToken?: string; pageSize?: number; query?: string; labelIds?: string[] } = {}): Promise<ThreadIdPage & { historyIds: Record<string, string> }> {
-    const r = await this.call<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string }>('threads', {
-      pageToken: opts.pageToken, maxResults: opts.pageSize ? String(opts.pageSize) : undefined, q: opts.query, labelIds: opts.labelIds,
+  async listThreadIds(opts: { pageToken?: string; pageSize?: number; query?: string; labelIds?: string[]; includeSpamTrash?: boolean } = {}): Promise<ThreadIdPage & { total?:number; historyIds: Record<string, string> }> {
+    const r = await this.call<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string; resultSizeEstimate?:number }>('threads', {
+      pageToken: opts.pageToken, maxResults: opts.pageSize ? String(opts.pageSize) : undefined, q: opts.query, labelIds: opts.labelIds, includeSpamTrash:opts.includeSpamTrash ? 'true' : undefined,
     });
     const historyIds = Object.fromEntries((r.threads ?? []).flatMap((t) => t.historyId ? [[t.id, t.historyId]] : []));
-    return { ids: (r.threads ?? []).map((t) => t.id), historyIds, ...(r.nextPageToken ? { nextPageToken: r.nextPageToken } : {}) };
+    return { total:r.resultSizeEstimate, ids: (r.threads ?? []).map((t) => t.id), historyIds, ...(r.nextPageToken ? { nextPageToken: r.nextPageToken } : {}) };
   }
 
   async getThread(id: string): Promise<Thread> { return (await this.getThreadWithHtml(id)).thread; }

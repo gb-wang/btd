@@ -60,7 +60,7 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
   // Mail: btd's copy of Gmail through the Google connection (mail/mail.ts); index.ts runs its timer.
   const mail = options.mail ?? new MailService(store, googleMailSource(google));
   google.gmailStatus = (account) => mail.gmailStatus(account);
-  google.gmailConnected = (account) => { void mail.sync(account).catch(() => {}); };
+  google.gmailConnected = (account) => { void mail.sync(account).then(() => mail.backfill(account)).catch(() => {}); };
   // Booking links: open times anyone with the link can book (booking.ts).
   // The guest's own address is under btd's public one, which Google's redirect address carries.
   const bookings = new Bookings(store, google, (account) => { try { const uri = google.status(account).redirectUri; return uri ? new URL(uri).origin : null; } catch { return null; } });
@@ -396,6 +396,11 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google, mail }, owner, account.scopes, searchQuery(url.searchParams)));
       // Mail (mail/mail.ts): btd's copy of Gmail. With gmail.modify, changes go to Gmail (done is archive); pin is btd's own.
+      if (path === '/api/v1/mail/backfill' && request.method === 'POST') {
+        if (!mail.connected(owner)) throw new HttpError(409,'Connect Gmail first');
+        void mail.backfill(owner).catch(() => {});
+        return json(mail.status(owner).backfill);
+      }
       if (path === '/api/v1/mail/folders' && request.method === 'GET') return json(mail.folders(owner));
       if (path === '/api/v1/mail/rules' && request.method === 'GET') return json(mail.rules(owner));
       if (path === '/api/v1/mail/rules' && request.method === 'PUT') return json(mail.setRules(owner, await body(request)));

@@ -171,7 +171,11 @@ The first sync pulls the inbox threads of the last 30 days (`MAIL_WINDOW_DAYS`).
 ask Gmail's history for what was added, labelled, unlabelled or deleted since the stored
 history id. When Gmail no longer has
 that id, btd syncs in full again. The server syncs every 5 minutes while Gmail is connected,
-and on `POST /api/v1/mail/sync` (the Mail page's Sync button). Gmail push is not used.
+and on `POST /api/v1/mail/sync` (the Mail page's Sync button).
+
+After connection, a separate background pass lists all thread IDs in pages of 100 with spam and trash included. It fetches missing threads using the shared quota budget. The next page token persists, and a restarted pass skips threads already stored. A history gap refreshes previously stored threads outside the inbox window. Only a Gmail 404 removes them. For 2,000 missing threads, 120 units per full thread at 4,800 units per minute takes roughly 50 minutes plus listing and network time. Storage grows with message text and sanitized HTML; attachment bytes are fetched on demand.
+
+`POST /api/v1/mail/backfill` starts or resumes the pass. `GET /api/v1/mail/status` reports backfill.done, threads, total and error. Gmail may estimate the total during a pass.
 
 ## The Google key and BTD_SECRET_KEY
 

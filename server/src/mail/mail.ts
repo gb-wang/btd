@@ -28,7 +28,7 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo', 'mail_sorted', 'mail_rules'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo', 'mail_sorted', 'mail_rules', 'mail_backfill'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
@@ -199,6 +199,7 @@ export class MailService {
     const file = store.db.filename && store.db.filename !== ':memory:' ? store.db.filename : null;
     this.uploads = new Uploads(store.db, options.uploadsDir ?? (file ? join(dirname(file), 'uploads') : join(tmpdir(), `btd-uploads-${randomUUID()}`)), () => store.now().valueOf());
     this.triage = new TriageStore(store.db, () => store.now(), options.timeZone ?? (() => 'America/New_York'));
+    this.db.exec('CREATE TABLE IF NOT EXISTS mail_backfill(account INTEGER PRIMARY KEY,token TEXT,total INTEGER DEFAULT 0,done INTEGER DEFAULT 0,error TEXT,last_charge INTEGER)');
     this.db.exec(`CREATE TABLE IF NOT EXISTS mail_rules(account INTEGER PRIMARY KEY,json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS mail_sorted(account INTEGER,id TEXT,folder TEXT,hidden INTEGER,important INTEGER,unread INTEGER,expires INTEGER,json TEXT,PRIMARY KEY(account,id));
       CREATE TRIGGER IF NOT EXISTS mail_sort_change AFTER INSERT ON mail_changes BEGIN DELETE FROM mail_sorted WHERE account=new.account AND id=new.thread_id; END;`);
@@ -237,6 +238,56 @@ export class MailService {
     this.db.query('INSERT INTO mail_changes(account,thread_id,removed) VALUES (?,?,?)').run(account, threadId, removed ? 1 : 0);
   }
 
+  private backfills = new Map<number,Promise<void>>();
+  private backfillState(account: number) {
+    const row = this.db.query('SELECT done,total,error FROM mail_backfill WHERE account=?').get(account) as {done:number;total:number;error:string|null}|null;
+    return {done:!!row?.done,total:row?.total ?? 0,threads:this.count(account),error:row?.error ?? null};
+  }
+  backfill(account: number): Promise<void> {
+    const running = this.backfills.get(account);
+    if (running) return running;
+    if (this.backfillState(account).done || this.pausedUntil(account)) return Promise.resolve();
+    const run = this.fillPages(account).finally(() => this.backfills.delete(account));
+    this.backfills.set(account,run);
+    return run;
+  }
+  private async fillPages(account: number) {
+    const source = this.source(account);
+    if (!source) throw new HttpError(409,'Connect Gmail first');
+    this.db.query('INSERT OR IGNORE INTO mail_backfill(account) VALUES (?)').run(account);
+    const budget = this.budget(account,source.metered);
+    if (budget) {
+      const saved = this.db.query('SELECT last_charge FROM mail_backfill WHERE account=?').get(account) as {last_charge:number|null};
+      if (saved.last_charge && !budget.spent.length && saved.last_charge + 60000 > +this.store.now())
+        await (this.options.sleep ?? Bun.sleep)(saved.last_charge + 60000 - +this.store.now());
+      source.provider.meter = async units => {
+        await budget.take(units);
+        this.db.query('UPDATE mail_backfill SET last_charge=? WHERE account=?').run(+this.store.now(),account);
+      };
+    }
+    try {
+      if (!this.email(account)) await this.sync(account);
+      let { token } = this.db.query('SELECT token FROM mail_backfill WHERE account=?').get(account) as {token:string|null};
+      do {
+        const page = await source.provider.listThreadIds({pageToken:token ?? undefined,pageSize:100,includeSpamTrash:true});
+        this.db.query('UPDATE mail_backfill SET total=max(total,?),error=NULL WHERE account=?').run(page.total ?? 0,account);
+        for (const id of page.ids) {
+          if (this.db.query('SELECT 1 FROM mail_threads WHERE account=? AND id=?').get(account,id)) continue;
+          await this.refresh(account,source.provider,id);
+        }
+        token = page.nextPageToken ?? null;
+        this.db.query('UPDATE mail_backfill SET token=?,done=?,total=max(total,?) WHERE account=?').run(token,Number(!token),this.count(account),account);
+        this.store.publishChange(account);
+      } while (token);
+    } catch (error) {
+      if (error instanceof GmailApiError && error.rateLimited) this.pause(account,error);
+      if (error instanceof GmailApiError && error.status === 400 && error.reason === 'invalidArgument')
+        this.db.query('UPDATE mail_backfill SET token=NULL WHERE account=?').run(account);
+      this.db.query('UPDATE mail_backfill SET error=? WHERE account=?').run('Backfill interrupted. Start again to resume.',account);
+      throw error;
+    }
+  }
+
   status(account: number) {
     const sync = this.syncRow(account);
     // Card 39 (audit 17): one query, the same rule as the inbox rows: in INBOX, not in Trash, not hidden by a run 7 done mark, an unread message.
@@ -246,7 +297,7 @@ export class MailService {
       AND NOT EXISTS(SELECT 1 FROM mail_state s WHERE s.account=?1 AND s.thread_id=t.id AND NOT EXISTS(SELECT 1 FROM mail_messages m WHERE m.account=?1 AND m.thread_id=t.id
         AND m.date>s.done_at AND lower(json_extract(m.json,'$.from.email'))<>lower(?2) AND NOT EXISTS(SELECT 1 FROM json_each(m.json,'$.labelIds') WHERE value='DRAFT')))`)
       .get(account, this.email(account) ?? '') as { n: number }).n;
-    return { connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, ...this.errors(account, sync?.error), threads: this.count(account), unread, ...this.can(account) };
+    return { backfill:this.backfillState(account), connected: this.connected(account), email: this.email(account), syncedAt: sync?.synced_at ?? null, ...this.errors(account, sync?.error), threads: this.count(account), unread, ...this.can(account) };
   }
   /** `error` stays a string for older clients; `lastError` says why, and `syncing` whether a run is under way. */
   private errors(account: number, raw: string | null | undefined) {
@@ -284,6 +335,7 @@ export class MailService {
     for (const { id } of this.db.query('SELECT id FROM accounts').all() as { id: number }[]) {
       if (!this.connected(id)) continue;
       await this.sync(id).catch((e) => console.error(`btd mail sync failed: ${e instanceof Error ? e.name : 'error'}`));
+      void this.backfill(id).catch(() => {});
     }
   }
 
@@ -361,19 +413,17 @@ export class MailService {
       if (history[id] && held.get(id) === history[id]) { kept.push(id); progress.done++; continue; }
       const got = await provider.getThreadWithHtml(id).catch((e) => { if (extra.has(id) && e instanceof GmailApiError && e.status === 404) return null; throw e; });
       progress.done++;
-      if (!got) continue;
+      if (!got) { this.remove(account,id); continue; }
       const { thread, html } = got;
       if (!extra.has(id) && Math.max(...thread.messages.map((m) => Date.parse(m.date))) < since) continue;
       this.save(account, email, thread, history[id] ?? null, html);
       kept.push(id);
     }
-    const keep = new Set(kept);
-    this.db.transaction(() => {
-      for (const { id } of this.db.query('SELECT id FROM mail_threads WHERE account=?').all(account) as { id: string }[]) {
-        if (keep.has(id)) continue;
-        this.remove(account, id);
-      }
-    })();
+    // A missing inbox entry can still be archived, spam or trash. Confirm its state
+    // directly after a history gap; only a provider 404 removes a cached thread.
+    for (const id of held.keys()) {
+      if (!seen.has(id) && !extra.has(id)) await this.refresh(account,provider,id,email);
+    }
     return kept;
   }
   private remove(account: number, id: string) {

@@ -238,6 +238,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'POST', path: '/api/v1/google/connect', tag: 'Calendar', summary: 'A Google consent URL to open in a browser. gmail: true also asks for Gmail (gmail.modify, never full Gmail access; incremental consent on the same account), and reconnects a read only Gmail connection; rooms: true for meeting rooms', scope: 'settings:write',
     body: obj({ gmail: { type: 'boolean' }, rooms: { type: 'boolean' } }) },
   // Mail: btd's copy of Gmail (docs/MAIL.md). With gmail.modify changes go to Gmail (done is archive); pin is btd's own. Changes answer 409 while needsReconnect.
+  { method: 'POST', path: '/api/v1/mail/backfill', tag: 'Mail', summary: 'Start or resume local All mail indexing', scope: 'mail:write' },
   { method: 'GET', path: '/api/v1/mail/folders', tag: 'Mail', summary: 'Local folders with total and unread counts', scope: 'mail:read' },
   { method: 'GET', path: '/api/v1/mail/rules', tag: 'Mail', summary: 'Read local folder rules', scope: 'mail:read' },
   { method: 'PUT', path: '/api/v1/mail/rules', tag: 'Mail', summary: 'Replace local folder rules and refile stored threads', scope: 'mail:write' },

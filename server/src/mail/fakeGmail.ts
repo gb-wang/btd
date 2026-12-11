@@ -193,7 +193,7 @@ export function startFakeGmail(opts: { files?: boolean; triage?: boolean } = {})
     if (path === "threads") {
       // labelIds narrows to threads with a message carrying every label, as Gmail does.
       const want = q.getAll("labelIds");
-      const ids = [...new Set(sorted(box).filter((m) => want.every((l) => m.labelIds.includes(l))).map((m) => m.threadId))];
+      const ids = [...new Set(sorted(box).filter((m) => (q.get("includeSpamTrash") === "true" || !m.labelIds.some(l => l === "SPAM" || l === "TRASH")) && want.every((l) => m.labelIds.includes(l))).map((m) => m.threadId))];
       const { items, next } = page(ids);
       return Response.json({ threads: items.map((id) => ({ id, historyId: threadHistory(box, id) })), nextPageToken: next, resultSizeEstimate: ids.length });
     }
