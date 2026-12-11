@@ -42,7 +42,7 @@ test('desktop: create, edit, change state, board, settings, delete', async ({ pa
 
   // Board: the columns sit side by side at 1280px.
   await page.getByRole('radio', { name: 'Board', exact: true }).click();
-  const columns = page.locator('main section[aria-label]');
+  const columns = page.locator('.btd-motion-scope > section[aria-label]');
   await expect(columns.nth(1)).toBeVisible();
   const [a, b] = [(await columns.nth(0).boundingBox())!, (await columns.nth(1).boundingBox())!];
   expect(Math.round(b.y)).toBe(Math.round(a.y));
