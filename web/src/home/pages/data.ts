@@ -6,9 +6,15 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { Store } from '../../store';
 import { ItemsStore } from '../../ui/items/store';
 
-let shared: { store: Store; items: ItemsStore } | null = null;
+let store: Store | undefined;
+let shared: { store: Store; items: ItemsStore; token?: string } | undefined;
 export function pageData() {
-  if (!shared) { const store = new Store(); shared = { store, items: new ItemsStore(() => store.api) }; }
+  store ??= new Store();
+  const token = store.current.session?.token;
+  if (!shared || shared.token !== token) {
+    const sessionStore = store;
+    shared = { store, token, items: new ItemsStore(() => sessionStore.api) };
+  }
   return shared;
 }
 /** The work item feed, kept fresh while a page shows. */

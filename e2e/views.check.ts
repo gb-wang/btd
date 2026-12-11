@@ -11,7 +11,7 @@ test('Views carries choices across reloads and applies them to Calendar and Scre
   });
   await page.route('**/api/v1/calendar/tasks', route => route.fulfill({json:{available:true, lists:[],
     tasks:[{id:'fixture', listId:'demo', title:'Synthetic Google task', done:false}]}}));
-  await page.goto('/raw#settings');
+  await page.goto('/#settings');
   await page.locator('input[name=username]').fill('synthetic-owner');
   await page.locator('input[name=password]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -21,6 +21,7 @@ test('Views carries choices across reloads and applies them to Calendar and Scre
     localStorage.removeItem('btd.home.cal.mode');
     localStorage.setItem('btd.calendar.mode','week');
   });
+  await page.reload(); // Simulate the first load after upgrading a browser with saved choices.
   const open = async (tab: string) => {
     await page.goto('/#settings/views/' + tab);
     await expect(page.locator('[data-section="views/' + tab + '"]')).toBeVisible();

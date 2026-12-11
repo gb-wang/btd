@@ -1,5 +1,5 @@
 /** Settings grouped by intent; categories and sibling tabs survive refresh in the URL. */
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useSyncExternalStore, type ComponentType } from 'react';
 import { CalendarOutline, InfoOutline, LinkOutline, StackLayersOutline, TimeTrackingOutline, UserCircleOutline } from '@makeplane/propel/icons';
 import type { Store } from '../../store';
 import { daysLeft, SESSION_DAYS } from '../../session';
@@ -16,9 +16,7 @@ import { NotificationSettings } from './Notifications';
 import { Connections } from './Connections';
 import { AgentsMcp } from './Agents';
 import { DataOverview } from './Data';
-import { PARAMS_EVENT, PieGauge, Tabs, useSearchParams } from '../../ui/geist';
-import { PageHeader } from '../../ui/PageHeader';
-import { SearchField, Select, useSwitched } from '../../ui/primitives';
+import { PieGauge } from '../../ui/geist';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
 import { BookingLinks } from './BookingLinks';
@@ -33,7 +31,6 @@ export const CATEGORIES: { id: Category; Glyph: ComponentType<{ className?: stri
   { id: 'data', Glyph: StackLayersOutline, label: 'Data', detail: 'What btd holds, how much, and what the API and MCP can reach. Export everything as one zip.', keywords: 'data database overview counts size storage export backup zip download', tabs: [{ value: 'overview', label: 'Overview' }, { value: 'export', label: 'Export' }] },
   { id: 'about', Glyph: InfoOutline, label: 'About', detail: 'Check the app version, updates and service health.', keywords: 'version builds health updates server status', tabs: [] },
 ];
-const STORAGE = 'btd.settings.category';
 const LEGACY: Record<string, [Category, string]> = { account: ['general', 'account'], shortcuts: ['general', 'shortcuts'], security: ['connections', 'tokens'], access: ['connections', 'tokens'], docs: ['connections', 'docs'], projects: ['projects', 'projects'], calendar: ['calendar', 'google'], brief: ['calendar', 'timezone'], reports: ['calendar', 'timezone'], about: ['about', ''] };
 
 /** The category and section an address opens; an old name in `?settings=` (access, brief, reports) maps like a saved one. */
@@ -51,80 +48,6 @@ export function savedTarget(saved: string | null): [string, string] {
   return saved && LEGACY[saved] ? [...LEGACY[saved]] : ['connections', ''];
 }
 
-export function SettingsPage({ store, items }: { store: Store; items: ItemsStore }) {
-  const [params, setParams] = useSearchParams();
-  const [initial] = useState(() => { try { return savedTarget(localStorage.getItem(STORAGE)); } catch { return savedTarget(null); } });
-  const [preset, setPreset] = useState<string | null>(null);
-  const [candidate, section] = settingsTarget(params.get('settings'), params.get('section'), initial);
-  const item = CATEGORIES.find((i) => i.id === candidate) ?? CATEGORIES[0]!;
-  const tabs = item.tabs;
-  const tab = tabs.find((t) => t.value === section)?.value ?? tabs[0]?.value ?? '';
-  const current = tabs.length > 1 ? tabs.find((t) => t.value === tab) ?? null : null;
-  const [search, setSearch] = useState('');
-  const switchedCategory = useSwitched(item.id);
-  // A section fades in when its tab changes; a new category fades in as a whole instead.
-  const shown = useRef(item.id);
-  const switchedTab = useSwitched(`${item.id}|${tab}`) && shown.current === item.id;
-  useEffect(() => { shown.current = item.id; }, [item.id]);
-  // The page and tab live in the address while Settings is open; leaving takes them out, so
-  // they do not ride along on the other pages' links.
-  useEffect(() => () => {
-    const next = new URLSearchParams(location.search);
-    if (!next.has('settings') && !next.has('section')) return;
-    next.delete('settings'); next.delete('section');
-    const query = next.toString();
-    history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
-    window.dispatchEvent(new Event(PARAMS_EVENT));
-  }, []);
-  const select = (category: Category, section?: string, space?: string | null) => {
-    const next = new URLSearchParams(params);
-    next.set('settings', category);
-    const destination = section ?? CATEGORIES.find((c) => c.id === category)!.tabs[0]?.value;
-    if (destination) next.set('section', destination); else next.delete('section');
-    if (!space) next.delete('space'); else next.set('space', space);
-    setParams(next); localStorage.setItem(STORAGE, category);
-  };
-  const matches = CATEGORIES.filter((c) => `${c.label} ${c.detail} ${c.keywords}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const content = settingsContent({ store, items, category: item.id, tab, preset, setPreset, select: (c, t) => select(c as Category, t) });
-  const body = <div key={`${item.id}|${tab}|${store.current.session?.token ?? ''}`} className="btd-section space-y-6" data-enter={switchedTab || undefined}>{content}</div>;
-  return <div className="btd-settings-page">
-    <div className="btd-settings-workspace">
-      <PageHeader title="Settings" className="btd-settings-toolbar" context={current
-        ? <>{item.label}<span aria-hidden className="btd-crumb-slash">/</span>{current.label}</> : item.label}>
-        <SearchField label="Find a setting" value={search} onChange={setSearch} />
-      </PageHeader>
-      <div className="btd-settings-layout">
-        <nav aria-label="Settings" className="btd-settings-nav">
-          <label className="btd-settings-mobile-select">Category
-            <Select aria-label="Settings category" value={item.id} onChange={(e) => select(e.target.value as Category)}>
-              {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </Select>
-          </label>
-          <div className="btd-settings-destinations">
-            {/* Categories only; a category's sections are tabs above its content, on every width. */}
-            {matches.map((c) => <button key={c.id} type="button" aria-label={c.label} aria-current={item.id === c.id ? 'page' : undefined}
-              onClick={() => { select(c.id); setSearch(''); }}>
-              <c.Glyph className="btd-settings-destination-icon" aria-hidden /><span>{c.label}</span>
-            </button>)}
-            {!matches.length && <p className="btd-settings-no-results">No settings found. Try “tokens”, “calendar” or “shortcuts”.</p>}
-          </div>
-        </nav>
-        <div className="btd-settings-content btd-section" key={item.id} data-enter={switchedCategory || undefined}>
-          <div className="btd-settings-content-inner">
-
-            {search && <div className="btd-settings-search-results" role="region" aria-label="Matching settings">
-              <p>{matches.length ? 'Matching settings' : 'No matching settings'}</p>
-              {matches.map((c) => <Button key={c.id} onClick={() => { select(c.id); setSearch(''); }}>{c.label}</Button>)}
-            </div>}
-            {tabs.length > 1 ? <Tabs className="btd-settings-tabs" label={`${item.label} sections`} value={tab} options={tabs} onChange={(next) => select(item.id, next)}>{body}</Tabs> : body}
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>;
-}
-
-/** One category's section, shared by this page and the new shell's Settings (card 44), so the two never drift apart. */
 export function settingsContent({ store, items, category, tab, preset, setPreset, select }: { store: Store; items: ItemsStore; category: string; tab: string
   preset: string | null; setPreset: (preset: string | null) => void; select: (category: string, section?: string) => void }) {
   return category === 'general' ? (tab === 'shortcuts' ? <ShortcutSettings /> : tab === 'downloads' ? <DownloadSettings /> : tab === 'notifications' ? <NotificationSettings store={store} /> : <Account store={store} items={items} />)

@@ -8,8 +8,8 @@ test('export everything downloads a zip with a manifest', async ({ page }) => {
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Work items' })).toBeVisible();
-  await page.goto('/?settings=general#settings');
-  await page.getByRole('link', { name: 'Export data' }).click();
+  await page.goto('/?settings=general&section=export#settings');
+  await expect(page).toHaveURL(/#settings\/data\/export$/);
   const button = page.getByRole('button', { name: 'Export everything' });
   const box = await button.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(page.viewportSize()!.width < 768 ? 44 : 0);

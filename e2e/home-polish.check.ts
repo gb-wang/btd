@@ -147,9 +147,12 @@ test('card 52: home polish a to f', async ({ page }, info) => {
   expect(bad).toEqual([]);
 });
 
-test('card 52: /raw keeps its own page background', async ({ page }) => {
+test('an old Calendar bookmark has the same background as Calendar', async ({ page }) => {
   await open(page);
+  const background = () => page.locator('.btd-home').evaluate(el => getComputedStyle(el).backgroundColor);
+  await page.goto('/#calendar');
+  const expected = await background();
   await page.goto('/raw#calendar');
-  const bg = await page.locator('main').first().evaluate((m) => getComputedStyle(m).backgroundColor);
-  expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(page).toHaveURL(/\/#calendar$/);
+  expect(await background()).toBe(expected);
 });

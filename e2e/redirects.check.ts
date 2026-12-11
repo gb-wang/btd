@@ -86,3 +86,15 @@ test('workspace tools remain reachable through Jump', async ({ page }) => {
     await expect(page.getByRole('region', { name: label, exact: true }).getByRole('heading', { name: heading, exact: true }).first()).toBeVisible();
   }
 });
+
+test('find a setting and sign out from the new shell', async ({ page }) => {
+  await page.goto('/#settings');
+  await page.locator('[name=username]').fill('synthetic-owner');
+  await page.locator('[name=password]').fill('synthetic-password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const search = page.getByRole('searchbox', { name: 'Find a setting' });
+  await search.fill('session');
+  await page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'General' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.locator('[name=username]')).toBeVisible();
+});

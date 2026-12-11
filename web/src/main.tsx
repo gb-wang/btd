@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { Store } from './store';
+import { pageData } from './home/pages/data';
 import { startUpdates } from './updates';
 import { PanelEntry } from './home/PanelEntry';
 import { Home } from './home/Home';
@@ -8,7 +8,7 @@ import { ContextMenuHost } from './ui/menu/ContextMenu';
 import { Tooltips } from './ui/Tooltips';
 import { updates } from './ui/updateState';
 
-const store = new Store();
+const { store } = pageData();
 const root = document.getElementById('app');
 if (!root) throw new Error('The app root is missing.');
 const app = createRoot(root);

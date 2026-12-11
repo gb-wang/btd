@@ -105,8 +105,8 @@ test.describe('card 44: Settings in the new shell', () => {
     await openSection(page, 'about', '');
     await expect(section(page, 'about', '').locator('a[href="/raw"]')).toHaveCount(0);
     await page.goto('/raw#settings');
-    await expect(page.locator('.btd-settings-page')).toBeVisible();
-    await expect(page).toHaveURL((u) => u.pathname === '/raw' && u.hash === '#settings');
+    await expect(section(page, 'mail', 'mail')).toBeVisible();
+    await expect(page).toHaveURL((u) => u.pathname === '/' && u.hash === '#settings/mail/mail');
   });
 
   test('the token form shows the goals, notes and importance scopes', async ({ page }) => {

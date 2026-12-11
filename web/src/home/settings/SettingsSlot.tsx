@@ -2,7 +2,7 @@ import '../pages/pages.css';
 import './settings.css';
 import './settings.quiet.css';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { settingsContent } from './SettingsPage';
+import { CATEGORIES, settingsContent } from './SettingsPage';
 import { pageData } from '../pages/data';
 import { isKeyInput, place } from '../quiet';
 import { Views } from './Views';
@@ -12,6 +12,7 @@ import { SETTINGS, isSettingsHash, settingsAddress, settingsHash } from './route
 export function SettingsSlot() {
   const { store, items } = pageData();
   const [[category, tab], setAddress] = useState(() => settingsAddress(location.hash, location.search));
+  const [search, setSearch] = useState('');
   const [preset, setPreset] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement>(null);
   const catsRef = useRef<HTMLElement>(null);
@@ -81,15 +82,20 @@ export function SettingsSlot() {
   }, [category, tab]);
 
   const go = (c: string, t?: string) => { location.hash = settingsHash(c, t ?? SETTINGS.find((x) => x.id === c)?.tabs[0]?.value ?? ''); };
+  const matching = SETTINGS.filter(c => {
+    const keywords = CATEGORIES.find(old => old.id === c.id)?.keywords ?? '';
+    return [c.label, keywords, ...c.tabs.map(t => t.label)].join(' ').toLowerCase().includes(search.trim().toLowerCase());
+  });
   const current = SETTINGS.find((c) => c.id === category)!;
   const content = category === 'views' ? <Views tab={tab} /> : category === 'mail' ? <MailSettings api={store.api} tab={tab} />
     : settingsContent({ store, items, category, tab, preset, setPreset, select: go });
   return (
     <section className="pg set" data-page="settings" data-slot="settings" aria-label="Settings" ref={rootRef}>
-      <header className="pg-head"><h1>Settings</h1></header>
+      <header className="pg-head"><h1>Settings</h1><input type="search" className="pg-search" aria-label="Find a setting" placeholder="Find a setting" value={search} onChange={e => setSearch(e.target.value)} /></header>
       <div className="set-body">
         <nav aria-label="Settings categories" className="set-cats" ref={catsRef}>
-          {SETTINGS.map((c) => <a key={c.id} href={settingsHash(c.id, c.tabs[0]?.value ?? '')} aria-current={c.id === category ? 'page' : undefined}>{c.label}</a>)}
+          {!matching.length && <p role="status">No settings found.</p>}
+          {matching.map((c) => <a key={c.id} onClick={() => setSearch('')} href={settingsHash(c.id, c.tabs[0]?.value ?? '')} aria-current={c.id === category ? 'page' : undefined}>{c.label}</a>)}
           <i className="ind" aria-hidden="true" ref={catsIndRef} />
         </nav>
         <div className="set-main">

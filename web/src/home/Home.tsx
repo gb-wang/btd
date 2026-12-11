@@ -103,8 +103,8 @@ function Frame({ slot }: { slot: Slot }) {
 export function Home({ store }: { store: Store }) {
   const session = useSyncExternalStore(useCallback((f: () => void) => store.subscribe(f), [store]), () => store.current).session;
   const api = useCallback(() => store.api, [store]);
-  const items = useMemo(() => new ItemsStore(api), [api]);
-  const timer = useMemo(() => new TimerStore(api), [api]);
+  const items = useMemo(() => new ItemsStore(api), [api, session?.token]);
+  const timer = useMemo(() => new TimerStore(api), [api, session?.token]);
   const feed = useSyncExternalStore(items.subscribe, items.snapshot).feed;
   const [events, setEvents] = useState<CalendarEvent[] | null>(null);
   const slot = homeSlot(location.hash);
