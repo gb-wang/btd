@@ -215,3 +215,38 @@
   .btd-home .pg-drawer[data-drawer="sheet"] { animation-name: pg-fade; }
   .btd-home:not([data-input="key"]) .pg-filters .ind { transition-property: opacity; transition-duration: var(--t-fast) !important; }
 }
+
+.btd-home .task-list-column { display: flex; flex-flow: column; gap: 16px; min-height: 0; height: 100%; min-width: 0; }
+.btd-home .task-list-column[hidden] { display: none; }
+.btd-home .task-list-column .pr-main { flex: 0 1 auto; }
+.btd-home .task-list-column .pr-open { text-decoration: none; align-self: stretch; }
+.btd-home .task-list-column .pr:has([aria-current=page]) { background: var(--wash-on); }
+.btd-home .task-pane { overflow: auto; min-width: 0; padding: 8px 12px 32px; color: var(--g900); }
+.btd-home .task-pane h2, .btd-home .task-name { font-size: 24px; font-weight: 500; line-height: 32px; }
+.btd-home .task-pane section, .btd-home .task-pane fieldset { margin: 24px 0; padding: 0; border: 0; }
+.btd-home .task-pane h3, .btd-home .task-pane legend { font-size: 14px; margin: 0 0 8px; font-weight: 500; }
+.btd-home .task-pane small, .btd-home .task-pane p, .btd-home .task-editor label { color: var(--g700); }
+.btd-home .task-pane small { font-variant-numeric: tabular-nums; font-size: 12px; }
+.btd-home .task-pane a, .btd-home .task-pane button { color: inherit; text-decoration: none; background: none; padding: 6px 8px; border-radius: var(--r-sm); }
+.btd-home .task-pane :is(button,a,input,textarea,select):is(:hover,:focus-visible) { background-color: var(--wash-on); }
+.btd-home .task-summary-row, .btd-home .task-actions { display: flex; align-items: baseline; gap: 12px; }
+.btd-home .task-summary-row { justify-content: space-between; }
+.btd-home .task-back { display: inline-block; margin: 0 12px 12px -8px; }
+.btd-home .task-editor :is(input:not([type=checkbox]),textarea,select) { color: var(--g1000); border: 0; border-radius: var(--r-sm); padding: 6px 8px; background: var(--tint); color-scheme: dark; }
+.btd-home .task-editor option { background: var(--bg); }
+.btd-home .task-name, .btd-home .task-editor textarea { display: block; width: 100%; margin: 6px 0 20px; }
+.btd-home .task-editor textarea { min-height: 68px; resize: vertical; }
+.btd-home .task-properties { display: grid; gap: 8px; }
+.btd-home .task-properties label { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; }
+.btd-home .task-editor fieldset label { display: inline-block; margin-right: 16px; }
+@media (min-width: 1100px) {
+  .btd-home .pg[data-page=tasks] { display: grid; grid-template-columns: min(44%,640px) minmax(0,1fr); gap: clamp(32px,5vw,80px); }
+  .btd-home .task-pane { padding-top: 0; }
+}
+@media (max-width: 1099px) {
+  .btd-home .task-editor { position: fixed; inset: 0; z-index: 50; background: var(--bg); padding: 20px max(20px,env(safe-area-inset-right)) 40px; }
+}
+
+.btd-home .task-list-column .pg-proj .mono { color: var(--g700); }
+
+.btd-home[data-view=tasks] .kbd { color: var(--g700); }

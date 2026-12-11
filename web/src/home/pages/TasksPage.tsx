@@ -3,19 +3,52 @@
  * (All, Important, This week, No date) and one add line that reads btd's grammar (capture.ts), as in
  * "Call the bank due: next wednesday !! #home". Done marks a task complete; z or Undo puts it back.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { WorkItem } from '@btd/shared/work-items';
 import { capturedItem, parseCapture } from '../../ui/items/capture';
 import { localDay } from '../../ui/items/model';
 import { pageData, useFeed } from './data';
 import { TASK_FILTERS, groupTasks, urgencyFor, type TaskFilter } from './model';
-import { Bars, Ring, useFilterWash, usePageEnter, useToast } from './parts';
+import { Bars, Ring, useWide, useFilterWash, usePageEnter, useToast } from './parts';
 
+import { TaskPane, TaskSummary } from './task/TaskPane';
+
+const subscribeHash = (fn: () => void) => {
+  window.addEventListener('hashchange', fn);
+  return () => window.removeEventListener('hashchange', fn);
+};
+const selectedId = () => location.hash.match(/^#\/?tasks\/([^/]+)$/)?.[1] ?? '';
 const LEVEL = { urgent: 3, high: 2, medium: 1 } as Record<string, 1 | 2 | 3 | undefined>;
 
 export function TasksPage() {
   const { items } = pageData();
-  const feed = useFeed();
+  const source = useFeed();
+  const [pending, setPending] = useState<string[]>([]);
+  const feed = useMemo(() => source && pending.length
+    ? { ...source, items: source.items.filter(task => !pending.includes(task.id)) } : source, [source, pending]);
+  const hidePending = (id: string, hide: boolean) => setPending(ids => hide ? [...ids, id] : ids.filter(value => value !== id));
+  const id = useSyncExternalStore(subscribeHash, selectedId);
+  const wide = useWide('(min-width: 1100px)');
+  const returnTo = useRef<HTMLAnchorElement | null>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (!id) {
+      if (wasOpen.current) (returnTo.current?.isConnected ? returnTo.current : rootRef.current?.querySelector<HTMLInputElement>('.pg-add input'))?.focus();
+      wasOpen.current = false;
+      return;
+    }
+    wasOpen.current = true;
+    rootRef.current?.querySelector<HTMLAnchorElement>('.task-back')?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      location.hash = 'tasks';
+    };
+    window.addEventListener('keydown', close, true);
+    return () => window.removeEventListener('keydown', close, true);
+  }, [id]);
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [line, setLine] = useState('');
   const { toast, act } = useToast();
@@ -40,6 +73,10 @@ export function TasksPage() {
 
   return (
     <section className="pg" data-page="tasks" data-slot="tasks" aria-label="All tasks" ref={rootRef}>
+      <div className="task-list-column" hidden={!wide && !!id} onClickCapture={e => {
+        const link = (e.target as Element).closest('a');
+        if (link) returnTo.current = link;
+      }}>
       <header className="pg-head"><h1>All tasks</h1></header>
       <form className="pg-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input aria-label="Add a task" placeholder="Add a task: due: fri !! #project" value={line} onChange={(e) => setLine(e.target.value)} />
@@ -59,12 +96,16 @@ export function TasksPage() {
             <button type="button" className="pr-check" aria-label={`Done: ${i.name}`} onClick={() => finish(i)}>
               <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><path d="M4.2 7.2l2 2 3.8-4" /></svg>
             </button>
+            <a className="pr-open" href={`#tasks/${i.id}`} aria-current={id === i.id ? 'page' : undefined}>
             <span className="pr-main"><span className="pr-sub">{i.name}</span>
               <span className="pr-snip mono">{i.key}{i.target_date ? ` · due ${i.target_date}` : ''}</span></span>
             {LEVEL[i.priority] && <Bars level={LEVEL[i.priority]!} />}
+            </a>
           </div>)}
         </section>)}
       </div>
+      </div>
+      {id ? <TaskPane key={id} id={id} feed={feed} act={act} hidePending={hidePending} /> : wide && <TaskSummary feed={feed} today={today} />}
       {toast}
     </section>
   );

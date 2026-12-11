@@ -4,8 +4,7 @@
  * `/raw#<same>`, so old links and the Mac shell's notification clicks keep working; `/#menubar` stays at
  * `/` because the Mac shell loads its menu bar panel from there.
  *
- * `#mail` and `#tasks` without a path are new slots (they replace those pages); with a path
- * (`#mail/<thread>`, `#tasks/<id>`) they are old deep links and go to /raw.
+ * `#mail` and `#tasks` without a path are new slots (they replace those pages); task details stay here too. Mail thread links go to /raw.
  */
 export const SLOTS = ['home', 'mail', 'calendar', 'tasks', 'goals', 'screen', 'settings'] as const;
 export type Slot = (typeof SLOTS)[number];
@@ -13,7 +12,7 @@ export type Slot = (typeof SLOTS)[number];
 // Card 44: #settings is a slot of the new shell now; /raw#settings keeps the old page.
 // #calendar is now a slot of the new shell too; #calendar/<id> deep links and /raw#calendar stay on /raw.
 const OLD_PAGES = new Set(['dashboard', 'items', 'project', 'screentime']);
-const OLD_WITH_PATH = new Set(['mail', 'tasks', 'calendar']);
+const OLD_WITH_PATH = new Set(['mail', 'calendar']);
 
 const parts = (hash: string) => hash.replace(/^#\/?/, '').split('/');
 

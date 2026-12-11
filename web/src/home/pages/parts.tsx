@@ -72,7 +72,12 @@ export function useToast() {
   }, []);
   const undo = useCallback(async () => {
     const last = undos.current.pop(); if (!last) return;
-    await last.run().catch(() => {}); await last.after?.(); setNote({ text: 'Undone', undo: false });
+    try {
+      await last.run(); await last.after?.();
+      setNote({ text: 'Undone', undo: false });
+    } catch (error) {
+      setNote({ text: error instanceof Error ? error.message : 'Could not undo this change', undo: false });
+    }
   }, []);
   const toast = note && <div className="ptoast" role="status"><span>{note.text}</span>{note.undo && <button type="button" onClick={() => void undo()}>Undo <span className="kbd">z</span></button>}</div>;
   return { toast, act, undo };
