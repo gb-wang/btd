@@ -19,7 +19,7 @@ async function api<T = any>(request: APIRequestContext, path: string, body?: unk
 }
 const outbox = async (request: APIRequestContext) => (await api<{ id: string }[]>(request, '/api/v1/mail/outbox')).length;
 
-async function signIn(page: Page, hash = '#mail') {
+async function signIn(page: Page, hash = '#mail/inbox') {
   await page.goto('/' + hash);
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');

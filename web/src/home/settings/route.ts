@@ -5,7 +5,7 @@
 import { CATEGORIES, settingsTarget } from './SettingsPage';
 
 /** Card 49: A5's sections, plus Blocked senders. */
-export const MAIL_TABS = [{ value: 'mail', label: 'Mail' }, { value: 'reading', label: 'Reading' }, { value: 'writing', label: 'Writing' },
+export const MAIL_TABS = [{ value: 'mail', label: 'Mail' }, { value: 'folders', label: 'Folders' }, { value: 'reading', label: 'Reading' }, { value: 'writing', label: 'Writing' },
   { value: 'keyboard', label: 'Keyboard' }, { value: 'account', label: 'Account' }, { value: 'blocked', label: 'Blocked senders' }];
 /** Card 44's Mail sections, so their links still land. */
 const MAIL_OLD: Record<string, string> = { gmail: 'account', signature: 'writing', inbox: 'mail' };

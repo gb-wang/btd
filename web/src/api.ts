@@ -26,7 +26,8 @@ export type AccessToken = { id: string; preview: string; name: string; kind: 'se
   lastUsedAt: string | null; expiresAt: string | null; current?: boolean
   /** "btd_…" and the secret's last 4 characters; null for older tokens and browser sessions. */
   hint?: string | null; lastUsedVia?: 'web' | 'api' | 'mcp' | 'recorder' | null };
-import type { BulkAction, DraftInput, InboxResponse, InboxRow, MailChanges, MailContact, MailSettings, MailStep, MailDraft, MailFolder, MailLabel, MailStatus, MailSyncError, MailUpload, OutboxItem, ThreadResponse } from './ui/mail/model';
+import type { MailRules } from '../../shared/lib/mailRules';
+import type { BulkAction, DraftInput, InboxResponse, InboxRow, MailChanges, MailContact, MailSettings, MailStep, MailDraft, MailLabel, MailStatus, MailSyncError, MailUpload, OutboxItem, ThreadResponse } from './ui/mail/model';
 /** A list route may answer with the array or with it under a key. */
 const listOf = <T>(value: unknown, key: string): T[] => Array.isArray(value) ? value as T[] : ((value as Record<string, T[]> | null)?.[key] ?? []);
 export type TokenActivity = { at: string; via: string; action: string; status: number };
@@ -271,7 +272,12 @@ export class BtdClient {
   async mailLabels(): Promise<MailLabel[]> { return listOf<MailLabel>(await this.request('/api/v1/mail/labels'), 'labels'); }
   mailTrash(id: string, trashed = true): Promise<unknown> { return this.post(`/api/v1/mail/${trashed ? 'trash' : 'untrash'}`, { id }); }
   mailSnooze(id: string, until: string | null): Promise<unknown> { return until ? this.post('/api/v1/mail/snooze', { id, until }) : this.post('/api/v1/mail/unsnooze', { id }); }
-  async mailFolder(name: Exclude<MailFolder, 'inbox'>): Promise<InboxRow[]> { return listOf<InboxRow>(await this.request('/api/v1/mail/folder', { query: { name } }), 'rows'); }
+  mailFolders(): Promise<{slug:string; name:string; unread:number; total:number}[]> { return this.request('/api/v1/mail/folders'); }
+  mailRules(): Promise<MailRules> { return this.request('/api/v1/mail/rules'); }
+  saveMailRules(rules: MailRules): Promise<MailRules> { return this.request('/api/v1/mail/rules', {method:'PUT', body:JSON.stringify(rules)}); }
+  importMailRules(rules: unknown): Promise<{rules:MailRules; added:string[]; skipped:string[]}> { return this.post('/api/v1/mail/rules/import',rules); }
+  startMailBackfill(): Promise<unknown> { return this.post('/api/v1/mail/backfill',{}); }
+  async mailFolder(name: string): Promise<InboxRow[]> { return listOf<InboxRow>(await this.request('/api/v1/mail/folder', { query: { name } }), 'rows'); }
   async mailDrafts(): Promise<MailDraft[]> { return listOf<MailDraft>(await this.request('/api/v1/mail/drafts'), 'drafts'); }
   mailSaveDraft(draft: DraftInput): Promise<MailDraft> { return this.post('/api/v1/mail/drafts', draft); }
   mailDeleteDraft(id: string): Promise<unknown> { return this.post('/api/v1/mail/drafts/delete', { id }); }

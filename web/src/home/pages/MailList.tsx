@@ -6,7 +6,7 @@
  * MailReader in a drawer or a bottom sheet; toasts move to the top while it is open. e archives the focused row,
  * x selects it, z undoes the last change, Esc closes the reader or a menu.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { HomeRow } from '@btd/shared/goals';
 import { MailReader } from '../mail';
 import { FOLDERS, type BulkAction, type InboxResponse, type InboxRow, type MailFolder } from '../../ui/mail/model';
@@ -33,12 +33,24 @@ const GROUP_KEY = 'btd.mail.group.v1';
 const singleKeys = () => readPrefs().singleKeys;
 const ids = (r: DisplayRow) => r.members?.map((m) => m.id) ?? [r.id];
 
+function subscribeHash(listener: () => void) {
+  addEventListener('hashchange',listener);
+  return () => removeEventListener('hashchange',listener);
+}
+const readHash = () => location.hash;
+
 export function MailList() {
   const { store } = pageData();
   const api = store.api;
   const [rows, setRows] = useState<InboxRow[] | null>(null);
   const [marks, setMarks] = useState<Map<string, HomeRow>>(new Map());
-  const [folder, setFolder] = useState<MailFolder>('inbox');
+  const [folders, setFolders] = useState<Awaited<ReturnType<typeof api.mailFolders>> | null>(null);
+  const previous = useRef('important');
+  const hash = useSyncExternalStore(subscribeHash,readHash);
+  const segment = hash.match(/^#\/?mail\/([\w-]+)$/)?.[1];
+  const folderLink = segment && (folders?.some(f => f.slug === segment) || MENU.some(f => f.id === segment));
+  const folder = folderLink ? segment! : segment ? previous.current : 'important';
+  useEffect(() => { previous.current = folder; }, [folder]);
   const [waiting, setWaiting] = useState(0);
   const [filter, setFilter] = useState<MailFilter>('all');
   const [q, setQ] = useState('');
@@ -47,9 +59,9 @@ export function MailList() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [writing, setWriting] = useState<ComposeState | null>(null);
   const [signature, setSignature] = useState('');
-  const open = location.hash.match(/^#\/?mail\/([\w-]{1,128})$/)?.[1] ?? null;
-  const setOpen = (id: string | null) => { location.hash = id ? '#mail/' + id : '#mail'; };
-  const draft = location.hash.match(/^#\/?mail\/draft\/([\w-]{1,128})$/)?.[1];
+  const open = folders && segment && !folderLink ? segment : null;
+  const setOpen = (id: string | null) => { location.hash = id ? '#mail/' + id : folder === 'important' ? '#mail' : '#mail/' + folder; };
+  const draft = hash.match(/^#\/?mail\/draft\/([\w-]{1,128})$/)?.[1];
   useEffect(() => {
     if (!draft) return;
     let active = true;
@@ -65,14 +77,25 @@ export function MailList() {
   const wide = useWide();
   const { toast, act, undo } = useToast();
   const today = localDay();
+  const generation = useRef(0);
   const load = useCallback(async () => {
+    const turn = ++generation.current;
     try {
-      if (folder === 'inbox') { const inbox = await api.mailInbox(); setRows(rowsOf(inbox)); setWaiting(inbox.summary?.newSenders ?? 0); }
-      else setRows(await api.mailFolder(folder));
+      const legacy = MENU.some(f => f.id === folder);
+      const [directory, contents, all] = await Promise.all([
+        api.mailFolders(), folder === 'inbox' ? api.mailInbox() : api.mailFolder(folder),
+        legacy ? api.mailFolder('all') : Promise.resolve([]),
+      ]);
+      if (turn !== generation.current) return;
+      setFolders(directory);
+      const hidden = new Set(all.filter(row => row.hidden).map(row => row.id));
+      const entries = folder === 'inbox' ? rowsOf(contents as InboxResponse) : contents as InboxRow[];
+      setRows(legacy ? entries.filter(row => !hidden.has(row.id)) : entries);
+      if (folder === 'inbox') setWaiting((contents as InboxResponse).summary?.newSenders ?? 0);
       setError(null);
       const home = await api.home().catch(() => null);
       setMarks(new Map((home?.toRead ?? []).filter((r) => r.kind === 'mail').map((r) => [r.id, r])));
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { if (turn === generation.current) setError(e instanceof Error ? e.message : String(e)); }
   }, [api, folder]);
   const [syncing, setSyncing] = useState(false);
   useEffect(() => { void load(); }, [load]);
@@ -94,9 +117,9 @@ export function MailList() {
   const { navRef, indRef } = useFilterWash(`${folder}:${filter}`);
   usePageEnter(rootRef, `${folder}:${filter}:${rows !== null}`);
   const list = useRef<HTMLDivElement>(null);
-  const go = (f: MailFolder) => {
+  const go = (f: string) => {
     if (f === 'drafts' || f === 'scheduled') { location.hash = '#mail/views/' + f; return; }
-    setMenu(null); setPicked(new Set()); setRows(null); setFolder(f); };
+    setMenu(null); setPicked(new Set()); if (f !== folder) setRows(null); location.hash = '#mail/' + f; };
 
   /** Every list change goes through the bulk route, so one undo token puts it back (z or the toast). */
   const run = (these: string[], action: BulkAction, text: string, params?: { until?: string }) => act(text, async () => {
@@ -163,15 +186,21 @@ export function MailList() {
   };
   const openRow = (id: string) => { if (!swiped.current) setOpen(id); };
 
-  const title = MENU.find((f) => f.id === folder)!.label;
+  const title = folders?.find(f => f.slug === folder)?.name ?? MENU.find(f => f.id === folder)?.label ?? 'Important';
   const field = wide || searching || q;
   return (
     <section className="pg" data-page="mail" data-slot="mail" aria-label="All mail" ref={rootRef}>
+      <nav className="mail-folder-rail" aria-label="Mail folders">
+        {folders?.map(f => <a href={'#mail/' + f.slug} key={f.slug} aria-current={folder === f.slug ? 'page' : undefined}
+          onClick={() => { setMenu(null); setPicked(new Set()); }}>{f.name} <span>{f.unread}</span></a>)}
+      </nav>
       <header className="pg-head pg-mailhead">
         <h1><button type="button" className="pg-folder" aria-label={`Folder: ${title}`} aria-haspopup="menu" aria-expanded={menu === 'folders'}
           onClick={() => setMenu(menu === 'folders' ? null : 'folders')}>{title}<Icon name="down" /></button></h1>
         <span className="pg-count mono">{shown.length}</span>
         {menu === 'folders' && <div className="pg-menu" role="menu" aria-label="Folders">
+          {folders?.map(f => <button key={f.slug} type="button" role="menuitem" aria-current={folder === f.slug || undefined}
+            onClick={() => go(f.slug)}>{f.name} {f.unread}</button>)}
           {MENU.map((f) => <button key={f.id} type="button" role="menuitem" aria-current={f.id === folder || undefined} onClick={() => go(f.id)}>{f.label}</button>)}
         </div>}
         <span className="pg-tools">
@@ -224,7 +253,7 @@ export function MailList() {
                 <span className="pr-top"><span className="pr-who">{who}</span>{r.members && <span className="pr-n mono">{r.members.length}</span>}
                   {r.unread && <span className="pr-dot"><span className="sr">Unread</span></span>}
                   <time className="pr-time mono" dateTime={r.time}>{clock(r.time, today)}</time></span>
-                <span className="pr-sub">{r.subject || '(no subject)'}</span>
+                <span className="pr-sub">{r.subject || '(no subject)'} {folder === 'all' && <small>{[r.hidden && 'Hidden',r.archived && 'Archived',r.labelIds?.includes('SPAM') && 'Spam',r.labelIds?.includes('TRASH') && 'Trash'].filter(Boolean).join(' · ')}</small>}{folder === 'people' && r.archived && <small>Archived</small>}</span>
                 <span className="pr-snip">{m?.reason ?? r.snippet}</span>
               </span>
               </button>

@@ -138,7 +138,7 @@ test.describe('card 45: calm mail reader', () => {
 
   test('#mail reader: 5 controls above the body, the due pill opens the panel, More lists every action in A5 order', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const { drawer } = await openLeah(page);
     await calm(drawer);
     await expect(drawer.getByRole('textbox', { name: 'Add a step' })).toHaveCount(0);
@@ -171,7 +171,7 @@ test.describe('card 45: calm mail reader', () => {
   });
 
   test('#mail reader: each More item works on fake Gmail', async ({ page, request }) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const { drawer, id } = await openLeah(page);
     await page.addInitScript(LIST_AFTER_ARCHIVE); await page.evaluate(LIST_AFTER_ARCHIVE);
     const reopen = async () => { await page.locator('[data-page="mail"] [data-row]').first().click(); await expect(drawer.getByRole('button', { name: /^Reply to .+…$|^Reply$/ })).toBeVisible({ timeout: 15_000 }); };
@@ -229,7 +229,7 @@ test.describe('card 45: calm mail reader', () => {
 
   test('#mail reader: shortcuts keep working', async ({ page, request }) => {
     await page.addInitScript(LIST_AFTER_ARCHIVE);
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const { drawer, id } = await openLeah(page);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const starred = !!(await rowOf(request, id))?.starred;
@@ -281,7 +281,7 @@ test.describe('card 45: calm mail reader', () => {
   });
 
   test('card 47: To do on the bar makes the to do; its pill sets a due date and removes it', async ({ page, request }) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     // A thread with no state: no due date, steps, reminder or first time sender.
     const plain = (await api<Record<string, (Row & { due?: unknown; steps?: unknown; newSender?: boolean; remindAt?: unknown })[]>>(request, '/api/v1/mail/inbox')).people
       .find((r) => !r.due && !r.steps && !r.newSender && !r.remindAt && !/leah|nora/i.test(JSON.stringify(r.from)))!;
@@ -307,7 +307,7 @@ test.describe('card 45: calm mail reader', () => {
   });
 
   test('card 47: reminder pill with remove; first time sender pill with Allow and Block', async ({ page, request }) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     // The first time sender's thread leaves the inbox list once read (the other size's run opened it); mark it unread again.
     if (!(await inboxRows(request)).some((r) => /nora/i.test(JSON.stringify(r.from)))) {
       const all = Object.values(await api<Record<string, Row[]>>(request, '/api/v1/mail/folder?name=new_senders')).flat().filter((r) => r?.id);
@@ -330,7 +330,7 @@ test.describe('card 45: calm mail reader', () => {
   });
 
   test('card 47: reply bar, Aa, one Cc Bcc toggle, subject in the mode menu; axe with the composer open', async ({ page }) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const { drawer } = await openLeah(page);
     const field = drawer.getByRole('button', { name: /^Reply to .+…$|^Reply$/ });
     await expect(field).toHaveText(/^Reply to .+…$/);
@@ -362,7 +362,7 @@ test.describe('card 45: calm mail reader', () => {
 
   test('card 47: designed mail is dark with one Images hidden line; More shows original colors for the thread', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('btd.mail.html.v1', JSON.stringify({ images: 'ask', colors: 'dark' })));
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const drawer = await openBy(page, 'Code WARM');
     await expect(drawer.locator('.btd-mail-html[data-colors="dark"]').first()).toBeVisible({ timeout: 15_000 });
     for (const n of ['Original colors', 'Plain text', 'Open in Gmail']) await expect(drawer.locator('.btd-mail-message').getByRole('button', { name: n })).toHaveCount(0);
@@ -379,7 +379,7 @@ test.describe('card 45: calm mail reader', () => {
 
   test('card 47: prefs: single key shortcuts off, and after archiving opens the next thread', async ({ page, request }) => {
     await page.addInitScript(() => localStorage.setItem('btd.prefs.v1', JSON.stringify({ afterArchive: 'next', replyDefault: 'reply', singleKeys: false })));
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const { drawer, id } = await openLeah(page);
     const starred = !!(await rowOf(request, id))?.starred;
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

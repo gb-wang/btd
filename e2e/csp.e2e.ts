@@ -24,7 +24,7 @@ test('Home, the menu bar and an HTML mail run with 0 CSP violations', async ({ p
   await page.waitForTimeout(1500); // the app keeps a change stream open, so never network idle
   expect(await violations(page)).toEqual([]);
 
-  await page.goto('/#mail');
+  await page.goto('/#mail/inbox');
   await page.locator('.pr-open').filter({ hasText: /Code WARM/ }).first().click();
   await expect(page.locator('iframe')).toHaveCount(1, { timeout: 20_000 });
   const frame = page.frameLocator('iframe').first();

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BtdClient } from '../../api';
 import type { MailStatus } from '../../ui/mail/model';
+import { MailFolders, Backfill } from './MailFolders';
 import { RichEditor } from '../../ui/mail/Editor';
 import { htmlPrefs, setHtmlPrefs } from '../../ui/mail/html';
 import { Button, Group, Note, Row, Toggle, message } from './parts';
@@ -40,7 +41,7 @@ export function MailSettings({ api, tab }: { api: BtdClient; tab: string }) {
     : tab === 'keyboard' ? <Keyboard act={act} />
     : tab === 'account' ? <Account api={api} act={act} fail={fail} />
     : tab === 'blocked' ? <Blocked api={api} act={act} fail={fail} />
-    : <MailSection api={api} act={act} fail={fail} />;
+    : tab === 'folders' ? <MailFolders api={api} /> : <><MailSection api={api} act={act} fail={fail} /><Backfill api={api} /></>;
   return <>{view}<Note text={note} tone="error" /></>;
 }
 

@@ -16,7 +16,7 @@ const inbox = async (request: APIRequestContext) => Object.values(await api<Reco
 const inInbox = (request: APIRequestContext, id: string) => async () => (await inbox(request)).some((r) => r.id === id);
 
 async function signIn(page: Page) {
-  await page.goto('/#mail');
+  await page.goto('/#mail/inbox');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();

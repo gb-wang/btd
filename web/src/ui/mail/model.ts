@@ -8,7 +8,7 @@ export type MailKind = 'people' | 'newsletter' | 'notification';
 export type InboxRow = { id: string; accountId: string; from: Address; subject: string; snippet: string; time: string; count: number
   labels: string[]; unread: boolean; pinned: boolean; kind: MailKind
   /** cards/19.md B; optional so rows from older servers still render. */
-  starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] } & Partial<Triage>;
+  hidden?: boolean; archived?: boolean; starred?: boolean; snoozedUntil?: string | null; labelIds?: string[] } & Partial<Triage>;
 /** Card 28: btd's own triage on rows and threads (optional, so older servers still render). */
 export type Triage = { newSender: boolean; blocked: boolean; waiting: boolean; noReply: boolean; aside: string | null
   due: { date: string; time: string | null; overdue: boolean } | null; steps: { done: number; total: number } | null; remindAt: string | null; groupKey: string };
@@ -28,6 +28,7 @@ export type ThreadResponse = { id: string; accountId: string; subject: string; k
   starred?: boolean; snoozedUntil?: string | null; labelIds?: string[]; stepList?: MailStep[] } & Partial<Triage>;
 export type MailStatus = { connected: boolean; email: string | null; syncedAt: string | null; error: string | null; threads: number; unread: number
   /** cards/19.md A: changes need gmail.modify; a readonly grant asks to reconnect. */
+  backfill?: { done:boolean; threads:number; total:number; error:string|null };
   canModify?: boolean; needsReconnect?: boolean
   /** Card 22: a sync is under way; lastError says why the last try failed (kept until a sync succeeds). */
   syncing?: boolean; lastError?: MailSyncError | null

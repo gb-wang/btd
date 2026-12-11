@@ -57,7 +57,7 @@ test.describe('card 37 pages', () => {
   test.afterEach(() => { expect(errors).toEqual([]); expect(outside).toEqual([]); });
 
   test('#mail: rows by day, filters, search, reader drawer or sheet', async ({ page }, info) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const mail = page.locator('[data-page="mail"]');
     await expect(mail.getByRole('heading', { level: 2 }).first()).toHaveText(/^(Today|Yesterday|This week|Earlier)$/, { timeout: 20_000 });
     await expect(mail.locator('[data-row]').first()).toBeVisible();
@@ -90,7 +90,7 @@ test.describe('card 37 pages', () => {
   });
 
   test('MailReader: reply with a file reaches fake Gmail once; undo send makes zero', async ({ page, request }, info) => {
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     const mail = page.locator('[data-page="mail"]');
     await mail.getByRole('button', { name: 'Search', exact: true }).or(mail.getByRole('searchbox', { name: 'Search mail' })).first().click(); // card 48: an icon on a phone
     await mail.getByRole('searchbox', { name: 'Search mail' }).fill('Leah');
@@ -180,7 +180,7 @@ test.describe('card 37 pages', () => {
 
   test('reduced motion turns every page transition off', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await signIn(page, '#mail');
+    await signIn(page, '#mail/inbox');
     await expect(page.locator('[data-row]').first()).toBeVisible({ timeout: 20_000 });
     const moving = await page.evaluate(() => [...document.querySelectorAll('[data-page] *')].filter((e) => {
       const s = getComputedStyle(e);
