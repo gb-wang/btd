@@ -5,10 +5,10 @@ import { describe, expect, mock, test } from 'bun:test';
 import { render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Store } from '../store';
-import { RecorderSettingsPage } from './settings/Recorder';
-import { Connections } from './settings/Connections';
-import { CATEGORIES } from './settings/SettingsPage';
-import { PRESETS, VIA, scopeSummary } from './settings/tokenScopes';
+import { RecorderSettingsPage } from '../home/settings/Recorder';
+import { Connections } from '../home/settings/Connections';
+import { CATEGORIES } from '../home/settings/SettingsPage';
+import { PRESETS, VIA, scopeSummary } from '../home/settings/tokenScopes';
 
 useDom();
 

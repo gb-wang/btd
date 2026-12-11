@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { resolveDate } from '../web/src/ui/items/capture';
 
 // GOAL-ui checks 3 and 4 (card 36): the one screen home and the thoughts bar, on the synthetic server and fake
-// Gmail, with the browser clock fixed. Run: bunx playwright test --config e2e/raw.config.ts home.check.ts
+// Gmail, with the browser clock fixed. Run: bunx playwright test --config e2e/pages.config.ts home.check.ts
 const BEARER = { authorization: 'Bearer sk-demo-phase2' };
 const NOW = new Date();
 // Card 52 l: "today" is the app's day, in the owner's time zone (the synthetic server's default), not the test

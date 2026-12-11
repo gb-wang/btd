@@ -2,19 +2,23 @@
  * The new btd home (GOAL-ui.md, Studio's A3): one screen, Geist, a top line, and on #home two quiet margins
  * (pinned goals, screen time) around the sentence, the bar and the one open list. Other hashes show their slot
  * (slots/, filled by later cards). Keys: 1 2 3 lists, m t g s pages, / or c writes, j k move, e done, z undo,
- * Esc closes, ⌘K jumps. The old UI lives on at /raw (routes.ts).
+ * Esc closes, ⌘K jumps.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { Store } from '../store';
 import { Login } from '../ui/Login';
 import { ItemsStore } from '../ui/items/store';
-import { TimerStore } from '../ui/timer/store';
+import { TimerContext } from '../ui/timer/context';
+import { useShortcut } from '../ui/shortcuts';
+import { TimerStore, toggleTimer } from '../ui/timer/store';
 import type { CalendarEvent } from '../ui/calendar/model';
 import { Background, nextEvent } from './Background';
 import { HomeProvider, LISTS, useHome } from './context';
+import { ShellActions, TOOLS, WorkspaceTools } from './WorkspaceTools';
+import { useNativeTabs } from './nativeTabs';
 import { Palette } from './Palette';
 import { GoalsSide, ScreenSide } from './Sides';
-import { entry, homeSlot, type Slot } from './routes';
+import { homeSlot, type Slot } from './routes';
 import { typingIn } from './model';
 import { readPrefs } from './prefs';
 import { HomeSlot } from './slots/HomeSlot';
@@ -28,30 +32,22 @@ import { SettingsSlot } from './settings/SettingsSlot';
 const SLOT_VIEWS: Record<Slot, ComponentType> = { home: HomeSlot, mail: MailSlot, calendar: CalendarSlot, tasks: TasksSlot, goals: GoalsSlot, screen: ScreenSlot, settings: SettingsSlot };
 const LIST_HASH: Record<string, (typeof LISTS)[number]> = { read: 'toRead', todo: 'toDo', review: 'toReview', toRead: 'toRead', toDo: 'toDo', toReview: 'toReview' };
 
-/** The slot named by the hash; an old App hash set later (a link, a Mac notification click) moves to /raw. */
-function useSlot(): Slot {
-  const [slot, setSlot] = useState(() => homeSlot(location.hash));
-  useEffect(() => {
-    const changed = () => {
-      const where = entry(location.pathname, location.hash, location.search);
-      if (where.kind === 'redirect') location.replace(where.to);
-      else if (where.kind === 'raw') location.reload();
-      else setSlot(homeSlot(location.hash));
-    };
-    window.addEventListener('hashchange', changed);
-    return () => window.removeEventListener('hashchange', changed);
-  }, []);
-  return slot;
-}
-
-
 function Frame({ slot }: { slot: Slot }) {
-  const { panel, setPanel, reading, setReading, undo, toast, bar } = useHome();
+  const { feed, panel, setPanel, reading, setReading, undo, toast, bar } = useHome();
+  const timer = useContext(TimerContext);
+  useShortcut(slot === 'mail' ? null : 'startTimer', () => {
+    if (feed && timer && readPrefs().singleKeys && !document.querySelector('dialog[open]')) void toggleTimer(timer, feed);
+  });
   const [pal, setPal] = useState(false);
+  const openJump = useCallback(() => setPal(true), []);
+  const timerStatus = useSyncExternalStore(timer!.subscribe, () => timer!.snapshot().state?.active?.status ?? null);
+  useNativeTabs(slot, timerStatus, openJump);
   useEffect(() => { const k = LIST_HASH[location.hash.slice(1)]; if (k) setPanel(k); }, [setPanel]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal((p) => !p); return; }
+      if (document.querySelector('dialog[open], [role="menu"], [role="listbox"], .workspace-tools .btd-inspector')) return;
       if (e.key === 'Escape') {
         if (typingIn(e.target)) return (e.target as HTMLElement).blur();
         if (reading) return setReading(null);
@@ -92,7 +88,8 @@ function Frame({ slot }: { slot: Slot }) {
           <a href="#settings" aria-current={slot === 'settings' ? 'page' : undefined}>Settings</a>
         </nav>
       </header>
-      {slot === 'home'
+      <ShellActions />
+      {Object.hasOwn(TOOLS, location.hash) ? <main className="home-page"><WorkspaceTools key={location.hash} address={location.hash as keyof typeof TOOLS} /></main> : slot === 'home'
         ? <div className="home-stage"><GoalsSide /><main className="home-col"><HomeSlot /></main><ScreenSide /></div>
         : <main className="home-page"><View key={slot} /></main>}
       <div className={`utoast${toast ? ' on' : ''}`} role="status" key={toast?.at}>
@@ -110,7 +107,7 @@ export function Home({ store }: { store: Store }) {
   const timer = useMemo(() => new TimerStore(api), [api]);
   const feed = useSyncExternalStore(items.subscribe, items.snapshot).feed;
   const [events, setEvents] = useState<CalendarEvent[] | null>(null);
-  const slot = useSlot();
+  const slot = homeSlot(location.hash);
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onPointer = () => { if (rootRef.current) rootRef.current.dataset.input = 'pointer'; };
@@ -126,7 +123,7 @@ export function Home({ store }: { store: Store }) {
   return (
     <div className="btd-home" data-view={slot} ref={rootRef}>
       <Background api={api} token={session.token} items={items} timer={timer} onEvents={setEvents} />
-      <HomeProvider api={api} feed={feed} next={nextEvent(events)}><Frame slot={slot} /></HomeProvider>
+      <TimerContext.Provider value={timer}><HomeProvider api={api} feed={feed} next={nextEvent(events)}><Frame slot={slot} /></HomeProvider></TimerContext.Provider>
     </div>
   );
 }

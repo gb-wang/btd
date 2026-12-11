@@ -1,6 +1,6 @@
 /**
  * Card 44: where the new shell's Settings opens. `/#settings/<category>/<section>`; a bare `#settings` with an old
- * `?settings=&section=` query (links from /raw, mail's Connect Gmail) maps through the old page's own rules.
+ * `?settings=&section=` query (saved links, mail's Connect Gmail) maps through the old page's own rules.
  */
 import { CATEGORIES, settingsTarget } from './SettingsPage';
 

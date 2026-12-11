@@ -89,7 +89,7 @@
 .btd-home .ps-hours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 3px; height: 96px; }
 .btd-home .ps-hours i { display: block; min-height: 2px; border-radius: 2px; background: var(--g500); transition: height var(--t-enter) var(--ease); }
 .btd-home .ps-hours i[data-now] { background: var(--g1000); }
-.btd-home .ps-axis { display: flex; justify-content: space-between; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--g500); margin-top: 6px; }
+.btd-home .ps-axis { display: flex; justify-content: space-between; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--g700); margin-top: 6px; }
 .btd-home .ps-bar { display: block; height: 3px; border-radius: 2px; background: var(--wash); margin-top: 6px; }
 .btd-home .ps-bar i { display: block; height: 100%; border-radius: 2px; background: var(--g900); }
 .btd-home .ps-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 96px; }
@@ -295,3 +295,20 @@
   .btd-home:not([data-input=key]) .task-sheet[open] { animation: task-sheet-in 420ms var(--ease-drawer,ease-out); }
 }
 @keyframes task-sheet-in { from { transform: translateY(100%); } }
+
+.btd-home .screen-tools { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.btd-home .screen-tools > button, .btd-home .screen-tools .btd-button { border: 0; color: var(--g900); background: transparent; padding: 6px 8px; border-radius: var(--r-sm); }
+.btd-home .screen-tools button:is(:hover,:focus-visible) { background: var(--wash-on); }
+.calendar-task { background: var(--bg, #151618); color: inherit; border: 0; border-radius: 12px; width: min(32rem, 92vw); max-height: 86dvh; overflow: auto; }
+.calendar-task::backdrop { background: rgb(0 0 0 / 55%); }
+
+.btd-home .workspace-tools { display: flex; flex-direction: column; height: calc(100dvh - 5rem); min-width: 0; }
+.workspace-tools > a { align-self: flex-start; margin: 0 0 1rem; color: var(--g600); }
+.workspace-tools .btd-button { background: transparent; border-color: transparent; box-shadow: none; }
+.workspace-tools .btd-button:is(:focus-visible,:hover) { background: var(--tint); }
+
+.task-rail > a { display: block; color: inherit; font-size: 13px; padding: 8px; }
+
+[data-native-tabs] .btd-home { padding-bottom: var(--btd-native-tabbar, 0px); }
+
+@media (max-width: 720px) { .btd-home .btd-banner-action { min-height: 44px; min-width: 44px; } }

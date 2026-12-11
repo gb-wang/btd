@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Linear style phone polish (GOAL.md, run linear-phone). Shared and append only across cards 10 to 12.
 async function signIn(page: Page) {
-  await page.goto('/#items');
+  await page.goto('/#tasks/views/board');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -77,8 +77,7 @@ test('phone header is one row with search, Display and a floating Add @linear', 
   expect(box.width).toBeGreaterThanOrEqual(56);
   expect(box.height).toBeGreaterThanOrEqual(56);
   expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
-  const tabs = (await page.locator('.btd-tabbar').boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(tabs.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
   await page.locator('.btd-item-list').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   const last = (await page.locator('.btd-item-list-row').last().boundingBox())!;
   expect(last.y + last.height <= box.y || last.x + last.width <= box.x).toBe(true);

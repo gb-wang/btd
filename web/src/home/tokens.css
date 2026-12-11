@@ -1,5 +1,5 @@
 /* The new home's tokens, ported from Studio's A3 kit (Shared/artifacts/btd-home-a3 base.css and kit.css).
- * Everything is scoped to .btd-home so /raw keeps its look. Geist itself is loaded by foundations.css. */
+ * Everything is scoped to .btd-home to avoid styling embedded panels. Geist itself is loaded by foundations.css. */
 .btd-home {
   color-scheme: dark;
   --bg: #0a0a0a; --bg2: #000;

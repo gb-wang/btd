@@ -12,7 +12,7 @@ import { MailReader } from '../mail';
 import { FOLDERS, type BulkAction, type InboxResponse, type InboxRow, type MailFolder } from '../../ui/mail/model';
 import { draftFor, snoozePresets } from '../../ui/mail/composeModel';
 import { Compose, type ComposeState } from '../../ui/mail/Compose';
-import { holdSeconds } from '../../ui/mail/MailPage';
+import { composeDraft, holdSeconds } from '../../ui/mail/MailPage';
 import { readPrefs } from '../prefs';
 import { groupBySender, type DisplayRow } from '../../ui/mail/triageModel';
 import { localDay } from '../../ui/items/model';
@@ -47,7 +47,20 @@ export function MailList() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [writing, setWriting] = useState<ComposeState | null>(null);
   const [signature, setSignature] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const open = location.hash.match(/^#\/?mail\/([\w-]{1,128})$/)?.[1] ?? null;
+  const setOpen = (id: string | null) => { location.hash = id ? '#mail/' + id : '#mail'; };
+  const draft = location.hash.match(/^#\/?mail\/draft\/([\w-]{1,128})$/)?.[1];
+  useEffect(() => {
+    if (!draft) return;
+    let active = true;
+    void api.mailDrafts().then(drafts => {
+      if (!active) return;
+      const match = drafts.find(d => d.id === draft);
+      if (match) setWriting(composeDraft(match));
+      else setError('Draft unavailable.');
+    }).catch(() => { if (active) setError('Could not load the draft.'); });
+    return () => { active = false; setWriting(null); };
+  }, [draft, api]);
   const [error, setError] = useState<string | null>(null);
   const wide = useWide();
   const { toast, act, undo } = useToast();
@@ -81,7 +94,9 @@ export function MailList() {
   const { navRef, indRef } = useFilterWash(`${folder}:${filter}`);
   usePageEnter(rootRef, `${folder}:${filter}:${rows !== null}`);
   const list = useRef<HTMLDivElement>(null);
-  const go = (f: MailFolder) => { setMenu(null); setPicked(new Set()); setRows(null); setFolder(f); };
+  const go = (f: MailFolder) => {
+    if (f === 'drafts' || f === 'scheduled') { location.hash = '#mail/views/' + f; return; }
+    setMenu(null); setPicked(new Set()); setRows(null); setFolder(f); };
 
   /** Every list change goes through the bulk route, so one undo token puts it back (z or the toast). */
   const run = (these: string[], action: BulkAction, text: string, params?: { until?: string }) => act(text, async () => {
@@ -142,6 +157,10 @@ export function MailList() {
     },
     onPointerCancel: () => { const d = drag.current; drag.current = null; if (d) { d.el.style.translate = ''; delete d.el.dataset.swipe; } },
   });
+  const closeComposer = () => {
+    if (draft) setOpen(null);
+    setWriting(null);
+  };
   const openRow = (id: string) => { if (!swiped.current) setOpen(id); };
 
   const title = MENU.find((f) => f.id === folder)!.label;
@@ -218,10 +237,10 @@ export function MailList() {
         </section>)}
       </div>
       {!wide && !open && !picked.size && !writing && <button type="button" className="pg-fab" aria-label="Compose" onClick={() => void compose()}><Icon name="compose" size={20} /></button>}
-      {writing && <Compose api={api} state={writing} blocked={false} signature={signature} calm onClose={() => { setWriting(null); void load(); }}
-        onSent={(s, reopen) => { setWriting(null); void act('Sending', async () => async () => { await api.mailCancelSend(s.outboxId); setWriting(reopen); }, undefined,
+      {writing && <Compose key={writing.draftId ?? 'new'} api={api} state={writing} blocked={false} signature={signature} calm onClose={() => { closeComposer(); void load(); }}
+        onSent={(s, reopen) => { closeComposer(); void act('Sending', async () => async () => { await api.mailCancelSend(s.outboxId); setWriting(reopen); }, undefined,
           hold.current * 1000); }}
-        onScheduled={(at) => { setWriting(null); void act(`Scheduled for ${new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, async () => {}); }} />}
+        onScheduled={(at) => { closeComposer(); void act(`Scheduled for ${new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, async () => {}); }} />}
       {open && <div className="pg-scrim" onClick={() => setOpen(null)}>
         <aside className="pg-drawer" data-drawer={wide ? 'side' : 'sheet'} role="dialog" aria-modal="true" aria-label="Mail thread" onClick={(e) => e.stopPropagation()}>
           <MailReader threadId={open} onClose={() => { setOpen(null); void load(); }} onLeft={(text, back) => void act(text, async () => back, load)} />

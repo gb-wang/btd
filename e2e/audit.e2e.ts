@@ -5,7 +5,7 @@ const pages = ['calendar', 'items', 'dashboard', 'screentime', 'settings'] as co
 type Finding = { page: string; width: number; selector: string; detail: string };
 
 async function signIn(page: Page) {
-  await page.goto('/#items');
+  await page.goto('/#tasks/views/board');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -85,7 +85,7 @@ function sidewaysFindings(name: string, width: number, result: Awaited<ReturnTyp
 const firstRow = (page: Page) => page.locator('.btd-item-list-row').first();
 const overlays: { name: string; root: string; open: (page: Page) => Promise<unknown> }[] = [
   { name: 'item details', root: 'aside.btd-inspector', open: (page) => firstRow(page).getByText('Synthetic hold target').click() },
-  { name: 'More sheet', root: 'dialog.btd-sheet[open]', open: (page) => page.getByRole('button', { name: 'More', exact: true }).click() },
+  { name: 'Jump menu', root: '[role=dialog][aria-label="Jump or save a note"]', open: (page) => page.getByRole('button', { name: /Jump/ }).click() },
   { name: 'new work item', root: '[role=dialog][aria-label="Create work item"]', open: (page) => page.getByRole('button', { name: 'Add work item' }).click() },
   { name: 'filter', root: '[role=listbox][aria-label^="Filter"]', open: (page) => page.getByRole('button', { name: 'Filter', exact: true }).click() },
   { name: 'display', root: '[role=menu]', open: (page) => page.getByRole('button', { name: 'Display', exact: true }).click() },
@@ -129,7 +129,7 @@ test.describe('@audit mobile layout', () => {
 
   for (const overlay of overlays) {
     test(`@audit ${overlay.name} overlay fits and has touch-sized controls`, async ({ page }, info) => {
-      await open(page, 'items');
+      await open(page, 'tasks/views/board');
       await overlay.open(page);
       await expect(page.locator(overlay.root).first()).toBeVisible();
       await page.waitForTimeout(400);
@@ -142,7 +142,7 @@ test.describe('@audit mobile layout', () => {
   }
 
   test('@audit board columns stack and fit the screen', async ({ page }) => {
-    await open(page, 'items');
+    await open(page, 'tasks/views/board');
     // Phones pick the layout in the Display menu (card 11).
     await page.getByRole('button', { name: 'Display', exact: true }).click();
     await page.getByRole('menu').getByText('Board', { exact: true }).click();

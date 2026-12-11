@@ -82,7 +82,7 @@ describe('11: the app shell has a Content-Security-Policy', () => {
     const webRoot = mkdtempSync(join(tmpdir(), 'btd-c40-web-'));
     writeFileSync(join(webRoot, 'index.html'), '<!doctype html><div id="app"></div>');
     app = application(store, { webRoot });
-    for (const path of ['/', '/index.html', '/raw']) {
+    for (const path of ['/', '/index.html', '/workspace']) {
       const csp = (await call(path)).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("script-src 'self'");
       expect(csp).toContain("object-src 'none'");

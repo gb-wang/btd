@@ -50,7 +50,7 @@ function Row({ row, list, index, open, onOpen }: { row: HomeRow; list: ListKey; 
       {row.kind !== 'mail' && <div className="more"><div>
         {task && <p className="dim">{item ? feed?.projects.find((p) => p.id === item.project_id)?.name : row.ref}{row.due ? ` · due ${dueLabel(row.due, today)}` : ' · no due date'}</p>}
         <div className="acts" style={row.kind === 'draft' ? { paddingTop: 10 } : undefined}>
-          {row.kind === 'draft' ? <a className="btn pri" href="/raw#mail">Open in Mail</a>
+          {row.kind === 'draft' ? <a className="btn pri" href={'#mail/draft/' + encodeURIComponent(row.ref)}>Open in Mail</a>
             : row.due ? <>
               <button type="button" className="btn pri" data-a="tomorrow" onClick={() => void act('Moved to tomorrow', update({ target_date: plusDay(today, 1) }, { target_date: row.due }))}>Tomorrow</button>
               <button type="button" className="btn" data-a="lower" onClick={() => void act('Not important for now', async () => { await api().setImportance('task', row.id, false, 'You lowered it on the home.'); return () => api().setImportance('task', row.id, null); })}>Not important</button>

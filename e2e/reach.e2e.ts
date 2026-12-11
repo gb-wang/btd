@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 const API = { authorization: 'Bearer sk-demo-phase2', 'content-type': 'application/json' };
 
 async function signIn(page: Page) {
-  await page.goto('/#items');
+  await page.goto('/#tasks/views/board');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).tap();
@@ -31,13 +31,6 @@ async function longPress(page: Page, text: string) {
   const menu = page.getByLabel('Context menu');
   await expect(menu).toBeVisible();
   return menu;
-}
-
-async function openMore(page: Page) {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'More' }).tap();
-  const sheet = page.getByRole('dialog', { name: 'More' });
-  await expect(sheet).toBeVisible();
-  return sheet;
 }
 
 test.describe('every feature by touch at 390 wide', () => {
@@ -117,21 +110,18 @@ test.describe('every feature by touch at 390 wide', () => {
     for (const title of ['Synthetic hold target', 'longer name to check wrapping']) await expect(rows.filter({ hasText: title })).toHaveCount(1);
   });
 
-  test('open settings from More and switch category', async ({ page }) => {
-    await (await openMore(page)).getByRole('link', { name: 'Settings' }).tap();
-    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-    const category = page.getByRole('combobox', { name: 'Settings category' });
-    await category.tap();
-    await category.selectOption({ label: 'Calendar' });
-    await expect(category).toHaveValue(/calendar/i);
-    await expect(page.getByRole('tablist', { name: /Calendar/ })).toBeVisible();
+  test('open settings and switch category', async ({ page }) => {
+    await page.getByRole('navigation', { name: 'Top' }).getByRole('link', { name: 'Settings' }).tap();
+    const categories = page.getByRole('navigation', { name: 'Settings categories' });
+    await categories.getByRole('link', { name: 'Calendar' }).tap();
+    await expect(page.getByRole('navigation', { name: 'Calendar sections' })).toBeVisible();
   });
 
-  test('move between pages with the tab bar', async ({ page }) => {
-    const tabs = page.getByRole('navigation', { name: 'Main' });
-    for (const [name, hash] of [['Dashboard', 'dashboard'], ['Calendar', 'calendar'], ['Screen time', 'screentime'], ['Work items', 'items']]) {
-      await tabs.getByRole('link', { name }).tap();
-      await expect(page).toHaveURL(new RegExp(`#${hash}`));
+  test('move between pages by touch', async ({ page }) => {
+    const top = page.getByRole('navigation', { name: 'Top' });
+    for (const name of ['Mail', 'Calendar', 'Tasks']) {
+      await top.getByRole('link', { name }).tap();
+      await expect(page.locator('.btd-home')).toHaveAttribute('data-view', name.toLowerCase());
     }
   });
 });

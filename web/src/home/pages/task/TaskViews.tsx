@@ -19,6 +19,7 @@ export function TaskViews({ feed, today, filter, project, choose, pick }: {
     <h2>Views</h2>
     {TASK_FILTERS.map(([id, label]) => <button key={id} aria-pressed={!project && id === filter} onClick={() => choose(id)}>
       {label}<small>{feed ? groupTasks(feed, id, today).reduce((n, g) => n + g.open.length, 0) : 0}</small></button>)}
+    <a href="#tasks/views/board">Saved filters and board</a>
     <h2>Projects</h2>
     {feed?.projects.filter(p => !p.archived_on).map(p => {
       const group = all.find(g => g.project.id === p.id);

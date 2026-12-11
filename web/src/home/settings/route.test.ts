@@ -1,14 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { entry, homeSlot, rawTarget } from '../routes';
+import { homeSlot } from '../routes';
 import { MAIL_TABS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
 describe('card 44: Settings lives in the new shell', () => {
-  test('#settings is a slot, not a redirect; /raw#settings stays the old page', () => {
-    expect(rawTarget('#settings')).toBeNull();
-    expect(rawTarget('#settings/mail/signature')).toBeNull();
+  test('Settings opens its own slot', () => {
     expect(homeSlot('#settings/calendar/booking')).toBe('settings');
-    expect(entry('/', '#settings')).toEqual({ kind: 'home' });
-    expect(entry('/raw', '#settings')).toEqual({ kind: 'raw' });
   });
   test('the hash names the category and section; a missing or unknown section opens the first', () => {
     expect(settingsAddress('#settings/calendar/booking')).toEqual(['calendar', 'booking']);

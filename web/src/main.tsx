@@ -1,14 +1,9 @@
-/**
- * btd in the browser. The store holds the session, health and projects. `/` draws the new home
- * (home/Home.tsx); `/raw` and `/#menubar` draw the old React shell (ui/App.tsx), and an old App hash at `/`
- * moves to `/raw#<same>` first (home/routes.ts).
- */
 import { createRoot } from 'react-dom/client';
 import { Store } from './store';
 import { startUpdates } from './updates';
-import { App } from './ui/App';
+import { PanelEntry } from './home/PanelEntry';
 import { Home } from './home/Home';
-import { entry } from './home/routes';
+import { canonicalHash } from './home/routes';
 import { ContextMenuHost } from './ui/menu/ContextMenu';
 import { Tooltips } from './ui/Tooltips';
 import { updates } from './ui/updateState';
@@ -16,10 +11,14 @@ import { updates } from './ui/updateState';
 const store = new Store();
 const root = document.getElementById('app');
 if (!root) throw new Error('The app root is missing.');
-const where = entry(location.pathname, location.hash, location.search);
-if (where.kind === 'redirect') history.replaceState(history.state, '', where.to);
-// One context menu and one tooltip layer serve every page, the sign-in included.
-createRoot(root).render(<>{where.kind === 'home' ? <Home store={store} /> : <App store={store} />}<ContextMenuHost /><Tooltips /></>);
+const app = createRoot(root);
+function render() {
+  const hash = canonicalHash(location.hash);
+  if (hash !== location.hash) history.replaceState(history.state, '', location.pathname + location.search + hash);
+  app.render(<>{hash === '#menubar' ? <PanelEntry store={store} /> : <Home store={store} />}<ContextMenuHost /><Tooltips /></>);
+}
+window.addEventListener('hashchange', render);
+render();
 
 // Installed on the iPhone, btd stays readable offline (public/sw.js). Builds only.
 if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {

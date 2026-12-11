@@ -1,7 +1,7 @@
 /**
  * What the old App does off screen for the Mac shell's main window, which loads `/`: event and due
  * reminders, booking request notifications and the timer and next meeting beside btd's icon in the menu
- * bar. The new shell keeps them running so moving the old UI to /raw loses none of them. It also tells the
+ * bar. The new shell keeps them running so they stay available across pages. It also tells the
  * home today's next event.
  */
 import { useEffect, useSyncExternalStore } from 'react';

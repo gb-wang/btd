@@ -2,7 +2,11 @@
  * #screen in the new shell (card 37): today's total, an hourly chart, time per app and the last 7 days,
  * all from the existing screen time API (GET /api/v1/screen-time/day and /overview).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { Timer } from '../../ui/timer/Timer';
+import { TimerContext } from '../../ui/timer/context';
+import { ReportDialog } from '../../ui/report/ReportDialog';
+import { useHome } from '../context';
 import { useView } from '../prefs';
 import { projectKey } from '@btd/shared/projects';
 import { CATEGORY_COLORS } from '../../ui/screen/colors';
@@ -14,7 +18,11 @@ import { duration, hourTotals } from './model';
 import { usePageEnter } from './parts';
 
 export function ScreenPage() {
-  const api = pageData().store.api;
+  const { store, items } = pageData();
+  const api = store.api;
+  const { feed } = useHome();
+  const timer = useContext(TimerContext);
+  const [report, setReport] = useState(false);
   const today = localDay();
   const savedPeriod = useView('screen.period','day'), color = useView('screen.color','category');
   const activity = useView('screen.activities','unified');
@@ -52,6 +60,11 @@ export function ScreenPage() {
   return (
     <section className="pg" data-page="screen" data-slot="screen" aria-label="Screen time" ref={rootRef}>
       <header className="pg-head"><h1>Screen time</h1>{day && <span className="pg-big mono" data-total="">{duration(s?.total ?? 0)}</span>}</header>
+      <div className="screen-tools">
+        <button type="button" onClick={() => setReport(true)}>Day report</button>
+        {timer && <Timer timer={timer} feed={feed} items={items} />}
+      </div>
+      {report && <ReportDialog store={store} date={today} onClose={() => setReport(false)} />}
       {error && <p role="alert" className="pg-note">Screen time is not available: {error}</p>}
       {!day && !error && <p className="pg-note">Loading screen time…</p>}
       {day && <div className="pg-list">

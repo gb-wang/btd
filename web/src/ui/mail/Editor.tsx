@@ -21,7 +21,7 @@ export function linkHref(raw: string): string | null {
 }
 
 type Tool = { label: string; text: ReactNode; run: (e: Editor) => void; active?: string };
-// Card 41: the Link button was an emoji; an inline SVG chain keeps GOAL-ui check 3 (no emoji) on the home and /raw.
+// Card 41: the Link button was an emoji; an inline SVG chain keeps GOAL-ui check 3 (no emoji) throughout the app.
 const linkIcon = <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
   <path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.1-2.1a3 3 0 0 0-4.2-4.2l-.7.7" /><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3.2 8.6a3 3 0 0 0 4.2 4.2l.7-.7" /></svg>;
 // Card 50: "1." as visible text did not match the name "Numbered list" (axe label-content-name-mismatch); an icon instead.

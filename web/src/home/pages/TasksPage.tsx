@@ -11,6 +11,7 @@ import { pageData, useFeed } from './data';
 import { TASK_FILTERS, groupTasks, urgencyFor, type TaskFilter } from './model';
 import { Bars, useWide, useFilterWash, usePageEnter, useToast } from './parts';
 
+import { quickAddProject, useView } from '../prefs';
 import { TaskViews, dueWords } from './task/TaskViews';
 import { TaskPane, TaskSummary } from './task/TaskPane';
 
@@ -52,6 +53,8 @@ export function TasksPage() {
   }, [id]);
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [project, setProject] = useState<string | null>(null);
+  const routeProject = location.hash.match(/^#tasks\/project\/([^/]+)$/)?.[1] ?? null;
+  useEffect(() => { setProject(routeProject); }, [routeProject]);
   const choose = (next: TaskFilter) => { setFilter(next); setProject(null); };
   const [line, setLine] = useState('');
   const { toast, act } = useToast();
@@ -63,12 +66,14 @@ export function TasksPage() {
     .map(g => ({ ...g, open: [...g.open].sort((a,b) => (a.target_date ?? '9999').localeCompare(b.target_date ?? '9999')) })) : [], [feed, filter, project, today]);
   const shown = groups.flatMap(g => g.open);
   usePageEnter(rootRef, `${filter}:${feed !== null}`);
+  const preferred = useView('add.project', '');
+  const defaultProject = feed ? quickAddProject(feed.projects, preferred) : null;
   const capture = useMemo(() => feed && line.trim() ? parseCapture(line, { projects: feed.projects, states: feed.states, labels: feed.labels,
-    defaultProject: feed.projects.find((p) => !p.archived_on)?.id ?? null, today }) : null, [feed, line, today]);
+    defaultProject, today }) : null, [feed, line, today, defaultProject]);
 
   const add = async () => {
     if (!feed || !capture) return;
-    const input = capturedItem(capture, { projectId: capture.projectId ?? feed.projects.find((p) => !p.archived_on)?.id ?? null }, feed.states);
+    const input = capturedItem(capture, { projectId: capture.projectId ?? defaultProject }, feed.states);
     if (!input) return;
     await act(`Added: ${input.name}`, async () => { const made = await items.create(input); setLine(''); if (made) return async () => { await items.archive(made.id); }; });
   };

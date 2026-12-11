@@ -31,7 +31,7 @@ export function TaskSummary({ feed, today }: { feed: WorkItemFeed | null; today:
 }
 
 type Act = ReturnType<typeof useToast>['act'];
-export function TaskPane({ id, feed, act, hidePending }: { id: string; feed: WorkItemFeed | null; act: Act; hidePending: (id: string, hide: boolean) => void }) {
+export function TaskPane({ id, feed, act, hidePending, returnTo = 'tasks' }: { returnTo?: 'calendar' | 'tasks'; id: string; feed: WorkItemFeed | null; act: Act; hidePending: (id: string, hide: boolean) => void }) {
   const { store, items } = pageData();
   const item = feed?.items.find(t => t.id === id);
   const [error, setError] = useState('');
@@ -51,12 +51,12 @@ export function TaskPane({ id, feed, act, hidePending }: { id: string; feed: Wor
   const takeOffList = (deleting: boolean) => void act(deleting ? 'Deleting task in 6 seconds' : 'Task archived', async () => {
     if (!deleting) {
       if (!await items.archive(id)) throw new Error('Could not archive task');
-      location.hash = 'tasks';
+      location.hash = returnTo;
       return async () => { await store.api.workItemWrite('restore', { id }); await items.refresh(); };
     }
     // Deleting on the server detaches children, so send it only after Undo expires.
     hidePending(id, true);
-    location.hash = 'tasks';
+    location.hash = returnTo;
     let committed = false;
     const timer = window.setTimeout(async () => {
       committed = true;
@@ -85,7 +85,7 @@ export function TaskPane({ id, feed, act, hidePending }: { id: string; feed: Wor
   });
   const labels = feed?.labels.filter(l => l.project_id === item?.project_id) ?? [];
   return <section className="task-pane task-editor" aria-label="Task details">
-    <a href="#tasks" className="task-back">Back</a>
+    <a href={'#' + returnTo} className="task-back">Back</a>
     {feed && item ? <>
       <small>{item.key}</small>
       <input className="task-name" key={item.name} aria-label="Name" defaultValue={item.name} onBlur={e => {

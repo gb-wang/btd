@@ -6,7 +6,7 @@ test('desktop: create, edit, change state, board, settings, delete', async ({ pa
   const name = `Desktop synthetic ${Date.now()}`;
   const renamed = `${name} edited`;
 
-  await page.goto('/#items');
+  await page.goto('/#tasks/views/board');
   await page.locator('input[name="username"]').fill('synthetic-owner');
   await page.locator('input[name="password"]').fill('synthetic-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -55,7 +55,7 @@ test('desktop: create, edit, change state, board, settings, delete', async ({ pa
   await expect(page.getByRole('heading', { name: 'Settings' }).first()).toBeVisible();
 
   // Delete the item, then it is gone.
-  await page.goto('/#items');
+  await page.goto('/#tasks/views/board');
   await renamedRow.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('button', { name: 'Delete Work Item' }).click();

@@ -58,12 +58,18 @@ const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxRe
  */
 /** Card 42: onLeft takes the Undo of an action that closes the thread (archive, trash, snooze, set aside), for a host
  *  whose reader closes with it (the new shell); without it the page shows its own toast as before. */
-export function MailPage({ store, feed, items, open, onOpen, reader = false, onLeft }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void; reader?: boolean
+export function composeDraft(d: MailDraft): ComposeState {
+  return { mode: d.threadId ? 'reply' : 'new', draftId: d.id, html: d.html ?? undefined,
+    files: d.messageId ? (d.attachments ?? []).map((attachment) => ({ messageId: d.messageId!, attachment })) : [],
+    fields: { to: (d.to ?? []).map(sender), cc: (d.cc ?? []).map(sender), bcc: (d.bcc ?? []).map(sender), subject: d.subject ?? '', body: d.body ?? '', quote: '', threadId: d.threadId, replyTo: d.replyTo } };
+}
+
+export function MailPage({ store, feed, items, open, onOpen, initialFolder = 'inbox', reader = false, onLeft }: { store: Store; feed: WorkItemFeed | null; items: ItemsStore; open: string | null; onOpen: (id: string | null) => void; reader?: boolean; initialFolder?: MailFolder;
   onLeft?: (text: string, undo: () => Promise<unknown>) => void }) {
   const api = store.api;
   const [status, setStatus] = useState<MailStatus | null>(null);
   const [inbox, setInbox] = useState<InboxResponse | null>(null);
-  const [folder, setFolder] = useState<MailFolder>('inbox');
+  const [folder, setFolder] = useState<MailFolder>(initialFolder);
   const [folderRows, setFolderRows] = useState<InboxRow[] | null>(null);
   const [drafts, setDrafts] = useState<MailDraft[] | null>(null);
   const [outbox, setOutbox] = useState<OutboxItem[] | null>(null);
@@ -338,9 +344,7 @@ export function MailPage({ store, feed, items, open, onOpen, reader = false, onL
       setCompose({ mode, fields: draftFor(mode, last, status?.email ?? ''), anchor: id, files });
     } catch (e) { setError(message(e)); }
   };
-  const openDraft = (d: MailDraft) => setCompose({ mode: d.threadId ? 'reply' : 'new', draftId: d.id, html: d.html ?? undefined,
-    files: d.messageId ? (d.attachments ?? []).map((attachment) => ({ messageId: d.messageId!, attachment })) : [],
-    fields: { to: (d.to ?? []).map(sender), cc: (d.cc ?? []).map(sender), bcc: (d.bcc ?? []).map(sender), subject: d.subject ?? '', body: d.body ?? '', quote: '', threadId: d.threadId, replyTo: d.replyTo } });
+  const openDraft = (d: MailDraft) => setCompose(composeDraft(d));
   const cancelSend = async (item: { id: string; subject: string }) => {
     try { await api.mailCancelSend(item.id); setOutbox((o) => o && o.filter((x) => x.id !== item.id)); setToast({ text: `Cancelled: ${subjectOf(item)}` }); }
     catch (e) { setError(message(e)); }

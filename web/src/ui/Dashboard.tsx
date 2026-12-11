@@ -65,7 +65,7 @@ export function Dashboard({ store, feed, items, api, open, onOpen, go, onReport 
     const query = new URLSearchParams(params).toString();
     // The filters ride in the query; the hash change then switches page.
     history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
-    go('#items');
+    go('#tasks/views/board');
   };
   const showMenu = (v: Exclude<View, 'focus'>): MenuEntries => groups(
     [{ label: view === v ? 'Back to Focus' : `Show ${VIEWS[v].title}`, run: () => pick(v) }],

@@ -1,9 +1,11 @@
 /** ⌘K (A3 "Ask"): jump to a list or a page, or save what you typed as a note. btd answers no questions (no AI model). */
+import { TOOLS } from './WorkspaceTools';
 import { useState } from 'react';
 import { useHome, type ListKey } from './context';
 
 const CMDS: [string, ListKey | string, string][] = [['To read', 'toRead', '1'], ['To do', 'toDo', '2'], ['To review', 'toReview', '3'], ['All mail', '#mail', 'M'], ['Calendar', '#calendar', 'A'], ['All tasks', '#tasks', 'T'],
-  ['Long term goals', '#goals', 'G'], ['Screen time', '#screen', 'S'], ['Write something', 'write', '/'], ['Settings', '#settings/mail', ','], ['Open the raw view', '/raw', '']];
+  ['Long term goals', '#goals', 'G'], ['Screen time', '#screen', 'S'], ['Write something', 'write', '/'], ['Settings', '#settings/mail', ',']];
+for (const [hash, label] of Object.entries(TOOLS)) CMDS.push([label, hash, '']);
 
 export function Palette({ onClose }: { onClose: () => void }) {
   const { api, act, setPanel, bar } = useHome();
@@ -15,8 +17,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
     const it = items[i]; if (!it) return;
     onClose();
     if ('note' in it) return void act('Saved to btd. Goes to your agent tonight', async () => { const { note } = await api().noteCreate(it.note!); return () => api().noteArchive(note.id); });
-    if (it.h === '/raw') location.href = '/raw';
-    else if (it.h === 'write') { location.hash = '#home'; setTimeout(() => bar.current?.focus(), 60); }
+    if (it.h === 'write') { location.hash = '#home'; setTimeout(() => bar.current?.focus(), 60); }
     else if (it.h!.startsWith('#')) location.hash = it.h!;
     else setPanel(it.h as ListKey);
   };

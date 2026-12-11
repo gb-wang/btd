@@ -13,7 +13,7 @@ const watch = async (page: Page) => {
 };
 const violations = (page: Page) => page.evaluate(() => (window as any).__csp as string[]);
 
-test('/, /raw and an HTML mail run with 0 CSP violations', async ({ page }) => {
+test('Home, the menu bar and an HTML mail run with 0 CSP violations', async ({ page }) => {
   const logged = await watch(page);
   const response = await page.goto('/');
   expect(response?.headers()['content-security-policy']).toContain("script-src 'self'");
@@ -24,16 +24,15 @@ test('/, /raw and an HTML mail run with 0 CSP violations', async ({ page }) => {
   await page.waitForTimeout(1500); // the app keeps a change stream open, so never network idle
   expect(await violations(page)).toEqual([]);
 
-  // CSP_SHELL=1: the card 36 shell's build, where the old Mail page lives under /raw.
-  await page.goto(process.env.CSP_SHELL ? '/raw#mail' : '/#mail');
-  await page.getByRole('option', { name: /Code WARM/ }).click();
+  await page.goto('/#mail');
+  await page.locator('.pr-open').filter({ hasText: /Code WARM/ }).first().click();
   await expect(page.locator('iframe')).toHaveCount(1, { timeout: 20_000 });
   const frame = page.frameLocator('iframe').first();
   await expect(frame.getByText('WARM', { exact: false }).first()).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(1500); // proxied images load; the mail page keeps its change stream open, so never network idle
   expect(await violations(page)).toEqual([]);
 
-  await page.goto('/raw');
+  await page.goto('/#menubar');
   await page.waitForLoadState('load');
   await page.waitForTimeout(1500);
   expect(await violations(page)).toEqual([]);
