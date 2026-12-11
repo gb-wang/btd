@@ -15,7 +15,19 @@ async function seed(request: APIRequestContext) {
     for (const [name, target_date] of [['Synthetic polish undated', null], ['Synthetic polish due', new Date().toISOString().slice(0, 10)]] as const)
       await request.post('/api/v1/work-items/create', { headers: BEARER, data: { id: crypto.randomUUID(), project_id, name, priority: 'high', ...(target_date ? { target_date } : {}) } });
   }
-  await request.post('/api/v1/mail/sync', { headers: BEARER, data: {} });
+  await expect(await request.post('/api/v1/mail/sync', { headers: BEARER, data: {} })).toBeOK();
+  // Use the same three synthetic senders even if a preceding reader opened their mail.
+  const ids = ['t-m2', 't-m3', 't-a1'];
+  const toRead = async () => (await get<{ toRead: { id: string }[] }>(request, '/api/v1/home')).toRead.map(row => row.id);
+  for (const id of new Set([...await toRead(), ...ids])) {
+    const important = ids.includes(id);
+    if (important) {
+      await expect(await request.post('/api/v1/mail/read', { headers: BEARER, data: { id, read: false } })).toBeOK();
+    }
+    await expect(await request.put('/api/v1/importance', { headers: BEARER,
+      data: { kind: 'mail', id, important, reason: 'Synthetic greeting layout' } })).toBeOK();
+  }
+  await expect.poll(async () => (await toRead()).sort()).toEqual([...ids].sort());
 }
 
 async function open(page: Page) {

@@ -27,8 +27,8 @@ import { DueInput, SenderInput, SendersQuery, StepsInput, TriageStore } from './
 export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
-/** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
 const MAIL_SORT_VERSION = '2';
+/** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
 export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo', 'mail_sorted', 'mail_rules', 'mail_backfill'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
