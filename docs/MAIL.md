@@ -264,3 +264,16 @@ records what it is asked to send; nothing leaves the machine. `POST /api/v1/mail
 { minutes }` (served only in the demo) moves the demo clock forward and runs the outbox and
 snooze timers, so undo send, send later and snooze can be tried without waiting. Tests use the
 same fake and a guard that fails any request off loopback.
+
+## Folders and rules
+
+Folders are local to each account. Muted senders, spam and trash appear in All mail. Other threads are sorted by people and replies, code words, exact sender, sender domain or folder words, then recipient aliases. The final destination is Other. Recipient matching includes To, Cc and Delivered-To, ignores case and removes plus tags. Important selects inbox threads with a waiting person, reply, recent code, unread recent travel, action words, star, pin, due date or fired reminder.
+
+| Method | Route under /api/v1/mail | Result |
+|---|---|---|
+| GET | folders | Ordered slug, name, total and unread count |
+| GET | folder?name=slug | Rows including folder, hidden and archived |
+| GET, PUT | rules | Read or replace folders, mute and codeWords |
+| POST | rules/import | Merge rules and return rules, added and skipped entries |
+
+Folder records contain name, stable slug, addresses, senders and words. Import also accepts names without slugs. Entries beginning with TODO are reported as skipped. Rule changes refile stored messages locally.

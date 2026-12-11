@@ -1,3 +1,4 @@
+import { defaultRules, folderSlug, rulesSchema, sortThread, type MailRules } from '../../../shared/lib/mailRules';
 // btd's copy of Gmail: store, incremental sync and the inbox. Ported from pigeon's store, sync and loop, from pigeon, same owner.
 // Card 19: with gmail.modify btd archives (done), marks read, stars, labels, trashes, snoozes, drafts and sends; pinned senders stay btd's own.
 // bodyText is plain text. Card 24: the HTML part is kept sanitized in mail_html, apart from the message json, and its remote images
@@ -27,7 +28,7 @@ export const MAIL_WINDOW_DAYS = 30;
 /** The timer: every connected mailbox syncs this often (index.ts), and on POST /api/v1/mail/sync. */
 export const MAIL_SYNC_MS = 5 * 60 * 1000;
 /** The mail tables; Export leaves them out (exportData.ts), since they are a cache of Gmail. */
-export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo'] as const;
+export const MAIL_TABLES = ['mail_accounts', 'mail_threads', 'mail_messages', 'mail_sync', 'mail_state', 'mail_pinned', 'mail_changes', 'mail_snooze', 'mail_drafts', 'mail_outbox', 'mail_html', 'mail_uploads', 'mail_meta', 'mail_senders', 'mail_block_archived', 'mail_undo', 'mail_sorted', 'mail_rules'] as const;
 /** Sanitized HTML over this many bytes is not kept; the client shows the plain text. */
 export const MAIL_HTML_MAX = 1_000_000;
 /** Undo send: a message without sendAt waits this long in the outbox. */
@@ -198,6 +199,15 @@ export class MailService {
     const file = store.db.filename && store.db.filename !== ':memory:' ? store.db.filename : null;
     this.uploads = new Uploads(store.db, options.uploadsDir ?? (file ? join(dirname(file), 'uploads') : join(tmpdir(), `btd-uploads-${randomUUID()}`)), () => store.now().valueOf());
     this.triage = new TriageStore(store.db, () => store.now(), options.timeZone ?? (() => 'America/New_York'));
+    this.db.exec(`CREATE TABLE IF NOT EXISTS mail_rules(account INTEGER PRIMARY KEY,json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS mail_sorted(account INTEGER,id TEXT,folder TEXT,hidden INTEGER,important INTEGER,unread INTEGER,expires INTEGER,json TEXT,PRIMARY KEY(account,id));
+      CREATE TRIGGER IF NOT EXISTS mail_sort_change AFTER INSERT ON mail_changes BEGIN DELETE FROM mail_sorted WHERE account=new.account AND id=new.thread_id; END;`);
+    for (const [table, key] of [['mail_meta','thread_id'], ['mail_pinned',null], ['mail_senders',null], ['mail_state','thread_id'], ['mail_snooze','thread_id']] as const) {
+      for (const op of ['INSERT','UPDATE','DELETE']) {
+        const ref = op === 'DELETE' ? 'old' : 'new';
+        this.db.exec(`CREATE TRIGGER IF NOT EXISTS sort_${table}_${op} AFTER ${op} ON ${table} BEGIN DELETE FROM mail_sorted WHERE account=${ref}.account ${key ? 'AND id=' + ref + '.' + key : ''}; END;`);
+      }
+    }
   }
   private sendRun: Promise<void> | null = null;
   private wakeRun: Promise<void> | null = null;
@@ -404,6 +414,7 @@ export class MailService {
       // Card 28: new senders, and back in the Inbox (a reply, or moved there) ends set aside, as done.
       this.triage.noteSenders(account, email, t.messages);
       if (t.labelIds.includes('INBOX')) this.db.query('UPDATE mail_meta SET aside_at=NULL WHERE account=? AND thread_id=? AND aside_at IS NOT NULL').run(account, t.id);
+      if (writes) this.indexRow(account, { id:t.id,subject:t.subject,kind,latest_at:latest,labels:JSON.stringify(t.labelIds) }, this.rules(account), this.context(account));
     })();
   }
 
@@ -598,20 +609,102 @@ export class MailService {
     return name === 'due' ? rows.sort((a, b) => `${a.due!.date} ${a.due!.time ?? '99'}`.localeCompare(`${b.due!.date} ${b.due!.time ?? '99'}`)) : rows;
   }
   /** Open threads in section order, for MCP. */
-  list(account: number, input: { section?: (typeof MAIL_SECTIONS)[number] | (typeof MAIL_LIST_FOLDERS)[number]; q?: string; limit?: number }) {
+  list(account: number, input: { section?: string; q?: string; limit?: number }) {
     const section = input.section;
+    if (section?.startsWith('folder:')) {
+      const hits = input.q ? new Set(this.rows(account,input.q).map(r => r.row.id)) : null;
+      return this.sortedRows(account,section.slice(7)).filter(r => !hits || hits.has(r.id)).slice(0,input.limit ?? 25).map(r => ({ ...r,section }));
+    }
+    const visible = new Map(this.sortedRows(account,'all').filter(r => !r.hidden).map(r => [r.id,r]));
+
     if (section && (MAIL_LIST_FOLDERS as readonly string[]).includes(section)) {
-      return this.folderRows(account, section as (typeof MAIL_LIST_FOLDERS)[number], input.q).map((r) => ({ section, ...r })).slice(0, input.limit ?? 25);
+      return this.folderRows(account, section as (typeof MAIL_LIST_FOLDERS)[number], input.q).filter(r => visible.has(r.id)).map((r) => ({ section, ...r, folder:visible.get(r.id)!.folder, hidden:false })).slice(0, input.limit ?? 25);
     }
     return this.sections(this.rows(account, input.q)).filter((s) => !input.section || s.name === input.section)
-      .flatMap((s) => s.rows.map((r) => ({ section: s.name, ...r }))).slice(0, input.limit ?? 25);
+      .flatMap((s) => s.rows.filter(r => visible.has(r.id)).map((r) => ({ section: s.name, ...r, folder:visible.get(r.id)!.folder, hidden:false }))).slice(0, input.limit ?? 25);
   }
   /** Every thread, done ones too, newest first. */
   search(account: number, q: string, limit = 20) { return this.rows(account, q).slice(0, limit).map((r) => r.row); }
   /** Archived threads (done), newest first. */
   doneList(account: number) { return this.rows(account).filter((r) => r.folders.archive).map((r) => r.row); }
+  rules(account: number): MailRules {
+    const stored = this.db.query('SELECT json FROM mail_rules WHERE account=?').get(account) as {json: string} | null;
+    return stored ? rulesSchema.parse(JSON.parse(stored.json)) : defaultRules();
+  }
+  setRules(account: number, input: unknown) {
+    const rules = rulesSchema.parse(input);
+    const taken = new Set<string>(['important', 'all', 'inbox', 'draft', ...MAIL_FOLDERS]);
+    for (const f of rules.folders) {
+      f.slug ??= folderSlug(f.name);
+      if (!f.slug || taken.has(f.slug)) throw new HttpError(400, 'Folder names need unique, available slugs');
+      taken.add(f.slug);
+    }
+    if (!taken.has('other')) throw new HttpError(400, 'Keep the fallback folder Other');
+    this.db.transaction(() => {
+      this.db.query('INSERT INTO mail_rules VALUES (?,?) ON CONFLICT(account) DO UPDATE SET json=excluded.json').run(account, JSON.stringify(rules));
+      this.db.query('DELETE FROM mail_sorted WHERE account=?').run(account);
+      this.ensureSorted(account);
+    })();
+    this.store.publishChange(account);
+    return rules;
+  }
+  importRules(account: number, input: unknown) {
+    const incoming = rulesSchema.parse(input), rules = this.rules(account);
+    const added: string[] = [], skipped: string[] = [];
+    const merge = (target: string[], additions: string[]) => {
+      for (const entry of additions) {
+        if (/^TODO/i.test(entry)) skipped.push(entry);
+        else if (!target.some(x => lower(x) === lower(entry))) { target.push(entry); added.push(entry); }
+      }
+    };
+    merge(rules.mute, incoming.mute);
+    merge(rules.codeWords, incoming.codeWords);
+    for (const f of incoming.folders) {
+      const slug = f.slug ?? folderSlug(f.name);
+      let target = rules.folders.find(x => x.slug === slug);
+      if (!target) {
+        target = { slug, name: f.name, addresses: [], senders: [], words: [] };
+        rules.folders.push(target); added.push(f.name);
+      }
+      for (const field of ['addresses','senders','words'] as const) merge(target[field], f[field]);
+    }
+    return { rules: this.setRules(account, rules), added, skipped };
+  }
+  private indexRow(account: number, t: Row, rules: MailRules, ctx: ReturnType<MailService['context']>) {
+    const { row } = this.row(account, t, ctx), messages = this.visible(account, t.id).shown;
+    const now = this.store.now();
+    const sorting = sortThread({ id: t.id, accountId: ctx.self, subject: t.subject, kind: t.kind, messages,
+      labelIds: row.labelIds, pinned: row.pinned, dueNow: !!row.due && (row.due.overdue || this.triage.isToday(row.due.date)), noReply: row.noReply }, rules, [ctx.self], now);
+    const expires = messages.flatMap(m => [1,14].map(days => Date.parse(m.date) + days * 86400000)).filter(n => n > +now);
+    // Triage fields depend on the owner's clock. Refresh dated rows at the next minute boundary.
+    if (row.due || row.remindAt) expires.push((Math.floor(+now / 60000) + 1) * 60000);
+    this.db.query('INSERT OR REPLACE INTO mail_sorted VALUES (?,?,?,?,?,?,?,?)')
+      .run(account,t.id,sorting.folder,Number(sorting.hidden),Number(sorting.important),Number(row.unread),
+        Math.min(Number.MAX_SAFE_INTEGER,...expires),JSON.stringify({ ...row, ...sorting, archived: !row.labelIds.some(l => ['INBOX','SPAM','TRASH','DRAFT','SENT'].includes(l)) }));
+  }
+  private ensureSorted(account: number) {
+    const stale = this.db.query('SELECT t.* FROM mail_threads t LEFT JOIN mail_sorted s ON t.account=s.account AND t.id=s.id WHERE t.account=? AND (s.id IS NULL OR s.expires<=?)').all(account,+this.store.now()) as Row[];
+    if (!stale.length) return;
+    const rules = this.rules(account), ctx = this.context(account);
+    for (const t of stale) this.indexRow(account,t,rules,ctx);
+  }
+  sortedRows(account: number, slug: string) {
+    this.ensureSorted(account);
+    if (!['all','important'].includes(slug) && !this.rules(account).folders.some(f => f.slug === slug)) throw new HttpError(400,'Unknown folder');
+    const rows = this.db.query("SELECT json FROM mail_sorted WHERE account=?1 AND (?2='all' OR (?2='important' AND important=1) OR folder=?2) ORDER BY json_extract(json,'$.time') DESC,id").all(account,slug) as {json:string}[];
+    return rows.map(r => JSON.parse(r.json) as InboxRow & {folder:string|null;hidden:boolean;archived:boolean});
+  }
+  folders(account: number) {
+    this.ensureSorted(account);
+    const groups = this.db.query('SELECT folder,important,count(*) total,sum(unread) unread FROM mail_sorted WHERE account=? GROUP BY folder,important').all(account) as {folder:string|null;important:number;total:number;unread:number}[];
+    return [{slug:'important',name:'Important'},...this.rules(account).folders,{slug:'all',name:'All mail'}].map(({slug,name}) => {
+      const matches = groups.filter(g => slug === 'all' || g.folder === slug || (slug === 'important' && g.important));
+      return { slug,name,total:matches.reduce((n,g) => n+g.total,0),unread:matches.reduce((n,g) => n+g.unread,0) };
+    });
+  }
   /** GET folder: rows, or the outbox items for scheduled. */
   folder(account: number, name: string | null): InboxRow[] | OutboxItem[] {
+    if (name && !(MAIL_FOLDERS as readonly string[]).includes(name)) return this.sortedRows(account,name);
     const folder = z.enum(MAIL_FOLDERS).parse(name);
     if (folder === 'scheduled') return this.outbox(account);
     return this.folderRows(account, folder);

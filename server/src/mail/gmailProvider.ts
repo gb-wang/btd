@@ -100,6 +100,8 @@ export function mapMessage(m: GmailMessage): Message {
     from: parseAddresses(header('From'))[0] ?? { email: 'unknown@invalid.example' },
     to: parseAddresses(header('To')),
     cc: parseAddresses(header('Cc')),
+    deliveredTo: parseAddresses(header('Delivered-To')),
+    listUnsubscribe: !!header('List-Unsubscribe'),
     subject: header('Subject') ?? '',
     snippet: htmlToText(m.snippet),
     bodyText,

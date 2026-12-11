@@ -158,3 +158,5 @@ this endpoint yet.
 
 - No series scope when editing an event (the REST route has none either).
 - No OAuth, so no claude.ai web or mobile connector.
+
+Mail folder queries use `list_mail_threads` with `section: "folder:<slug>"`. Use `folder:important` for important inbox threads or `folder:all` for every stored thread, including muted mail, spam and trash. Rows include folder and hidden. The existing `people` section still means open unpinned people. The separate `folder:people` includes archived conversations.

@@ -396,6 +396,10 @@ export function application(store: TaskDatabase, options: { webRoot?: string; bu
       }
       if (path === '/api/v1/search' && request.method === 'GET') return json(search({ store, work, google, mail }, owner, account.scopes, searchQuery(url.searchParams)));
       // Mail (mail/mail.ts): btd's copy of Gmail. With gmail.modify, changes go to Gmail (done is archive); pin is btd's own.
+      if (path === '/api/v1/mail/folders' && request.method === 'GET') return json(mail.folders(owner));
+      if (path === '/api/v1/mail/rules' && request.method === 'GET') return json(mail.rules(owner));
+      if (path === '/api/v1/mail/rules' && request.method === 'PUT') return json(mail.setRules(owner, await body(request)));
+      if (path === '/api/v1/mail/rules/import' && request.method === 'POST') return json(mail.importRules(owner, await body(request)));
       if (path === '/api/v1/mail/status' && request.method === 'GET') return json(mail.status(owner));
       if (path === '/api/v1/mail/inbox' && request.method === 'GET') return json(mail.inbox(owner, url.searchParams.get('q') ?? undefined));
       if (path === '/api/v1/mail/thread' && request.method === 'GET') return json(await mail.openThread(owner, url.searchParams.get('id') ?? ''));

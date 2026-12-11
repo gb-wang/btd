@@ -53,6 +53,8 @@ export const MessageSchema = z.object({
   from: AddressSchema,
   to: z.array(AddressSchema),
   cc: z.array(AddressSchema),
+  deliveredTo: z.array(AddressSchema).optional(),
+  listUnsubscribe: z.boolean().optional(),
   subject: z.string(),
   snippet: z.string(),
   bodyText: z.string(),

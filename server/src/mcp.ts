@@ -57,7 +57,7 @@ const noUrls = (v: unknown): unknown => Array.isArray(v) ? v.map(noUrls)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'url').map(([k, x]) => [k, noUrls(x)])) : v;
 /** btd's copy of Gmail (mail/mail.ts): reads, and with mail:write changes and drafts. Never a send. */
 export type McpMail = {
-  list: (account: number, input: { section?: (typeof MAIL_LIST_SECTIONS)[number]; q?: string; limit?: number }) => unknown[];
+  list: (account: number, input: { section?: string; q?: string; limit?: number }) => unknown[];
   thread: (account: number, id: string) => unknown | Promise<unknown>;
   search: (account: number, q: string, limit: number) => unknown[];
   archive: (account: number, value: { id: string }, archived: boolean) => Promise<unknown>;
@@ -458,8 +458,8 @@ export class McpServer {
     return [
       tool({
         name: 'list_mail_threads', title: 'List mail threads', scope: 'mail:read', annotations: { readOnlyHint: true },
-        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (archived threads are left out). Each has id, section, from, subject, snippet, time, count, unread, starred, snoozedUntil and labelIds. section archive, starred, snoozed or drafts lists that folder instead; waiting (sent, no reply after the waiting days), aside (set aside), due (by due date), new_senders (first time senders) or blocked list those. Rows also carry newSender, waiting, noReply, aside, due, steps and remindAt.',
-        input: z.object({ section: z.enum(MAIL_LIST_SECTIONS).optional().describe('Only this section or folder'),
+        description: 'Open threads in btd\'s copy of the owner\'s Gmail inbox, newest first, in the sections pinned, people, newsletters and notifications (archived threads are left out). Each has id, section, from, subject, snippet, time, count, unread, starred, snoozedUntil and labelIds. section archive, starred, snoozed or drafts lists that folder instead; waiting (sent, no reply after the waiting days), aside (set aside), due (by due date), new_senders (first time senders) or blocked list those. Use folder:<slug> for local folders, folder:important or folder:all. Rows also carry folder, hidden, newSender, waiting, noReply, aside, due, steps and remindAt.',
+        input: z.object({ section: z.union([z.enum(MAIL_LIST_SECTIONS),z.string().regex(/^folder:[a-z0-9]+(?:-[a-z0-9]+)*$/)]).optional().describe('Only this section or folder'),
           q: z.string().trim().min(1).max(200).optional().describe('Words in the subject, sender or text'), limit: limit.default(25).describe('At most this many. Default 25') }).strict(),
         run: (account, input) => ({ threads: mail.list(account, input) }),
       }),
