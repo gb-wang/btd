@@ -9,8 +9,9 @@ import { capturedItem, parseCapture } from '../../ui/items/capture';
 import { localDay } from '../../ui/items/model';
 import { pageData, useFeed } from './data';
 import { TASK_FILTERS, groupTasks, urgencyFor, type TaskFilter } from './model';
-import { Bars, Ring, useWide, useFilterWash, usePageEnter, useToast } from './parts';
+import { Bars, useWide, useFilterWash, usePageEnter, useToast } from './parts';
 
+import { TaskViews, dueWords } from './task/TaskViews';
 import { TaskPane, TaskSummary } from './task/TaskPane';
 
 const subscribeHash = (fn: () => void) => {
@@ -28,7 +29,7 @@ export function TasksPage() {
     ? { ...source, items: source.items.filter(task => !pending.includes(task.id)) } : source, [source, pending]);
   const hidePending = (id: string, hide: boolean) => setPending(ids => hide ? [...ids, id] : ids.filter(value => value !== id));
   const id = useSyncExternalStore(subscribeHash, selectedId);
-  const wide = useWide('(min-width: 1100px)');
+  const wide = useWide('(min-width: 721px)');
   const returnTo = useRef<HTMLAnchorElement | null>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -50,12 +51,17 @@ export function TasksPage() {
     return () => window.removeEventListener('keydown', close, true);
   }, [id]);
   const [filter, setFilter] = useState<TaskFilter>('all');
+  const [project, setProject] = useState<string | null>(null);
+  const choose = (next: TaskFilter) => { setFilter(next); setProject(null); };
   const [line, setLine] = useState('');
   const { toast, act } = useToast();
   const rootRef = useRef<HTMLElement>(null);
   const { navRef, indRef } = useFilterWash(filter);
   const today = localDay();
-  const groups = useMemo(() => feed ? groupTasks(feed, filter, today) : [], [feed, filter, today]);
+  const groups = useMemo(() => feed ? groupTasks(feed, filter, today)
+    .filter(g => !project || g.project.id === project)
+    .map(g => ({ ...g, open: [...g.open].sort((a,b) => (a.target_date ?? '9999').localeCompare(b.target_date ?? '9999')) })) : [], [feed, filter, project, today]);
+  const shown = groups.flatMap(g => g.open);
   usePageEnter(rootRef, `${filter}:${feed !== null}`);
   const capture = useMemo(() => feed && line.trim() ? parseCapture(line, { projects: feed.projects, states: feed.states, labels: feed.labels,
     defaultProject: feed.projects.find((p) => !p.archived_on)?.id ?? null, today }) : null, [feed, line, today]);
@@ -73,40 +79,61 @@ export function TasksPage() {
 
   return (
     <section className="pg" data-page="tasks" data-slot="tasks" aria-label="All tasks" ref={rootRef}>
-      <div className="task-list-column" hidden={!wide && !!id} onClickCapture={e => {
+      <TaskViews feed={feed} today={today} filter={filter} project={project} choose={choose}
+        pick={id => { setFilter('all'); setProject(current => current === id ? null : id); }} />
+      <div className="task-list-column" onClickCapture={e => {
         const link = (e.target as Element).closest('a');
         if (link) returnTo.current = link;
       }}>
-      <header className="pg-head"><h1>All tasks</h1></header>
+      <header className="pg-head"><h1>{shown.length} open <span>· {shown.filter(t => t.target_date && t.target_date < today).length} late, {shown.filter(t => t.target_date === today).length} due today</span></h1></header>
+      <p className="task-context">{project ? feed?.projects.find(p => p.id === project)?.name : 'Every project'}, nearest due first.</p>
       <form className="pg-add" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <input aria-label="Add a task" placeholder="Add a task: due: fri !! #project" value={line} onChange={(e) => setLine(e.target.value)} />
-        {capture && <span className="pg-chips" aria-live="polite">{capture.tokens.filter((t) => t.ok).map((t) => <span key={t.start} className="pg-chip" data-k={t.kind}>{t.display}</span>)}</span>}
+        <span className="task-readout" aria-live="polite">{capture?.tokens.length ? <>btd reads: {capture.tokens.map((token,index) => {
+          const value = !token.ok ? token.display : token.kind === 'priority' ? `importance ${LEVEL[capture.priority ?? ''] ?? capture.priority}`
+            : `${token.kind} ${token.display.toLowerCase()}`;
+          return <span key={token.start}>{index > 0 && ' · '}<mark>{value}</mark></span>;
+        })}</> : null}</span>
       </form>
       <nav className="pg-filters" aria-label="Task filters" ref={navRef}>
-        {TASK_FILTERS.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
+        {TASK_FILTERS.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => choose(id)}>{label}</button>)}
         <i className="ind" aria-hidden="true" ref={indRef} />
       </nav>
       <div className="pg-list">
         {!feed && <p className="pg-note">Loading tasks…</p>}
         {feed && !groups.length && <p className="pg-note">No open tasks here.</p>}
         {groups.map((g) => <section key={g.project.id} data-project={g.project.identifier} aria-labelledby={`p-${g.project.id}`}>
-          <h2 id={`p-${g.project.id}`} className="pg-day pg-proj"><Ring value={g.total ? g.done / g.total : 0} label={`${g.done} of ${g.total} done`} />
-            <span>{g.project.name}</span><span className="faint mono">{g.done}/{g.total}</span></h2>
+          <h2 id={`p-${g.project.id}`} className="pg-day pg-proj"><span>{g.project.name}</span><span className="faint mono">{g.done}/{g.total}</span></h2>
           {g.open.map((i) => <div key={i.id} className="pr" data-row={i.id} data-u={urgencyFor(i.target_date, today)}>
             <button type="button" className="pr-check" aria-label={`Done: ${i.name}`} onClick={() => finish(i)}>
               <svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" /><path d="M4.2 7.2l2 2 3.8-4" /></svg>
             </button>
             <a className="pr-open" href={`#tasks/${i.id}`} aria-current={id === i.id ? 'page' : undefined}>
-            <span className="pr-main"><span className="pr-sub">{i.name}</span>
-              <span className="pr-snip mono">{i.key}{i.target_date ? ` · due ${i.target_date}` : ''}</span></span>
+            <span className="pr-sub">{i.name}</span><span className="task-key">{i.key}</span>
+            {i.target_date && <time dateTime={i.target_date}>{dueWords(i.target_date, today)}</time>}
             {LEVEL[i.priority] && <Bars level={LEVEL[i.priority]!} />}
             </a>
           </div>)}
         </section>)}
       </div>
       </div>
-      {id ? <TaskPane key={id} id={id} feed={feed} act={act} hidePending={hidePending} /> : wide && <TaskSummary feed={feed} today={today} />}
+      {id ? <TaskDetail key={id} wide={wide} id={id} feed={feed} act={act} hidePending={hidePending} /> : wide && <TaskSummary feed={feed} today={today} />}
       {toast}
     </section>
   );
+}
+
+function TaskDetail({ wide, ...props }: React.ComponentProps<typeof TaskPane> & { wide: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    el.showModal();
+    return () => el.close();
+  }, [wide]);
+  if (wide) return <TaskPane {...props} />;
+  return <dialog className="task-sheet" ref={dialog} aria-label="Open task" onCancel={e => { e.preventDefault(); location.hash = 'tasks'; }}
+    onClick={e => { if (e.target === e.currentTarget && e.clientY < e.currentTarget.getBoundingClientRect().top) location.hash = 'tasks'; }}>
+    <TaskPane {...props} />
+  </dialog>;
 }
