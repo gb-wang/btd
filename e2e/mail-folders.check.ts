@@ -31,7 +31,10 @@ test('Important, folder counts, mute rules and import',async ({page,request}) =>
     const item = (await get('folder?name=people'))[0];
     expect(item).toBeTruthy();
     await page.goto('/#settings/mail/folders');
-    const other = (await get('folder?name=other'))[0];
+    // A preceding compose test may leave an outgoing draft at the top of Other.
+    const other = (await get('folder?name=other')).find((r: {labelIds:string[]; count:number}) =>
+      r.count === 1 && r.labelIds.includes('INBOX') && !r.labelIds.includes('SENT') && !r.labelIds.includes('DRAFT'));
+    expect(other).toBeTruthy();
     await page.getByRole('group',{name:'Dev',exact:true}).getByLabel('Senders',{exact:true}).fill(other.from.email);
     await page.getByLabel('Muted senders').fill(item.from.email);
     await page.getByRole('button',{name:'Save folders'}).click();

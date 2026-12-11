@@ -768,7 +768,7 @@ export class MailService {
   thread(account: number, id: string): ThreadResponse {
     const { t, r } = this.threadRow(account, id);
     const { id: _, accountId: __, from: ___, snippet: ____, time: _____, count: ______, unread: _______, pinned: ________, ...meta } = r.row;
-    return { ...meta, id: t.id, accountId: this.email(account) ?? '', subject: t.subject, kind: t.kind, labels: this.labelNames(account, t.labels), messages: this.visible(account, id).shown,
+    return { ...meta, id: t.id, accountId: this.email(account) ?? '', subject: t.subject, kind: t.kind, labels: this.labelNames(account, t.labels), messages: this.visible(account, id).shown.map(({ deliveredTo, listUnsubscribe, ...message }) => message),
       stepList: r.stepList };
   }
   private inboxRow(account: number, id: string) { return this.threadRow(account, id).r.row; }
