@@ -31,6 +31,7 @@ test('Views carries choices across reloads and applies them to Calendar and Scre
     route.fulfill({contentType:'text/javascript', body:readFileSync(process.env.AXE_PATH!)}));
   const scan = async () => {
     if (!process.env.AXE_PATH) return;
+    await expect(page.locator('.set-section[data-enter]')).toHaveCount(0);
     await page.addScriptTag({url:'/__views-test/axe.js'});
     const issues = await page.evaluate(async () => (await (window as any).axe.run(document)).violations
       .filter((v: any) => ['critical','serious'].includes(v.impact)).map((v: any) => v.id));
