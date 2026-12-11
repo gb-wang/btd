@@ -88,7 +88,9 @@ export function TaskPane({ id, feed, act, hidePending, returnTo = 'tasks' }: { r
     <a href={'#' + returnTo} className="task-back">Back</a>
     {feed && item ? <>
       <small>{item.key}</small>
-      <input className="task-name" key={item.name} aria-label="Name" defaultValue={item.name} onBlur={e => {
+      <input className="task-name" key={item.name} aria-label="Name" defaultValue={item.name} onKeyDown={e => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); }
+      }} onBlur={e => {
         const name = e.target.value.trim();
         if (name && name !== item.name) void patch({ name });
         else e.target.value = item.name;

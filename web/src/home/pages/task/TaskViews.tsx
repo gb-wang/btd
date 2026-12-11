@@ -1,3 +1,7 @@
+import { useContext } from 'react';
+import { TimerContext } from '../../../ui/timer/context';
+import { menu } from '../../../ui/menu/ContextMenu';
+import { copyText } from '../../../ui/menu/model';
 import type { WorkItemFeed } from '@btd/shared/work-items';
 import { groupTasks, TASK_FILTERS, type TaskFilter } from '../model';
 import { Ring } from '../parts';
@@ -14,6 +18,7 @@ export function TaskViews({ feed, today, filter, project, choose, pick }: {
   feed: WorkItemFeed | null; today: string; filter: TaskFilter; project: string | null;
   choose: (filter: TaskFilter) => void; pick: (id: string) => void;
 }) {
+  const timer = useContext(TimerContext);
   const all = feed ? groupTasks(feed, 'all', today) : [];
   return <aside className="task-rail" aria-label="Task views">
     <h2>Views</h2>
@@ -23,7 +28,13 @@ export function TaskViews({ feed, today, filter, project, choose, pick }: {
     <h2>Projects</h2>
     {feed?.projects.filter(p => !p.archived_on).map(p => {
       const group = all.find(g => g.project.id === p.id);
-      return <button key={p.id} aria-pressed={project === p.id} onClick={() => pick(p.id)}>
+      return <button key={p.id} aria-pressed={project === p.id} onClick={() => pick(p.id)}
+        onContextMenu={menu(() => [
+          { label: 'Open', run: () => pick(p.id) },
+          { label: 'Start timer', disabled: !timer, run: () => timer?.start(p.identifier, null, '') },
+          { label: 'Copy key', run: () => copyText(p.identifier) },
+          { label: 'Project settings', run: () => { location.hash = '#settings/projects/projects/' + encodeURIComponent(p.identifier); } },
+        ])}>
         <Ring value={group?.total ? group.done / group.total : 0} label={`${group?.done ?? 0} complete`} />
         {p.name}<small>{group?.open.length ?? 0}</small></button>;
     })}

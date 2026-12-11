@@ -55,7 +55,10 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
       {state.projects.map((project) => {
         const count = state.rules.filter((r) => projectKey(r.project) === projectKey(project.tag)).length;
         return (
-          <div key={project.tag} className="btd-project-setting">
+          <div key={project.tag} className="btd-project-setting" tabIndex={-1} ref={row => {
+            if (row && location.hash.toLowerCase() === ('#settings/projects/projects/' + encodeURIComponent(project.tag)).toLowerCase()
+              && !row.contains(document.activeElement) && document.activeElement === document.body) row.focus();
+          }}>
             <div className="btd-project-overview">
               <div className="btd-project-identity">
                 <ColorPicker label={`Colour of #${project.tag}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />

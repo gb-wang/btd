@@ -32,7 +32,8 @@ export function SettingsSlot() {
   useEffect(() => {
     if (location.href !== href || !isSettingsHash(location.hash)) return; // leaving: never rewrite another slot's address
     const query = new URLSearchParams(location.search); query.delete('settings'); query.delete('section');
-    const want = `${location.pathname}${query.toString() ? `?${query}` : ''}${settingsHash(category, tab)}`;
+    const project = category === 'projects' && tab === 'projects' ? location.hash.split('/')[3] : '';
+    const want = `${location.pathname}${query.toString() ? `?${query}` : ''}${settingsHash(category, tab)}${project ? `/${project}` : ''}`;
     if (want !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', want);
   }, [category, tab, href]);
 

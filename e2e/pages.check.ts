@@ -132,11 +132,11 @@ test.describe('card 37 pages', () => {
     const made = feed.items.find((i) => i.name === name)!;
     const tomorrow = new Date(Date.now() + 86_400_000);
     expect(made).toMatchObject({ priority: 'urgent', target_date: `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}` });
-    await tasks.getByRole('button', { name: 'Important', exact: true }).click();
+    await tasks.getByRole('button', { name: /^Important(?:\s*\d+)?$/ }).click();
     await expect(tasks.getByText(name, { exact: true })).toBeVisible();
-    await tasks.getByRole('button', { name: 'No date', exact: true }).click();
+    await tasks.getByRole('button', { name: /^No date(?:\s*\d+)?$/ }).click();
     await expect(tasks.getByText(name, { exact: true })).toHaveCount(0);
-    await tasks.getByRole('button', { name: 'All', exact: true }).click();
+    await tasks.getByRole('button', { name: /^All(?:\s*\d+)?$/ }).click();
     await quality(page, 'tasks', info);
   });
 

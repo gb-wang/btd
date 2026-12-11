@@ -312,3 +312,14 @@
 [data-native-tabs] .btd-home { padding-bottom: var(--btd-native-tabbar, 0px); }
 
 @media (max-width: 720px) { .btd-home .btd-banner-action { min-height: 44px; min-width: 44px; } }
+
+@media (max-width: 720px) {
+  .btd-home .task-list-column .pg-filters { margin-inline: 0; padding-inline: 0; gap: 8px; }
+  .btd-home .task-list-column .pg-filters .ind { inset-inline-end: 0; }
+  .btd-home .task-list-column .pg-filters button,
+  .btd-home .task-list-column .pr-check,
+  .btd-home .screen-tools > button,
+  .btd-home .cal-views button { min-height: 44px; min-width: 44px; }
+  .btd-home .task-list-column .pr { height: 44px; }
+  .btd-home .task-list-column .pg-add input { min-height: 44px; font-size: 16px; }
+}

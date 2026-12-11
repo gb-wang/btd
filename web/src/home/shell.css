@@ -42,3 +42,14 @@
   border: 0;
   border-radius: var(--r-md);
 }
+
+@media (max-width: 720px) {
+  .btd-home .home-top :is(a, button), .btd-home .home-main .quick a {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; min-height: 44px;
+  }
+  .btd-home .home-top nav { gap: 2px; }
+  .btd-home .home-top :is(a, button) { margin: 0; padding-inline: 5px; }
+  .btd-home .home-main .chip { min-height: 44px; }
+  .btd-home .home-main #bt { min-height: 44px; font-size: 16px; }
+}
