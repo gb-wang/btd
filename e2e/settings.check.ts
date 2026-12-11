@@ -66,11 +66,14 @@ async function quality(page: Page, name: string) {
 test.describe('card 44: Settings in the new shell', () => {
   const errors: string[] = [];
   const outside: string[] = [];
-  test.beforeEach(({ page }) => {
+  test.beforeEach(({ page, baseURL }) => {
     errors.length = 0; outside.length = 0;
     page.on('console', (m) => { if (m.type() === 'error' && !KNOWN(m.text())) errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('request', (r) => { if (!/^(http:\/\/127\.0\.0\.1:3120|data:|blob:)/.test(r.url())) outside.push(r.url()); });
+    page.on('request', r => {
+      const url = new URL(r.url());
+      if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== new URL(baseURL!).origin) outside.push(r.url());
+    });
   });
   test.afterEach(() => { expect(errors).toEqual([]); expect(outside).toEqual([]); });
 

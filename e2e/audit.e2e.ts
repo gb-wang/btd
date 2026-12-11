@@ -146,7 +146,7 @@ test.describe('@audit mobile layout', () => {
     // Phones pick the layout in the Display menu (card 11).
     await page.getByRole('button', { name: 'Display', exact: true }).click();
     await page.getByRole('menu').getByText('Board', { exact: true }).click();
-    const columns = page.locator('main section[aria-label]');
+    const columns = page.locator('.btd-motion-scope > section[aria-label]');
     await expect(columns.first()).toBeVisible();
     const boxes = (await columns.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) as DOMRect[];
     const inner = await page.evaluate(() => window.innerWidth);

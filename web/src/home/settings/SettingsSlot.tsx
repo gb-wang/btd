@@ -1,7 +1,7 @@
 import '../pages/pages.css';
 import './settings.css';
 import './settings.quiet.css';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CATEGORIES, settingsContent } from './SettingsPage';
 import { pageData } from '../pages/data';
 import { isKeyInput, place } from '../quiet';
@@ -9,9 +9,16 @@ import { Views } from './Views';
 import { MailSettings } from './MailSettings';
 import { SETTINGS, isSettingsHash, settingsAddress, settingsHash } from './route';
 
+function subscribeAddress(notify: () => void) {
+  window.addEventListener('hashchange', notify);
+  return () => window.removeEventListener('hashchange', notify);
+}
+
 export function SettingsSlot() {
   const { store, items } = pageData();
-  const [[category, tab], setAddress] = useState(() => settingsAddress(location.hash, location.search));
+  const href = useSyncExternalStore(subscribeAddress, () => location.href);
+  const address = new URL(href);
+  const [category, tab] = settingsAddress(address.hash, address.search);
   const [search, setSearch] = useState('');
   const [preset, setPreset] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement>(null);
@@ -21,19 +28,13 @@ export function SettingsSlot() {
   const tabsIndRef = useRef<HTMLElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    // Card 51: a hash outside #settings means the shell is leaving Settings; it is not ours to read.
-    const read = () => { if (isSettingsHash(location.hash)) setAddress(settingsAddress(location.hash, location.search)); };
-    addEventListener('hashchange', read);
-    return () => removeEventListener('hashchange', read);
-  }, []);
   // The address always says where Settings is; an old ?settings=&section= query is spent once it is read.
   useEffect(() => {
-    if (!isSettingsHash(location.hash)) return; // leaving: never rewrite another slot's address
+    if (location.href !== href || !isSettingsHash(location.hash)) return; // leaving: never rewrite another slot's address
     const query = new URLSearchParams(location.search); query.delete('settings'); query.delete('section');
     const want = `${location.pathname}${query.toString() ? `?${query}` : ''}${settingsHash(category, tab)}`;
     if (want !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', want);
-  }, [category, tab]);
+  }, [category, tab, href]);
 
   const placeIndicators = useCallback((resetReady = false) => {
     if (resetReady) {
