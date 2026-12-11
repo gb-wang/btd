@@ -14,7 +14,8 @@ describe('card 44: Settings lives in the new shell', () => {
     expect(settingsAddress('#settings')).toEqual(['mail', 'mail']);
   });
   test('card 49: the Mail sections are A5\'s, and card 44\'s section links still land', () => {
-    expect(MAIL_TABS.map((t) => t.value)).toEqual(['mail', 'reading', 'writing', 'keyboard', 'account', 'blocked']);
+    expect(MAIL_TABS.map((t) => t.value)).toEqual(['mail', 'folders', 'reading', 'writing', 'keyboard', 'account', 'blocked']);
+    expect(settingsAddress('#settings/mail/folders')).toEqual(['mail', 'folders']);
     expect(settingsAddress('#settings/mail/gmail')).toEqual(['mail', 'account']);
     expect(settingsAddress('#settings/mail/signature')).toEqual(['mail', 'writing']);
     expect(settingsAddress('#settings/mail/inbox')).toEqual(['mail', 'mail']);
