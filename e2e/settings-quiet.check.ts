@@ -24,6 +24,43 @@ test('settings sections use quiet surfaces and readable phone rows', async ({pag
       if (process.env.SHOT_DIR && (phone || route === '#settings/projects/projects')) {
         await page.screenshot({path:process.env.SHOT_DIR+'/'+info.project.name+'-'+route.slice(10).replaceAll('/','-')+'.png'});
       }
+      for (const width of phone ? [320, 390] : [1440]) {
+        await page.setViewportSize({width, height: phone ? 844 : 900});
+        const issues = await section.evaluate((root, width) => {
+          const errors: string[] = [];
+          function textBox(el: Element) {
+            const range = document.createRange(); range.selectNodeContents(el);
+            return range.getBoundingClientRect();
+          }
+          for (const group of root.querySelectorAll('.btd-fieldset-body')) {
+            const bounds = group.getBoundingClientRect();
+            const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const node = walker.currentNode, parent = node.parentElement!;
+              if (!node.textContent?.trim() || parent.closest('select,pre,.sr-only,svg,script') || !parent.checkVisibility()) continue;
+              const range = document.createRange(); range.selectNodeContents(node);
+              for (const r of range.getClientRects()) if (r.width && Math.min(r.left - bounds.left, bounds.right - r.right) < 9.9)
+                errors.push(node.textContent.trim().slice(0, 32));
+            }
+            for (const field of group.querySelectorAll('input:not([type=hidden]), select, textarea, .btd-swatch-button > span')) {
+              const r = field.getBoundingClientRect();
+              if (r.width && Math.min(r.left - bounds.left, bounds.right - r.right) < 9.9) errors.push(field.tagName);
+            }
+          }
+          for (const link of root.querySelectorAll('.btd-connection-card > .set-action')) {
+            const heading = link.parentElement!.querySelector('h3,h4,strong,b');
+            if (heading && Math.abs(textBox(link).left - textBox(heading).left) > 1) errors.push('connection link');
+          }
+          if (width === 390) for (const field of root.querySelectorAll<HTMLSelectElement>('select.btd-field')) {
+            const label = field.closest('.btd-settings-row')?.querySelector('label');
+            if (!label || !field.offsetHeight) continue;
+            const drawn = parseFloat(getComputedStyle(field).fontSize) * field.getBoundingClientRect().height / field.offsetHeight;
+            if (Math.abs(drawn - parseFloat(getComputedStyle(label).fontSize)) > 1) errors.push('select font');
+          }
+          return [...new Set(errors)];
+        }, width);
+        expect.soft(issues, route+' at '+width).toEqual([]);
+      }
       const borders = await section.evaluate(el=>[...el.querySelectorAll('*')].filter(n=>{
         if (!n.getClientRects().length || n.closest('pre,code,svg')) return false;
         const s=getComputedStyle(n);
@@ -61,9 +98,9 @@ test('project actions edit in place and restore focus', async ({page}, info) => 
   await more.click(); await page.getByRole('menuitem',{name:'Rename',exact:true}).click();
   await name.fill('Synthetic '+tag); await name.press('Enter');
   await expect(row.getByRole('heading')).toHaveText('Synthetic '+tag);
-  const title=await row.getByRole('heading').boundingBox();
+  const dot=await row.locator('.btd-swatch-button > :first-child').boundingBox();
   const label=await page.getByText('Add a project',{exact:true}).boundingBox();
-  expect(Math.abs(title!.x-label!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(dot!.x-label!.x)).toBeLessThanOrEqual(2);
   await more.click(); await page.getByRole('menuitem',{name:'Change color'}).click();
   await page.getByRole('radio').nth(2).press('Enter');
   await more.click(); await page.getByRole('menuitem',{name:'Edit identifier'}).click();

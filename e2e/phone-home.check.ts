@@ -24,6 +24,18 @@ test('phone Home keeps the menu and greeting aligned', async ({page,request}, in
     if (process.env.SHOT_DIR && width >= 390) await page.screenshot({path:process.env.SHOT_DIR+'/home-'+width+'.png'});
     const home = await measure();
     expect.soft(Math.abs(home[0]!.x - (await page.locator('.hello').boundingBox())!.x)).toBeLessThanOrEqual(1);
+    if (width >= 390) {
+      const gaps = home.slice(1).map((item, i) => item.x - home[i]!.end);
+      expect.soft(Math.max(...gaps) - Math.min(...gaps), 'even word gaps').toBeLessThanOrEqual(2);
+    }
+    if (width === 390) {
+      const offset = await page.locator('#bt').evaluate(field => {
+        const style = getComputedStyle(field), box = field.getBoundingClientRect();
+        const bar = field.closest('.bar .in')!.getBoundingClientRect();
+        return box.top + parseFloat(style.paddingTop) + parseFloat(style.lineHeight) / 2 - bar.top - bar.height / 2;
+      });
+      expect.soft(Math.abs(offset), 'placeholder center').toBeLessThanOrEqual(2);
+    }
     for (const [i,r] of home.entries()) {
       expect.soft(r.h).toBeGreaterThanOrEqual(44);
       expect.soft(Math.abs(r.y-home[0]!.y)).toBeLessThanOrEqual(1);

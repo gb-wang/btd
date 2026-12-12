@@ -147,6 +147,35 @@ test('settings fit the viewport and the selected values fit their controls', asy
       expect.soft(problems,route+' at '+width).toEqual([]);
     }
   }
+  if (process.env.MAP_SHOTS) {
+    for (const width of phone ? [390,440] : [1440]) {
+      await page.setViewportSize({width,height:phone?844:900});
+      if (phone) for (const slot of ['mail','tasks','calendar','screen']) {
+        await page.goto('/#'+slot);
+        await expect(page.locator('[data-slot="'+slot+'"]')).toBeVisible();
+        await page.screenshot({path:process.env.MAP_SHOTS+'/'+width+'-'+slot+'.png',animations:'disabled'});
+      }
+      await page.goto('/#settings/projects/projects');
+      const api = '/api/v1/btd/projects/';
+      const headers = {authorization:'Bearer sk-demo-phase2'};
+      for (const tag of ['samplebook','sampleplan']) {
+        const projects = await (await page.request.get(api.slice(0,-1),{headers})).json();
+        if (!projects.projects.some((project: {tag:string})=>project.tag.toLowerCase()===tag))
+          expect((await page.request.post(api+'promote',{headers,data:{tag,name:tag}})).ok()).toBe(true);
+      }
+      expect((await page.request.post(api+'update',{headers,data:{tag:'samplebook',archived:true,date:'2026-12-01'}})).ok()).toBe(true);
+      await page.reload();
+      const more = page.getByRole('button',{name:'More actions for sampleplan'});
+      await expect(more).toBeVisible();
+      await page.screenshot({path:process.env.MAP_SHOTS+'/'+width+'-projects-projects.png',animations:'disabled'});
+      await more.click();
+      await page.screenshot({path:process.env.MAP_SHOTS+'/'+width+'-project-menu.png',animations:'disabled'});
+      await page.getByRole('menuitem',{name:'Change color'}).click();
+      await expect(page.getByRole('radiogroup')).toBeVisible();
+      await page.screenshot({path:process.env.MAP_SHOTS+'/'+width+'-project-color.png',animations:'disabled'});
+      await page.keyboard.press('Escape');
+    }
+  }
   const wanted=new Map<string,Set<string>>();
   for (const [source,names] of Object.entries(inventory)) for (const name of names) {
     if(!wanted.has(name)) wanted.set(name,new Set());

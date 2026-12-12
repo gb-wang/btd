@@ -60,6 +60,7 @@
 @media (hover: hover) and (pointer: fine) { .btd-home .set button.btd-toggle:hover:not([data-disabled]) { box-shadow: 0 0 0 6px var(--wash); } }
 .btd-home .set button.btd-toggle:active:not([data-disabled]) { box-shadow: 0 0 0 6px var(--wash-on); }
 .btd-home .set button.btd-toggle[data-disabled] { background: none; opacity: .5; }
+@media (min-width: 721px) { .btd-home .set button.btd-toggle { top: 5px; } }
 
 /* Notes and status: a 5px dot and words, never a side bar. */
 .btd-home .set .btd-note { border-left: 0; padding: 0; display: inline-flex; align-items: baseline; gap: 8px; animation: rise var(--t-fast) var(--ease) both; }
@@ -71,7 +72,7 @@
 
 /* Fields: no line until hover or focus; focus draws it in full. */
 .btd-home .set .btd-field { border: 0; border-radius: var(--r-sm); padding: 4px 8px; margin-right: -8px; height: auto; background-color: transparent; transition: background-color var(--t-fast) ease; text-align: right; }
-.btd-home .set select.btd-field { -webkit-appearance: none; appearance: none; padding-right: 24px;
+.btd-home .set select.btd-field { -webkit-appearance: none; appearance: none; max-width: calc(100% + 8px); padding-right: 26px; text-align-last: right;
   background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' fill='none' stroke='%23878787' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E") no-repeat right 8px center; }
 .btd-home .set .btd-field:focus { background-color: var(--wash-on); }
 @media (hover: hover) and (pointer: fine) { .btd-home .set .btd-field:hover:not(:focus) { background-color: var(--wash); } }
@@ -142,13 +143,14 @@
 .btd-home .set .set-dots[aria-expanded="true"] { background: var(--wash-on); color: var(--g1000); }
 .btd-home .set .btd-project-editor { display: grid; gap: 6px; padding: 4px 0; }
 .btd-home .set .btd-project-editor label { font-size: 12px; line-height: 18px; color: var(--g600); }
-.btd-home .set .btd-project-editor .btd-field { width: 100%; max-width: 360px; margin: 0; padding: 7px 10px; border-radius: var(--r-md); text-align: left; background: var(--wash); }
+.btd-home .set .btd-project-editor .btd-field { width: 100%; max-width: 360px; margin: 0; padding: 7px 10px; border-radius: var(--r-md); outline: none; text-align: left; background: var(--wash); }
 .btd-home .set .btd-project-editor .btd-field:focus { background: var(--wash-on); }
 .btd-home .set .btd-project-editor p { margin: 0; font-size: 12px; line-height: 18px; color: var(--g600); }
 .btd-home .set .btd-project-editor > div { display: flex; gap: 24px; padding: 8px 0 4px; }
 
 /* Menus and the color picker open on the body: the same floating surface as every other quiet layer. */
-body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-picker), [data-slot="popover-popup"]:has(.btd-color-picker)) { border: 0; border-radius: 14px; background: #101010; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 24px 48px -16px rgb(0 0 0 / .8); }
+body:has(.btd-home .set) :is(.bg-layer-2.border:has([role="menu"]), [role="dialog"]:has(> .btd-color-picker), [data-slot="popover-popup"]:has(.btd-color-picker)) { border: 0; border-radius: 14px; background: #101010; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 24px 48px -16px rgb(0 0 0 / .8); }
+body:has(.btd-home .set) .btd-color-picker input { border: 0; border-radius: 10px; outline: none; background: var(--geist-gray-alpha-100, rgb(255 255 255 / .06)); box-shadow: none; }
 
 @media (hover: hover) and (pointer: fine) {
   .btd-home .set .btd-project-setting:hover { background: var(--wash); }
@@ -162,7 +164,9 @@ body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-pic
 .btd-home .set .mail-rules { display: grid; margin: 0 -10px; }
 .btd-home .set .mail-rule > button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 10px; border-radius: var(--r-md); font-size: 13px; line-height: 20px; text-align: left; transition: background-color var(--t-fast) ease; }
 .btd-home .set .mail-rule > button b { font-weight: 400; color: var(--g1000); min-width: 0; overflow-wrap: anywhere; }
-.btd-home .set .mail-rule > button span { flex: none; font-size: 12px; color: var(--g600); font-variant-numeric: tabular-nums; }
+.btd-home .set .mail-rule > button::after { content: ""; flex: none; align-self: center; width: 5px; height: 5px; margin-left: -4px; border: solid var(--g600); border-width: 0 1.3px 1.3px 0; transform: translateX(-2px) rotate(-45deg); transition: transform var(--t-fast) var(--ease); }
+.btd-home .set .mail-rule > button[aria-expanded="true"]::after { transform: translateY(-1px) rotate(45deg); }
+.btd-home .set .mail-rule > button span { margin-left: auto; flex: none; font-size: 12px; color: var(--g600); font-variant-numeric: tabular-nums; }
 .btd-home .set .mail-rule > button:active { background: var(--wash-on); transition-duration: var(--t-press); }
 .btd-home .set .mail-rule > fieldset { padding: 8px 10px 22px; }
 .btd-home .set .mail-rule-editor { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 8px 0; border: 0; }
@@ -180,7 +184,8 @@ body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-pic
 
 /* One text size on the page: values and intros are body text like the labels. */
 .btd-home .set :is(.text-body-sm-regular, .text-body-sm-medium) { font-size: 13px; line-height: 20px; }
-.btd-home .set .btd-connection-card > .set-action { align-self: flex-start; }
+.btd-home .set .btd-panel.btd-connection-card > .set-action { align-self: flex-start; margin: -4px -10px; }
+.btd-home .set .btd-token-row { padding-inline: 0; }
 .btd-home .set .btd-token-panel { padding: 8px 0 4px; background: none; border-radius: 0; }
 .btd-home .set .btd-token-actions { gap: 4px 22px; }
 .btd-home .set .btd-settings-row-controls > code { background: none; padding-inline: 0; }
@@ -202,7 +207,7 @@ body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-pic
 
   .btd-home .set-body { display: flex; flex-direction: column; min-height: 0; }
   .btd-home .set-main { flex: 1; padding: 0 20px calc(40px + env(safe-area-inset-bottom, 0px)); margin: 0 -20px; }
-  .btd-home .set-section { max-width: none; margin-inline: -10px; padding-inline: 10px; }
+  .btd-home .set-section { max-width: none; }
 
   .btd-home .set-index { display: grid; margin: 0 -12px; }
   .btd-home .set-index a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 64px; padding: 10px 14px 10px 12px; border-radius: var(--r-lg); transition: background-color var(--t-fast) ease; }
@@ -246,48 +251,41 @@ body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-pic
   .btd-home .set .set-action.set-dots { min-width: 44px; margin: -12px -10px -12px 0; font-size: 11px; }
   .btd-home .set .btd-settings-row-controls form { width: 100%; align-items: center; gap: 20px; }
   .btd-home .set .mail-rule > button { align-items: center; min-height: 44px; }
+  .btd-home .set textarea { resize: none; }
+  .btd-home .set .btd-panel.btd-connection-card > .set-action { margin: -8px -10px; }
   .btd-home .set .mail-rule-editor :is(input, textarea) { min-height: 44px; padding: 11px 12px; line-height: 22px; }
   .btd-home .set .mail-rule-editor .set-action { margin-block: 0; }
 }
-body:has(.btd-home .set) :is([data-set-project-menu],[data-set-color-popup], .origin-\(--transform-origin\):has([data-set-project-menu])) {
-  background: #101010; border: 0; border-radius: 12px; box-shadow: 0 16px 32px -12px #000c;
-}
 
-.btd-home .set .btd-token-row { padding-inline: 0; border: 0; }
+.btd-home .set :is(.btd-kbd, .btd-token-row) { border: 0; }
+.btd-home .set .set-more .set-action { padding-inline: 0; margin-inline: 0; }
+.btd-home:has(.set) .btd-banner { background: #101010; box-shadow: 0 16px 32px -12px #000c; }
+.btd-home:has(.set) .btd-banner-action { color: var(--g1000); background: none; border: 0; min-height: 44px; }
+body:has(.btd-home .set) :is([data-set-color-popup], .origin-\(--transform-origin\):has([data-set-project-menu])) { background: #101010; border: 0; border-radius: 14px; }
 @media (max-width: 720px) {
-  .btd-home .set select.btd-field { field-sizing: content; flex: none; max-width: 100%; min-height: 44px; margin: 0; transform: none; font-size: 16px; }
-  .btd-home .set .btd-settings-row:has(select) { flex-wrap: wrap; }
-  .btd-home .set .btd-settings-row-controls:has(select) { max-width: 100%; }
-  .btd-home .set [data-section="projects/rules"] .btd-settings-row-controls:has(.btd-toggle) { flex-wrap: nowrap; }
-  .btd-home .set [data-section="projects/rules"] .is-wide select { text-align: left; text-align-last: left; }
-}
-
-.btd-home .set .btd-kbd { border: 0; }
-.btd-home .set .btd-project-overview { position: relative; }
-.btd-home .set .btd-project-overview .btd-swatch-button { position:absolute; inset-inline-start:-18px; margin:0; justify-items:start; min-height:44px; }
-.btd-home .set .set-more .set-action { padding-inline:0; margin-inline:0; }
-@media(max-width:720px) {
-  .btd-home .set .btd-fieldset-body { margin-inline:0; padding-inline:0; }
-  .btd-home .set .btd-settings-row:not(.is-wide) > .btd-settings-row-controls { max-width:100%; }
-}
-@media (max-width: 720px) {
-  .btd-home .set .set-tabs { margin-bottom: 24px; }
-  .btd-home .set .btd-settings-row:not(.is-wide) {
-    display: grid; grid-template-columns: minmax(0,1fr) fit-content(70%); align-items: center; gap: 4px 12px;
-  }
-  .btd-home .set .btd-settings-row:not(.is-wide) > .btd-settings-row-description { display: contents; }
-  .btd-home .set .btd-settings-row-description label { grid-area: 1 / 1; }
-  .btd-home .set .btd-settings-help { grid-column: 1 / -1; grid-row: 2; }
-  .btd-home .set .btd-settings-row:not(.is-wide) > .btd-settings-row-controls {
-    grid-area: 1 / 2; align-self: center; align-items: center; justify-content: flex-end;
-  }
-  .btd-home .set .btd-fieldset-heading .set-action { margin: 0; padding-inline: 0; }
-  .btd-home .set .btd-settings-row-controls .set-action { justify-content: flex-start; margin: 0; padding-inline: 0; }
-  .btd-home .set button.btd-toggle::before, .btd-home .set button.btd-toggle::after { top: calc(50% - 10px); }
   body:has(.btd-home .set) :is([data-set-project-menu] [role=menuitem],.btd-color-picker input) { min-height: 44px; }
   body:has(.btd-home .set) .btd-color-swatches { grid-template-columns: repeat(4,44px); }
   body:has(.btd-home .set) .btd-color-swatch { height: 44px; width: 44px; border: 12px solid transparent; background-clip: padding-box; }
+  .btd-home .set [data-section="projects/rules"] .btd-settings-row-controls:has(.btd-toggle) { flex-wrap: nowrap; }
 }
-
-.btd-home:has(.set) .btd-banner { background: #101010; box-shadow: 0 16px 32px -12px #000c; }
-.btd-home:has(.set) .btd-banner-action { color: var(--g1000); background: none; border: 0; min-height: 44px; }
+@media (max-width: 720px) {
+  .btd-home .set-section { margin-inline: -12px; padding-inline: 12px; }
+}
+.btd-home .set .btd-settings-row-controls > code { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.btd-home .set select.btd-field { margin-inline-end: 0; }
+@media (max-width: 720px) {
+  .btd-home .set .btd-settings-row:not(.is-wide):has(.btd-toggle, #btd-due-when) {
+    display: grid; grid-template-columns: minmax(0, 1fr) fit-content(65%); align-items: center; gap: 4px 12px;
+    > .btd-settings-row-description { display: contents; }
+    label { grid-area: 1 / 1; }
+    .btd-settings-help { grid-area: 2 / 1; }
+    > .btd-settings-row-controls { grid-area: 1 / 2; align-self: center; align-items: center; max-width: 100%; }
+  }
+}
+@media (max-width: 359px) {
+  .btd-home .set .btd-settings-row-controls:has(#set-after) { flex-shrink: 0; }
+  .btd-home .set #set-after { field-sizing: content; flex: none; }
+}
+@media (min-width: 721px) {
+  .btd-home .set input.btd-field { margin-inline-end: 0; }
+}

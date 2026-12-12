@@ -314,8 +314,6 @@
 @media (max-width: 720px) { .btd-home .btd-banner-action { min-height: 44px; min-width: 44px; } }
 
 @media (max-width: 720px) {
-  .btd-home .task-list-column .pg-filters { margin-inline: 0; padding-inline: 0; gap: 8px; }
-  .btd-home .task-list-column .pg-filters .ind { inset-inline-end: 0; }
   .btd-home .task-list-column .pg-filters button,
   .btd-home .task-list-column .pr-check,
   .btd-home .screen-tools > button,
@@ -335,4 +333,19 @@
 }
 @media (max-width: 720px) {
   .btd-home [data-page="mail"] :is(button, .pg-icon) { min-height: 44px; min-width: 44px; }
+}
+
+/* ---------- Phones: one left edge ----------
+ * A 44px hit area hangs outside the text edge, so what you see lines up with the heading above it. Rows keep their wash, 12px
+ * wider than the words. The chosen view is the brighter word, as in Settings: a wash behind it has no room here. */
+@media (max-width: 720px) {
+  .btd-home .pg-list { margin: 0 -12px; padding-inline: 12px; }
+  .btd-home .pg-list .pr:not(.ps-card .pr) { margin: 0 -12px; }
+  .btd-home [data-page="mail"] .pr-pick { margin-left: -9px; margin-right: -9px; }
+  .btd-home .task-list-column .pr-check { margin-left: -14px; margin-right: -14px; }
+  .btd-home :is(.pg-filters, .cal-views) .ind { display: none; }
+  .btd-home .task-list-column .pg-filters { gap: 22px; padding-block: 0; }
+  .btd-home .task-list-column .pg-filters button { min-width: 0; padding: 0; }
+  .btd-home .screen-tools { gap: 4px 24px; }
+  .btd-home .screen-tools > button, .btd-home .screen-tools .btd-button { width: auto; padding: 4px 10px; margin: 0 -10px; font-size: 13px; }
 }
