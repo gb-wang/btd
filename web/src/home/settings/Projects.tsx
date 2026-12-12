@@ -12,7 +12,6 @@ import type { Store } from '../../store';
 import type { ItemsStore } from '../../ui/items/store';
 import { localDay } from '../../ui/items/model';
 import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
-import { CheckBox } from '../../ui/primitives';
 import { ColorPicker } from '../../ui/ColorPicker';
 
 const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
@@ -47,28 +46,38 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
   const [editing, setEditing] = useState<{ tag: string; kind: 'name' | 'tag'; value: string } | null>(null);
   const [rule, setRule] = useState({ kind: 'site' as RuleKind, pattern: '', project: '', from: today, idle: false });
   const open = state.projects.filter((p) => !p.archivedOn);
+  const rowId = (tag: string) => 'settings-project-' + projectKey(tag);
+  const finishEdit = (tag: string) => {
+    setEditing(null);
+    requestAnimationFrame(() => document.getElementById(rowId(tag))?.focus());
+  };
   const ruleProject = rule.project || open[0]?.tag || '';
 
   return (<>
     {note && <Note text={note.text} tone={note.tone} />}
-    {view === 'projects' && <Group title="Projects">
-      {state.projects.map((project) => {
+    {view === 'projects' && <>
+    {[{title:'Projects', projects:open}, {title:'Archived', projects:state.projects.filter(p => p.archivedOn)}]
+      .filter(group => group.projects.length || group.title === 'Projects')
+      .map(group => <Group key={group.title} title={group.title}>
+      {group.projects.map((project) => {
         const count = state.rules.filter((r) => projectKey(r.project) === projectKey(project.tag)).length;
         return (
-          <div key={project.tag} className="btd-project-setting" tabIndex={-1} ref={row => {
+          <div key={project.tag} id={rowId(project.tag)} className="btd-project-setting" tabIndex={-1} ref={row => {
             if (row && location.hash.toLowerCase() === ('#settings/projects/projects/' + encodeURIComponent(project.tag)).toLowerCase()
               && !row.contains(document.activeElement) && document.activeElement === document.body) row.focus();
           }}>
             <div className="btd-project-overview">
               <div className="btd-project-identity">
-                <ColorPicker label={`Colour of #${project.tag}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />
-                <div><h4>{project.name ?? `#${project.tag}`}</h4><p>#{project.tag} · {count === 1 ? '1 rule' : `${count} rules`}{project.archivedOn ? ' · Archived' : ''}</p></div>
+                <ColorPicker quiet label={`Colour of #${project.tag}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />
+                <div><h4>{project.name ?? `#${project.tag}`}</h4><p>#{project.tag} · {count === 1 ? '1 rule' : `${count} rules`}</p></div>
               </div>
               <div className="btd-project-actions">
-                <Button onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })}>Edit name</Button>
                 <Menu>
                   <MenuTrigger render={<Button aria-label={`More actions for ${project.name ?? project.tag}`}>•••</Button>} />
-                  <MenuContent align="end">
+                  <MenuContent align="end" data-set-project-menu="">
+                    <MenuItem label="Rename" onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })} />
+                    <MenuItem label="Change color" onClick={() => requestAnimationFrame(() =>
+                      document.getElementById(rowId(project.tag))?.querySelector<HTMLButtonElement>('.btd-swatch-button')?.click())} />
                     <MenuItem label="Edit identifier" onClick={() => setEditing({ tag: project.tag, kind: 'tag', value: project.tag })} />
                     <MenuItem label={project.archivedOn ? 'Unarchive project' : 'Archive project'} onClick={() => void write('update', project.archivedOn ? { tag: project.tag, archived: false } : { tag: project.tag, archived: true, date: today })} />
                     <MenuItem label="Remove project" onClick={async () => {
@@ -78,28 +87,29 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
                 </Menu>
               </div>
             </div>
-            {editing?.tag === project.tag && <form className="btd-project-editor" onSubmit={async (e) => {
+            {editing?.tag === project.tag && <form className="btd-project-editor" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); finishEdit(project.tag); } }} onSubmit={async (e) => {
               e.preventDefault(); const value = editing.value.trim();
               if (editing.kind === 'tag' && !value.replace(/^#/, '')) return;
               const ok = editing.kind === 'name' ? await write('update', { tag: project.tag, name: value || null })
                 : await write('rename', { tag: project.tag, to: value.replace(/^#/, '') });
-              if (ok) setEditing(null);
+              if (ok) finishEdit(editing.kind === 'tag' ? value.replace(/^#/, '') : project.tag);
             }}>
               <label htmlFor={`project-edit-${project.tag}`}>{editing.kind === 'name' ? 'Project name' : 'Project identifier'}</label>
               <Input id={`project-edit-${project.tag}`} autoFocus value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} />
               {editing.kind === 'tag' && <p>Changing the identifier also updates work item keys and time attribution rules.</p>}
-              <div><Button tone="primary" type="submit">Save</Button><Button tone="quiet" onClick={() => setEditing(null)}>Cancel</Button></div>
+              <div><Button tone="primary" type="submit">Save</Button><Button tone="quiet" onClick={() => finishEdit(project.tag)}>Cancel</Button></div>
             </form>}
           </div>
         );
       })}
-      <Row label="Add a project" help="A project holds work items and collects time. Its tag is one word and prefixes its work item keys.">
+      {group.title === 'Projects' && <Row wide label="Add a project" help="A project holds work items and collects time. Its tag is one word and prefixes its work item keys.">
         <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); const t = tag.trim().replace(/^#/, ''); if (t && await write('promote', { tag: t })) setTag(''); }}>
           <Input aria-label="Tag of the new project" placeholder="reading" value={tag} onChange={(e) => setTag(e.target.value)} />
           <Button type="submit">Add</Button>
         </form>
-      </Row>
-    </Group>}
+      </Row>}
+    </Group>)}
+    </>}
 
     {view === 'rules' && <>
     {suggestions.length > 0 && state.projects.length > 0 && (
@@ -142,7 +152,7 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
         </Row>
         <Row label="Applies from">
           <Input type="date" aria-label="Applies from" value={rule.from} onChange={(e) => setRule({ ...rule, from: e.target.value })} />
-          <label className="flex items-center gap-1.5 text-body-sm-regular text-secondary"><CheckBox checked={rule.idle} onChange={(idle) => setRule({ ...rule, idle })} />Counts while idle</label>
+          <label className="flex items-center gap-1.5 text-body-sm-regular text-secondary"><Toggle label="Counts while idle" checked={rule.idle} onChange={(idle) => setRule({ ...rule, idle })} />Counts while idle</label>
           <Button tone="primary" onClick={async () => {
             if (!rule.pattern.trim()) return;
             if (await write('rules/create', { id: crypto.randomUUID(), kind: rule.kind, pattern: rule.pattern.trim(), project: ruleProject, from: rule.from || today, countsWhileIdle: rule.idle })) setRule({ ...rule, pattern: '' });

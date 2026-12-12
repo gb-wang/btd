@@ -10,10 +10,12 @@ export const SWATCHES = [
   '#0072f5', '#12a594', '#45a557', '#ffb224', '#ff990a', '#e5484d', '#ea3e83', '#8e4ec6',
   '#52a8ff', '#0ac7b4', '#62c073', '#f2a20d', '#ff6166', '#f75f8f', '#bf7af0', '#8f8f8f',
 ] as const;
+const SWATCH_NAMES = ['Blue', 'Teal', 'Green', 'Amber', 'Orange', 'Red', 'Pink', 'Purple',
+  'Sky blue', 'Turquoise', 'Mint', 'Gold', 'Coral', 'Rose', 'Lavender', 'Gray'];
 const HEX = /^#[0-9a-f]{6}$/i;
 
-export function ColorPicker({ label, value, onChange, reset }: { label: string; value: string; onChange: (color: string) => void
-  reset?: { label: string; active: boolean; run: () => void } }) {
+export function ColorPicker({ label, value, onChange, reset, quiet }: { label: string; value: string; onChange: (color: string) => void
+  quiet?: boolean; reset?: { label: string; active: boolean; run: () => void } }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
   useEffect(() => { setDraft(value); }, [value, open]);
@@ -21,12 +23,12 @@ export function ColorPicker({ label, value, onChange, reset }: { label: string; 
   const commit = () => { const next = draft.trim().startsWith('#') ? draft.trim() : `#${draft.trim()}`; if (HEX.test(next)) pick(next); else setDraft(value); };
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={<button type="button" aria-label={label} title={label} className="btd-swatch-button"><span style={{ background: value }} /></button>} />
-    <PopoverContent align="start" sideOffset={6}>
+    <PopoverContent aria-label={quiet ? label : undefined} data-set-color-popup={quiet ? '' : undefined} align="start" sideOffset={6}>
       <div className="btd-color-picker">
         <div role="radiogroup" aria-label={label} className="btd-color-swatches">
-          {SWATCHES.map((color) => {
+          {SWATCHES.map((color, index) => {
             const on = color === value.toLowerCase();
-            return <button key={color} type="button" role="radio" aria-checked={on} aria-label={color} className="btd-color-swatch" style={{ background: color }}
+            return <button key={color} type="button" role="radio" aria-checked={on} aria-label={quiet ? SWATCH_NAMES[index] + ' ' + color : color} className="btd-color-swatch" style={{ background: color }}
               onClick={() => { pick(color); setOpen(false); }} />;
           })}
         </div>

@@ -16,7 +16,6 @@ import { NotificationSettings } from './Notifications';
 import { Connections } from './Connections';
 import { AgentsMcp } from './Agents';
 import { DataOverview } from './Data';
-import { PieGauge } from '../../ui/geist';
 import { ApiDocs } from './ApiDocs';
 import { ProjectsSettings } from './Projects';
 import { BookingLinks } from './BookingLinks';
@@ -95,7 +94,7 @@ function About({ store }: { store: Store }) {
     <Group title="Health" action={<Button tone="quiet" onClick={() => void store.refreshHealth()}>Check now</Button>}>
       {health?.parts.length ? health.parts.map((part) => (
         <Row key={part.id} label={part.name} help={part.detail || undefined}>
-          <span className={`inline-flex items-center gap-1.5 text-caption-sm-medium ${tone[part.status]}`}><PieGauge value={part.status === 'ok' ? 100 : part.status === 'warn' ? 50 : 0} label={`${part.name}: ${part.status}`} />{part.status}{part.value ? ` · ${part.value}` : ''}</span>
+          <span className={`inline-flex items-center gap-1.5 text-caption-sm-medium ${tone[part.status]}`}>{part.status}{part.value ? ` · ${part.value}` : ''}</span>
         </Row>
       )) : <Row label="No health reading yet" />}
     </Group>
