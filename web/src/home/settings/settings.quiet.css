@@ -121,9 +121,7 @@
 }
 
 @media (max-width: 720px) {
-  .btd-home:has(.set) .home-top { padding-inline: 8px; }
-  .btd-home:has(.set) .home-top nav { gap: 0; }
-  .btd-home:has(.set) .home-top :is(a,button), .btd-home .set :is(.set-cats,.set-tabs) a {
+  .btd-home .set :is(.set-cats,.set-tabs) a {
     display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 5px;
   }
   .btd-home .set :is(.set-tabs,.set-cats) { flex-wrap: wrap; gap: 0 6px; overflow: visible; margin: 0; padding: 0; }

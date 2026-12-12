@@ -89,7 +89,7 @@ export function Bar() {
             onFocus={open} onChange={(e) => { set(e.target.value, e.target.selectionStart); open(); }} onKeyDown={keyDown}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onScroll={(e) => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop; }} />
         </div>
-        <span className="meta"><span className="lbl">Tonight</span><b data-notes-n key={home?.tonightNotes} className={home ? 'bump' : ''}>{home?.tonightNotes ?? 0}</b></span>
+        <span className="meta" data-empty={!home?.tonightNotes || undefined}><span className="lbl">Tonight</span><b data-notes-n key={home?.tonightNotes} className={home ? 'bump' : ''}>{home?.tonightNotes ?? 0}</b></span>
       </div>
       <div className="bx"><div><div className="inner" id="bx">
         {!t ? <div className="tonight">
