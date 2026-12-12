@@ -264,8 +264,6 @@ body:has(.btd-home .set) .btd-color-picker input { border: 0; border-radius: 10p
 body:has(.btd-home .set) :is([data-set-color-popup], .origin-\(--transform-origin\):has([data-set-project-menu])) { background: #101010; border: 0; border-radius: 14px; }
 @media (max-width: 720px) {
   body:has(.btd-home .set) :is([data-set-project-menu] [role=menuitem],.btd-color-picker input) { min-height: 44px; }
-  body:has(.btd-home .set) .btd-color-swatches { grid-template-columns: repeat(4,44px); }
-  body:has(.btd-home .set) .btd-color-swatch { height: 44px; width: 44px; border: 12px solid transparent; background-clip: padding-box; }
   .btd-home .set [data-section="projects/rules"] .btd-settings-row-controls:has(.btd-toggle) { flex-wrap: nowrap; }
 }
 @media (max-width: 720px) {
@@ -288,4 +286,19 @@ body:has(.btd-home .set) :is([data-set-color-popup], .origin-\(--transform-origi
 }
 @media (min-width: 721px) {
   .btd-home .set input.btd-field { margin-inline-end: 0; }
+}
+
+.btd-home .set-editor { margin-inline: 0; width: 100%; }
+[data-set-color-popup] .btd-color-picker { width: 288px; }
+[data-set-color-popup] .btd-color-swatches { grid-template-columns: repeat(8,36px); gap: 0; }
+[data-set-color-popup] .btd-color-swatch { display: grid; place-items: center; width: 36px; height: 44px; box-shadow: none; }
+[data-set-color-popup] .btd-color-swatch span { width: 24px; height: 24px; border-radius: 50%; }
+[data-set-color-popup] [aria-checked="true"] span { box-shadow: 0 0 0 2px var(--geist-background-100), 0 0 0 3.5px var(--geist-gray-1000); }
+.btd-home [data-section="connections/docs"] .btd-search-input { border: 0; background: var(--wash); }
+.btd-home [data-section="connections/docs"] .btd-search-input:focus-within { outline: 0; background: var(--wash-on); }
+.btd-home [data-section="connections/docs"] details > .border-t { border: 0; }
+@media (max-width: 720px) {
+  .btd-home .set .btd-settings-row:not(.is-wide):has(#btd-due-when) .btd-settings-help { grid-column: 1 / -1; }
+  .btd-home .set select[aria-label="Match"] { transform-origin: left center; padding-left: 0; text-align-last: left; }
+  .btd-home .set .btd-shortcut-record { justify-content: flex-end; min-width: 44px; }
 }

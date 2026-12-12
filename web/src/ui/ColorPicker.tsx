@@ -28,8 +28,8 @@ export function ColorPicker({ label, value, onChange, reset, quiet }: { label: s
         <div role="radiogroup" aria-label={label} className="btd-color-swatches">
           {SWATCHES.map((color, index) => {
             const on = color === value.toLowerCase();
-            return <button key={color} type="button" role="radio" aria-checked={on} aria-label={quiet ? SWATCH_NAMES[index] + ' ' + color : color} className="btd-color-swatch" style={{ background: color }}
-              onClick={() => { pick(color); setOpen(false); }} />;
+            return <button key={color} type="button" role="radio" aria-checked={on} aria-label={quiet ? SWATCH_NAMES[index] + ' ' + color : color} className="btd-color-swatch" style={quiet ? undefined : { background: color }}
+              onClick={() => { pick(color); setOpen(false); }}>{quiet && <span style={{ backgroundColor: color }} />}</button>;
           })}
         </div>
         <div className="btd-color-row">
