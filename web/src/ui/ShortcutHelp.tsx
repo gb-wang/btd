@@ -29,7 +29,7 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
               <ul>{MAIL_KEY_HELP.map(([keys, label]) => <li key={keys}><span>{label}</span><kbd className="btd-kbd btd-kbd-small">{keys}</kbd></li>)}</ul>
             </section>
           </div>
-          <p className="text-caption-sm-regular text-tertiary">Keys without ⌘ wait while you type. <a className="btd-aside-link" href="?settings=general&section=shortcuts#settings" onClick={onClose}>Change them in Settings</a></p>
+          <p className="text-caption-sm-regular text-tertiary">Keys without ⌘ wait while you type. <a className="btd-aside-link" href="#settings/general/shortcuts" onClick={onClose}>Change them in Settings</a></p>
         </div>
       </DialogContent>
     </Dialog>

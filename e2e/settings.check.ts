@@ -37,7 +37,10 @@ async function signIn(page: Page) {
   await expect(page.locator('input[name="password"]')).toHaveCount(0);
 }
 
-const section = (page: Page, cat: string, sec: string) => page.locator(`[data-slot="settings"] [data-section="${cat}/${sec}"]`);
+const moved: Record<string,string> = {'mail/reading': 'mail/mail', 'mail/keyboard': 'general/shortcuts', 'mail/blocked': 'mail/account', 'calendar/timezone': 'calendar/view', 'general/notifications': 'general/device', 'general/downloads': 'general/device', 'about/': 'general/account', 'data/export': 'connections/data', 'data/overview': 'connections/data', 'connections/agents': 'connections/tokens'};
+const section = (page: Page, cat: string, sec: string) => page.locator(`[data-slot="settings"] [data-section="${moved[cat + "/" + sec] ?? cat + "/" + sec}"]`);
+const phone = (page: Page) => page.viewportSize()!.width <= 720;
+const landing = (page: Page) => phone(page) ? page.locator('.set-index') : section(page,'mail','mail');
 async function openSection(page: Page, cat: string, sec: string) {
   await page.goto(`/#settings/${cat}${sec ? `/${sec}` : ''}`);
   await expect(section(page, cat, sec)).toBeVisible({ timeout: 15_000 });
@@ -108,8 +111,8 @@ test.describe('card 44: Settings in the new shell', () => {
     await openSection(page, 'about', '');
     await expect(section(page, 'about', '').locator('a[href="/raw"]')).toHaveCount(0);
     await page.goto('/raw#settings');
-    await expect(section(page, 'mail', 'mail')).toBeVisible();
-    await expect(page).toHaveURL((u) => u.pathname === '/' && u.hash === '#settings/mail/mail');
+    await expect(landing(page)).toBeVisible();
+    await expect(page).toHaveURL((u) => u.pathname === '/' && u.hash === (phone(page) ? '#settings' : '#settings/mail/mail'));
   });
 
   test('the token form shows the goals, notes and importance scopes', async ({ page }) => {
@@ -209,8 +212,9 @@ test.describe('card 44: Settings in the new shell', () => {
     await expect(section(page, 'mail', 'account')).toContainText(status.email);
     await section(page, 'mail', 'account').getByRole('button', { name: 'Sync now' }).click();
     await said('Synced');
-    for (const c of ['connections', 'general', 'projects', 'calendar', 'data', 'about'])
-      await expect(section(page, 'mail', 'account').locator(`a[href^="#settings/${c}"]`)).toHaveCount(1);
+    await page.goto('/#settings');
+    for (const c of ['mail','calendar','projects','connections','general'])
+      await expect(page.locator('.set-index, .set-cats').locator(`a[href^="#settings/${c}"]`)).toHaveCount(1);
 
     // Keyboard: single key shortcuts off stops m, the , key and z; ⌘K still works.
     await openSection(page, 'mail', 'keyboard');
@@ -220,7 +224,7 @@ test.describe('card 44: Settings in the new shell', () => {
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('m');
     await page.waitForTimeout(300);
-    await expect(page).toHaveURL((u) => u.hash === '#settings/mail/keyboard');
+    await expect(page).toHaveURL((u) => u.hash === '#settings/general/shortcuts');
     await page.keyboard.press('ControlOrMeta+k');
     await expect(page.getByRole('dialog', { name: 'Jump or save a note' })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -274,12 +278,12 @@ test.describe('card 44: Settings in the new shell', () => {
     await page.keyboard.press('ControlOrMeta+k');
     await page.locator('#palIn').fill('Settings');
     await page.getByRole('option', { name: 'Go to Settings' }).click();
-    await expect(section(page, 'mail', 'mail')).toBeVisible();
+    await expect(landing(page)).toBeVisible();
     await page.goto('/#home');
     await expect(page.locator('.btd-home')).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press(',');
-    await expect(section(page, 'mail', 'mail')).toBeVisible();
+    await expect(landing(page)).toBeVisible();
     for (const [old, now] of [['gmail', 'account'], ['signature', 'writing'], ['inbox', 'mail']]) {
       await page.goto(`/#settings/mail/${old}`);
       await expect(section(page, 'mail', now)).toBeVisible();

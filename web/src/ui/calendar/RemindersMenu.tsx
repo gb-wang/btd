@@ -34,7 +34,7 @@ export function RemindersMenu() {
           <p className="text-caption-sm-medium text-tertiary">Coming up</p>
           {coming.length ? <ul>{coming.slice(0, 20).map((r) => <Row key={r.id} reminder={r} when={dayClock(r.at)} />)}</ul>
             : <p className="text-caption-sm-regular text-tertiary">No reminders in the next day.</p>}
-          <a className="btd-aside-link text-caption-sm-regular" href="?settings=calendar#settings" onClick={() => setOpen(false)}>Reminder settings</a>
+          <a className="btd-aside-link text-caption-sm-regular" href="#settings/calendar/google" onClick={() => setOpen(false)}>Reminder settings</a>
         </div>
       </PopoverContent>
     </Popover>

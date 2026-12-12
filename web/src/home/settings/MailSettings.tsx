@@ -16,7 +16,6 @@ import { Button, Group, Note, Row, Toggle, message } from './parts';
 import { Select } from '../../ui/primitives';
 import { useHome } from '../context';
 import { usePrefs, writePrefs, type Prefs } from '../prefs';
-import { SETTINGS, settingsHash } from './route';
 import { blockedSenders, getSettings, putSettings, type BlockedSender, type ServerSettings } from './mailApi';
 
 const DAYS = [1, 2, 3, 5, 7, 14];
@@ -183,11 +182,6 @@ function Account({ api, act, fail }: { api: BtdClient; act: Act; fail: Fail }) {
         <Button onClick={sync}>Sync now</Button></Row>}
       {status?.connected && <Row label="Threads"><span className="text-body-sm-regular text-secondary">{status.threads} · {status.unread} unread</span></Row>}
       {(status?.error || status?.lastError) && <Row label="Last error" help={status.error ?? status.lastError?.message ?? ''} />}
-    </Group>
-    <Group title="Other settings">
-      <ul className="set-links">
-        {SETTINGS.filter((c) => c.id !== 'mail').map((c) => <li key={c.id}><a href={settingsHash(c.id, c.tabs[0]?.value ?? '')}>{c.label}</a></li>)}
-      </ul>
     </Group>
   </>;
 }

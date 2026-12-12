@@ -7,7 +7,7 @@ import type { McpTool } from '../../api';
 import type { Store } from '../../store';
 import { Badge } from '../../ui/geist';
 import { EmptyState } from '../../ui/primitives';
-import { Button, CopyButton, Group, Note, Row, message } from './parts';
+import { Button, CopyButton, Fold, Group, Note, Row, message } from './parts';
 import { Snippets, mcpUrlOf } from './Tokens';
 
 export function AgentsMcp({ store, onCreate }: { store: Store; onCreate: () => void }) {
@@ -27,7 +27,7 @@ export function AgentsMcp({ store, onCreate }: { store: Store; onCreate: () => v
         <Snippets mcpUrl={url} token="<token>" />
       </Row>
     </Group>
-    <Group title={`Tools${data ? ` · ${data.tools.length}` : ''}`}>
+    <Fold label="Tools an agent can use" count={data?.tools.length}>
       <Note text={error} tone="error" />
       {!data ? (!error && <EmptyState title="Loading tools…" loading />) : [...groups].map(([scope, tools]) => <section key={scope} className="btd-tool-group" aria-label={`Tools needing ${scope}`}>
         <h4 className="font-mono text-caption-sm-medium text-tertiary">{scope} · {tools.length}</h4>
@@ -37,6 +37,7 @@ export function AgentsMcp({ store, onCreate }: { store: Store; onCreate: () => v
           <p className="text-caption-sm-regular text-secondary">{t.description || t.title}</p>
         </li>)}</ul>
       </section>)}
-    </Group>
+    </Fold>
+    <p className="set-more"><a href="#settings/connections/docs">API reference</a></p>
   </>;
 }

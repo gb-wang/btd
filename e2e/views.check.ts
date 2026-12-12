@@ -24,7 +24,7 @@ test('Views carries choices across reloads and applies them to Calendar and Scre
   await page.reload(); // Simulate the first load after upgrading a browser with saved choices.
   const open = async (tab: string) => {
     await page.goto('/#settings/views/' + tab);
-    await expect(page.locator('[data-section="views/' + tab + '"]')).toBeVisible();
+    await expect(page.locator('[data-section="' + ({calendar:'calendar/view',tasks:'projects/tasks',timer:'projects/tasks',screen:'projects/recorder'} as Record<string,string>)[tab] + '"]')).toBeVisible();
   };
   const select = (label: string) => page.getByRole('combobox', { name: label, exact: true });
   if (process.env.AXE_PATH) await page.route('**/__views-test/axe.js', route =>

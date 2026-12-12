@@ -417,7 +417,7 @@ export function EventPanel({ target, calendars, canWrite, canRooms, selfEmail, a
       </section>}
 
       {!canWrite && <section className="btd-aside-section"><p className="btd-aside-quiet">
-        To create and edit events here, connect Google Calendar again in <a href="?settings=calendar#settings" className="btd-aside-link">Settings › Calendar</a> and allow editing.</p></section>}
+        To create and edit events here, connect Google Calendar again in <a href="#settings/calendar/google" className="btd-aside-link">Settings › Calendar</a> and allow editing.</p></section>}
 
       {editable && <div className="btd-calendar-detail-actions">
         {error && <p role="alert" className="text-caption-sm-regular text-danger-primary">{error}</p>}
@@ -654,7 +654,7 @@ function Rooms({ api, editable, canRooms, rooms, start, end, onChange }: { api: 
         </li>)}
       </ul>}
       {open && editable && (!list ? <p className="text-caption-sm-regular text-tertiary"><LoadingDots>Loading rooms</LoadingDots></p>
-        : !list.available ? <p className="btd-aside-quiet">{list.reason ?? 'No rooms.'}{!canRooms && <> <a href="?settings=calendar#settings" className="btd-aside-link">Settings › Calendar</a></>}</p>
+        : !list.available ? <p className="btd-aside-quiet">{list.reason ?? 'No rooms.'}{!canRooms && <> <a href="#settings/calendar/google" className="btd-aside-link">Settings › Calendar</a></>}</p>
         : <div className="mt-2 grid gap-2">
           <Input aria-label="Search rooms" value={query} placeholder="Search rooms, buildings, features" onChange={(e) => setQuery(e.target.value)} autoFocus />
           <ul className="btd-room-list">

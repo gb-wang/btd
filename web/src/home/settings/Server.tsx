@@ -13,7 +13,7 @@ import type { Store } from '../../store';
 import { Button, CopyButton, Group, Input, Note, Row, Toggle, message } from './parts';
 import { Select } from '../../ui/primitives';
 import { askBrowserPermission, nativeNotifications } from '../../notifications';
-import { CalendarFiles, SunPlace } from './CalendarFiles';
+import { CalendarFiles } from './CalendarFiles';
 
 // ── One server setting ───────────────────────────────────────────────────
 
@@ -185,7 +185,7 @@ export function CalendarSettings({ store }: { store: Store }) {
       </Group>
     )}
     {calendarOn && <CalendarFiles store={store} status={status} />}
-    <SunPlace />
+
     <Note text={error ?? fieldError} tone="error" />
     <p className="text-caption-sm-regular text-secondary">Set up the client in Google Cloud: enable the Google Calendar API, add the <code>calendar</code> scope on the consent screen (btd reads and edits your calendars),
       publish the app so access does not expire after 7 days, then create a Web application client.</p>

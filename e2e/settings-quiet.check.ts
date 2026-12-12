@@ -11,7 +11,8 @@ async function open(page:Page) {
 test('settings sections use quiet surfaces and readable phone rows', async ({page},info) => {
   await open(page);
   const phone = info.project.name === 'phone-390';
-  const groups = await page.locator('.set-cats a').evaluateAll(links=>links.map(a=>a.getAttribute('href')!));
+  await page.goto('/#settings');
+  const groups = await page.locator('.set-index a, .set-cats a').evaluateAll(links=>links.map(a=>a.getAttribute('href')!));
   for (const group of groups) {
     await page.goto('/'+group);
     const tabs = await page.locator('.set-tabs a').evaluateAll(links=>links.map(a=>a.getAttribute('href')!));
@@ -47,7 +48,8 @@ test('project actions edit in place and restore focus', async ({page}, info) => 
   page.setDefaultTimeout(6000);
   await open(page);
   const tag = info.project.name.startsWith('phone') ? 'phoneprobe' : 'deskprobe';
-  const input = page.getByRole('textbox',{name:'Tag of the new project'});
+  await page.getByRole('button',{name:'Add a project'}).click();
+  const input = page.getByRole('textbox',{name:'New project'});
   await input.fill(tag); await input.press('Enter');
   const row = page.locator('.btd-project-setting').filter({hasText:tag});
   const more = row.getByRole('button',{name:/More actions/});
@@ -68,10 +70,11 @@ test('project actions edit in place and restore focus', async ({page}, info) => 
   const identifier=page.getByLabel('Project identifier',{exact:true});
   await identifier.fill(tag+'2'); await identifier.press('Enter');
   await expect(row).toBeFocused();
-  await more.click(); await page.getByRole('menuitem',{name:'Archive project',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Archived',exact:true})).toBeVisible();
-  await more.click(); await page.getByRole('menuitem',{name:'Unarchive project'}).click();
-  await more.click(); await page.getByRole('menuitem',{name:'Remove project'}).click();
+  await more.click(); await page.getByRole('menuitem',{name:'Archive',exact:true}).click();
+  await expect(page.locator('summary').filter({hasText:'Archived'})).toBeVisible();
+  await page.locator('summary').filter({hasText:'Archived'}).click();
+  await more.click(); await page.getByRole('menuitem',{name:'Unarchive'}).click();
+  await more.click(); await page.getByRole('menuitem',{name:'Remove'}).click();
   await page.getByRole('button',{name:'Remove Project',exact:true}).click();
   await expect(row).toHaveCount(0);
 });

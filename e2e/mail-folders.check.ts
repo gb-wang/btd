@@ -35,6 +35,7 @@ test('Important, folder counts, mute rules and import',async ({page,request}) =>
     const other = (await get('folder?name=other')).find((r: {labelIds:string[]; count:number}) =>
       r.count === 1 && r.labelIds.includes('INBOX') && !r.labelIds.includes('SENT') && !r.labelIds.includes('DRAFT'));
     expect(other).toBeTruthy();
+    await page.getByRole('button',{name:/^Dev(?: |$)/}).click();
     await page.getByRole('group',{name:'Dev',exact:true}).getByLabel('Senders',{exact:true}).fill(other.from.email);
     await page.getByLabel('Muted senders').fill(item.from.email);
     await page.getByRole('button',{name:'Save folders'}).click();

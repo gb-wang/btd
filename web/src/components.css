@@ -854,19 +854,6 @@ aside.btd-inspector { transition: opacity 300ms var(--btd-ease-drawer), translat
   .btd-settings-content-inner { padding: 24px 32px 32px; }
 }
 
-.btd-project-setting { padding: 16px; min-width: 0; }
-@media (min-width: 768px) { .btd-project-setting { padding: 20px; } }
-.btd-project-overview { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.btd-project-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.btd-project-identity h4 { font-size: 14px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
-.btd-project-identity p { color: var(--txt-secondary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-.btd-project-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.btd-project-actions select { width: 124px; }
-.btd-project-editor { display: grid; gap: 12px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--btd-divider); }
-.btd-project-editor label { font-size: 14px; line-height: 20px; font-weight: 500; }
-.btd-project-editor input { width: 100%; max-width: 440px; }
-.btd-project-editor p { font-size: 13px; line-height: 20px; color: var(--txt-secondary); }
-.btd-project-editor > div { display: flex; gap: 8px; }
 
 /* Geist Calendar: shared small/medium geometry and neutral rectangular selection. */
 .btd-geist-calendar { --calendar-day: 36px; min-width: 0; max-width: 100%; }

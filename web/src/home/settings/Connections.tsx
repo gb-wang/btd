@@ -33,7 +33,7 @@ function Card<T>({ title, load, state, detail, action, onOpen }: { title: string
   </section>;
 }
 
-export function Connections({ store, open }: { store: Store; open: (category: string, section: string) => void }) {
+export function Connections({ store, open }: { store: Store; open: (category: string, section: string, group?: string) => void }) {
   const google = useLoad<GoogleStatus>(() => store.api.googleStatus(), [store]);
   const devices = useLoad(() => store.api.screenTimeDevices(), [store]);
   const tokens = useLoad<AccessToken[]>(() => store.api.tokens().then((l) => l.filter((t) => t.kind === 'token')), [store]);
@@ -47,27 +47,27 @@ export function Connections({ store, open }: { store: Store; open: (category: st
   return <div className="space-y-4">
     <p className="text-body-sm-regular text-secondary">Every service connected to btd, and whether it is working.</p>
     <div className="btd-connection-grid">
-      <Card title="Google Calendar" load={google} action="Open Google Calendar" onOpen={() => open('calendar', 'google')}
+      <Card title="Google Calendar" load={google} action="Google settings" onOpen={() => open('calendar', 'google')}
         state={(g) => ({ word: calendarOn(g) ? 'Connected' : 'Not connected', ok: calendarOn(g) })}
         detail={(g) => <>{g.email && <p>{g.email}</p>}<p>{calendarOn(g) ? `Last sync ${relative(g.syncedAt)}` : g.connected ? 'Google is linked for Gmail only. Connect Google Calendar to show your calendars.'
           : g.configured ? 'Connect your Google account to show its calendars.' : 'Not set up on this server yet.'}</p>
           {g.error && <p className="text-danger-primary">{g.error}</p>}</>} />
-      <Card title="Mail" load={mail} action={mailOn ? 'Open Mail' : 'Open Google'}
+      <Card title="Mail" load={mail} action={mailOn ? 'Open Mail' : 'Google settings'}
         onOpen={() => { if (mailOn) location.hash = '#mail'; else open('calendar', 'google'); }}
         state={(m) => m.syncing ? { word: 'Syncing', ok: true } : gmailNotice(m).paused ? { word: 'Paused', ok: false } : m.error ? { word: 'Error', ok: false } : m.connected ? { word: 'Connected', ok: true } : { word: 'Not connected', ok: false }}
         detail={(m) => { const n = gmailNotice(m); return m.connected ? <>{m.email && <p>{m.email}</p>}<p>{n.progress ?? (m.syncedAt ? `Last sync ${relative(m.syncedAt)}` : 'Not synced yet')} · {m.threads} threads, {m.unread} unread</p>
           {n.paused && <p className="text-tertiary">{n.paused}</p>}
           {n.problem && <p className={n.problem.quiet ? 'text-tertiary' : 'text-danger-primary'}>{n.problem.text}</p>}
           {n.detail && <p className="text-tertiary">{n.detail}</p>}{m.needsReconnect && <p className="text-icon-warning-primary">Reconnect Gmail to archive, label and send.</p>}</> : <p>Connect Gmail on the Google page to read, archive and send mail from btd.</p>; }} />
-      <Card title="Recording app" load={devices} action="Open recording app settings" onOpen={() => open('projects', 'recorder')}
+      <Card title="Recording app" load={devices} action="Recording settings" onOpen={() => open('projects', 'recorder')}
         state={(d) => d.some((x) => x.lastUploadAt) ? { word: 'Connected', ok: true } : { word: 'No uploads yet', ok: false }}
         detail={(d) => { const newest = d.map((x) => x.lastUploadAt).filter(Boolean).sort().at(-1) ?? null;
           return <><p>{d.length} {d.length === 1 ? 'Mac' : 'Macs'}</p><p>{newest ? `Last upload ${relative(newest)}` : 'Nothing uploaded yet.'}</p></>; }} />
-      <Card title="Apps and agents" load={tokens} action="Open access tokens" onOpen={() => open('connections', 'tokens')}
+      <Card title="Apps and agents" load={tokens} action="See tokens" onOpen={() => open('connections', 'tokens')}
         state={(l) => latest(l) ? { word: 'Connected', ok: true } : { word: 'Never used', ok: false }}
         detail={(l) => { const t = latest(l);
           return <><p>{l.length} {l.length === 1 ? 'token' : 'tokens'}</p><p>{t ? `${t.name} used ${relative(t.lastUsedAt)}${t.lastUsedVia ? ` via ${VIA[t.lastUsedVia]}` : ''}` : 'No token has been used yet.'}</p></>; }} />
-      <Card title="MCP" load={mcp} action="Open Agents & MCP" onOpen={() => open('connections', 'agents')}
+      <Card title="MCP" load={mcp} action="Connect an agent" onOpen={() => open('connections', 'tokens', 'Connect an agent')}
         state={() => viaMcp.length ? { word: 'Connected', ok: true } : { word: 'Never used', ok: false }}
         detail={(m) => <><p className="break-all font-mono">{mcpUrlOf(store)}</p><p>{m.tools.length} tools{viaMcp.length ? ` · ${viaMcp.length} ${viaMcp.length === 1 ? 'token' : 'tokens'} used it` : ''}</p></>} />
     </div>

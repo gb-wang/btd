@@ -21,7 +21,7 @@ export function useBookingRequests(api: () => BtdClient, enabled: boolean, notif
       if (!notify) return;
       const known = seen();
       for (const b of waiting.filter((w) => !known.includes(w.id))) {
-        showNotification({ id: `booking:${b.id}`, title: `Booking request: ${b.name}`, hash: '#settings',
+        showNotification({ id: `booking:${b.id}`, title: `Booking request: ${b.name}`, hash: '#settings/calendar/booking',
           body: `${new Date(b.start).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${b.linkTitle}` });
       }
       try { localStorage.setItem(SEEN, JSON.stringify([...new Set([...known, ...waiting.map((w) => w.id)])].slice(-200))); } catch { /* Shown again next time. */ }

@@ -49,7 +49,7 @@ export function ShareMenu({ api, open, onOpenChange }: { api: () => BtdClient; o
               <li key={l.id}><span className="min-w-0 flex-1 truncate">{l.title}</span>
                 <Button tone="quiet" onClick={() => void copy(bookingUrl(l.slug), l.id)}>{copied === l.id ? 'Copied' : 'Copy link'}</Button></li>))}</ul>
             : <p className="text-caption-sm-regular text-secondary">People pick a time themselves, from your open times only.</p>}
-          <a className="btd-aside-link text-caption-sm-regular" href="?settings=calendar&section=booking#settings" onClick={() => onOpenChange(false)}>{links?.length ? 'Manage booking links' : 'Make a booking link'}</a>
+          <a className="btd-aside-link text-caption-sm-regular" href="#settings/calendar/booking" onClick={() => onOpenChange(false)}>{links?.length ? 'Manage booking links' : 'Make a booking link'}</a>
           <hr />
           <p className="text-caption-sm-medium text-tertiary">Open times to paste</p>
           <div className="flex gap-2">

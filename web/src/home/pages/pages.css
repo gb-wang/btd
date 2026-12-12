@@ -334,10 +334,5 @@
   .mail-folder-rail a[aria-current], .mail-folder-rail a:hover { background: var(--wash-on); }
 }
 @media (max-width: 720px) {
-  .btd-home [data-page="mail"] :is(button, .pg-icon), .btd-home .mail-rule-editor :is(button,input,textarea) { min-height: 44px; min-width: 44px; }
+  .btd-home [data-page="mail"] :is(button, .pg-icon) { min-height: 44px; min-width: 44px; }
 }
-.btd-home .mail-rule-editor { display: grid; gap: 14px; }
-.btd-home .mail-rule-editor label { display: grid; gap: 4px; }
-.btd-home .mail-rule-editor :is(input,textarea) { padding: 6px; width: 100%; background: var(--wash-on); }
-.btd-home .mail-rule-editor fieldset { min-width: 0; display: grid; gap: 8px; margin-block: 8px; }
-.btd-home .mail-rule-editor fieldset button { margin-inline-end: 12px; }

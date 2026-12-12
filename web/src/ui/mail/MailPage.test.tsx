@@ -79,7 +79,7 @@ describe('Mail page', () => {
     const { props } = fake({ connected: false, email: null });
     const s = render(<MailPage {...props} open={null} onOpen={() => {}} />);
     await waitFor(() => expect(s.getByText('Connect Gmail', { selector: 'p' })).toBeTruthy());
-    expect(s.getByRole('link', { name: 'Connect Gmail' }).getAttribute('href')).toBe('?settings=connections&section=overview#settings');
+    expect(s.getByRole('link', { name: 'Connect Gmail' }).getAttribute('href')).toBe('#settings/connections/overview');
     expect(s.getByText(/Connect Gmail to read/)).toBeTruthy();
   });
 

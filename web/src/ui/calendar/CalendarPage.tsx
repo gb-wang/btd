@@ -273,7 +273,7 @@ export function CalendarPage({ feed, items, api, open, onOpen }: Props) {
         action={{ label: 'Dismiss', onClick: () => outbox.dismissFailed() }} />}
       {gridError && <Banner variant="error" label={<>{gridError}</>} action={{ label: 'Dismiss', onClick: () => setGridError(null) }} />}
       {requests.length > 0 && <Banner variant="gray" label={<>{requests.length === 1 ? `${requests[0]!.name} asked to book ${requests[0]!.linkTitle}` : `${requests.length} booking requests are waiting`}, {requests.length === 1 ? new Date(requests[0]!.start).toLocaleString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'each holding its time'}.</>}
-        action={{ label: 'Review', onClick: () => { location.href = '?settings=calendar&section=booking#settings'; } }} />}
+        action={{ label: 'Review', onClick: () => { location.href = '#settings/calendar/booking'; } }} />}
       {error && <Banner variant="error" label={<>Events and activity did not load: {error}</>}
         action={{ label: 'Retry Calendar', onClick: () => { void daysStore.load(grid[0]!, grid.at(-1)!, true); void daysStore.load(listDays[0]!, listDays.at(-1)!, true); } }} />}
     <PageHeader title="Calendar" context={<Roll order={grid[0]!}>{title}</Roll>} contextWide className="btd-calendar-toolbar">

@@ -45,7 +45,7 @@ export function BookingLinks({ store }: { store: Store }) {
   };
 
   return (<>
-    {!ready && google && <Group title="Booking links"><Row label="Connect Google Calendar first" help="Booking links add events to your Google calendar, so btd needs to be connected with editing allowed (Settings › Calendar › Google Calendar)." /></Group>}
+    {!ready && google && <Group title="Booking links"><Row label="Connect Google Calendar first" help="Booking links add events to your Google calendar, so btd needs to be connected with editing allowed (Settings › Calendar › Google)." /></Group>}
     {ready && links && (links.length > 0 || !draft) && (
       <Group title="Booking links" action={!draft && <Button tone="primary" onClick={() => setDraft(blank(calendars.find((c) => c.primary)?.id ?? calendars[0]?.id ?? ''))}>New link</Button>}>
         {!links.length && !draft && <Row label="No booking links yet" help="Make one, then send its address. People see only your open times, never what fills the rest, and pick one; it lands on your calendar with them as guest." />}

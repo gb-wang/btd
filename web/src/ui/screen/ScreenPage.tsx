@@ -137,7 +137,7 @@ export function ScreenPage({ api, onReport }: { api: () => BtdClient; onReport: 
   const openProjects = (loaded?.projects ?? []).filter((p) => !p.archivedOn);
   const addRule = async (target: RuleTarget, tag: string) => {
     try { await api().projectsWrite('rules/create', { id: crypto.randomUUID(), kind: target.kind, pattern: target.pattern, project: tag, from }); setNonce((n) => n + 1); }
-    catch (e) { showError(<>The rule was not saved: {e instanceof Error ? e.message : String(e)}</>, { label: 'Open Projects & Rules', run: () => { location.hash = '#settings'; } }); }
+    catch (e) { showError(<>The rule was not saved: {e instanceof Error ? e.message : String(e)}</>, { label: 'Open Time rules', run: () => { location.hash = '#settings/projects/rules'; } }); }
   };
   const ruleMenu = openProjects.length ? { projects: openProjects.map((p) => ({ tag: p.tag, name: p.name ?? '#' + p.tag, color: p.color })), add: addRule } : null;
   const openDay = (date: string) => menu(() => [{ label: 'Show This Day', run: () => { setPeriod('day'); setAnchor(date); } },

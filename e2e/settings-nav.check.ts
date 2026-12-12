@@ -26,7 +26,7 @@ test('after a reload on Settings, each way out of Settings leaves Settings', asy
   for (const [name, want, go] of WAYS) {
     await page.goto('/#mail'); await page.waitForTimeout(600);
     await page.goto('/#settings/mail/reading'); await page.reload();
-    await expect(page.locator('[data-slot="settings"] [data-section="mail/reading"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-slot="settings"] [data-section="mail/mail"]')).toBeVisible({ timeout: 15_000 });
     await go(page); await page.waitForTimeout(1500);
     const hash = new URL(page.url()).hash;
     landed.push(`${name}: ${hash}${hash.startsWith(want) ? '' : ` (wanted ${want})`}`);
@@ -48,7 +48,7 @@ test('card 51: a reload on every Settings section, then the top bar Mail, leaves
   await signIn(page);
   const stuck: string[] = [];
   const hrefs = async (nav: string) => page.getByRole('navigation', { name: nav }).locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')!));
-  await page.goto('/#settings/mail/mail');
+  await page.goto('/#settings');
   const sections: string[] = [];
   for (const cat of await hrefs('Settings categories')) {
     await page.goto(`/${cat}`); await expect(page.locator(`[data-slot="settings"] [data-section^="${cat.split('/')[1]}/"]`)).toBeVisible();
@@ -70,9 +70,10 @@ test('card 51: a reload on every Settings section, then the top bar Mail, leaves
 
 test('card 51: a bare #settings opens Mail, after a load and from the shell', async ({ page }) => {
   await signIn(page);
+  const phone=page.viewportSize()!.width<=720;
   await page.goto('/#settings'); await page.reload();
-  await expect(page.locator('[data-slot="settings"] [data-section="mail/mail"]')).toBeVisible({ timeout: 15_000 });
-  await expect(page).toHaveURL((u) => u.hash === '#settings/mail/mail');
+  await expect(page.locator(phone ? '.set-index' : '[data-section="mail/mail"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL((u) => u.hash === (phone ? '#settings' : '#settings/mail/mail'));
   await page.goto('/#mail'); await page.evaluate(() => { location.hash = '#settings'; });
-  await expect(page.locator('[data-slot="settings"] [data-section="mail/mail"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(phone ? '.set-index' : '[data-section="mail/mail"]')).toBeVisible({ timeout: 15_000 });
 });

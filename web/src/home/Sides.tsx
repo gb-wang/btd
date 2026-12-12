@@ -44,13 +44,13 @@ export function ScreenSide() {
   );
 }
 
-/** On a phone the margins become one row of chips under the bar. */
+/** On a phone the margins become quiet rows under the bar: one line each, what it is and where it stands. */
 export function Strip() {
-  const { home } = useHome();
+  const { home, today } = useHome();
   return (
     <nav className="m-strip" aria-label="Goals and screen time">
-      {(home?.pinnedGoals ?? []).map((g) => <a key={g.id} href="#goals">{g.title}<span>{g.progress}%{g.targetDate ? ` · by ${g.targetDate}` : ''}</span></a>)}
-      <a href="#screen">Screen time<span>{home?.screenToday ? `${fmt(home.screenToday.totalMinutes)} today` : 'Today'}</span></a>
+      {(home?.pinnedGoals ?? []).map((g) => <a key={g.id} href="#goals"><b>{g.title}</b><span>{g.targetDate ? `by ${dueLabel(g.targetDate, today)} · ` : ''}{g.progress}%</span></a>)}
+      <a href="#screen"><b>Screen time</b><span>{home?.screenToday ? `${fmt(home.screenToday.totalMinutes)} today` : 'Today'}</span></a>
     </nav>
   );
 }

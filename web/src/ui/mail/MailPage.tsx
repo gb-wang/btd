@@ -44,8 +44,8 @@ const emailOf = (r: { groupKey?: string; from: { email: string } }) => (r.groupK
 const WIDE = '(min-width: 768px)';
 const MENU_TITLE = { todo: 'To do', more: 'More actions', labels: 'Labels', display: 'Display', snooze: 'Snooze until', remind: 'Remind me if no reply' } as const;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]');
-const CONNECT = '?settings=connections&section=overview#settings';
-const GOOGLE = '?settings=calendar&section=google#settings';
+const CONNECT = '#settings/connections/overview';
+const GOOGLE = '#settings/calendar/google';
 const subjectOf = (r: { subject: string }) => r.subject || '(no subject)';
 const local = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const patchInbox = (i: InboxResponse, id: string, p: Partial<InboxRow>): InboxResponse =>
@@ -329,7 +329,7 @@ export function MailPage({ store, feed, items, open, onOpen, initialFolder = 'in
     catch (e) { setError(message(e)); }
   };
   const makeTask = async (row: InboxRow) => {
-    if (!target) { setToast({ text: 'Add a project first to make tasks from mail.', href: '?settings=projects&section=projects#settings', link: 'Open Projects' }); return; }
+    if (!target) { setToast({ text: 'Add a project first to make tasks from mail.', href: '#settings/projects/projects', link: 'Open Projects' }); return; }
     const item = await items.create({ project_id: target.id, name: row.subject || '(no subject)', description: taskDescription(row) });
     if (item) setToast({ text: `Task made in ${target.name}`, href: `#items/${item.id}`, link: 'Open task' });
   };
@@ -488,7 +488,7 @@ export function MailPage({ store, feed, items, open, onOpen, initialFolder = 'in
     ['Deadline…', () => { setTaskOpen(true); setTimeout(() => dueField.current?.querySelector<HTMLInputElement>('input[type=date]')?.focus(), 30); }], null,
     ...(lastMsg?.hasHtml ? [[look === 'original' ? 'Show dark colors' : 'Show original colors', () => setColorsHere(look === 'original' ? 'dark' : 'original')] as [string, () => void]] : []),
     ['Details', () => lastMsg && setDetails((d) => { const n = new Set(d); if (n.has(lastMsg.id)) n.delete(lastMsg.id); else n.add(lastMsg.id); return n; })],
-    ['Open in Gmail', () => {}, false, gmailUrl(thread.id)], ['Mail settings', () => {}, false, '#settings/mail'], null,
+    ['Open in Gmail', () => {}, false, gmailUrl(thread.id)], ['Mail settings', () => {}, false, '#settings/mail/mail'], null,
     [thread.blocked ? 'Unblock sender' : 'Block sender', () => void gate({ ...row, groupKey: thread.groupKey ?? row.groupKey }, thread.blocked ? 'allowed' : 'blocked'), blocked],
     [folder === 'trash' ? 'Restore' : 'Move to Trash', () => trash(row), blocked],
   ];

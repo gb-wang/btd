@@ -54,3 +54,8 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
     try { await navigator.clipboard.writeText(value); setState('copied'); } catch { setState('failed'); }
   }}>{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}</Button>;
 }
+
+/** Things you rarely need, folded behind one quiet line: archived projects, the long list of agent tools. */
+export function Fold({ label, count, open, children }: { label: string; count?: number; open?: boolean; children: ReactNode }) {
+  return <details className="set-fold" open={open}><summary>{label}{count !== undefined && <span>{count}</span>}</summary><div className="btd-fieldset-body">{children}</div></details>;
+}

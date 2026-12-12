@@ -6,12 +6,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { confirmAction } from '../../ui/banners';
 import { Menu, MenuTrigger, MenuContent, MenuItem } from '@makeplane/propel/components/menu';
+import { isClosedGroup } from '@btd/shared/work-items';
 import { projectKey, type ProjectRule, type RuleKind, type RuleSuggestion } from '@btd/shared/projects';
 import { formatDuration, type ProjectsState } from '../../api';
 import type { Store } from '../../store';
 import type { ItemsStore } from '../../ui/items/store';
 import { localDay } from '../../ui/items/model';
-import { Button, Group, Input, Note, Row, Toggle, message } from './parts';
+import { Button, Fold, Group, Input, Note, Row, Toggle, message } from './parts';
 import { ColorPicker } from '../../ui/ColorPicker';
 
 const KINDS: { kind: RuleKind; label: string; hint: string }[] = [
@@ -26,11 +27,15 @@ const yesterday = (day: string) => new Date(Date.parse(day + 'T12:00:00Z') - 864
 /** A rule is on today when it has no end, or ends today or later. */
 export const ruleOn = (rule: Pick<ProjectRule, 'to'>, today: string) => rule.to === null || rule.to >= today;
 const select = 'btd-field';
+/** The project `#settings/projects/projects/<tag>` names, as Tasks' Project settings links to it. */
+const isNamed = (tag: string) => location.hash.toLowerCase() === `#settings/projects/projects/${encodeURIComponent(tag)}`.toLowerCase();
+type Project = ProjectsState['projects'][number];
 
 export function ProjectsSettings({ store, items, view = 'projects' }: { store: Store; items: ItemsStore; view?: 'projects' | 'rules' }) {
   const state: ProjectsState = useSyncExternalStore(store.subscribe.bind(store), () => store.current).projects ?? { projects: [], rules: [] };
   const [suggestions, setSuggestions] = useState<RuleSuggestion[]>([]);
   const [note, setNote] = useState<{ text: string; tone?: 'error' } | null>(null);
+  const feed = useSyncExternalStore(items.subscribe, items.snapshot).feed;
   const today = localDay();
   useEffect(() => {
     void store.refreshProjects();
@@ -42,10 +47,11 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
     catch (e) { setNote({ text: message(e), tone: 'error' }); return false; }
   };
 
-  const [tag, setTag] = useState('');
+  const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ tag: string; kind: 'name' | 'tag'; value: string } | null>(null);
   const [rule, setRule] = useState({ kind: 'site' as RuleKind, pattern: '', project: '', from: today, idle: false });
   const open = state.projects.filter((p) => !p.archivedOn);
+  const archived = state.projects.filter((p) => p.archivedOn);
   const rowId = (tag: string) => 'settings-project-' + projectKey(tag);
   const finishEdit = (tag: string) => {
     setEditing(null);
@@ -53,62 +59,69 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
   };
   const ruleProject = rule.project || open[0]?.tag || '';
 
+  const closed = new Set(feed?.states.filter((x) => isClosedGroup(x.group)).map((x) => x.id));
+  const openTasks = (project: Project) => {
+    const id = feed?.projects.find((p) => projectKey(p.identifier) === projectKey(project.tag))?.id;
+    return id ? feed!.items.filter((i) => i.project_id === id && !closed.has(i.state_id)).length : 0;
+  };
+  /** One quiet line per project: its dot, its name and what it holds. Everything you can do to it is in one menu. */
+  const projectRow = (project: Project) => {
+    const name = project.name ?? project.tag;
+    const rules = state.rules.filter((r) => projectKey(r.project) === projectKey(project.tag)).length;
+    const tasks = openTasks(project);
+    const facts = [`#${project.tag}`, tasks && `${tasks} open`, rules && (rules === 1 ? '1 time rule' : `${rules} time rules`)].filter(Boolean).join(' · ');
+    const edit = editing?.tag === project.tag ? editing : null;
+    return (
+      <div key={project.tag} id={rowId(project.tag)} className="btd-project-setting" tabIndex={-1} ref={row => {
+        if (row && isNamed(project.tag) && !row.contains(document.activeElement) && document.activeElement === document.body) row.focus();
+      }}>
+        {edit ? <form className="btd-project-editor" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); finishEdit(project.tag); } }} onSubmit={async (e) => {
+          e.preventDefault(); const value = edit.value.trim();
+          if (edit.kind === 'tag' && !value.replace(/^#/, '')) return;
+          const ok = edit.kind === 'name' ? await write('update', { tag: project.tag, name: value || null })
+            : await write('rename', { tag: project.tag, to: value.replace(/^#/, '') });
+          if (ok) finishEdit(edit.kind === 'tag' ? value.replace(/^#/, '') : project.tag);
+        }}>
+          <label htmlFor={`project-edit-${project.tag}`}>{edit.kind === 'name' ? 'Project name' : 'Project identifier'}</label>
+          <Input id={`project-edit-${project.tag}`} autoFocus value={edit.value} onChange={(e) => setEditing({ ...edit, value: e.target.value })} />
+          {edit.kind === 'tag' && <p>Changing the identifier also updates work item keys and time attribution rules.</p>}
+          <div><Button tone="primary" type="submit">Save</Button><Button tone="quiet" onClick={() => finishEdit(project.tag)}>Cancel</Button></div>
+        </form> : <div className="btd-project-overview">
+          <ColorPicker quiet label={`Color of ${name}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />
+          <div className="btd-project-identity"><h4>{name}</h4><p>{facts}</p></div>
+          <Menu>
+            <MenuTrigger render={<Button aria-label={`More actions for ${name}`} className="set-dots">•••</Button>} />
+            <MenuContent data-set-project-menu="" align="end">
+              <MenuItem label="Rename" onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })} />
+              <MenuItem label="Change color" onClick={() => requestAnimationFrame(() => document.getElementById(rowId(project.tag))?.querySelector<HTMLButtonElement>(".btd-swatch-button")?.click())} />
+              <MenuItem label="Edit identifier" onClick={() => setEditing({ tag: project.tag, kind: 'tag', value: project.tag })} />
+              <MenuItem label={project.archivedOn ? 'Unarchive' : 'Archive'} onClick={() => void write('update', project.archivedOn ? { tag: project.tag, archived: false } : { tag: project.tag, archived: true, date: today })} />
+              <MenuItem label="Remove" onClick={async () => {
+                if (await confirmAction({ label: `Remove ${name}? Its rules are deleted and its recorded time becomes unassigned.`, confirm: 'Remove Project' })) void write('demote', { tag: project.tag });
+              }} />
+            </MenuContent>
+          </Menu>
+        </div>}
+      </div>
+    );
+  };
+
   return (<>
     {note && <Note text={note.text} tone={note.tone} />}
     {view === 'projects' && <>
-    {[{title:'Projects', projects:open}, {title:'Archived', projects:state.projects.filter(p => p.archivedOn)}]
-      .filter(group => group.projects.length || group.title === 'Projects')
-      .map(group => <Group key={group.title} title={group.title}>
-      {group.projects.map((project) => {
-        const count = state.rules.filter((r) => projectKey(r.project) === projectKey(project.tag)).length;
-        return (
-          <div key={project.tag} id={rowId(project.tag)} className="btd-project-setting" tabIndex={-1} ref={row => {
-            if (row && location.hash.toLowerCase() === ('#settings/projects/projects/' + encodeURIComponent(project.tag)).toLowerCase()
-              && !row.contains(document.activeElement) && document.activeElement === document.body) row.focus();
-          }}>
-            <div className="btd-project-overview">
-              <div className="btd-project-identity">
-                <ColorPicker quiet label={`Colour of #${project.tag}`} value={project.color} onChange={(color) => void write('update', { tag: project.tag, color })} />
-                <div><h4>{project.name ?? `#${project.tag}`}</h4><p>#{project.tag} · {count === 1 ? '1 rule' : `${count} rules`}</p></div>
-              </div>
-              <div className="btd-project-actions">
-                <Menu>
-                  <MenuTrigger render={<Button aria-label={`More actions for ${project.name ?? project.tag}`}>•••</Button>} />
-                  <MenuContent align="end" data-set-project-menu="">
-                    <MenuItem label="Rename" onClick={() => setEditing({ tag: project.tag, kind: 'name', value: project.name ?? '' })} />
-                    <MenuItem label="Change color" onClick={() => requestAnimationFrame(() =>
-                      document.getElementById(rowId(project.tag))?.querySelector<HTMLButtonElement>('.btd-swatch-button')?.click())} />
-                    <MenuItem label="Edit identifier" onClick={() => setEditing({ tag: project.tag, kind: 'tag', value: project.tag })} />
-                    <MenuItem label={project.archivedOn ? 'Unarchive project' : 'Archive project'} onClick={() => void write('update', project.archivedOn ? { tag: project.tag, archived: false } : { tag: project.tag, archived: true, date: today })} />
-                    <MenuItem label="Remove project" onClick={async () => {
-                      if (await confirmAction({ label: `Remove ${project.name ?? '#' + project.tag}? Its rules are deleted and its recorded time becomes unassigned.`, confirm: 'Remove Project' })) void write('demote', { tag: project.tag });
-                    }} />
-                  </MenuContent>
-                </Menu>
-              </div>
-            </div>
-            {editing?.tag === project.tag && <form className="btd-project-editor" onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); finishEdit(project.tag); } }} onSubmit={async (e) => {
-              e.preventDefault(); const value = editing.value.trim();
-              if (editing.kind === 'tag' && !value.replace(/^#/, '')) return;
-              const ok = editing.kind === 'name' ? await write('update', { tag: project.tag, name: value || null })
-                : await write('rename', { tag: project.tag, to: value.replace(/^#/, '') });
-              if (ok) finishEdit(editing.kind === 'tag' ? value.replace(/^#/, '') : project.tag);
-            }}>
-              <label htmlFor={`project-edit-${project.tag}`}>{editing.kind === 'name' ? 'Project name' : 'Project identifier'}</label>
-              <Input id={`project-edit-${project.tag}`} autoFocus value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} />
-              {editing.kind === 'tag' && <p>Changing the identifier also updates work item keys and time attribution rules.</p>}
-              <div><Button tone="primary" type="submit">Save</Button><Button tone="quiet" onClick={() => finishEdit(project.tag)}>Cancel</Button></div>
-            </form>}
-          </div>
-        );
-      })}
-      {group.title === 'Projects' && <Row wide label="Add a project" help="A project holds work items and collects time. Its tag is one word and prefixes its work item keys.">
-        <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); const t = tag.trim().replace(/^#/, ''); if (t && await write('promote', { tag: t })) setTag(''); }}>
-          <Input aria-label="Tag of the new project" placeholder="reading" value={tag} onChange={(e) => setTag(e.target.value)} />
-          <Button type="submit">Add</Button>
-        </form>
-      </Row>}
-    </Group>)}
+      <Group title={open.length === 1 ? '1 project' : `${open.length} projects`}>
+        {open.map(projectRow)}
+        {!open.length && <p className="set-none">No projects yet. A project holds tasks and collects time.</p>}
+        {adding === null ? <p className="set-more"><Button onClick={() => setAdding('')}>Add a project</Button></p>
+          : <form className="btd-project-editor" onSubmit={async (e) => { e.preventDefault(); const t = adding.trim().replace(/^#/, ''); if (t && await write('promote', { tag: t })) setAdding(null); }}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAdding(null); } }}>
+            <label htmlFor="project-add">New project</label>
+            <Input id="project-add" autoFocus autoCapitalize="none" placeholder="reading" aria-describedby="project-add-help" value={adding} onChange={(e) => setAdding(e.target.value)} />
+            <p id="project-add-help">One word. It starts the project's task keys, like READING-12.</p>
+            <div><Button tone="primary" type="submit" disabled={!adding.trim()}>Add</Button><Button tone="quiet" onClick={() => setAdding(null)}>Cancel</Button></div>
+          </form>}
+      </Group>
+      {archived.length > 0 && <Fold label="Archived" count={archived.length} open={archived.some((p) => isNamed(p.tag)) || undefined}>{archived.map(projectRow)}</Fold>}
     </>}
 
     {view === 'rules' && <>
@@ -145,14 +158,17 @@ export function ProjectsSettings({ store, items, view = 'projects' }: { store: S
             {KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
           </select>
           <Input aria-label="Pattern" className="min-w-0 flex-1" placeholder={KINDS.find((k) => k.kind === rule.kind)!.hint} value={rule.pattern} onChange={(e) => setRule({ ...rule, pattern: e.target.value })} />
-          <span className="text-secondary">→</span>
+          </Row>
+        <Row label="Project">
           <select aria-label="Project" value={ruleProject} onChange={(e) => setRule({ ...rule, project: e.target.value })} className={select}>
             {open.map((p) => <option key={p.tag} value={p.tag}>#{p.tag}</option>)}
           </select>
         </Row>
         <Row label="Applies from">
           <Input type="date" aria-label="Applies from" value={rule.from} onChange={(e) => setRule({ ...rule, from: e.target.value })} />
-          <label className="flex items-center gap-1.5 text-body-sm-regular text-secondary"><Toggle label="Counts while idle" checked={rule.idle} onChange={(idle) => setRule({ ...rule, idle })} />Counts while idle</label>
+          </Row>
+        <Row label="Counts while idle"><Toggle label="Counts while idle" checked={rule.idle} onChange={(idle) => setRule({ ...rule, idle })} /></Row>
+        <Row label="Create rule">
           <Button tone="primary" onClick={async () => {
             if (!rule.pattern.trim()) return;
             if (await write('rules/create', { id: crypto.randomUUID(), kind: rule.kind, pattern: rule.pattern.trim(), project: ruleProject, from: rule.from || today, countsWhileIdle: rule.idle })) setRule({ ...rule, pattern: '' });

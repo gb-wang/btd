@@ -78,24 +78,9 @@
 
 /* A section, when it opens: groups, then their rows, rise in order. */
 .btd-home .set-section[data-enter] .btd-fieldset-heading,
-.btd-home .set-section[data-enter] .btd-settings-row { animation: rise var(--t-enter) var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * var(--stagger)); }
+.btd-home .set-section[data-enter] :is(.btd-settings-row, .btd-project-setting) { animation: rise var(--t-enter) var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * var(--stagger)); }
 .btd-home[data-input="key"] .set :is(.set-section *, .ind) { animation: none !important; transition: none !important; }
 
-@media (max-width: 720px) {
-  .btd-home .set-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .btd-home .set-cats { flex-direction: row; gap: 22px; padding: 4px 12px 8px; margin: 0 -12px; border-bottom: 0; }
-  .btd-home .set-tabs { padding: 4px 12px 8px; margin: 0 -12px 24px; }
-  .btd-home .set-cats a { flex: none; }
-  .btd-home .set-tabs { overflow-x: auto; scrollbar-width: none; }
-  .btd-home .set-tabs a { flex: none; }
-  .btd-home .set .btd-settings-row-controls button.btd-toggle::before, .btd-home .set .btd-settings-row-controls button.btd-toggle::after { right: auto; left: 0; }
-  .btd-home .set-cats a { padding: 6px 0; box-shadow: none; }
-  .btd-home .set-cats a[aria-current="page"] { box-shadow: none; }
-  .btd-home .set-main { padding: 20px 12px 40px; margin: 0 -12px; }
-  .btd-home .set .btd-settings-row { flex-direction: column; gap: 8px; }
-  .btd-home .set .btd-settings-row-controls { align-self: stretch; justify-content: flex-start; }
-  .btd-home .set .btd-field { text-align: left; margin: 0 0 0 -8px; }
-}
 /* dc53a2b's last block (reduced motion: transition none, animation none) is deleted. tokens.css already zeroes travel and keeps fades. */
 
 /* ---------- Sections without lines (DESIGN.md 4) ----------
@@ -111,56 +96,184 @@
 .btd-home .set .btd-token-panel { border: 0; padding: 10px 14px; border-radius: var(--r-md); background: var(--tint); }
 .btd-home .set-editor { border: 0; padding: 8px 10px; margin: 0 -10px; width: calc(100% + 20px); border-radius: var(--r-md); background: var(--tint); transition: background-color var(--t-fast) ease; }
 .btd-home .set-editor:focus-within { background: var(--wash-on); }
-@media (max-width: 720px) { .btd-home .set-tabs { margin-bottom: 24px; } .btd-home .set .btd-fieldset-body { margin: 0; padding: 4px 14px; } .btd-home .set .btd-fieldset-heading { padding-left: 14px; } }
 @media (prefers-reduced-motion: reduce) {
   /* Beat Propel's global 0.01ms !important rule so Quiet Geist entrances still fade smoothly (zero travel/stagger). */
-  .btd-home:not([data-input="key"]) .set-section[data-enter] :is(.btd-fieldset-heading, .btd-settings-row) { animation-duration: var(--t-enter) !important; }
+  .btd-home:not([data-input="key"]) .set-section[data-enter] :is(.btd-fieldset-heading, .btd-settings-row, .btd-project-setting) { animation-duration: var(--t-enter) !important; }
   .btd-home:not([data-input="key"]) .set .btd-note { animation-duration: var(--t-fast) !important; }
   .btd-home:not([data-input="key"]) .set button.btd-toggle::before,
   .btd-home:not([data-input="key"]) .set button.btd-toggle::after { transition-property: opacity; transition-duration: var(--t-fast) !important; }
 }
 
-@media (max-width: 720px) {
-  .btd-home .set :is(.set-cats,.set-tabs) a {
-    display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: 0; padding: 0 5px;
-  }
-  .btd-home .set :is(.set-tabs,.set-cats) { flex-wrap: wrap; gap: 0 6px; overflow: visible; margin: 0; padding: 0; }
-  .btd-home .set :is(.set-tabs,.set-cats) .ind { display: none; }
-  .btd-home .set :is(.set-tabs,.set-cats) a[aria-current=page] { background: var(--tint); border-radius: var(--r-md); }
-  .btd-home .set :is(button,a,input:not([type=hidden]),select,textarea), .btd-home .set button.btd-toggle {
-    min-height: 44px; min-width: 44px; max-width: 100%;
-  }
-  .btd-home .set .btd-settings-row-controls { flex-wrap: wrap; min-width: 0; gap: 4px 12px; }
-}
+/* ---------- Five areas ----------
+ * Search results, the fold, the API reference line and the mark on a setting you were just sent to. */
+.btd-home .set .pg-head form { display: contents; }
+.btd-home .set-found { list-style: none; margin: 0 -12px; padding: 0; max-width: 704px; }
+.btd-home .set-found a { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 8px 12px; border-radius: var(--r-md); font-size: 13px; transition: background-color var(--t-fast) ease; }
+.btd-home .set-found small { flex: none; font-size: 12px; color: var(--g600); }
+.btd-home .set-found li:first-child a { background: var(--tint); }
+.btd-home .set-more { margin: 0; padding: 10px 0; font-size: 13px; }
+.btd-home .set-section > .set-more { margin-top: 12px; }
+.btd-home .set-more a { display: inline-block; padding: 4px 10px; margin: -4px -10px; border-radius: var(--r-md); color: var(--g900); transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.btd-home .set-none { margin: 0; padding: 10px 0; font-size: 13px; color: var(--g600); }
 
-/* Settings share one text column. A project's small colour mark hangs in its gutter. */
-.btd-home .set .btd-project-setting { position: relative; padding: 12px 0; }
-.btd-home .set .btd-project-overview { flex-wrap: nowrap; gap: 12px; }
-.btd-home .set .btd-project-identity { min-width: 0; }
-.btd-home .set .btd-project-identity h4 { font-size: 13px; font-weight: 400; color: var(--g1000); }
-.btd-home .set .btd-project-identity p { color: var(--g600); font-size: 12px; }
-.btd-home .set .btd-project-identity .btd-swatch-button {
-  position: absolute; inset-inline-start: -16px; width: 44px; min-width: 44px; justify-items: start; padding-left: 4px;
-  height: 44px; border: 0; background: transparent;
+.btd-home .set-fold { margin-top: 28px; }
+.btd-home .set-fold > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; padding: 4px 10px; margin: 0 -10px 6px; border-radius: var(--r-md); font-size: 12px; line-height: 18px; color: var(--g600); transition: background-color var(--t-fast) ease, color var(--t-fast) ease; }
+.btd-home .set-fold > summary::-webkit-details-marker { display: none; }
+.btd-home .set-fold > summary > span { font-variant-numeric: tabular-nums; color: var(--g600); }
+.btd-home .set-fold > summary::after, .btd-home .set-index a::after { content: ""; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.3px 1.3px 0; transform: translateX(-2px) rotate(-45deg); transition: transform var(--t-fast) var(--ease); }
+.btd-home .set-fold[open] > summary::after { transform: translateY(-1px) rotate(45deg); }
+.btd-home .set-fold[open] > summary { color: var(--g900); }
+
+.btd-home .set [data-found] { position: relative; }
+.btd-home .set [data-found]::before { content: ""; position: absolute; inset: 0 -10px; border-radius: var(--r-md); background: var(--wash-on); pointer-events: none; animation: set-found 1.6s ease both; }
+@keyframes set-found { 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------- Projects ----------
+ * One line each: a dot, the name over what it holds, and the menu. No buttons in a row, no boxes. */
+.btd-home .set .btd-project-setting { border-radius: var(--r-md); padding: 10px; margin: 0 -10px; outline: none; transition: background-color var(--t-fast) ease; }
+.btd-home .set .btd-project-setting:focus { background: var(--wash-on); }
+.btd-home .set .btd-project-overview { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.btd-home .set .btd-project-identity { flex: 1; min-width: 0; }
+.btd-home .set .btd-project-identity :is(h4, p) { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btd-home .set .btd-project-identity h4 { font-size: 13px; line-height: 20px; font-weight: 400; color: var(--g1000); }
+.btd-home .set .btd-project-identity p { font-size: 12px; line-height: 18px; color: var(--g600); font-variant-numeric: tabular-nums; }
+.btd-home .set .btd-swatch-button { width: 28px; height: 28px; margin: -4px -9px; border: 0; border-radius: var(--r-md); background: transparent; transition: background-color var(--t-fast) ease; }
+.btd-home .set .set-action.set-dots { margin: -4px -6px -4px 0; padding: 4px 8px; font-size: 10px; letter-spacing: 1px; color: var(--g600); }
+.btd-home .set .set-dots[aria-expanded="true"] { background: var(--wash-on); color: var(--g1000); }
+.btd-home .set .btd-project-editor { display: grid; gap: 6px; padding: 4px 0; }
+.btd-home .set .btd-project-editor label { font-size: 12px; line-height: 18px; color: var(--g600); }
+.btd-home .set .btd-project-editor .btd-field { width: 100%; max-width: 360px; margin: 0; padding: 7px 10px; border-radius: var(--r-md); text-align: left; background: var(--wash); }
+.btd-home .set .btd-project-editor .btd-field:focus { background: var(--wash-on); }
+.btd-home .set .btd-project-editor p { margin: 0; font-size: 12px; line-height: 18px; color: var(--g600); }
+.btd-home .set .btd-project-editor > div { display: flex; gap: 24px; padding: 8px 0 4px; }
+
+/* Menus and the color picker open on the body: the same floating surface as every other quiet layer. */
+body:has(.btd-home .set) :is([role="menu"], [role="dialog"]:has(> .btd-color-picker), [data-slot="popover-popup"]:has(.btd-color-picker)) { border: 0; border-radius: 14px; background: #101010; box-shadow: 0 0 0 1px rgb(255 255 255 / .07), 0 24px 48px -16px rgb(0 0 0 / .8); }
+
+@media (hover: hover) and (pointer: fine) {
+  .btd-home .set .btd-project-setting:hover { background: var(--wash); }
+  .btd-home .set .btd-swatch-button:hover { background: var(--wash-on); }
+  .btd-home .set-found a:hover, .btd-home .set-more a:hover, .btd-home .set-fold > summary:hover { background: var(--wash); color: var(--g1000); }
 }
-.btd-home .set .btd-project-identity .btd-swatch-button span { width: 7px; height: 7px; }
-.btd-home .set .btd-project-editor { border: 0; margin: 8px 0 0; padding: 0; gap: 4px; }
-.btd-home .set .btd-project-editor input { text-align: left; background: var(--tint); margin: 0; }
-.btd-home .set .btd-settings-row-controls form { min-width: 0; max-width: 100%; }
-.btd-home .set .btd-settings-row-controls form input { min-width: 0; }
-.btd-home .set :is(.btd-badge,.btd-segments button,summary,pre) { border: 0; box-shadow: none; }
-.btd-home .set .btd-badge { padding: 0; background: transparent; color: var(--g600); }
-.btd-home .set .btd-segments button { background: transparent; }
-.btd-home .set .btd-segments button[aria-pressed=true] { background: var(--wash); }
-.btd-home .set pre { background: var(--tint); white-space: pre-wrap; overflow-wrap: anywhere; }
-.btd-home .set .set-section :where(*:not(pre,code)) { border-color: transparent; }
+.btd-home :is(.set-found a, .set-more a, .set-index a, .set-fold > summary):active { background: var(--wash-on); transition-duration: var(--t-press); }
+
+/* ---------- Mail folders ----------
+ * A folder is one line until you open it. Fields are a wash on the surface, never a box. */
+.btd-home .set .mail-rules { display: grid; margin: 0 -10px; }
+.btd-home .set .mail-rule > button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 10px; border-radius: var(--r-md); font-size: 13px; line-height: 20px; text-align: left; transition: background-color var(--t-fast) ease; }
+.btd-home .set .mail-rule > button b { font-weight: 400; color: var(--g1000); min-width: 0; overflow-wrap: anywhere; }
+.btd-home .set .mail-rule > button span { flex: none; font-size: 12px; color: var(--g600); font-variant-numeric: tabular-nums; }
+.btd-home .set .mail-rule > button:active { background: var(--wash-on); transition-duration: var(--t-press); }
+.btd-home .set .mail-rule > fieldset { padding: 8px 10px 22px; }
+.btd-home .set .mail-rule-editor { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 8px 0; border: 0; }
+.btd-home .set .mail-rule-editor label { display: grid; gap: 6px; font-size: 12px; line-height: 18px; color: var(--g600); }
+.btd-home .set .mail-rule-editor :is(input, textarea) { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-md); outline: none; resize: none; field-sizing: content; background: var(--wash); color: var(--g1000); font: inherit; font-size: 13px; line-height: 20px; transition: background-color var(--t-fast) ease; }
+.btd-home .set .mail-rule-editor :is(input, textarea)::placeholder { color: var(--g600); }
+.btd-home .set .mail-rule-editor :is(input, textarea):focus { background: var(--wash-on); }
+.btd-home .set .mail-rule-editor > div { display: flex; flex-wrap: wrap; gap: 0 24px; padding-top: 2px; }
+.btd-home .set .mail-rules-end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 24px; }
+.btd-home .set .mail-rules-end label { position: relative; cursor: pointer; }
+.btd-home .set .mail-rules-end label:focus-within { background: var(--wash-on); }
+.btd-home .set .mail-rules-end input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.btd-home .set .mail-rules-end p { margin: 0; font-size: 12px; color: var(--g600); overflow-wrap: anywhere; }
+@media (hover: hover) and (pointer: fine) { .btd-home .set .mail-rule > button:hover { background: var(--wash); } }
+
+/* One text size on the page: values and intros are body text like the labels. */
+.btd-home .set :is(.text-body-sm-regular, .text-body-sm-medium) { font-size: 13px; line-height: 20px; }
+.btd-home .set .btd-connection-card > .set-action { align-self: flex-start; }
+.btd-home .set .btd-token-panel { padding: 8px 0 4px; background: none; border-radius: 0; }
+.btd-home .set .btd-token-actions { gap: 4px 22px; }
+.btd-home .set .btd-settings-row-controls > code { background: none; padding-inline: 0; }
+
+/* Tables and connection rows: space, not lines. */
+.btd-home .set .btd-data-table :is(th, td) { border: 0; padding: 8px 0; }
+.btd-home .set .btd-data-table th { font-size: 12px; font-weight: 400; color: var(--g600); background: transparent; }
+.btd-home .set .btd-data-table td { font-size: 13px; }
+
+/* ---------- Phones ----------
+ * One column, one left edge. #settings is the list of areas; an area shows its name and one line of words.
+ * A control sits at the end of its own line. Hit areas are 44px, and negative margins keep the rows as close as they look. */
+@media (max-width: 720px) {
+  .btd-home .set .pg-head { flex-direction: column; align-items: stretch; gap: 14px; padding-bottom: 16px; }
+  .btd-home .set[data-view="page"] .pg-head { gap: 0; padding-bottom: 4px; }
+  .btd-home .set .pg-head .pg-search { width: 100%; max-width: none; min-height: 44px; font-size: 16px; padding: 0 14px; border-radius: var(--r-md); }
+  .btd-home .set-back { display: inline-flex; align-items: center; align-self: flex-start; gap: 9px; min-height: 44px; padding-right: 12px; margin: -10px 0 -4px; font-size: 13px; color: var(--g600); }
+  .btd-home .set-back::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 0 1.4px 1.4px; transform: translateX(2px) rotate(45deg); }
+
+  .btd-home .set-body { display: flex; flex-direction: column; min-height: 0; }
+  .btd-home .set-main { flex: 1; padding: 0 20px calc(40px + env(safe-area-inset-bottom, 0px)); margin: 0 -20px; }
+  .btd-home .set-section { max-width: none; margin-inline: -10px; padding-inline: 10px; }
+
+  .btd-home .set-index { display: grid; margin: 0 -12px; }
+  .btd-home .set-index a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 64px; padding: 10px 14px 10px 12px; border-radius: var(--r-lg); transition: background-color var(--t-fast) ease; }
+  .btd-home .set-index span { font-size: 15px; line-height: 22px; }
+  .btd-home .set-index small { grid-row: 2; font-size: 13px; line-height: 18px; color: var(--g600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btd-home .set-index a::after { grid-row: 1 / 3; grid-column: 2; color: var(--g600); }
+
+  .btd-home .set-tabs { flex-wrap: nowrap; gap: 22px; margin: 0 -20px 14px; padding: 0 20px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+  .btd-home .set-tabs a { display: inline-flex; align-items: center; flex: none; min-height: 44px; padding: 0; font-size: 13px; }
+  .btd-home .set-tabs .ind { display: none; }
+
+  .btd-home .set-found a { align-items: center; min-height: 48px; font-size: 13px; }
+  .btd-home .set-found small { max-width: 45%; text-align: right; }
+
+  .btd-home .set .btd-fieldset-body { margin: 0 -12px; padding: 4px 12px; }
+  .btd-home .set .btd-fieldset + .btd-fieldset { margin-top: 30px; }
+  .btd-home .set .btd-settings-row { flex-direction: row; align-items: center; gap: 16px; padding: 12px 0; }
+  .btd-home .set .btd-settings-row-description label { font-size: 13px; line-height: 20px; }
+  .btd-home .set .btd-settings-row-controls { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 58%; gap: 0 20px; text-align: right; }
+  .btd-home .set .btd-settings-row:is(.is-wide, :has(.btd-settings-row-controls :is(code, input:not([type="checkbox"], [type="hidden"], [type="file"]), textarea, form))) { flex-direction: column; align-items: stretch; gap: 10px; }
+  .btd-home .set .btd-settings-row:is(.is-wide, :has(.btd-settings-row-controls :is(code, input:not([type="checkbox"], [type="hidden"], [type="file"]), textarea, form))) > .btd-settings-row-controls { max-width: none; justify-content: flex-start; align-items: center; gap: 12px 20px; text-align: left; }
+
+  .btd-home .set .set-action { min-height: 44px; font-size: 13px; margin-block: -12px; }
+  .btd-home .set .btd-project-editor .set-action, .btd-home .set .btd-settings-row:is(.is-wide, :has(form)) .set-action { margin-block: 0; }
+  .btd-home .set .set-more a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; font-size: 13px; }
+  .btd-home .set button.btd-toggle { min-width: 44px; height: 44px; margin-block: -12px; font-size: 13px; }
+  .btd-home .set button.btd-toggle::before, .btd-home .set button.btd-toggle::after { top: 12px; }
+  .btd-home .set button.btd-checkbox { position: relative; }
+  .btd-home .set button.btd-checkbox::after { content: ""; position: absolute; inset: -14px; }
+  .btd-home .set .btd-field { min-height: 44px; max-width: 100%; font-size: 16px; margin-block: 0; }
+  /* Safari zooms in on any field under 16px, so a select keeps 16px and is drawn at 13px, from its right edge. */
+  .btd-home .set select.btd-field { width: auto; min-height: 54px; max-width: 124%; margin-block: -17px; padding-right: 26px; transform: scale(.8125); transform-origin: 100% 50%; text-align: right; text-align-last: right; }
+  .btd-home .set .btd-settings-row-controls :is(input, textarea).btd-field { flex: 1 1 160px; min-width: 0; margin: 0; padding-inline: 12px; border-radius: var(--r-md); text-align: left; background-color: var(--wash); }
+  .btd-home .set .btd-fieldset-heading .set-action { margin-block: -14px; }
+  .btd-home .set-fold > summary { min-height: 44px; margin-bottom: 0; }
+
+  .btd-home .set .btd-project-setting { padding: 11px 10px; }
+  .btd-home .set .btd-project-identity h4 { font-size: 13px; }
+  .btd-home .set .btd-project-identity p { font-size: 13px; }
+  .btd-home .set .btd-swatch-button { width: 44px; height: 44px; margin: -12px -17px; }
+  .btd-home .set .set-action.set-dots { min-width: 44px; margin: -12px -10px -12px 0; font-size: 11px; }
+  .btd-home .set .btd-settings-row-controls form { width: 100%; align-items: center; gap: 20px; }
+  .btd-home .set .mail-rule > button { align-items: center; min-height: 44px; }
+  .btd-home .set .mail-rule-editor :is(input, textarea) { min-height: 44px; padding: 11px 12px; line-height: 22px; }
+  .btd-home .set .mail-rule-editor .set-action { margin-block: 0; }
+}
 body:has(.btd-home .set) :is([data-set-project-menu],[data-set-color-popup], .origin-\(--transform-origin\):has([data-set-project-menu])) {
   background: #101010; border: 0; border-radius: 12px; box-shadow: 0 16px 32px -12px #000c;
+}
+
+.btd-home .set .btd-token-row { padding-inline: 0; border: 0; }
+@media (max-width: 720px) {
+  .btd-home .set select.btd-field { field-sizing: content; flex: none; max-width: 100%; min-height: 44px; margin: 0; transform: none; font-size: 16px; }
+  .btd-home .set .btd-settings-row:has(select) { flex-wrap: wrap; }
+  .btd-home .set .btd-settings-row-controls:has(select) { max-width: 100%; }
+  .btd-home .set [data-section="projects/rules"] .btd-settings-row-controls:has(.btd-toggle) { flex-wrap: nowrap; }
+  .btd-home .set [data-section="projects/rules"] .is-wide select { text-align: left; text-align-last: left; }
+}
+
+.btd-home .set .btd-kbd { border: 0; }
+.btd-home .set .btd-project-overview { position: relative; }
+.btd-home .set .btd-project-overview .btd-swatch-button { position:absolute; inset-inline-start:-18px; margin:0; justify-items:start; min-height:44px; }
+.btd-home .set .set-more .set-action { padding-inline:0; margin-inline:0; }
+@media(max-width:720px) {
+  .btd-home .set .btd-fieldset-body { margin-inline:0; padding-inline:0; }
+  .btd-home .set .btd-settings-row:not(.is-wide) > .btd-settings-row-controls { max-width:100%; }
 }
 @media (max-width: 720px) {
   .btd-home .set .set-tabs { margin-bottom: 24px; }
   .btd-home .set .btd-settings-row:not(.is-wide) {
-    display: grid; grid-template-columns: minmax(0,1fr) fit-content(65%); align-items: center; gap: 4px 12px;
+    display: grid; grid-template-columns: minmax(0,1fr) fit-content(70%); align-items: center; gap: 4px 12px;
   }
   .btd-home .set .btd-settings-row:not(.is-wide) > .btd-settings-row-description { display: contents; }
   .btd-home .set .btd-settings-row-description label { grid-area: 1 / 1; }

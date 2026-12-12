@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import type { Store } from '../store';
 import { RecorderSettingsPage } from '../home/settings/Recorder';
 import { Connections } from '../home/settings/Connections';
-import { CATEGORIES } from '../home/settings/SettingsPage';
+import { SETTINGS, INDEX } from '../home/settings/route';
 import { PRESETS, VIA, scopeSummary } from '../home/settings/tokenScopes';
 
 useDom();
@@ -51,9 +51,9 @@ describe('recording settings stay, renamed "Recording app" (card 31)', () => {
     expect(PRESETS.find((p) => p.id === 'recorder')?.label).toBe('Recording app');
     expect(scopeSummary(['recorder'])).toBe('Recording app upload');
     expect(VIA.recorder).toBe('Recording app');
-    const projects = CATEGORIES.find((s) => s.id === 'projects')!;
-    expect(projects.tabs?.find((t) => t.value === 'recorder')?.label).toBe('Recording app');
-    expect(JSON.stringify(CATEGORIES)).not.toMatch(/Mac recorder/);
+    const projects = SETTINGS.find((s) => s.id === 'projects')!;
+    expect(projects.tabs?.find((t) => t.value === 'recorder')?.label).toBe('Recording');
+    expect(JSON.stringify([SETTINGS, INDEX])).not.toMatch(/Mac recorder/);
     const api = { googleStatus: async () => ({ configured: false, connected: false, calendars: [] }), mailStatus: async () => ({ connected: false }),
       screenTimeDevices: async () => [], tokens: async () => [], mcpTools: async () => ({ url: '', tools: [] }), url: (p: string) => `https://btd.test/${p}` };
     const view = render(<Connections store={{ api } as unknown as Store} open={() => {}} />);
