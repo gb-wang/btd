@@ -8,6 +8,7 @@ import { capturedItem, type CaptureToken } from '../ui/items/capture';
 import { guess, type GuessKind } from './guess';
 import { useHome } from './context';
 import { dateText, dueLabel, markSegments, suggestFor, tone } from './model';
+import { useWide } from './pages/parts';
 import { Imp, Spark } from './Rows';
 
 const KIND_LABEL: Record<GuessKind, string> = { note: 'Note', task: 'To do', email: 'Email' };
@@ -24,6 +25,7 @@ export function Bar() {
   const [fields, setFields] = useState<{ to?: string; subject?: string }>({});
   const [sel, setSel] = useState(0);
   const [fromNote, setFromNote] = useState<string | null>(null);
+  const wide = useWide();
   const marks = useRef<HTMLDivElement>(null);
   const ctx = useMemo(() => ({ projects: feed?.projects ?? [], states: feed?.states ?? [], labels: feed?.labels ?? [], defaultProject: feed?.projects[0]?.id ?? null, today }), [feed, today]);
   const g = useMemo(() => guess(text, ctx), [text, ctx]);
@@ -33,7 +35,7 @@ export function Bar() {
   const sugs = kind === 'task' ? typed : [];
   const typing = (k: CaptureToken) => !k.ok && caret === k.end;
   const to = fields.to ?? g.to ?? '', subject = fields.subject ?? g.subject ?? '';
-  useLayoutEffect(() => { const el = bar.current; if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 132) + 'px'; } }, [text, bar]);
+  useLayoutEffect(() => { const el = bar.current; if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 132) + 'px'; } }, [text, bar, wide, home?.tonightNotes]);
 
   const set = (v: string, at = v.length) => { setText(v); setCaret(at); setSel(0); if (!v.trim()) { setManual(null); setFields({}); } };
   const clear = () => { set(''); setFromNote(null); };
@@ -85,7 +87,7 @@ export function Bar() {
         <label className="sr" htmlFor="bt">Write a thought, a task or an email</label>
         <div className="ta">
           <div className="marks" ref={marks} aria-hidden>{segs.map((s, i) => s.kind ? <mark key={i} data-k={s.kind} data-bad={s.ok ? undefined : ''} data-u={s.kind === 'due' && s.ok ? u : undefined}>{s.text}</mark> : s.text)}{segs.length ? ' ' : null}</div>
-          <textarea id="bt" ref={bar} rows={1} value={text} placeholder="A thought, a link, a to do. It goes to btd." spellCheck={false} autoComplete="off"
+          <textarea id="bt" ref={bar} rows={1} value={text} placeholder={wide ? 'A thought, a link, a to do. It goes to btd.' : 'A thought, link or task.'} spellCheck={false} autoComplete="off"
             onFocus={open} onChange={(e) => { set(e.target.value, e.target.selectionStart); open(); }} onKeyDown={keyDown}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onScroll={(e) => { if (marks.current) marks.current.scrollTop = e.currentTarget.scrollTop; }} />
         </div>

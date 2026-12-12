@@ -51,6 +51,16 @@ test('topic index, legacy addresses and search destinations', async ({page}, inf
   await page.getByRole('button',{name:'Sign in'}).click();
   await expect(page.locator('[data-slot=settings]')).toBeVisible();
   const phone=info.project.name==='phone-390';
+  // Model a shell with overflow below the fold, as when the browser viewport contracts.
+  await page.addStyleTag({content:'.btd-home::after { content:""; position:absolute; top:100%; height:44px; width:1px; }'});
+  async function checkScroll() {
+    await expect(page.locator('[data-found]').first()).toBeInViewport();
+    expect.soft(await page.locator('.btd-home').evaluate(el => [el.scrollTop,document.scrollingElement!.scrollTop])).toEqual([0,0]);
+  }
+  await page.goto('/#settings/mail/blocked');
+  await checkScroll();
+  if (process.env.SHOT_DIR && phone) await page.screenshot({path:process.env.SHOT_DIR+'/settings-blocked-390.png'});
+  await page.goto('/#settings');
   if (phone) {
     const links=page.locator('.set-index a');
     await expect(links).toHaveCount(5);
@@ -87,7 +97,7 @@ test('topic index, legacy addresses and search destinations', async ({page}, inf
     await page.getByRole('searchbox',{name:'Find a setting'}).fill(query!);
     await page.locator('.set-found a').first().click();
     await expect(page.locator('.set-section')).toHaveAttribute('data-section',route!);
-    await expect(page.locator('[data-found]').first()).toBeVisible();
+    await checkScroll();
   }
 });
 

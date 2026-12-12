@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useHome, type ListKey } from './context';
 
 const CMDS: [string, ListKey | string, string][] = [['To read', 'toRead', '1'], ['To do', 'toDo', '2'], ['To review', 'toReview', '3'], ['All mail', '#mail', 'M'], ['Calendar', '#calendar', 'A'], ['All tasks', '#tasks', 'T'],
-  ['Long term goals', '#goals', 'G'], ['Screen time', '#screen', 'S'], ['Write something', 'write', '/'], ['Settings', '#settings/mail', ',']];
+  ['Long term goals', '#goals', 'G'], ['Screen time', '#screen', 'S'], ['Write something', 'write', '/'], ['Settings', '#settings', ',']];
 for (const [hash, label] of Object.entries(TOOLS)) CMDS.push([label, hash, '']);
 
 export function Palette({ onClose }: { onClose: () => void }) {

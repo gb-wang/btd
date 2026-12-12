@@ -64,7 +64,7 @@ function Frame({ slot }: { slot: Slot }) {
       if (list) { if (slot !== 'home') location.hash = '#home'; setPanel(list); return; }
       const page = ({ m: 'mail', a: 'calendar', t: 'tasks', g: 'goals', s: 'screen' } as Record<string, string>)[e.key];
       if (page) { location.hash = '#' + page; return; }
-      if (e.key === ',') { location.hash = '#settings/mail'; return; }
+      if (e.key === ',') { location.hash = '#settings'; return; }
       if (e.key === 'z') { void undo(); return; }
       if (e.key === '/' || e.key === 'c') { e.preventDefault(); if (slot !== 'home') location.hash = '#home'; setTimeout(() => bar.current?.focus(), 60); return; }
       const rows = [...document.querySelectorAll<HTMLElement>('#panel .row:not([hidden])')], i = rows.indexOf(document.activeElement as HTMLElement);

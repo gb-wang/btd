@@ -116,7 +116,9 @@ export function SettingsSlot() {
       const found = settingNamed(sec, target.name);
       if (!found) return;
       if (found instanceof HTMLDetailsElement) found.open = true;
-      found.scrollIntoView({ block: found.offsetHeight > 320 ? 'start' : 'center' });
+      const main = sec.closest<HTMLElement>('.set-main')!;
+      const top = found.getBoundingClientRect().top - main.getBoundingClientRect().top;
+      main.scrollTop += top - (found.offsetHeight > 320 ? 0 : (main.clientHeight - found.offsetHeight) / 2);
       if (marked) return;
       marked = found; found.dataset.found = '';
       clear = setTimeout(() => { delete found.dataset.found; setTarget(null); }, 1600);
